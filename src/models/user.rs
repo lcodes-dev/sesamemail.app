@@ -1,12 +1,15 @@
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::prelude::*;
+use laravel::str::Uuid;
 use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
 
 #[model]
 #[derive(Authenticatable)]
 pub struct User {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     pub email: String,
     pub email_verified_at: Option<Timestamp>,
@@ -14,8 +17,17 @@ pub struct User {
     pub password: PasswordHash,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+    pub platform_role: Option<PlatformRole>,
+    pub last_seen_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum PlatformRole {
+    Owner,
+    Support,
 }
 
 #[factory(User)]
@@ -25,7 +37,7 @@ impl UserFactory {
     fn definition(fake: &mut Faker) -> impl IntoCreate<User> {
         create!(User {
             name: fake.name(),
-            email: fake.unique().email(),
+            email: fake.unique().email().to_lowercase(),
             email_verified_at: laravel::now(),
             password: "password",
         })
