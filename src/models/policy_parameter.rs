@@ -21,15 +21,16 @@ impl PolicyParameter {
 
         let value = match stored {
             Some(parameter) => parameter.value,
-            None => default(key).ok_or_else(|| laravel::Error::msg(format!("unknown policy parameter `{key}`")))?,
+            None => {
+                install_default(key).ok_or_else(|| laravel::Error::msg(format!("unknown policy parameter `{key}`")))?
+            }
         };
 
         serde_json::from_value(value).map_err(|error| laravel::Error::msg(format!("policy parameter `{key}`: {error}")))
     }
 }
 
-/// Parameters whose default depends on how the install runs, so the migration can't seed them.
-fn default(key: &str) -> Option<serde_json::Value> {
+fn install_default(key: &str) -> Option<serde_json::Value> {
     match key {
         "webhooks.allow_private_targets" => Some(serde_json::Value::Bool(!saas_enabled())),
         _ => None,

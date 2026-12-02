@@ -11,7 +11,6 @@ pub struct Sesame {
     #[env("ALLOW_FAKE_AWS", default = false)]
     pub allow_fake_aws: bool,
 
-    /// Creates the first platform owner at boot, for installs that can't open `/setup`.
     #[env("ADMIN_EMAIL")]
     pub admin_email: Option<String>,
     #[env("ADMIN_PASSWORD")]

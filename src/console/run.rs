@@ -19,7 +19,7 @@ pub async fn run(console: &mut Console) -> laravel::Result<u8> {
         .map(|args| start(&exe, args))
         .collect::<laravel::Result<Vec<_>>>()?;
 
-    // One dead role stops the rest, so the container restarts as a whole.
+    // Exiting when any role dies lets the container restart them all together...
     let status = loop {
         task::select! {
             () = shutdown.wait() => break 0,

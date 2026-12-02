@@ -14,7 +14,6 @@ use crate::config::{AwsDriver, Sesame};
 
 pub use fake::{Call, FakeAws};
 
-/// The account and region an AWS call goes to, through the credentials of one connection.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub connection: Uuid,
@@ -36,7 +35,7 @@ pub trait SesGateway: Send + Sync {
         configuration_set: Option<&str>,
     ) -> laravel::Result<EmailIdentity>;
     async fn email_identity(&self, target: &Target, name: &str) -> laravel::Result<Option<EmailIdentity>>;
-    /// Sends once. Implementations never retry, so every outcome maps to exactly one SES call.
+    /// Must never retry: a retried send can deliver the same email twice...
     async fn send_email(&self, target: &Target, email: &OutgoingEmail) -> SendOutcome;
 }
 

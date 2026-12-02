@@ -7,7 +7,7 @@ pub struct SaasConfig {
     pub enabled: bool,
 }
 
-/// Registers the SaaS module. Always added; it must register nothing while `SAAS_ENABLED` is off.
+/// Always registered, so it must do nothing while `SAAS_ENABLED` is off...
 pub struct Provider;
 
 impl ServiceProvider for Provider {

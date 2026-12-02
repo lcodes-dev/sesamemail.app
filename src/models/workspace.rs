@@ -53,9 +53,11 @@ impl Workspace {
     }
 }
 
-/// Leaves room for a `-xxxxxx` suffix within the 40-character slug column...
+const SLUG_LENGTH: usize = 40;
+const SUFFIX_LENGTH: usize = 7;
+
 fn slug_base(name: &str) -> String {
-    let base: String = str::slug(name).chars().take(33).collect();
+    let base: String = str::slug(name).chars().take(SLUG_LENGTH - SUFFIX_LENGTH).collect();
     let base = base.trim_end_matches('-');
 
     if base.len() < 3 {
@@ -66,7 +68,7 @@ fn slug_base(name: &str) -> String {
 }
 
 fn suffixed(base: &str) -> String {
-    format!("{base}-{}", str::random(6).to_lowercase())
+    format!("{base}-{}", str::random(SUFFIX_LENGTH - 1).to_lowercase())
 }
 
 pub struct WorkspacePolicy;

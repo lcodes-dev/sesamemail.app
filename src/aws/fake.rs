@@ -31,7 +31,6 @@ struct State {
 }
 
 impl State {
-    /// Like SQS, a message received but not deleted within the visibility timeout comes back...
     fn redeliver_expired(&mut self, now: Timestamp) {
         let expired: Vec<String> = self
             .in_flight
@@ -180,10 +179,10 @@ impl SesGateway for FakeAws {
         let message_id = format!("fake-{}", str::uuid7());
         let queue = state.queues.entry(target.region.clone()).or_default();
 
-        queue.push_back(notification(target, email, &message_id, "Send", json!({})));
+        queue.push_back(sns_notification(target, email, &message_id, "Send", json!({})));
         for recipient in email.recipients() {
             let (event_type, detail) = outcome_for(recipient);
-            queue.push_back(notification(target, email, &message_id, event_type, detail));
+            queue.push_back(sns_notification(target, email, &message_id, event_type, detail));
         }
 
         SendOutcome::Accepted { message_id }
@@ -268,8 +267,7 @@ fn outcome_for(recipient: &str) -> (&'static str, serde_json::Value) {
     )
 }
 
-/// One SES event as SNS delivers it to the queue, with raw message delivery off.
-fn notification(
+fn sns_notification(
     target: &Target,
     email: &OutgoingEmail,
     message_id: &str,

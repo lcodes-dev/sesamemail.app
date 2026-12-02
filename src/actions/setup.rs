@@ -16,9 +16,6 @@ pub struct FirstAdmin {
     pub workspace: Option<String>,
 }
 
-/// Creates the platform owner and, without SaaS, their BYO workspace.
-///
-/// Returns `None` when the install already has users, so a second submission does nothing.
 pub async fn complete(admin: FirstAdmin) -> laravel::Result<Option<User>> {
     cache::lock("setup", 30.seconds())?
         .block(10.seconds())
@@ -32,7 +29,6 @@ pub async fn complete(admin: FirstAdmin) -> laravel::Result<Option<User>> {
         .await
 }
 
-/// Runs setup unattended when `ADMIN_EMAIL` and `ADMIN_PASSWORD` are set.
 pub async fn complete_from_env() -> laravel::Result<Option<User>> {
     let config = laravel::config();
     let sesame = config.section::<Sesame>();

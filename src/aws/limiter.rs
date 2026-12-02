@@ -4,9 +4,6 @@ use laravel::task;
 
 use crate::models::{PolicyParameter, RateBucket};
 
-/// SES allows one control-plane request a second per account and region, across every process.
-///
-/// Waits at most `wait`, so workflow steps can sleep and retry instead of holding a worker.
 pub async fn acquire(account_id: &str, region: &str, wait: Duration) -> laravel::Result<()> {
     let rate: f64 = PolicyParameter::current("aws.control_plane_rps").await?;
     let key = format!("ses_api:{account_id}:{region}");

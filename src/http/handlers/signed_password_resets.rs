@@ -23,9 +23,7 @@ pub struct Fingerprint {
     v: String,
 }
 
-/// A one-hour reset link for `user:reset-link`, for installs without working mail.
-///
-/// The link carries a fingerprint of the current password hash, so it stops working once used.
+/// Carries a fingerprint of the password hash, so the link stops working once used...
 pub fn link(user: &User) -> laravel::Result<String> {
     url::temporary_signed_route(
         edit,

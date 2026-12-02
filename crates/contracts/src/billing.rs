@@ -3,7 +3,6 @@ use laravel::str::Uuid;
 
 use crate::{WorkspaceId, WorkspaceMode};
 
-/// The id of the message or campaign recipient a reservation is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LedgerRef(pub Uuid);
 
@@ -22,14 +21,12 @@ pub enum BillingStatus {
 
 #[async_trait]
 pub trait Billing: Send + Sync {
-    /// Runs inside the admission transaction. Reserves or permits `n` sends for `reference`.
+    /// Runs inside the admission transaction...
     async fn admit(&self, ws: WorkspaceId, mode: WorkspaceMode, reference: LedgerRef, n: u32)
     -> laravel::Result<Admit>;
 
-    /// Returns a reservation for sends that never reached SES or were definitively rejected by it.
     async fn release(&self, ws: WorkspaceId, reference: LedgerRef, n: u32) -> laravel::Result<()>;
 
-    /// Banner and gating state for the UI and campaign launch.
     async fn status(&self, ws: WorkspaceId) -> laravel::Result<BillingStatus>;
 }
 

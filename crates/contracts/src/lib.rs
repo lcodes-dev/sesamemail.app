@@ -20,9 +20,7 @@ pub enum WorkspaceMode {
     Tenant,
 }
 
-/// Binds the core implementations of every contract.
-///
-/// Add it before any provider that replaces one of them, such as the SaaS provider.
+/// Must be added before any provider that rebinds a contract, since the last binding wins...
 pub struct Defaults;
 
 impl ServiceProvider for Defaults {

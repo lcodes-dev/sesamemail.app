@@ -11,23 +11,12 @@ use crate::http::handlers::invitations;
 use crate::mail::Invitation;
 use crate::models::{ActorType, Audit, Membership, MembershipStatus, Role, User, Workspace, hash_token};
 
-/// Someone without an account gets one with an unusable password, which they replace when they accept.
 pub async fn send(workspace: &Workspace, email: &str, role: Role, inviter: &User) -> laravel::Result<Membership> {
     let email = email.to_lowercase();
     let token = str::random(40);
 
     let (user, membership) = db::transaction(async |_| {
-        let user = match User::first_where(User::email.eq(&email)).await? {
-            Some(user) => user,
-            None => {
-                create!(User {
-                    name: email.split('@').next().unwrap_or(&email),
-                    email: email.as_str(),
-                    password: str::random(40),
-                })
-                .await?
-            }
-        };
+        let user = invitee(&email).await?;
 
         let existing =
             Membership::first_where(Membership::workspace_id.eq(workspace.id) & Membership::user_id.eq(user.id))
@@ -93,4 +82,19 @@ pub async fn accept(mut membership: Membership, ip: IpAddr) -> laravel::Result<M
     .await?;
 
     Ok(membership)
+}
+
+async fn invitee(email: &str) -> laravel::Result<User> {
+    if let Some(user) = User::first_where(User::email.eq(email)).await? {
+        return Ok(user);
+    }
+
+    let unusable_password = str::random(40);
+
+    create!(User {
+        name: email.split('@').next().unwrap_or(email),
+        email: email,
+        password: unusable_password,
+    })
+    .await
 }
