@@ -1,9 +1,10 @@
 import { Form, router, usePage, usePoll } from '@inertiajs/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 import Button from '@/components/Button';
 import Card from '@/components/Card';
 import IdentityStatus from '@/components/IdentityStatus';
+import Modal from '@/components/Modal';
 import RecordTable, { type DnsRecord } from '@/components/RecordTable';
 import AppLayout from '@/layouts/AppLayout';
 import type { Identity } from '@/types';
@@ -22,6 +23,8 @@ const time = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'sh
 export default function Show({ identity, records, senders, configuration_set, can_manage }: Props) {
     const { workspace } = usePage().props;
     const waiting = identity.status === 'pending' || identity.status === 'verifying';
+    const isDomain = identity.kind === 'domain';
+    const [deleting, setDeleting] = useState(false);
 
     const { start, stop } = usePoll(5000, { only: ['identity', 'records'] }, { autoStart: waiting });
     useEffect(() => (waiting ? start() : stop()), [waiting, start, stop]);
@@ -34,15 +37,6 @@ export default function Show({ identity, records, senders, configuration_set, ca
     const domain = `${base}/identities/${identity.id}`;
 
     const check = () => router.post(`${domain}/dns-checks`, {}, { preserveScroll: true });
-    const remove = () => {
-        if (
-            confirm(
-                `Delete ${identity.name}? This also deletes the identity from SES in ${identity.region}, so nothing can send from it.`,
-            )
-        ) {
-            router.delete(domain);
-        }
-    };
 
     return (
         <AppLayout title={identity.name} parent={{ label: 'Domains & senders', href: `${base}/identities` }}>
@@ -53,13 +47,15 @@ export default function Show({ identity, records, senders, configuration_set, ca
                         <IdentityStatus status={identity.status} />
                     </div>
                     <p className="mt-1 text-ink-muted">
-                        {identity.kind === 'domain' ? 'Domain identity' : 'Email address'} in{' '}
+                        {isDomain ? 'Domain identity' : 'Email address'} in{' '}
                         <span className="font-mono">{identity.region}</span>
                         {identity.verified_at && ` · verified ${time.format(new Date(identity.verified_at))}`}
                     </p>
                 </div>
                 {can_manage && identity.status !== 'verified' && (
-                    <Button onClick={check}>{identity.status === 'failed' ? 'Check again' : 'Check DNS now'}</Button>
+                    <Button onClick={check}>
+                        {identity.status === 'failed' ? 'Check again' : isDomain ? 'Check DNS now' : 'Check status'}
+                    </Button>
                 )}
             </div>
 
@@ -68,7 +64,7 @@ export default function Show({ identity, records, senders, configuration_set, ca
             )}
             {waiting && (
                 <div className="mb-4 flex flex-wrap gap-x-2 rounded-lg bg-warn-bg px-3.5 py-3 text-[13px] text-warn">
-                    {identity.kind === 'domain' ? (
+                    {isDomain ? (
                         <>
                             <span className="font-semibold">DNS not detected yet.</span>
                             <span>
@@ -88,7 +84,7 @@ export default function Show({ identity, records, senders, configuration_set, ca
             )}
 
             <div className="flex flex-col gap-4">
-                {identity.kind === 'domain' && (
+                {isDomain && (
                     <Card
                         title="DNS records"
                         actions={
@@ -102,7 +98,7 @@ export default function Show({ identity, records, senders, configuration_set, ca
                 )}
 
                 <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] gap-4">
-                    {identity.kind === 'domain' && (
+                    {isDomain && (
                         <Senders domain={domain} name={identity.name} senders={senders} canManage={can_manage} />
                     )}
                     <Card title="Configuration">
@@ -110,9 +106,13 @@ export default function Show({ identity, records, senders, configuration_set, ca
                             {[
                                 ['Region', identity.region],
                                 ['Configuration set', configuration_set ?? '—'],
-                                ['DKIM', identity.dkim_status ?? '—'],
-                                ['MAIL FROM', identity.mail_from_domain ?? '—'],
-                                ['MAIL FROM status', identity.mail_from_status ?? '—'],
+                                ...(isDomain
+                                    ? [
+                                          ['DKIM', identity.dkim_status ?? '—'],
+                                          ['MAIL FROM', identity.mail_from_domain ?? '—'],
+                                          ['MAIL FROM status', identity.mail_from_status ?? '—'],
+                                      ]
+                                    : []),
                             ].map(([label, value]) => (
                                 <div key={label} className="flex justify-between gap-4">
                                     <dt className="text-ink-muted">{label}</dt>
@@ -122,14 +122,32 @@ export default function Show({ identity, records, senders, configuration_set, ca
                         </dl>
                         {can_manage && (
                             <div className="mt-4 border-t border-divider pt-3">
-                                <Button variant="danger" onClick={remove}>
-                                    Delete {identity.kind === 'domain' ? 'domain' : 'email'} identity
+                                <Button variant="danger" onClick={() => setDeleting(true)}>
+                                    Delete {isDomain ? 'domain' : 'email'} identity
                                 </Button>
                             </div>
                         )}
                     </Card>
                 </div>
             </div>
+
+            {deleting && (
+                <Modal
+                    title={`Delete ${identity.name}?`}
+                    description={`This also deletes the identity from SES in ${identity.region}, so nothing can send from it.`}
+                    onClose={() => setDeleting(false)}
+                    footer={
+                        <>
+                            <Button variant="secondary" onClick={() => setDeleting(false)}>
+                                Cancel
+                            </Button>
+                            <Button variant="danger" onClick={() => router.delete(domain)}>
+                                Delete identity
+                            </Button>
+                        </>
+                    }
+                />
+            )}
         </AppLayout>
     );
 }
@@ -179,11 +197,11 @@ function Senders({
                     method="post"
                     resetOnSuccess
                     options={{ preserveScroll: true }}
-                    className="mt-3 flex items-start gap-2"
+                    className="mt-3 flex flex-wrap items-start gap-2"
                 >
                     {({ errors, processing }) => (
                         <>
-                            <div className="flex flex-1 flex-col gap-1">
+                            <div className="flex min-w-[200px] flex-1 flex-col gap-1">
                                 <div className="flex h-[34px] items-center rounded-control border border-field bg-surface pr-2.5 font-mono text-[13px]">
                                     <input
                                         name="local_part"

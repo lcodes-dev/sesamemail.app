@@ -3,7 +3,7 @@ import type { Identity } from '@/types';
 
 const labels = {
     pending: 'Pending',
-    verifying: 'Checking DNS',
+    verifying: 'Verifying',
     verified: 'Verified',
     failed: 'Failed',
 };

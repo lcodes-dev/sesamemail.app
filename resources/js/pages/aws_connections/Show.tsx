@@ -61,7 +61,7 @@ export default function Show({ workspace_slug, connection, regions, steps }: Pro
             note="Self-hosted setup"
             wide
         >
-            <Stepper steps={['Connect AWS', 'Verify access', 'Add a domain', 'Ready']} current={1} />
+            <Stepper steps={['Connect AWS', 'Verify access', 'Add a domain', 'Ready']} current={done ? 2 : 1} />
 
             <LogTerminal
                 lines={running ? [...steps, { id: 'working', label: 'working…', status: 'running' }] : steps}
