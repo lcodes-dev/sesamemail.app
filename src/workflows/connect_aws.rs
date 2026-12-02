@@ -6,7 +6,7 @@ use laravel::workflow::{self, Run, workflow};
 
 use crate::models::{AwsConnection, ConnectionRegion, ConnectionStatus, ProvisionStep, RegionStatus, WiringStatus};
 use crate::services::aws::{AwsIdentity, SesAccount, SesGateway, THROTTLED_STEP_TRIES};
-use crate::workflows::{WireRegion, failure_message};
+use crate::workflows::{RequestProductionAccess, WireRegion, failure_message};
 
 #[derive(Queueable)]
 pub struct ConnectAws {
@@ -41,7 +41,7 @@ impl ConnectAws {
 
         let regions = run.step("mark ready", self.mark_ready()).await?;
 
-        for id in regions {
+        for &id in &regions {
             run.step(format!("wire {id}"), async move {
                 let wire = WireRegion {
                     connection_region_id: id,
@@ -52,6 +52,7 @@ impl ConnectAws {
             })
             .await?;
         }
+        run.step("watch reviews", self.watch_reviews(&regions)).await?;
 
         Ok(())
     }
@@ -134,6 +135,24 @@ impl ConnectAws {
         )
         .await
         .map(drop)
+    }
+
+    async fn watch_reviews(&self, regions: &[Uuid]) -> laravel::Result<()> {
+        let reviewing = ConnectionRegion::query()
+            .filter(ConnectionRegion::id.is_in(regions) & ConnectionRegion::status.eq(RegionStatus::Review))
+            .pluck(ConnectionRegion::id)
+            .await?;
+
+        for id in reviewing {
+            let watch = RequestProductionAccess {
+                connection_region_id: id,
+                credential_version: self.credential_version,
+                request: None,
+            };
+            let key = watch.unique_key();
+            watch.start().unique(key).await?;
+        }
+        Ok(())
     }
 
     async fn mark_ready(&self) -> laravel::Result<Vec<Uuid>> {

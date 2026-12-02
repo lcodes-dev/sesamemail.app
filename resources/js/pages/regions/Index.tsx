@@ -14,7 +14,8 @@ interface Props {
     connected: boolean;
     account_id: string | null;
     regions: ConnectionRegion[];
-    identity_regions: string[];
+    identities: Record<string, number>;
+    can_manage: boolean;
     can_request: boolean;
 }
 
@@ -32,7 +33,7 @@ const simulator = [
     'complaint@simulator.amazonses.com',
 ];
 
-export default function Index({ connected, account_id, regions, identity_regions, can_request }: Props) {
+export default function Index({ connected, account_id, regions, identities, can_manage, can_request }: Props) {
     const { workspace } = usePage().props;
     const [requesting, setRequesting] = useState<string | null>(null);
     const reviewing = regions.some((region) => region.status === 'review');
@@ -55,7 +56,7 @@ export default function Index({ connected, account_id, regions, identity_regions
                         Each region is a separate SES account with its own quota, sandbox status and reputation.
                     </p>
                 </div>
-                {connected && (
+                {connected && can_manage && (
                     <ButtonLink href={`${base}/aws-connections/create`} variant="secondary">
                         Enable a region
                     </ButtonLink>
@@ -66,7 +67,9 @@ export default function Index({ connected, account_id, regions, identity_regions
                 <Card
                     title="Connect your AWS account"
                     description="Regions appear here once Sesame can reach SES in your account."
-                    footer={<ButtonLink href={`${base}/aws-connections/create`}>Start onboarding</ButtonLink>}
+                    footer={
+                        can_manage && <ButtonLink href={`${base}/aws-connections/create`}>Start onboarding</ButtonLink>
+                    }
                 />
             ) : (
                 <div className="flex flex-col gap-4">
@@ -88,7 +91,7 @@ export default function Index({ connected, account_id, regions, identity_regions
                             <RegionCard
                                 key={region.id}
                                 region={region}
-                                identities={identity_regions.filter((name) => name === region.region).length}
+                                identities={identities[region.region] ?? 0}
                                 onRequest={can_request ? () => setRequesting(region.region) : undefined}
                             />
                         ))}

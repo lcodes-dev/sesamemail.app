@@ -150,8 +150,6 @@ pub async fn store(
     let external_id = external_id(&session, &workspace, existing.as_ref());
     let connection = db::transaction(async |_| save(&workspace, &form, external_id).await).await?;
 
-    ProvisionStep::clear(&log_subjects(&workspace, &connection).await?).await?;
-
     let mut audit = Audit::new((ActorType::User, Some(user.id)), "aws_connection.saved");
     audit.workspace_id = Some(workspace.id);
     audit.target = Some(("aws_connection", connection.id.to_string()));
@@ -159,24 +157,13 @@ pub async fn store(
     audit.record().await?;
 
     session.forget(&external_id_key(&workspace));
-
-    let connect = ConnectAws {
-        connection_id: connection.id,
-        credential_version: connection.credential_version,
-        regions: form.regions,
-    };
-    let key = connect.unique_key();
-    connect.start().unique(key).await?;
+    connect(&workspace, &connection, form.regions).await?;
 
     Ok(redirect!(show, &workspace, &connection))
 }
 
 pub async fn show(workspace: Workspace, connection: AwsConnection) -> laravel::Result<Page> {
-    let regions = connection
-        .regions()
-        .order_by(ConnectionRegion::region.asc())
-        .get()
-        .await?;
+    let regions = connection.sorted_regions().await?;
     let provisioning = workspace.regions().get().await?;
     let steps = ProvisionStep::of(&log_subjects(&workspace, &connection).await?).await?;
 
@@ -194,7 +181,23 @@ pub async fn show(workspace: Workspace, connection: AwsConnection) -> laravel::R
     ))
 }
 
-pub(super) async fn log_subjects(workspace: &Workspace, connection: &AwsConnection) -> laravel::Result<Vec<Subject>> {
+pub(super) async fn connect(
+    workspace: &Workspace,
+    connection: &AwsConnection,
+    regions: Vec<String>,
+) -> laravel::Result<()> {
+    ProvisionStep::clear(&log_subjects(workspace, connection).await?).await?;
+
+    let connect = ConnectAws {
+        connection_id: connection.id,
+        credential_version: connection.credential_version,
+        regions,
+    };
+    let key = connect.unique_key();
+    connect.start().unique(key).await.map(drop)
+}
+
+async fn log_subjects(workspace: &Workspace, connection: &AwsConnection) -> laravel::Result<Vec<Subject>> {
     let mut subjects = vec![connection.subject()];
     subjects.extend(workspace.regions().get().await?.iter().map(WorkspaceRegion::subject));
 

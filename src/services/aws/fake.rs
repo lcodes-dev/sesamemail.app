@@ -237,13 +237,20 @@ impl SesGateway for FakeAws {
         request: &ProductionAccessRequest,
     ) -> laravel::Result<()> {
         let mut state = self.call("ses:PutAccountDetails", target).await?;
-        state
+        if state
             .reviews
-            .entry(target.region.clone())
-            .or_insert_with(|| FakeReview {
+            .get(&target.region)
+            .is_some_and(|review| review.status() == ReviewStatus::Pending)
+        {
+            return Ok(());
+        }
+        state.reviews.insert(
+            target.region.clone(),
+            FakeReview {
                 requested: laravel::now().timestamp(),
                 denied: request.website_url.contains("fail"),
-            });
+            },
+        );
 
         Ok(())
     }

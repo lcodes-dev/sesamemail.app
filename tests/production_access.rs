@@ -1,8 +1,8 @@
 use app::http::handlers::{production_access_requests, regions};
-use app::models::{ConnectionRegion, Membership, RegionStatus, Role, User, Workspace};
+use app::models::{AwsConnection, ConnectionRegion, Membership, RegionStatus, Role, User, Workspace};
 use app::services::aws::{FakeAws, MailType, ProductionAccessRequest, ReviewStatus};
 use app::testing::{fast_control_plane, sending_region};
-use app::workflows::RequestProductionAccess;
+use app::workflows::{ConnectAws, RequestProductionAccess};
 use laravel::Application;
 use laravel::model::update;
 use laravel::testing::prelude::*;
@@ -55,12 +55,12 @@ async fn requested(website_url: &str) -> laravel::Result<(ConnectionRegion, Requ
     let run = RequestProductionAccess {
         connection_region_id: region.id,
         credential_version: connection.credential_version,
-        request: ProductionAccessRequest {
+        request: Some(ProductionAccessRequest {
             mail_type: MailType::Transactional,
             website_url: website_url.to_owned(),
             use_case: "Receipts".to_owned(),
             contacts: Vec::new(),
-        },
+        }),
     };
 
     Ok((region, run))
@@ -83,7 +83,11 @@ async fn developers_request_production_access(app: Application) -> laravel::Resu
     assert_eq!(region.pa_review_status, Some(ReviewStatus::Pending));
     assert!(region.pa_requested_at.is_some());
     workflows.assert_started_where::<RequestProductionAccess>(|run| {
-        run.connection_region_id == region.id && run.request.contacts == ["ops@acme.io"]
+        run.connection_region_id == region.id
+            && run
+                .request
+                .as_ref()
+                .is_some_and(|request| request.contacts == ["ops@acme.io"])
     });
 
     Ok(())
@@ -106,6 +110,7 @@ async fn viewers_cannot_request_production_access(app: Application) -> laravel::
         .assert_inertia()
         .component("regions/Index")
         .equals("can_request", false)
+        .equals("can_manage", false)
         .first("regions", |region| {
             region.equals("region", "us-east-1").equals("status", "sandbox").etc()
         });
@@ -212,6 +217,82 @@ async fn a_request_aws_refuses_marks_the_region_failed(app: Application) -> lara
     let region = ConnectionRegion::find_or_fail(region.id).await?;
     assert_eq!(region.status, RegionStatus::Sandbox);
     assert_eq!(region.pa_review_status, Some(ReviewStatus::Failed));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_new_request_after_a_denial_is_reviewed_again(app: Application) -> laravel::Result<()> {
+    let (region, denied) = requested("https://fail.example").await?;
+    let connection = region.aws_connection().first_or_fail().await?;
+    let run = app.workflow(denied).await;
+    app.travel(61.seconds());
+    run.advance().await.assert_completed();
+
+    let retry = RequestProductionAccess {
+        connection_region_id: region.id,
+        credential_version: connection.credential_version,
+        request: Some(ProductionAccessRequest {
+            mail_type: MailType::Transactional,
+            website_url: "https://acme.io".to_owned(),
+            use_case: "Receipts".to_owned(),
+            contacts: Vec::new(),
+        }),
+    };
+    let run = app.workflow(retry).await;
+    app.travel(6.seconds());
+    run.advance().await.assert_sleeping();
+    app.travel(61.seconds());
+    run.advance().await.assert_completed();
+
+    let region = ConnectionRegion::find_or_fail(region.id).await?;
+    assert_eq!(region.status, RegionStatus::Production);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn new_credentials_leave_an_open_review_alone(app: Application) -> laravel::Result<()> {
+    let (region, request) = requested("https://acme.io").await?;
+    let run = app.workflow(request).await;
+    let mut connection = region.aws_connection().first_or_fail().await?;
+    let version = connection.credential_version + 1;
+    update!(connection {
+        credential_version: version
+    })
+    .await?;
+
+    app.travel(61.seconds());
+    run.advance().await.assert_failed();
+
+    let region = ConnectionRegion::find_or_fail(region.id).await?;
+    assert_eq!(region.status, RegionStatus::Review);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn connecting_watches_a_review_that_is_already_open(app: Application) -> laravel::Result<()> {
+    let (region, request) = requested("https://acme.io").await?;
+    app.workflow(request).await.assert_sleeping();
+    let workflows = workflow::fake();
+    let connection = AwsConnection::find_or_fail(region.aws_connection_id).await?;
+
+    app.workflow(ConnectAws {
+        connection_id: connection.id,
+        credential_version: connection.credential_version,
+        regions: vec!["us-east-1".to_owned()],
+    })
+    .await
+    .assert_completed();
+
+    assert_eq!(
+        ConnectionRegion::find_or_fail(region.id).await?.status,
+        RegionStatus::Review
+    );
+    workflows.assert_started_where::<RequestProductionAccess>(|run| {
+        run.connection_region_id == region.id && run.request.is_none()
+    });
 
     Ok(())
 }

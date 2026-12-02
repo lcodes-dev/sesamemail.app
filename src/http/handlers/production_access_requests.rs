@@ -69,12 +69,12 @@ pub async fn store(
     let run = RequestProductionAccess {
         connection_region_id: region.id,
         credential_version: connection.credential_version,
-        request: ProductionAccessRequest {
+        request: Some(ProductionAccessRequest {
             mail_type: form.mail_type,
             website_url: form.website_url,
             use_case: form.use_case,
             contacts: form.contacts,
-        },
+        }),
     };
     let key = run.unique_key();
     run.start().unique(key).await?;

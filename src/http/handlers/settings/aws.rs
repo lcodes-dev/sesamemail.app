@@ -1,20 +1,14 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
-use crate::models::{AwsConnection, AwsConnectionPolicy, ConnectionRegion, User, Workspace};
+use crate::models::{AwsConnection, AwsConnectionPolicy, User, Workspace};
 
 pub async fn show(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
     user.authorize(AwsConnectionPolicy::manage, &workspace).await?;
 
     let connection = AwsConnection::of_workspace(&workspace).await?;
     let regions = match &connection {
-        Some(connection) => {
-            connection
-                .regions()
-                .order_by(ConnectionRegion::region.asc())
-                .get()
-                .await?
-        }
+        Some(connection) => connection.sorted_regions().await?,
         None => Vec::new(),
     };
 

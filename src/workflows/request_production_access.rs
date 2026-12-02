@@ -13,7 +13,8 @@ use crate::workflows::backoff;
 pub struct RequestProductionAccess {
     pub connection_region_id: Uuid,
     pub credential_version: i32,
-    pub request: ProductionAccessRequest,
+    /// `None` only watches a review that's already open, such as one found by `aws.connect`.
+    pub request: Option<ProductionAccessRequest>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,7 +49,8 @@ impl RequestProductionAccess {
         let Some(mut region) = ConnectionRegion::find(self.connection_region_id).await? else {
             return Ok(());
         };
-        if region.status != RegionStatus::Review {
+        let connection = AwsConnection::find_or_fail(region.aws_connection_id).await?;
+        if connection.credential_version != self.credential_version || region.status != RegionStatus::Review {
             return Ok(());
         }
 
@@ -68,9 +70,12 @@ impl RequestProductionAccess {
     }
 
     async fn request(&self, ses: &dyn SesGateway) -> laravel::Result<()> {
+        let Some(request) = &self.request else {
+            return Ok(());
+        };
         let (region, connection) = self.load().await?;
 
-        ses.request_production_access(&connection.target(&region.region), &self.request)
+        ses.request_production_access(&connection.target(&region.region), request)
             .await
             .map_err(step_error)
     }
@@ -81,10 +86,19 @@ impl RequestProductionAccess {
             .account(&connection.target(&region.region))
             .await
             .map_err(step_error)?;
-        let status = RegionStatus::of(&account);
+        let decided = account.production_access
+            || account
+                .review
+                .as_ref()
+                .is_some_and(|review| review.status != ReviewStatus::Pending);
+        let status = if decided {
+            RegionStatus::of(&account)
+        } else {
+            RegionStatus::Review
+        };
 
         update!(region {
-            status: status,
+            status,
             pa_case_id: account.review.as_ref().map(|review| review.case_id.clone()),
             pa_review_status: account.review.as_ref().map(|review| review.status),
             max_24h: account.max_24h,
@@ -94,10 +108,7 @@ impl RequestProductionAccess {
         })
         .await?;
 
-        Ok(match status {
-            RegionStatus::Review => Review::Open,
-            _ => Review::Decided,
-        })
+        Ok(if decided { Review::Decided } else { Review::Open })
     }
 
     async fn load(&self) -> laravel::Result<(ConnectionRegion, AwsConnection)> {

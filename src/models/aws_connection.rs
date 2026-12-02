@@ -78,6 +78,10 @@ impl AwsConnection {
         AwsConnection::first_where(AwsConnection::workspace_id.eq(workspace.id)).await
     }
 
+    pub async fn sorted_regions(&self) -> laravel::Result<Vec<ConnectionRegion>> {
+        self.regions().order_by(ConnectionRegion::region.asc()).get().await
+    }
+
     pub fn target(&self, region: &str) -> Target {
         Target {
             connection: self.id,

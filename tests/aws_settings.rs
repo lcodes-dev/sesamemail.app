@@ -3,6 +3,7 @@ use app::models::{AwsConnection, ConnectionStatus, Membership, ProvisionStep, Ro
 use app::testing::sending_region;
 use app::workflows::ConnectAws;
 use laravel::Application;
+use laravel::model::update;
 use laravel::testing::prelude::*;
 use laravel::workflow;
 
@@ -83,6 +84,30 @@ async fn retesting_checks_every_region_again(app: Application) -> laravel::Resul
         AwsConnection::find_or_fail(connection.id).await?.status,
         ConnectionStatus::Pending
     );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn retesting_while_a_test_runs_keeps_its_log(app: Application) -> laravel::Result<()> {
+    let workflows = workflow::fake();
+    let (user, workspace, mut connection) = member(Role::Owner).await?;
+    update!(connection {
+        status: ConnectionStatus::Pending
+    })
+    .await?;
+    ProvisionStep::track(connection.subject(), "sts:GetCallerIdentity", async { Ok(()) }, |_| {
+        None
+    })
+    .await?;
+
+    app.post(route!(aws_connections::verifications::store, &workspace, &connection)?)
+        .acting_as(&user)
+        .await
+        .assert_redirect_to(route!(aws_connections::show, &workspace, &connection)?);
+
+    workflows.assert_nothing_started();
+    assert_eq!(ProvisionStep::of(&[connection.subject()]).await?.len(), 1);
 
     Ok(())
 }
