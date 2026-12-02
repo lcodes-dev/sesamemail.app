@@ -1,0 +1,13 @@
+[package]
+name = "saas"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[dependencies]
+contracts = { path = "../contracts" }
+laravel-rust = { workspace = true }
+
+[dev-dependencies]
+laravel-rust = { workspace = true, features = ["database-postgres"] }

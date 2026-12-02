@@ -43,17 +43,23 @@ jobs:
                   components: rustfmt, clippy
 
             - name: Check formatting
-              run: cargo fmt --check
+              run: cargo fmt --all --check
 
             - uses: Swatinem/rust-cache@v2
               with:
                   cache-on-failure: true
 
             - name: Lint
-              run: cargo clippy --all-targets -- -D warnings
+              run: cargo clippy --workspace --all-targets -- -D warnings
+
+            - name: Lint without SaaS
+              run: cargo clippy --all-targets --no-default-features -- -D warnings
 
             - name: Test
-              run: cargo test
+              run: cargo test --workspace
+
+            - name: Test without SaaS
+              run: cargo test --no-default-features
 
     frontend:
         name: Frontend

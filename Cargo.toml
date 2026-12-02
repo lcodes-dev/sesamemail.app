@@ -1,3 +1,11 @@
+[workspace]
+members = [".", "crates/contracts", "crates/saas"]
+
+[workspace.dependencies]
+async-trait = "=0.1.92"
+laravel-rust = { version = "0.1", default-features = false }
+serde = { version = "1", features = ["derive"] }
+
 [package]
 name = "sesamemail"
 version = "0.1.0"
@@ -9,10 +17,17 @@ publish = false
 [lib]
 name = "app"
 
+[features]
+default = ["saas"]
+saas = ["dep:saas"]
+
 [dependencies]
+async-trait = { workspace = true }
+contracts = { path = "crates/contracts" }
 laravel-rust = { version = "0.1", features = ["database-postgres", "redis", "sqs"] }
 mimalloc = "0.1"
-serde = { version = "1", features = ["derive"] }
+saas = { path = "crates/saas", optional = true }
+serde = { workspace = true }
 serde_json = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros"] }
