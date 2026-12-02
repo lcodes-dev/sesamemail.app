@@ -17,7 +17,7 @@ void createInertiaApp({
         return (await page()).default;
     },
     progress: {
-        color: '#F53003',
+        color: '#17191c',
     },
 });
 
