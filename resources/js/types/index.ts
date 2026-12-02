@@ -60,3 +60,15 @@ export interface ConnectionRegion {
     pa_requested_at: string | null;
     last_event_at: string | null;
 }
+
+export interface AwsConnection {
+    id: string;
+    credential_mode: 'workload' | 'static' | 'assume_role';
+    role_arn: string | null;
+    access_key_id: string | null;
+    account_id: string | null;
+    credential_version: number;
+    status: 'pending' | 'ready' | 'degraded' | 'failed';
+    last_error: string | null;
+    last_verified_at: string | null;
+}

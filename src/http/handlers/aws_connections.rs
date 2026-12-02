@@ -1,3 +1,5 @@
+pub mod verifications;
+
 use laravel::config::Section;
 use laravel::db;
 use laravel::inertia::{self, Page, props};
@@ -192,7 +194,7 @@ pub async fn show(workspace: Workspace, connection: AwsConnection) -> laravel::R
     ))
 }
 
-async fn log_subjects(workspace: &Workspace, connection: &AwsConnection) -> laravel::Result<Vec<Subject>> {
+pub(super) async fn log_subjects(workspace: &Workspace, connection: &AwsConnection) -> laravel::Result<Vec<Subject>> {
     let mut subjects = vec![connection.subject()];
     subjects.extend(workspace.regions().get().await?.iter().map(WorkspaceRegion::subject));
 

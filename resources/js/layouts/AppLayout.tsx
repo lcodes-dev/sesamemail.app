@@ -51,5 +51,8 @@ function workspaceNav(workspace: SharedWorkspace): NavGroup[] {
                 ...(workspace.mode === 'byo' ? [{ label: 'Regions & access', href: `${base}/regions` }] : []),
             ],
         },
+        ...(workspace.mode === 'byo' && ['owner', 'admin'].includes(workspace.role)
+            ? [{ group: 'Settings', items: [{ label: 'AWS connection', href: `${base}/settings/aws` }] }]
+            : []),
     ];
 }

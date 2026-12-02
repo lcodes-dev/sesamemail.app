@@ -10,5 +10,6 @@ pub mod password_resets;
 pub mod production_access_requests;
 pub mod regions;
 pub mod sessions;
+pub mod settings;
 pub mod setup;
 pub mod signed_password_resets;
