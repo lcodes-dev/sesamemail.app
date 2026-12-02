@@ -44,6 +44,12 @@ function workspaceNav(workspace: SharedWorkspace): NavGroup[] {
 
     return [
         { group: 'Overview', items: [{ label: 'Dashboard', href: base }] },
-        { group: 'Sending', items: [{ label: 'Domains & senders', href: `${base}/identities` }] },
+        {
+            group: 'Sending',
+            items: [
+                { label: 'Domains & senders', href: `${base}/identities` },
+                ...(workspace.mode === 'byo' ? [{ label: 'Regions & access', href: `${base}/regions` }] : []),
+            ],
+        },
     ];
 }

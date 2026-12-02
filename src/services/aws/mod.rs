@@ -32,6 +32,12 @@ pub trait AwsIdentity: Send + Sync {
 #[async_trait]
 pub trait SesGateway: Send + Sync {
     async fn account(&self, target: &Target) -> laravel::Result<SesAccount>;
+    /// Succeeds when a review is already open: AWS answers a repeat request with a conflict.
+    async fn request_production_access(
+        &self,
+        target: &Target,
+        request: &ProductionAccessRequest,
+    ) -> laravel::Result<()>;
     async fn enable_account_suppression(&self, target: &Target) -> laravel::Result<()>;
     /// Succeeds when the set already exists: names are deterministic, so an existing set is ours.
     async fn create_configuration_set(&self, target: &Target, name: &str) -> laravel::Result<()>;
@@ -133,6 +139,37 @@ pub struct SesAccount {
     pub max_24h: f64,
     pub max_rate: f64,
     pub sent_24h: f64,
+    pub review: Option<AccountReview>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountReview {
+    pub case_id: String,
+    pub status: ReviewStatus,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewStatus {
+    Pending,
+    Granted,
+    Denied,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProductionAccessRequest {
+    pub mail_type: MailType,
+    pub website_url: String,
+    pub use_case: String,
+    pub contacts: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum MailType {
+    Transactional,
+    Marketing,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

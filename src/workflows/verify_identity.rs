@@ -12,10 +12,7 @@ use crate::models::{
 };
 use crate::services::aws::{DkimStatus, SesGateway, THROTTLED_STEP_TRIES, step_error};
 use crate::services::dns::Dns;
-use crate::workflows::failure_message;
-
-const FIRST_WAIT: SignedDuration = SignedDuration::from_mins(1);
-const LONGEST_WAIT: SignedDuration = SignedDuration::from_hours(1);
+use crate::workflows::{backoff, failure_message};
 
 #[derive(Queueable)]
 pub struct VerifyIdentity {
@@ -54,7 +51,7 @@ impl VerifyIdentity {
                 return Ok(());
             }
 
-            checks.next().timeout(wait_after(attempt)).await?;
+            checks.next().timeout(backoff(attempt)).await?;
             attempt += 1;
         }
     }
@@ -258,13 +255,9 @@ async fn waiting(mut identity: Identity, attempt: i32, now: Timestamp) -> larave
 
     update!(identity {
         check_attempts: attempt + 1,
-        next_check_at: Some(now + wait_after(attempt)),
+        next_check_at: Some(now + backoff(attempt)),
     })
     .await?;
 
     Ok(Check::Waiting)
-}
-
-fn wait_after(attempt: i32) -> SignedDuration {
-    (FIRST_WAIT * 2_i32.pow(attempt.clamp(0, 6) as u32)).min(LONGEST_WAIT)
 }

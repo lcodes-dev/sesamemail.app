@@ -10,14 +10,16 @@ use sha2::{Digest, Sha256};
 
 use super::limiter;
 use super::{
-    AccessDenied, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity, EventDestination, EventQueue, MailFromStatus,
-    OutgoingEmail, QueueMessage, QueueRef, QueueSpec, SendOutcome, SesAccount, SesGateway, Target,
+    AccessDenied, AccountReview, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity, EventDestination, EventQueue,
+    MailFromStatus, OutgoingEmail, ProductionAccessRequest, QueueMessage, QueueRef, QueueSpec, ReviewStatus,
+    SendOutcome, SesAccount, SesGateway, Target,
 };
 use crate::models::{ExpectedRecord, Identity, RecordType};
 use crate::services::dns::Dns;
 
 pub const ACCOUNT_ID: &str = "123456789012";
 const VERIFICATION_DELAY: SignedDuration = SignedDuration::from_secs(20);
+const REVIEW_DELAY: SignedDuration = SignedDuration::from_secs(60);
 const DKIM_ZONE: &str = "dkim.amazonses.com";
 const VISIBILITY_TIMEOUT: SignedDuration = SignedDuration::from_secs(60);
 
@@ -35,6 +37,7 @@ struct State {
     configuration_sets: HashMap<(String, String), HashMap<String, EventDestination>>,
     queues: HashMap<String, VecDeque<QueueMessage>>,
     in_flight: HashMap<String, (String, QueueMessage, Timestamp)>,
+    reviews: HashMap<String, FakeReview>,
 }
 
 impl State {
@@ -70,6 +73,22 @@ impl FakeIdentity {
     /// Stands in for the customer publishing the records and SES seeing them.
     fn published(&self, name: &str) -> bool {
         !name.contains("fail") && laravel::now().timestamp().duration_since(self.created) >= VERIFICATION_DELAY
+    }
+}
+
+struct FakeReview {
+    requested: Timestamp,
+    denied: bool,
+}
+
+impl FakeReview {
+    /// Stands in for AWS support reading the request; a website containing `fail` is turned down.
+    fn status(&self) -> ReviewStatus {
+        match laravel::now().timestamp().duration_since(self.requested) >= REVIEW_DELAY {
+            false => ReviewStatus::Pending,
+            true if self.denied => ReviewStatus::Denied,
+            true => ReviewStatus::Granted,
+        }
     }
 }
 
@@ -191,8 +210,15 @@ impl AwsIdentity for FakeAws {
 #[async_trait]
 impl SesGateway for FakeAws {
     async fn account(&self, target: &Target) -> laravel::Result<SesAccount> {
-        drop(self.call("ses:GetAccount", target).await?);
-        let production = target.region == self.production_region;
+        let state = self.call("ses:GetAccount", target).await?;
+        let review = state.reviews.get(&target.region).map(|review| AccountReview {
+            case_id: case_id(&target.region),
+            status: review.status(),
+        });
+        let production = target.region == self.production_region
+            || review
+                .as_ref()
+                .is_some_and(|review| review.status == ReviewStatus::Granted);
 
         Ok(SesAccount {
             production_access: production,
@@ -201,7 +227,25 @@ impl SesGateway for FakeAws {
             max_24h: if production { 50_000.0 } else { 200.0 },
             max_rate: if production { 14.0 } else { 1.0 },
             sent_24h: 0.0,
+            review,
         })
+    }
+
+    async fn request_production_access(
+        &self,
+        target: &Target,
+        request: &ProductionAccessRequest,
+    ) -> laravel::Result<()> {
+        let mut state = self.call("ses:PutAccountDetails", target).await?;
+        state
+            .reviews
+            .entry(target.region.clone())
+            .or_insert_with(|| FakeReview {
+                requested: laravel::now().timestamp(),
+                denied: request.website_url.contains("fail"),
+            });
+
+        Ok(())
     }
 
     async fn enable_account_suppression(&self, target: &Target) -> laravel::Result<()> {
@@ -407,6 +451,10 @@ impl EventQueue for FakeAws {
 
         Ok(())
     }
+}
+
+fn case_id(region: &str) -> String {
+    hex::encode(&Sha256::digest(format!("case:{region}").as_bytes())[..5])
 }
 
 fn caller() -> CallerIdentity {

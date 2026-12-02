@@ -4,8 +4,8 @@ use laravel::prelude::*;
 use laravel::routing::resource;
 
 use crate::http::handlers::{
-    admin, aws_connections, dashboard, email_identities, home, identities, invitations, password_resets, sessions,
-    setup, signed_password_resets,
+    admin, aws_connections, dashboard, email_identities, home, identities, invitations, password_resets,
+    production_access_requests, regions, sessions, setup, signed_password_resets,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
 
@@ -45,6 +45,8 @@ pub fn routes(route: &mut Router) {
                 resource!(identities::dns_checks::{store});
                 resource!(identities::senders::{store, destroy});
                 resource!(email_identities::{store});
+                resource!(regions::{index});
+                resource!(production_access_requests::{store});
             });
         });
 

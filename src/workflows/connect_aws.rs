@@ -118,11 +118,9 @@ impl ConnectAws {
         ConnectionRegion::update_or_create(
             ConnectionRegion::aws_connection_id.eq(connection.id) & ConnectionRegion::region.eq(region),
             create!(ConnectionRegion {
-                status: if account.production_access {
-                    RegionStatus::Production
-                } else {
-                    RegionStatus::Sandbox
-                },
+                status: RegionStatus::of(&account),
+                pa_case_id: account.review.as_ref().map(|review| review.case_id.clone()),
+                pa_review_status: account.review.as_ref().map(|review| review.status),
                 wiring_status: WiringStatus::Pending,
                 wiring_error: None::<String>,
                 enforcement_status: Some(account.enforcement_status.clone()),

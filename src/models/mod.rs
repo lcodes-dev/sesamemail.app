@@ -17,7 +17,7 @@ pub use aws_connection::{
     AwsConnection, AwsConnectionFactory, AwsConnectionPolicy, ConnectionStatus, CredentialMode, new_external_id,
     static_keys_allowed,
 };
-pub use connection_region::{ConnectionRegion, RegionStatus, WiringStatus};
+pub use connection_region::{ConnectionRegion, ConnectionRegionPolicy, RegionStatus, WiringStatus};
 pub use dns_record::{DnsRecord, ExpectedRecord, RecordPurpose, RecordStatus, RecordType};
 pub use identity::{Identity, IdentityKind, IdentityPolicy, IdentityStatus};
 pub use membership::{INVITATION_LIFETIME, Membership, MembershipFactory, MembershipStatus, Role, hash_token};

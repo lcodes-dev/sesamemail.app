@@ -7,6 +7,8 @@ pub mod home;
 pub mod identities;
 pub mod invitations;
 pub mod password_resets;
+pub mod production_access_requests;
+pub mod regions;
 pub mod sessions;
 pub mod setup;
 pub mod signed_password_resets;

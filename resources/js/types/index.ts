@@ -39,3 +39,24 @@ export interface Identity {
     verified_at: string | null;
     created_at: string;
 }
+
+export interface ConnectionRegion {
+    id: string;
+    region: string;
+    status: 'enabling' | 'sandbox' | 'review' | 'production' | 'failed';
+    wiring_status: 'pending' | 'ready' | 'failed';
+    wiring_error: string | null;
+    queue_url: string | null;
+    topic_arn: string | null;
+    enforcement_status: string | null;
+    sending_enabled: boolean;
+    max_24h: number;
+    max_rate: number;
+    sent_24h: number;
+    quota_checked_at: string | null;
+    pa_mail_type: 'transactional' | 'marketing' | null;
+    pa_case_id: string | null;
+    pa_review_status: 'pending' | 'granted' | 'denied' | 'failed' | null;
+    pa_requested_at: string | null;
+    last_event_at: string | null;
+}
