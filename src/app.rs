@@ -1,6 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia, model};
 
+use crate::actions;
 use crate::http::middleware::HandleInertiaRequests;
 use crate::models::User;
 use crate::routes;
@@ -28,6 +29,13 @@ pub fn configure() -> ApplicationBuilder {
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests));
             });
+        })
+        .booted(async |_| {
+            if let Some(admin) = actions::setup::complete_from_env().await? {
+                tracing::info!(email = %admin.email, "created the platform owner from ADMIN_EMAIL");
+            }
+
+            Ok(())
         })
 }
 

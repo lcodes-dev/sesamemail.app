@@ -33,6 +33,24 @@ pub enum SendingStatus {
     Suspended,
 }
 
+impl Workspace {
+    /// A free slug derived from `name`: lowercase letters, digits and dashes, 3 to 40 characters.
+    pub async fn unique_slug(name: &str) -> laravel::Result<String> {
+        let mut base: String = str::slug(name).chars().take(33).collect();
+        base = base.trim_end_matches('-').to_owned();
+        if base.len() < 3 {
+            base = "workspace".to_owned();
+        }
+
+        let mut slug = base.clone();
+        while Workspace::query().filter(Workspace::slug.eq(&slug)).exists().await? {
+            slug = format!("{base}-{}", str::random(6).to_lowercase());
+        }
+
+        Ok(slug)
+    }
+}
+
 pub struct WorkspacePolicy;
 
 #[policy]

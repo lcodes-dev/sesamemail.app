@@ -1,6 +1,6 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::dashboard;
+use crate::http::handlers::{admin, dashboard};
 use crate::models::{Membership, MembershipStatus, User, Workspace};
 
 #[laravel::auth::page(home)]
@@ -16,6 +16,7 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<R
 
     match workspace {
         Some(workspace) => Ok(redirect!(dashboard::show, &workspace)),
+        None if user.platform_role.is_some() => Ok(redirect!(admin::overview::show)),
         None => laravel::abort!(404),
     }
 }
