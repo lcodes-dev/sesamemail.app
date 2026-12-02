@@ -58,14 +58,7 @@ export default function Shell({ title, parent, nav, card, switcher = [], chip, f
                                 <span className="size-1.5 rounded-full bg-ok-dot" />
                                 {chip}
                             </div>
-                            {user && (
-                                <div
-                                    title={user.email}
-                                    className="grid size-7 place-items-center rounded-full bg-ink text-[11px] font-semibold text-white"
-                                >
-                                    {initials(user.name)}
-                                </div>
-                            )}
+                            {user && <AccountMenu name={user.name} email={user.email} />}
                         </div>
                     </header>
                     <div className="flex-1">
@@ -74,6 +67,30 @@ export default function Shell({ title, parent, nav, card, switcher = [], chip, f
                 </main>
             </div>
         </ToastProvider>
+    );
+}
+
+function AccountMenu({ name, email }: { name: string; email: string }) {
+    return (
+        <details className="relative">
+            <summary className="grid size-7 cursor-pointer list-none place-items-center rounded-full bg-ink text-[11px] font-semibold text-white [&::-webkit-details-marker]:hidden">
+                {initials(name)}
+            </summary>
+            <div className="absolute right-0 mt-2 w-56 overflow-hidden rounded-card border border-line bg-surface shadow-[0_8px_24px_rgba(0,0,0,.08)]">
+                <div className="border-b border-divider px-3.5 py-2.5">
+                    <div className="truncate font-medium">{name}</div>
+                    <div className="truncate text-xs text-ink-muted">{email}</div>
+                </div>
+                <Link
+                    href="/logout"
+                    method="delete"
+                    as="button"
+                    className="w-full cursor-pointer px-3.5 py-2.5 text-left text-[13px] hover:bg-subtle"
+                >
+                    Log out
+                </Link>
+            </div>
+        </details>
     );
 }
 

@@ -3661,11 +3661,13 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "contracts",
+ "hex",
  "laravel-rust",
  "mimalloc",
  "saas",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
  "tracing",

@@ -1,8 +1,10 @@
 use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::time::SignedDuration;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::models::{User, Workspace};
 
@@ -13,6 +15,10 @@ pub struct Membership {
     pub user_id: Uuid,
     pub role: Role,
     pub status: MembershipStatus,
+    #[serde(skip)]
+    pub invite_token_hash: Option<String>,
+    pub invited_by: Option<Uuid>,
+    pub invited_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -50,6 +56,30 @@ impl Membership {
         )
         .await
     }
+
+    /// The pending invitation a token from an invite email opens, if it hasn't expired.
+    pub async fn invited_by_token(token: &str) -> laravel::Result<Option<Membership>> {
+        let membership = Membership::query()
+            .filter(
+                Membership::invite_token_hash.eq(hash_token(token)) & Membership::status.eq(MembershipStatus::Invited),
+            )
+            .with(Membership::workspace)
+            .with(Membership::user)
+            .first()
+            .await?;
+
+        Ok(membership.filter(|membership| {
+            membership
+                .invited_at
+                .is_some_and(|invited_at| invited_at + INVITATION_LIFETIME > laravel::now().into())
+        }))
+    }
+}
+
+pub const INVITATION_LIFETIME: SignedDuration = SignedDuration::from_hours(7 * 24);
+
+pub fn hash_token(token: &str) -> String {
+    hex::encode(Sha256::digest(token.as_bytes()))
 }
 
 #[factory(Membership)]

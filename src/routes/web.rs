@@ -1,7 +1,10 @@
-use laravel::auth::Authenticate;
+use laravel::auth::{Authenticate, RedirectIfAuthenticated};
+use laravel::http::middleware::ValidateSignature;
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, dashboard, home, setup};
+use crate::http::handlers::{
+    admin, dashboard, home, invitations, password_resets, sessions, setup, signed_password_resets,
+};
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
 
 pub fn routes(route: &mut Router) {
@@ -10,8 +13,26 @@ pub fn routes(route: &mut Router) {
         route.post("/setup", setup::store);
     });
 
+    route.middleware(RedirectIfAuthenticated).group(|route| {
+        route.get("/login", sessions::create);
+        route.post("/login", sessions::store);
+        route.get("/forgot-password", password_resets::create);
+        route.post("/forgot-password", password_resets::store);
+        route.get("/reset-password/{token}", password_resets::edit);
+        route.post("/reset-password", password_resets::update);
+    });
+
+    route.middleware(ValidateSignature).group(|route| {
+        route.get("/password-resets/{user}", signed_password_resets::edit);
+        route.post("/password-resets/{user}", signed_password_resets::update);
+    });
+
+    route.get("/invitations/{token}", invitations::show);
+    route.post("/invitations/{token}", invitations::store);
+
     route.middleware(Authenticate).group(|route| {
         route.get("/", home::show);
+        route.delete("/logout", sessions::destroy);
 
         route.middleware(resolve_membership).group(|route| {
             route.get("/w/{workspace}", dashboard::show);

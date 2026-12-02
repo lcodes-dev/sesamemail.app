@@ -1,0 +1,17 @@
+use laravel::mail::Mailable;
+use serde::Serialize;
+
+#[derive(Mailable, Serialize)]
+#[mail(subject = "{inviter} invited you to {workspace} on Sesame")]
+pub struct Invitation {
+    pub workspace: String,
+    pub inviter: String,
+    pub url: String,
+}
+
+#[derive(Mailable, Serialize)]
+#[mail(subject = "Reset your Sesame password")]
+pub struct ResetPassword {
+    pub name: String,
+    pub url: String,
+}
