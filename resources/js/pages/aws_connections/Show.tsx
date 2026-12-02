@@ -86,7 +86,7 @@ export default function Show({ workspace_slug, connection, regions, steps }: Pro
                     ← Back
                 </ButtonLink>
                 {done ? (
-                    <ButtonLink href={base}>Continue</ButtonLink>
+                    <ButtonLink href={`${base}/identities`}>Continue</ButtonLink>
                 ) : (
                     <ButtonLink href={base} variant="secondary">
                         {failed ? 'Skip for now' : 'Continue in the background'}

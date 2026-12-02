@@ -361,3 +361,19 @@ async fn deselected_regions_are_dropped(app: Application) -> laravel::Result<()>
 
     Ok(())
 }
+
+#[laravel::test(app = multi_region_app)]
+async fn regions_with_domains_cannot_be_dropped(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::Owner).await?;
+    let region = app::testing::sending_region(&workspace, "eu-west-1").await?;
+    app::testing::identity(&region, app::models::IdentityKind::Domain, "acme.io").await?;
+
+    app.post(route!(aws_connections::store, &workspace)?)
+        .acting_as(&user)
+        .json(role_form(&["us-east-1"]))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["regions"]);
+
+    Ok(())
+}

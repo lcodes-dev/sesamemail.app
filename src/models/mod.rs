@@ -1,10 +1,13 @@
 mod audit_log;
 mod aws_connection;
 mod connection_region;
+mod dns_record;
+mod identity;
 mod membership;
 mod policy_parameter;
 mod provision_step;
 mod rate_bucket;
+mod sender;
 mod user;
 mod workspace;
 mod workspace_region;
@@ -15,10 +18,13 @@ pub use aws_connection::{
     static_keys_allowed,
 };
 pub use connection_region::{ConnectionRegion, RegionStatus, WiringStatus};
+pub use dns_record::{DnsRecord, ExpectedRecord, RecordPurpose, RecordStatus, RecordType};
+pub use identity::{Identity, IdentityKind, IdentityPolicy, IdentityStatus};
 pub use membership::{INVITATION_LIFETIME, Membership, MembershipFactory, MembershipStatus, Role, hash_token};
 pub use policy_parameter::PolicyParameter;
 pub use provision_step::{ProvisionStep, StepStatus, Subject};
 pub use rate_bucket::RateBucket;
+pub use sender::Sender;
 pub use user::{PlatformRole, User, UserFactory};
 pub use workspace::{SendingStatus, Workspace, WorkspaceFactory, WorkspaceMode, WorkspacePolicy};
 pub use workspace_region::{WorkspaceRegion, WorkspaceRegionStatus};

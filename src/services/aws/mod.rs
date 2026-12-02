@@ -8,12 +8,14 @@ use std::time::Duration;
 use async_trait::async_trait;
 use laravel::config::app::Environment;
 use laravel::container::Registrar;
+use laravel::prelude::Enum;
 use laravel::str::Uuid;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{AwsDriver, Sesame};
+use crate::services::dns::{Dns, SystemDns};
 
-pub use fake::{Call, FakeAws};
+pub use fake::{ACCOUNT_ID, Call, FakeAws};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
@@ -39,6 +41,8 @@ pub trait SesGateway: Send + Sync {
         configuration_set: &str,
         destination: &EventDestination,
     ) -> laravel::Result<()>;
+    /// Returns the existing identity when the account already has one by that name: a domain verified by hand,
+    /// or one created by an earlier try, is adopted rather than refused.
     async fn create_email_identity(
         &self,
         target: &Target,
@@ -46,6 +50,15 @@ pub trait SesGateway: Send + Sync {
         configuration_set: Option<&str>,
     ) -> laravel::Result<EmailIdentity>;
     async fn email_identity(&self, target: &Target, name: &str) -> laravel::Result<Option<EmailIdentity>>;
+    async fn put_mail_from(&self, target: &Target, identity: &str, mail_from_domain: &str) -> laravel::Result<()>;
+    async fn put_identity_configuration_set(
+        &self,
+        target: &Target,
+        identity: &str,
+        configuration_set: &str,
+    ) -> laravel::Result<()>;
+    /// Succeeds when the identity is already gone.
+    async fn delete_email_identity(&self, target: &Target, identity: &str) -> laravel::Result<()>;
     /// Must never retry: a retried send can deliver the same email twice...
     async fn send_email(&self, target: &Target, email: &OutgoingEmail) -> SendOutcome;
 }
@@ -128,9 +141,23 @@ pub struct EmailIdentity {
     pub verified: bool,
     pub dkim_status: DkimStatus,
     pub dkim_tokens: Vec<String>,
+    /// The zone DKIM CNAMEs point into. It differs between regions, so the driver supplies it.
+    pub dkim_zone: String,
+    pub configuration_set: Option<String>,
+    pub mail_from_domain: Option<String>,
+    pub mail_from_status: Option<MailFromStatus>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum MailFromStatus {
+    Pending,
+    Success,
+    Failed,
+    TemporaryFailure,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum DkimStatus {
     Pending,
@@ -184,6 +211,10 @@ pub fn register(app: &mut Registrar) {
     app.singleton_as(async |app| Ok(fake_driver(&app).await? as Arc<dyn SesGateway>));
     app.singleton_as(async |app| Ok(fake_driver(&app).await? as Arc<dyn EventQueue>));
     app.singleton_as(async |app| Ok(fake_driver(&app).await? as Arc<dyn AwsIdentity>));
+    app.singleton_as(async |app| match app.config().section::<Sesame>().aws_driver {
+        AwsDriver::Fake => Ok(fake_driver(&app).await? as Arc<dyn Dns>),
+        AwsDriver::Real => Ok(Arc::new(SystemDns::new()?) as Arc<dyn Dns>),
+    });
 }
 
 async fn fake_driver(app: &laravel::container::Container) -> laravel::Result<Arc<FakeAws>> {

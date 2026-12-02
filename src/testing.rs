@@ -1,5 +1,13 @@
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
+use laravel::model::{create, update};
+use serde_json::json;
+
+use crate::models::{
+    AwsConnection, ConnectionRegion, ConnectionStatus, Identity, IdentityKind, IdentityStatus, PolicyParameter,
+    RegionStatus, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
+};
+use crate::services::aws::ACCOUNT_ID;
 
 /// Create a fresh application for tests, reading `.env.testing` or `.env` with the overrides below.
 pub fn create() -> Application {
@@ -27,4 +35,57 @@ pub fn configure() -> ApplicationBuilder {
             ("WORKFLOW_STORE", "memory"),
         ])
         .refresh_database()
+}
+
+pub async fn fast_control_plane() -> laravel::Result<()> {
+    let mut rate = PolicyParameter::find("aws.control_plane_rps").await?.unwrap();
+    update!(rate { value: json!(1000) }).await.map(drop)
+}
+
+/// A workspace region as `workspace.provision_region` leaves it: wired, active, with both configuration sets.
+pub async fn sending_region(workspace: &Workspace, region: &str) -> laravel::Result<WorkspaceRegion> {
+    let connection = match AwsConnection::of_workspace(workspace).await? {
+        Some(connection) => connection,
+        None => {
+            create!(AwsConnection::factory() {
+                workspace_id: Some(workspace.id),
+                status: ConnectionStatus::Ready,
+            })
+            .await?
+        }
+    };
+    let connection_region = create!(ConnectionRegion {
+        aws_connection_id: connection.id,
+        region: region,
+        status: RegionStatus::Production,
+        wiring_status: WiringStatus::Ready,
+        topic_arn: Some(format!("arn:aws:sns:{region}:{ACCOUNT_ID}:sesame-events")),
+    })
+    .await?;
+
+    create!(WorkspaceRegion {
+        workspace_id: workspace.id,
+        connection_region_id: connection_region.id,
+        region: region,
+        status: WorkspaceRegionStatus::Active,
+        config_set: Some(format!("sesame-{}", workspace.slug)),
+        mktg_config_set: Some(format!("sesame-{}-mktg", workspace.slug)),
+    })
+    .await
+}
+
+pub async fn identity(region: &WorkspaceRegion, kind: IdentityKind, name: &str) -> laravel::Result<Identity> {
+    let connection_region = region.connection_region().first_or_fail().await?;
+
+    create!(Identity {
+        workspace_id: region.workspace_id,
+        workspace_region_id: region.id,
+        aws_connection_id: connection_region.aws_connection_id,
+        region: &region.region,
+        kind: kind,
+        name: name,
+        status: IdentityStatus::Pending,
+        verify_deadline_at: Identity::verify_deadline().await?,
+    })
+    .await
 }

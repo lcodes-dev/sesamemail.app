@@ -10,12 +10,15 @@ use sha2::{Digest, Sha256};
 
 use super::limiter;
 use super::{
-    AccessDenied, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity, EventDestination, EventQueue, OutgoingEmail,
-    QueueMessage, QueueRef, QueueSpec, SendOutcome, SesAccount, SesGateway, Target,
+    AccessDenied, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity, EventDestination, EventQueue, MailFromStatus,
+    OutgoingEmail, QueueMessage, QueueRef, QueueSpec, SendOutcome, SesAccount, SesGateway, Target,
 };
+use crate::models::{ExpectedRecord, Identity, RecordType};
+use crate::services::dns::Dns;
 
 pub const ACCOUNT_ID: &str = "123456789012";
 const VERIFICATION_DELAY: SignedDuration = SignedDuration::from_secs(20);
+const DKIM_ZONE: &str = "dkim.amazonses.com";
 const VISIBILITY_TIMEOUT: SignedDuration = SignedDuration::from_secs(60);
 
 pub struct FakeAws {
@@ -28,13 +31,19 @@ struct State {
     calls: Vec<Call>,
     denied: HashSet<&'static str>,
     without_workload: bool,
-    identities: HashMap<(String, String), Timestamp>,
+    identities: HashMap<(String, String), FakeIdentity>,
     configuration_sets: HashMap<(String, String), HashMap<String, EventDestination>>,
     queues: HashMap<String, VecDeque<QueueMessage>>,
     in_flight: HashMap<String, (String, QueueMessage, Timestamp)>,
 }
 
 impl State {
+    fn identity_mut(&mut self, target: &Target, name: &str) -> laravel::Result<&mut FakeIdentity> {
+        self.identities
+            .get_mut(&(target.region.clone(), name.to_lowercase()))
+            .ok_or_else(|| laravel::Error::msg(format!("NotFoundException: {name}")))
+    }
+
     fn redeliver_expired(&mut self, now: Timestamp) {
         let expired: Vec<String> = self
             .in_flight
@@ -48,6 +57,19 @@ impl State {
                 self.queues.entry(region).or_default().push_back(message);
             }
         }
+    }
+}
+
+struct FakeIdentity {
+    created: Timestamp,
+    configuration_set: Option<String>,
+    mail_from_domain: Option<String>,
+}
+
+impl FakeIdentity {
+    /// Stands in for the customer publishing the records and SES seeing them.
+    fn published(&self, name: &str) -> bool {
+        !name.contains("fail") && laravel::now().timestamp().duration_since(self.created) >= VERIFICATION_DELAY
     }
 }
 
@@ -128,19 +150,27 @@ impl FakeAws {
     }
 
     fn identity(&self, state: &State, target: &Target, name: &str) -> Option<EmailIdentity> {
-        let created = state.identities.get(&(target.region.clone(), name.to_owned()))?;
-        let verified =
-            !name.contains("fail") && laravel::now().timestamp().duration_since(*created) >= VERIFICATION_DELAY;
+        let identity = state.identities.get(&(target.region.clone(), name.to_owned()))?;
+        let verified = identity.published(name);
+        let (dkim_status, mail_from_status) = match (verified, name.contains("fail")) {
+            (true, _) => (DkimStatus::Success, MailFromStatus::Success),
+            (false, true) => (DkimStatus::Failed, MailFromStatus::Failed),
+            (false, false) => (DkimStatus::Pending, MailFromStatus::Pending),
+        };
 
         Some(EmailIdentity {
             name: name.to_owned(),
             verified,
-            dkim_status: match (verified, name.contains("fail")) {
-                (true, _) => DkimStatus::Success,
-                (false, true) => DkimStatus::Failed,
-                (false, false) => DkimStatus::Pending,
+            dkim_status,
+            dkim_tokens: if name.contains('@') {
+                Vec::new()
+            } else {
+                dkim_tokens(name)
             },
-            dkim_tokens: dkim_tokens(name),
+            dkim_zone: DKIM_ZONE.to_owned(),
+            configuration_set: identity.configuration_set.clone(),
+            mail_from_domain: identity.mail_from_domain.clone(),
+            mail_from_status: identity.mail_from_domain.as_ref().map(|_| mail_from_status),
         })
     }
 }
@@ -228,25 +258,57 @@ impl SesGateway for FakeAws {
         &self,
         target: &Target,
         name: &str,
-        _configuration_set: Option<&str>,
+        configuration_set: Option<&str>,
     ) -> laravel::Result<EmailIdentity> {
         let mut state = self.call("ses:CreateEmailIdentity", target).await?;
-        let key = (target.region.clone(), name.to_lowercase());
+        let name = name.to_lowercase();
 
-        if state.identities.contains_key(&key) {
-            return Err(laravel::Error::msg(format!("AlreadyExistsException: {name}")));
-        }
-        state.identities.insert(key, laravel::now().timestamp());
+        state
+            .identities
+            .entry((target.region.clone(), name.clone()))
+            .or_insert_with(|| FakeIdentity {
+                created: laravel::now().timestamp(),
+                configuration_set: configuration_set.map(str::to_owned),
+                mail_from_domain: None,
+            });
 
-        Ok(self
-            .identity(&state, target, &name.to_lowercase())
-            .expect("just created"))
+        Ok(self.identity(&state, target, &name).expect("just stored"))
     }
 
     async fn email_identity(&self, target: &Target, name: &str) -> laravel::Result<Option<EmailIdentity>> {
         let state = self.call("ses:GetEmailIdentity", target).await?;
 
         Ok(self.identity(&state, target, &name.to_lowercase()))
+    }
+
+    async fn put_mail_from(&self, target: &Target, identity: &str, mail_from_domain: &str) -> laravel::Result<()> {
+        let mut state = self.call("ses:PutEmailIdentityMailFromAttributes", target).await?;
+        state.identity_mut(target, identity)?.mail_from_domain = Some(mail_from_domain.to_owned());
+
+        Ok(())
+    }
+
+    async fn put_identity_configuration_set(
+        &self,
+        target: &Target,
+        identity: &str,
+        configuration_set: &str,
+    ) -> laravel::Result<()> {
+        let mut state = self
+            .call("ses:PutEmailIdentityConfigurationSetAttributes", target)
+            .await?;
+        state.identity_mut(target, identity)?.configuration_set = Some(configuration_set.to_owned());
+
+        Ok(())
+    }
+
+    async fn delete_email_identity(&self, target: &Target, identity: &str) -> laravel::Result<()> {
+        let mut state = self.call("ses:DeleteEmailIdentity", target).await?;
+        state
+            .identities
+            .remove(&(target.region.clone(), identity.to_lowercase()));
+
+        Ok(())
     }
 
     async fn send_email(&self, target: &Target, email: &OutgoingEmail) -> SendOutcome {
@@ -437,5 +499,31 @@ fn sns_notification(
         message_id: str::uuid7().to_string(),
         receipt_handle: String::new(),
         body: body.to_string(),
+    }
+}
+
+#[async_trait]
+impl Dns for FakeAws {
+    async fn lookup(&self, record_type: RecordType, host: &str) -> laravel::Result<Vec<String>> {
+        let host = host.trim_end_matches('.').to_lowercase();
+        let state = self.state();
+
+        Ok(state
+            .identities
+            .iter()
+            .filter(|((_, name), identity)| !name.contains('@') && identity.published(name))
+            .flat_map(|((region, name), identity)| {
+                ExpectedRecord::for_domain(name, region, &dkim_tokens(name), DKIM_ZONE)
+                    .into_iter()
+                    .filter(|record| {
+                        identity.mail_from_domain.is_some() || record.host != Identity::mail_from_for(name)
+                    })
+            })
+            .filter(|record| record.record_type == record_type && record.host == host)
+            .map(|record| match record.priority {
+                Some(priority) => format!("{priority} {}", record.value),
+                None => record.value,
+            })
+            .collect())
     }
 }

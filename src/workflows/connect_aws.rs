@@ -19,6 +19,10 @@ pub struct ConnectAws {
 #[error("this AWS account is already connected to Sesame")]
 pub struct AccountTaken;
 
+#[derive(Debug, thiserror::Error)]
+#[error("this connection has domains in another AWS account; delete them before switching accounts")]
+pub struct AccountChanged;
+
 #[workflow(name = "aws.connect")]
 impl ConnectAws {
     async fn handle(
@@ -82,6 +86,9 @@ impl ConnectAws {
 
                 if connection.account_taken(&caller.account_id).await? {
                     return Err(workflow::fatal(AccountTaken));
+                }
+                if connection.has_identities_outside(&caller.account_id).await? {
+                    return Err(workflow::fatal(AccountChanged));
                 }
                 Ok(caller)
             },

@@ -7,7 +7,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Sesame, saas_enabled};
-use crate::models::{ConnectionRegion, Membership, Role, Subject, User, Workspace, WorkspaceMode};
+use crate::models::{ConnectionRegion, Identity, Membership, Role, Subject, User, Workspace, WorkspaceMode};
 use crate::services::aws::Target;
 
 #[model]
@@ -105,6 +105,13 @@ impl AwsConnection {
     pub async fn account_taken(&self, account_id: &str) -> laravel::Result<bool> {
         AwsConnection::query()
             .filter(AwsConnection::account_id.eq(account_id) & AwsConnection::id.ne(self.id))
+            .exists()
+            .await
+    }
+
+    pub async fn has_identities_outside(&self, account_id: &str) -> laravel::Result<bool> {
+        Identity::query()
+            .filter(Identity::aws_connection_id.eq(self.id) & Identity::account_id.ne(account_id))
             .exists()
             .await
     }

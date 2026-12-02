@@ -20,6 +20,7 @@ tokio = { version = "1", features = ["fs", "io-util", "macros"] }
 tracing = "0.1"
 sha2 = "0.11"
 hex = "0.4"
+hickory-resolver = "0.26.4"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

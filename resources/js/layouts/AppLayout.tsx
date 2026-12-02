@@ -42,5 +42,8 @@ export default function AppLayout({ title, parent, children }: Props) {
 function workspaceNav(workspace: SharedWorkspace): NavGroup[] {
     const base = `/w/${workspace.slug}`;
 
-    return [{ group: 'Overview', items: [{ label: 'Dashboard', href: base }] }];
+    return [
+        { group: 'Overview', items: [{ label: 'Dashboard', href: base }] },
+        { group: 'Sending', items: [{ label: 'Domains & senders', href: `${base}/identities` }] },
+    ];
 }

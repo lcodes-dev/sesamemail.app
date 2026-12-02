@@ -1,19 +1,15 @@
 use app::models::{
-    AwsConnection, ConnectionRegion, ConnectionStatus, PolicyParameter, ProvisionStep, RegionStatus, StepStatus,
-    WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
+    AwsConnection, ConnectionRegion, ConnectionStatus, IdentityKind, PolicyParameter, ProvisionStep, RegionStatus,
+    StepStatus, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
 };
 use app::services::aws::FakeAws;
+use app::testing::fast_control_plane;
 use app::workflows::{ConnectAws, ProvisionWorkspaceRegion, WireRegion};
 use laravel::Application;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::workflow;
 use serde_json::json;
-
-async fn fast_control_plane() -> laravel::Result<()> {
-    let mut rate = PolicyParameter::find("aws.control_plane_rps").await?.unwrap();
-    update!(rate { value: json!(1000) }).await.map(drop)
-}
 
 async fn connect(app: &Application, regions: &[&str]) -> laravel::Result<AwsConnection> {
     fast_control_plane().await?;
@@ -379,6 +375,34 @@ async fn a_superseded_provisioning_run_leaves_the_region_alone(app: Application)
     let workspace_region = WorkspaceRegion::find_or_fail(workspace_region.id).await?;
     assert_eq!(workspace_region.status, WorkspaceRegionStatus::Provisioning);
     assert!(workspace_region.provision_error.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_different_account_is_refused_while_domains_remain(app: Application) -> laravel::Result<()> {
+    let _workflows = workflow::fake();
+    fast_control_plane().await?;
+    let workspace = Workspace::factory().create().await?;
+    let region = app::testing::sending_region(&workspace, "eu-west-1").await?;
+    let connection = AwsConnection::of_workspace(&workspace).await?.unwrap();
+    let mut identity = app::testing::identity(&region, IdentityKind::Domain, "acme.io").await?;
+    update!(identity {
+        account_id: Some("999999999999"),
+    })
+    .await?;
+
+    app.workflow(ConnectAws {
+        connection_id: connection.id,
+        credential_version: connection.credential_version,
+        regions: vec!["eu-west-1".to_owned()],
+    })
+    .await
+    .assert_failed();
+
+    let connection = AwsConnection::find_or_fail(connection.id).await?;
+    assert_eq!(connection.status, ConnectionStatus::Failed);
+    assert!(connection.last_error.unwrap().contains("another AWS account"));
 
     Ok(())
 }

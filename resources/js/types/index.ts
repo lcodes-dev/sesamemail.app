@@ -24,3 +24,18 @@ export interface SharedProps {
     workspaces: { slug: string; name: string }[];
     saas_enabled: boolean;
 }
+
+export interface Identity {
+    id: string;
+    name: string;
+    kind: 'domain' | 'email';
+    region: string;
+    status: 'pending' | 'verifying' | 'verified' | 'failed';
+    dkim_status: string | null;
+    mail_from_domain: string | null;
+    mail_from_status: string | null;
+    last_error: string | null;
+    next_check_at: string | null;
+    verified_at: string | null;
+    created_at: string;
+}

@@ -1,5 +1,4 @@
 use laravel::config::Section;
-use laravel::container::Inject;
 use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
@@ -9,7 +8,7 @@ use serde::Serialize;
 
 use crate::config::Sesame;
 use crate::models::{
-    ActorType, Audit, AwsConnection, AwsConnectionPolicy, ConnectionRegion, ConnectionStatus, CredentialMode,
+    ActorType, Audit, AwsConnection, AwsConnectionPolicy, ConnectionRegion, ConnectionStatus, CredentialMode, Identity,
     ProvisionStep, RegionStatus, StepStatus, Subject, User, WiringStatus, Workspace, WorkspaceRegion,
     WorkspaceRegionStatus, new_external_id, static_keys_allowed,
 };
@@ -132,6 +131,17 @@ pub async fn store(
     let offered = sesame.offered_regions();
     if let Some(region) = form.regions.iter().find(|region| !offered.contains(region)) {
         invalid!(regions => format!("{region} isn't offered on this server."));
+    }
+    if let Some(identity) = workspace
+        .identities()
+        .filter(Identity::region.is_not_in(&form.regions))
+        .first()
+        .await?
+    {
+        invalid!(regions => format!(
+            "{} still sends for {}; delete its domains before removing the region.",
+            identity.region, identity.name
+        ));
     }
 
     let existing = AwsConnection::of_workspace(&workspace).await?;
