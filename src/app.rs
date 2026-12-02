@@ -1,10 +1,10 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia, model};
 
-use crate::actions;
 use crate::http::middleware::HandleInertiaRequests;
 use crate::models::User;
 use crate::routes;
+use crate::{actions, aws};
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
@@ -13,6 +13,7 @@ pub fn configure() -> ApplicationBuilder {
             #[cfg(feature = "saas")]
             providers.add(saas::Provider);
         })
+        .with_services(aws::register)
         .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_schema(laravel::db::schema!("database/schema"))
         .with_auth(|auth, _| {

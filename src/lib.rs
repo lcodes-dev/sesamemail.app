@@ -1,5 +1,6 @@
 pub mod actions;
 mod app;
+pub mod aws;
 pub mod config;
 mod console;
 pub mod events;

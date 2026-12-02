@@ -1,0 +1,291 @@
+use std::collections::{HashMap, VecDeque};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use laravel::str;
+use laravel::time::{SignedDuration, Timestamp};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+
+use super::{
+    AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity, EventQueue, OutgoingEmail, QueueMessage, SendOutcome,
+    SesAccount, SesGateway, Target,
+};
+
+pub const ACCOUNT_ID: &str = "123456789012";
+const VERIFICATION_DELAY: SignedDuration = SignedDuration::from_secs(20);
+
+/// Deterministic in-process AWS for local development and tests. It records every call it answers.
+pub struct FakeAws {
+    production_region: String,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    calls: Vec<Call>,
+    identities: HashMap<(String, String), Timestamp>,
+    queues: HashMap<String, VecDeque<QueueMessage>>,
+    in_flight: HashMap<String, QueueMessage>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Call {
+    pub operation: &'static str,
+    pub region: String,
+    pub at: Timestamp,
+}
+
+impl FakeAws {
+    pub fn new(production_region: &str) -> Self {
+        Self {
+            production_region: production_region.to_owned(),
+            state: Mutex::default(),
+        }
+    }
+
+    pub fn calls(&self) -> Vec<Call> {
+        self.state().calls.clone()
+    }
+
+    pub fn calls_to(&self, operation: &str) -> usize {
+        self.state()
+            .calls
+            .iter()
+            .filter(|call| call.operation == operation)
+            .count()
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn record(&self, operation: &'static str, target: &Target) -> std::sync::MutexGuard<'_, State> {
+        let mut state = self.state();
+        state.calls.push(Call {
+            operation,
+            region: target.region.clone(),
+            at: laravel::now().timestamp(),
+        });
+        state
+    }
+
+    fn identity(&self, state: &State, target: &Target, name: &str) -> Option<EmailIdentity> {
+        let created = state.identities.get(&(target.region.clone(), name.to_owned()))?;
+        let verified =
+            !name.contains("fail") && laravel::now().timestamp().duration_since(*created) >= VERIFICATION_DELAY;
+
+        Some(EmailIdentity {
+            name: name.to_owned(),
+            verified,
+            dkim_status: match (verified, name.contains("fail")) {
+                (true, _) => DkimStatus::Success,
+                (false, true) => DkimStatus::Failed,
+                (false, false) => DkimStatus::Pending,
+            },
+            dkim_tokens: dkim_tokens(name),
+        })
+    }
+}
+
+#[async_trait]
+impl AwsIdentity for FakeAws {
+    async fn caller_identity(&self, target: &Target) -> laravel::Result<CallerIdentity> {
+        drop(self.record("sts:GetCallerIdentity", target));
+
+        Ok(CallerIdentity {
+            account_id: ACCOUNT_ID.to_owned(),
+            arn: format!("arn:aws:iam::{ACCOUNT_ID}:role/sesame"),
+        })
+    }
+}
+
+#[async_trait]
+impl SesGateway for FakeAws {
+    async fn account(&self, target: &Target) -> laravel::Result<SesAccount> {
+        drop(self.record("ses:GetAccount", target));
+        let production = target.region == self.production_region;
+
+        Ok(SesAccount {
+            production_access: production,
+            sending_enabled: true,
+            enforcement_status: "HEALTHY".to_owned(),
+            max_24h: if production { 50_000.0 } else { 200.0 },
+            max_rate: if production { 14.0 } else { 1.0 },
+            sent_24h: 0.0,
+        })
+    }
+
+    async fn create_email_identity(
+        &self,
+        target: &Target,
+        name: &str,
+        _configuration_set: Option<&str>,
+    ) -> laravel::Result<EmailIdentity> {
+        let mut state = self.record("ses:CreateEmailIdentity", target);
+        let key = (target.region.clone(), name.to_lowercase());
+
+        if state.identities.contains_key(&key) {
+            return Err(laravel::Error::msg(format!("AlreadyExistsException: {name}")));
+        }
+        state.identities.insert(key, laravel::now().timestamp());
+
+        Ok(self
+            .identity(&state, target, &name.to_lowercase())
+            .expect("just created"))
+    }
+
+    async fn email_identity(&self, target: &Target, name: &str) -> laravel::Result<Option<EmailIdentity>> {
+        let state = self.record("ses:GetEmailIdentity", target);
+
+        Ok(self.identity(&state, target, &name.to_lowercase()))
+    }
+
+    async fn send_email(&self, target: &Target, email: &OutgoingEmail) -> SendOutcome {
+        let mut state = self.record("ses:SendEmail", target);
+        let first = email.to.first().map(String::as_str).unwrap_or_default();
+
+        if first.contains("+timeout") {
+            return SendOutcome::TimedOut;
+        }
+        if first.contains("+throttle") {
+            return SendOutcome::Throttled;
+        }
+        if first.contains("+reject") {
+            return SendOutcome::Rejected {
+                code: "MessageRejected".to_owned(),
+                message: "Email address is not verified.".to_owned(),
+            };
+        }
+
+        let message_id = format!("fake-{}", str::uuid7());
+        let queue = state.queues.entry(target.region.clone()).or_default();
+
+        queue.push_back(notification(target, email, &message_id, "Send", json!({})));
+        for recipient in email.recipients() {
+            let (event_type, detail) = outcome_for(recipient);
+            queue.push_back(notification(target, email, &message_id, event_type, detail));
+        }
+
+        SendOutcome::Accepted { message_id }
+    }
+}
+
+#[async_trait]
+impl EventQueue for FakeAws {
+    async fn receive(
+        &self,
+        target: &Target,
+        _queue_url: &str,
+        max: u8,
+        _wait: Duration,
+    ) -> laravel::Result<Vec<QueueMessage>> {
+        let mut state = self.record("sqs:ReceiveMessage", target);
+        let queue = state.queues.entry(target.region.clone()).or_default();
+        let messages: Vec<QueueMessage> = (0..max).map_while(|_| queue.pop_front()).collect();
+
+        for message in &messages {
+            state.in_flight.insert(message.receipt_handle.clone(), message.clone());
+        }
+
+        Ok(messages)
+    }
+
+    async fn delete(&self, target: &Target, _queue_url: &str, receipt_handles: &[String]) -> laravel::Result<()> {
+        let mut state = self.record("sqs:DeleteMessageBatch", target);
+
+        for handle in receipt_handles {
+            state.in_flight.remove(handle);
+        }
+
+        Ok(())
+    }
+}
+
+fn dkim_tokens(name: &str) -> Vec<String> {
+    (0..3)
+        .map(|index| hex::encode(&Sha256::digest(format!("{name}:{index}").as_bytes())[..16]))
+        .collect()
+}
+
+fn outcome_for(recipient: &str) -> (&'static str, serde_json::Value) {
+    let timestamp = laravel::now().timestamp().to_string();
+
+    if recipient.contains("bounce") || recipient.starts_with("suppressionlist@") {
+        let sub_type = if recipient.starts_with("suppressionlist@") {
+            "OnAccountSuppressionList"
+        } else {
+            "General"
+        };
+        return (
+            "Bounce",
+            json!({ "bounce": {
+                "bounceType": "Permanent",
+                "bounceSubType": sub_type,
+                "bouncedRecipients": [{ "emailAddress": recipient }],
+                "timestamp": timestamp,
+            }}),
+        );
+    }
+
+    if recipient.contains("complaint") {
+        return (
+            "Complaint",
+            json!({ "complaint": {
+                "complainedRecipients": [{ "emailAddress": recipient }],
+                "timestamp": timestamp,
+            }}),
+        );
+    }
+
+    (
+        "Delivery",
+        json!({ "delivery": { "recipients": [recipient], "timestamp": timestamp } }),
+    )
+}
+
+/// One SES event as SNS delivers it to the queue, with raw message delivery off.
+fn notification(
+    target: &Target,
+    email: &OutgoingEmail,
+    message_id: &str,
+    event_type: &str,
+    detail: serde_json::Value,
+) -> QueueMessage {
+    let mut tags: serde_json::Map<String, serde_json::Value> = email
+        .tags
+        .iter()
+        .map(|(name, value)| (name.clone(), json!([value])))
+        .collect();
+    tags.insert("ses:configuration-set".to_owned(), json!([email.configuration_set]));
+
+    let mut event = json!({
+        "eventType": event_type,
+        "mail": {
+            "timestamp": laravel::now().timestamp().to_string(),
+            "messageId": message_id,
+            "source": email.from,
+            "destination": email.recipients().collect::<Vec<_>>(),
+            "tags": tags,
+        },
+    });
+    if let (Some(event), Some(detail)) = (event.as_object_mut(), detail.as_object()) {
+        event.extend(detail.clone());
+    }
+
+    let sns_id = str::uuid7().to_string();
+    let body = json!({
+        "Type": "Notification",
+        "MessageId": sns_id,
+        "TopicArn": format!("arn:aws:sns:{}:{ACCOUNT_ID}:sesame-events", target.region),
+        "Message": event.to_string(),
+        "Timestamp": laravel::now().timestamp().to_string(),
+    });
+
+    QueueMessage {
+        message_id: str::uuid7().to_string(),
+        receipt_handle: str::random(32),
+        body: body.to_string(),
+    }
+}

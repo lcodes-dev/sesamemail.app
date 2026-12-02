@@ -3,7 +3,7 @@ mod database;
 pub mod services;
 mod sesame;
 
-pub use sesame::Sesame;
+pub use sesame::{AwsDriver, Sesame};
 
 pub fn saas_enabled() -> bool {
     #[cfg(feature = "saas")]
