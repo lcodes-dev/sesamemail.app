@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use laravel::task;
+use laravel::time::SignedDuration;
+use laravel::{task, workflow};
 
 use crate::models::{PolicyParameter, RateBucket};
 
@@ -35,3 +36,17 @@ pub async fn acquire(account_id: &str, region: &str, wait: Duration) -> laravel:
 pub struct Throttled {
     pub key: String,
 }
+
+/// Rather than hold a worker while the bucket refills, the step is retried later. Each retry counts against
+/// the step's tries, so steps that call this need `THROTTLED_STEP_TRIES`.
+pub async fn acquire_in_step(account_id: &str, region: &str) -> laravel::Result<()> {
+    match acquire(account_id, region, STEP_WAIT).await {
+        Err(error) if error.is::<Throttled>() => Err(workflow::retry_after(STEP_RETRY, error)),
+        other => other,
+    }
+}
+
+pub const THROTTLED_STEP_TRIES: u32 = 60;
+
+const STEP_WAIT: Duration = Duration::from_millis(1500);
+const STEP_RETRY: SignedDuration = SignedDuration::from_secs(5);

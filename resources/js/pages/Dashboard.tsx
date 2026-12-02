@@ -24,7 +24,9 @@ export default function Dashboard() {
                 <Card
                     title="Connect your AWS account"
                     description="Sesame provisions SES in your own account: identities, DKIM, configuration sets and event delivery. It takes a few minutes."
-                    footer={<ButtonLink href={`/w/${workspace.slug}/connections/create`}>Start onboarding</ButtonLink>}
+                    footer={
+                        <ButtonLink href={`/w/${workspace.slug}/aws-connections/create`}>Start onboarding</ButtonLink>
+                    }
                 />
             ) : (
                 <Card

@@ -1,4 +1,5 @@
 mod fake;
+pub mod iam;
 pub mod limiter;
 
 use std::sync::Arc;
@@ -23,11 +24,13 @@ pub struct Target {
 #[async_trait]
 pub trait AwsIdentity: Send + Sync {
     async fn caller_identity(&self, target: &Target) -> laravel::Result<CallerIdentity>;
+    async fn workload_identity(&self) -> laravel::Result<Option<CallerIdentity>>;
 }
 
 #[async_trait]
 pub trait SesGateway: Send + Sync {
     async fn account(&self, target: &Target) -> laravel::Result<SesAccount>;
+    async fn enable_account_suppression(&self, target: &Target) -> laravel::Result<()>;
     async fn create_email_identity(
         &self,
         target: &Target,
@@ -41,6 +44,9 @@ pub trait SesGateway: Send + Sync {
 
 #[async_trait]
 pub trait EventQueue: Send + Sync {
+    async fn create_topic(&self, target: &Target, name: &str) -> laravel::Result<String>;
+    async fn create_queue(&self, target: &Target, queue: &QueueSpec) -> laravel::Result<QueueRef>;
+    async fn subscribe(&self, target: &Target, topic_arn: &str, queue_arn: &str) -> laravel::Result<String>;
     async fn receive(
         &self,
         target: &Target,
@@ -52,12 +58,40 @@ pub trait EventQueue: Send + Sync {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueueSpec {
+    pub name: String,
+    pub dead_letter_arn: Option<String>,
+    pub publisher_topic_arn: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueRef {
+    pub url: String,
+    pub arn: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("access denied — add {action} to the IAM policy")]
+pub struct AccessDenied {
+    pub action: String,
+}
+
+/// Missing permissions won't fix themselves, so a workflow step fails at once instead of retrying.
+pub fn fail_fast_when_denied(error: laravel::Error) -> laravel::Error {
+    if error.is::<AccessDenied>() {
+        laravel::workflow::fatal(error)
+    } else {
+        error
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CallerIdentity {
     pub account_id: String,
     pub arn: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SesAccount {
     pub production_access: bool,
     pub sending_enabled: bool,

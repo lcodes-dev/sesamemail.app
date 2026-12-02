@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -9,8 +9,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use super::{
-    AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity, EventQueue, OutgoingEmail, QueueMessage, SendOutcome,
-    SesAccount, SesGateway, Target,
+    AccessDenied, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity, EventQueue, OutgoingEmail, QueueMessage,
+    QueueRef, QueueSpec, SendOutcome, SesAccount, SesGateway, Target,
 };
 
 pub const ACCOUNT_ID: &str = "123456789012";
@@ -25,6 +25,8 @@ pub struct FakeAws {
 #[derive(Default)]
 struct State {
     calls: Vec<Call>,
+    denied: HashSet<&'static str>,
+    without_workload: bool,
     identities: HashMap<(String, String), Timestamp>,
     queues: HashMap<String, VecDeque<QueueMessage>>,
     in_flight: HashMap<String, (String, QueueMessage, Timestamp)>,
@@ -74,6 +76,14 @@ impl FakeAws {
             .count()
     }
 
+    pub fn deny(&self, operation: &'static str) {
+        self.state().denied.insert(operation);
+    }
+
+    pub fn without_workload_credentials(&self) {
+        self.state().without_workload = true;
+    }
+
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -86,6 +96,18 @@ impl FakeAws {
             at: laravel::now().timestamp(),
         });
         state
+    }
+
+    fn call(&self, operation: &'static str, target: &Target) -> laravel::Result<std::sync::MutexGuard<'_, State>> {
+        let state = self.record(operation, target);
+
+        if state.denied.contains(operation) {
+            return Err(AccessDenied {
+                action: operation.to_owned(),
+            }
+            .into());
+        }
+        Ok(state)
     }
 
     fn identity(&self, state: &State, target: &Target, name: &str) -> Option<EmailIdentity> {
@@ -109,19 +131,20 @@ impl FakeAws {
 #[async_trait]
 impl AwsIdentity for FakeAws {
     async fn caller_identity(&self, target: &Target) -> laravel::Result<CallerIdentity> {
-        drop(self.record("sts:GetCallerIdentity", target));
+        drop(self.call("sts:GetCallerIdentity", target)?);
 
-        Ok(CallerIdentity {
-            account_id: ACCOUNT_ID.to_owned(),
-            arn: format!("arn:aws:iam::{ACCOUNT_ID}:role/sesame"),
-        })
+        Ok(caller())
+    }
+
+    async fn workload_identity(&self) -> laravel::Result<Option<CallerIdentity>> {
+        Ok((!self.state().without_workload).then(caller))
     }
 }
 
 #[async_trait]
 impl SesGateway for FakeAws {
     async fn account(&self, target: &Target) -> laravel::Result<SesAccount> {
-        drop(self.record("ses:GetAccount", target));
+        drop(self.call("ses:GetAccount", target)?);
         let production = target.region == self.production_region;
 
         Ok(SesAccount {
@@ -134,13 +157,19 @@ impl SesGateway for FakeAws {
         })
     }
 
+    async fn enable_account_suppression(&self, target: &Target) -> laravel::Result<()> {
+        drop(self.call("ses:PutAccountSuppressionAttributes", target)?);
+
+        Ok(())
+    }
+
     async fn create_email_identity(
         &self,
         target: &Target,
         name: &str,
         _configuration_set: Option<&str>,
     ) -> laravel::Result<EmailIdentity> {
-        let mut state = self.record("ses:CreateEmailIdentity", target);
+        let mut state = self.call("ses:CreateEmailIdentity", target)?;
         let key = (target.region.clone(), name.to_lowercase());
 
         if state.identities.contains_key(&key) {
@@ -154,13 +183,21 @@ impl SesGateway for FakeAws {
     }
 
     async fn email_identity(&self, target: &Target, name: &str) -> laravel::Result<Option<EmailIdentity>> {
-        let state = self.record("ses:GetEmailIdentity", target);
+        let state = self.call("ses:GetEmailIdentity", target)?;
 
         Ok(self.identity(&state, target, &name.to_lowercase()))
     }
 
     async fn send_email(&self, target: &Target, email: &OutgoingEmail) -> SendOutcome {
-        let mut state = self.record("ses:SendEmail", target);
+        let mut state = match self.call("ses:SendEmail", target) {
+            Ok(state) => state,
+            Err(error) => {
+                return SendOutcome::Rejected {
+                    code: "AccessDeniedException".to_owned(),
+                    message: error.to_string(),
+                };
+            }
+        };
         let first = email.to.first().map(String::as_str).unwrap_or_default();
 
         if first.contains("+timeout") {
@@ -191,6 +228,30 @@ impl SesGateway for FakeAws {
 
 #[async_trait]
 impl EventQueue for FakeAws {
+    async fn create_topic(&self, target: &Target, name: &str) -> laravel::Result<String> {
+        drop(self.call("sns:CreateTopic", target)?);
+
+        Ok(format!("arn:aws:sns:{}:{ACCOUNT_ID}:{name}", target.region))
+    }
+
+    async fn create_queue(&self, target: &Target, queue: &QueueSpec) -> laravel::Result<QueueRef> {
+        drop(self.call("sqs:CreateQueue", target)?);
+
+        Ok(QueueRef {
+            url: format!(
+                "https://sqs.{}.amazonaws.com/{ACCOUNT_ID}/{}",
+                target.region, queue.name
+            ),
+            arn: format!("arn:aws:sqs:{}:{ACCOUNT_ID}:{}", target.region, queue.name),
+        })
+    }
+
+    async fn subscribe(&self, target: &Target, topic_arn: &str, _queue_arn: &str) -> laravel::Result<String> {
+        drop(self.call("sns:Subscribe", target)?);
+
+        Ok(format!("{topic_arn}:{}", str::uuid7()))
+    }
+
     async fn receive(
         &self,
         target: &Target,
@@ -198,7 +259,7 @@ impl EventQueue for FakeAws {
         max: u8,
         _wait: Duration,
     ) -> laravel::Result<Vec<QueueMessage>> {
-        let mut state = self.record("sqs:ReceiveMessage", target);
+        let mut state = self.call("sqs:ReceiveMessage", target)?;
         let now = laravel::now().timestamp();
         state.redeliver_expired(now);
 
@@ -215,13 +276,20 @@ impl EventQueue for FakeAws {
     }
 
     async fn delete(&self, target: &Target, _queue_url: &str, receipt_handles: &[String]) -> laravel::Result<()> {
-        let mut state = self.record("sqs:DeleteMessageBatch", target);
+        let mut state = self.call("sqs:DeleteMessageBatch", target)?;
 
         for handle in receipt_handles {
             state.in_flight.remove(handle);
         }
 
         Ok(())
+    }
+}
+
+fn caller() -> CallerIdentity {
+    CallerIdentity {
+        account_id: ACCOUNT_ID.to_owned(),
+        arn: format!("arn:aws:iam::{ACCOUNT_ID}:role/sesame"),
     }
 }
 

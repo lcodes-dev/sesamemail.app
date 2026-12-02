@@ -1,9 +1,10 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::ValidateSignature;
 use laravel::prelude::*;
+use laravel::routing::resource;
 
 use crate::http::handlers::{
-    admin, dashboard, home, invitations, password_resets, sessions, setup, signed_password_resets,
+    admin, aws_connections, dashboard, home, invitations, password_resets, sessions, setup, signed_password_resets,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
 
@@ -36,6 +37,10 @@ pub fn routes(route: &mut Router) {
 
         route.middleware(resolve_membership).group(|route| {
             route.get("/w/{workspace}", dashboard::show);
+
+            route.prefix("/w/{workspace}").scope_bindings().group(|route| {
+                resource!(aws_connections::{create, store, show});
+            });
         });
 
         route.middleware(require_platform_role).group(|route| {

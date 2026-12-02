@@ -1,4 +1,6 @@
 pub mod admin;
+pub mod aws;
+pub mod aws_connections;
 pub mod dashboard;
 pub mod home;
 pub mod invitations;

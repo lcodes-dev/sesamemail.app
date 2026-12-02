@@ -1,0 +1,184 @@
+use laravel::container::Inject;
+use laravel::model::{create, update};
+use laravel::queue::Queueable;
+use laravel::str::Uuid;
+use laravel::workflow::{self, Run, workflow};
+
+use crate::models::{AwsConnection, ConnectionRegion, ConnectionStatus, ProvisionStep, RegionStatus, WiringStatus};
+use crate::services::aws::{AwsIdentity, SesAccount, SesGateway, fail_fast_when_denied, limiter};
+use crate::workflows::{WireRegion, failure_message};
+
+#[derive(Queueable)]
+pub struct ConnectAws {
+    pub connection_id: Uuid,
+    pub credential_version: i32,
+    pub regions: Vec<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("this AWS account is already connected to Sesame")]
+pub struct AccountTaken;
+
+#[workflow(name = "aws.connect")]
+impl ConnectAws {
+    async fn handle(
+        self,
+        run: &Run,
+        identity: Inject<dyn AwsIdentity>,
+        ses: Inject<dyn SesGateway>,
+    ) -> laravel::Result<()> {
+        let account_id = run.step("verify identity", self.verify_identity(&*identity)).await?;
+
+        for region in &self.regions {
+            run.step(
+                format!("read account {region}"),
+                self.read_account(&*ses, &account_id, region),
+            )
+            .tries(limiter::THROTTLED_STEP_TRIES)
+            .await?;
+        }
+
+        let regions = run.step("mark ready", self.mark_ready()).await?;
+
+        for id in regions {
+            run.step(format!("wire {id}"), async move {
+                let wire = WireRegion {
+                    connection_region_id: id,
+                    credential_version: self.credential_version,
+                };
+                let key = wire.unique_key();
+                wire.start().unique(key).await.map(drop)
+            })
+            .await?;
+        }
+
+        Ok(())
+    }
+
+    async fn failed(self, error: &laravel::Error) -> laravel::Result<()> {
+        let mut connection = AwsConnection::find_or_fail(self.connection_id).await?;
+        if connection.credential_version != self.credential_version {
+            return Ok(());
+        }
+
+        update!(connection {
+            status: ConnectionStatus::Failed,
+            last_error: Some(failure_message(error)),
+        })
+        .await
+        .map(drop)
+    }
+
+    pub fn unique_key(&self) -> String {
+        format!("aws.connect.{}.v{}", self.connection_id, self.credential_version)
+    }
+
+    async fn verify_identity(&self, identity: &dyn AwsIdentity) -> laravel::Result<String> {
+        let mut connection = AwsConnection::current(self.connection_id, self.credential_version).await?;
+        let target = connection.target(self.regions.first().map_or("", String::as_str));
+
+        let caller = ProvisionStep::track(
+            connection.subject(),
+            "sts:GetCallerIdentity",
+            async {
+                let caller = identity.caller_identity(&target).await.map_err(fail_fast_when_denied)?;
+
+                if connection.account_taken(&caller.account_id).await? {
+                    return Err(workflow::fatal(AccountTaken));
+                }
+                Ok(caller)
+            },
+            |caller| Some(format!("account {}", caller.account_id)),
+        )
+        .await?;
+
+        update!(connection {
+            account_id: Some(caller.account_id.clone()),
+        })
+        .await?;
+
+        Ok(caller.account_id)
+    }
+
+    async fn read_account(&self, ses: &dyn SesGateway, account_id: &str, region: &str) -> laravel::Result<()> {
+        let connection = AwsConnection::current(self.connection_id, self.credential_version).await?;
+        limiter::acquire_in_step(account_id, region).await?;
+
+        let account = ProvisionStep::track(
+            connection.subject(),
+            format!("ses:GetAccount {region}"),
+            async {
+                ses.account(&connection.target(region))
+                    .await
+                    .map_err(fail_fast_when_denied)
+            },
+            |account| Some(account_summary(account)),
+        )
+        .await?;
+
+        ConnectionRegion::update_or_create(
+            ConnectionRegion::aws_connection_id.eq(connection.id) & ConnectionRegion::region.eq(region),
+            create!(ConnectionRegion {
+                status: if account.production_access {
+                    RegionStatus::Production
+                } else {
+                    RegionStatus::Sandbox
+                },
+                wiring_status: WiringStatus::Pending,
+                wiring_error: None::<String>,
+                enforcement_status: Some(account.enforcement_status.clone()),
+                sending_enabled: account.sending_enabled,
+                max_24h: account.max_24h,
+                max_rate: account.max_rate,
+                sent_24h: account.sent_24h,
+                quota_checked_at: laravel::now(),
+                ..
+            }),
+        )
+        .await
+        .map(drop)
+    }
+
+    async fn mark_ready(&self) -> laravel::Result<Vec<Uuid>> {
+        let mut connection = AwsConnection::current(self.connection_id, self.credential_version).await?;
+
+        update!(connection {
+            status: ConnectionStatus::Ready,
+            last_error: None::<String>,
+            last_verified_at: laravel::now(),
+        })
+        .await?;
+
+        let regions = connection
+            .regions()
+            .filter(ConnectionRegion::region.is_in(&self.regions))
+            .get()
+            .await?;
+
+        Ok(regions.into_iter().map(|region| region.id).collect())
+    }
+}
+
+fn account_summary(account: &SesAccount) -> String {
+    let access = if account.production_access {
+        "production"
+    } else {
+        "sandbox"
+    };
+
+    format!("{access} · {} / day", thousands(account.max_24h))
+}
+
+fn thousands(value: f64) -> String {
+    let digits = format!("{:.0}", value.max(0.0));
+    let mut grouped = String::new();
+
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+
+    grouped
+}
