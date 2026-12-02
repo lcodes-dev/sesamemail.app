@@ -1,4 +1,5 @@
 mod inspire;
+mod run;
 mod user_reset_link;
 
 use laravel::schedule::{self, Schedule};
