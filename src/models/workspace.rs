@@ -6,7 +6,7 @@ use laravel::str::{self, Uuid};
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{AwsConnection, Membership, User};
+use crate::models::{AwsConnection, Membership, User, WorkspaceRegion};
 
 #[model(route_key = "slug")]
 pub struct Workspace {
@@ -24,6 +24,8 @@ pub struct Workspace {
     pub memberships: HasMany<Membership>,
     #[has_many]
     pub aws_connections: HasMany<AwsConnection>,
+    #[has_many]
+    pub regions: HasMany<WorkspaceRegion>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]

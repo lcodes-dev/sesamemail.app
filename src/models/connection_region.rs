@@ -1,10 +1,10 @@
-use laravel::model::{BelongsTo, model};
+use laravel::model::{BelongsTo, HasMany, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::AwsConnection;
+use crate::models::{AwsConnection, WorkspaceRegion};
 
 #[model]
 pub struct ConnectionRegion {
@@ -41,6 +41,8 @@ pub struct ConnectionRegion {
 
     #[belongs_to]
     pub aws_connection: BelongsTo<AwsConnection>,
+    #[has_many]
+    pub workspace_regions: HasMany<WorkspaceRegion>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]

@@ -10,7 +10,8 @@ use serde::Serialize;
 use crate::config::Sesame;
 use crate::models::{
     ActorType, Audit, AwsConnection, AwsConnectionPolicy, ConnectionRegion, ConnectionStatus, CredentialMode,
-    ProvisionStep, RegionStatus, StepStatus, User, WiringStatus, Workspace, new_external_id, static_keys_allowed,
+    ProvisionStep, RegionStatus, StepStatus, Subject, User, WiringStatus, Workspace, WorkspaceRegion,
+    WorkspaceRegionStatus, new_external_id, static_keys_allowed,
 };
 use crate::services::aws::AwsIdentity;
 use crate::workflows::ConnectAws;
@@ -64,6 +65,8 @@ struct RegionView {
     status: RegionStatus,
     wiring_status: WiringStatus,
     wiring_error: Option<String>,
+    provision_status: Option<WorkspaceRegionStatus>,
+    provision_error: Option<String>,
     max_24h: f64,
 }
 
@@ -135,7 +138,7 @@ pub async fn store(
     let external_id = external_id(&session, &workspace, existing.as_ref());
     let connection = db::transaction(async |_| save(&workspace, &form, external_id).await).await?;
 
-    ProvisionStep::clear(connection.subject()).await?;
+    ProvisionStep::clear(&log_subjects(&workspace, &connection).await?).await?;
 
     let mut audit = Audit::new((ActorType::User, Some(user.id)), "aws_connection.saved");
     audit.workspace_id = Some(workspace.id);
@@ -162,17 +165,28 @@ pub async fn show(workspace: Workspace, connection: AwsConnection) -> laravel::R
         .order_by(ConnectionRegion::region.asc())
         .get()
         .await?;
-    let steps = ProvisionStep::of(connection.subject()).await?;
+    let provisioning = workspace.regions().get().await?;
+    let steps = ProvisionStep::of(&log_subjects(&workspace, &connection).await?).await?;
 
     Ok(inertia::render(
         "aws_connections/Show",
         props! {
             connection => ConnectionView::from(connection),
-            regions => regions.into_iter().map(RegionView::from).collect::<Vec<_>>(),
+            regions => regions
+                .into_iter()
+                .map(|region| RegionView::new(region, &provisioning))
+                .collect::<Vec<_>>(),
             steps => steps.into_iter().map(StepView::from).collect::<Vec<_>>(),
             workspace_slug => workspace.slug,
         },
     ))
+}
+
+async fn log_subjects(workspace: &Workspace, connection: &AwsConnection) -> laravel::Result<Vec<Subject>> {
+    let mut subjects = vec![connection.subject()];
+    subjects.extend(workspace.regions().get().await?.iter().map(WorkspaceRegion::subject));
+
+    Ok(subjects)
 }
 
 async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String) -> laravel::Result<AwsConnection> {
@@ -262,13 +276,19 @@ impl From<AwsConnection> for ConnectionView {
     }
 }
 
-impl From<ConnectionRegion> for RegionView {
-    fn from(region: ConnectionRegion) -> Self {
+impl RegionView {
+    fn new(region: ConnectionRegion, provisioning: &[WorkspaceRegion]) -> Self {
+        let provisioned = provisioning
+            .iter()
+            .find(|workspace_region| workspace_region.connection_region_id == region.id);
+
         Self {
             region: region.region,
             status: region.status,
             wiring_status: region.wiring_status,
             wiring_error: region.wiring_error,
+            provision_status: provisioned.map(|workspace_region| workspace_region.status),
+            provision_error: provisioned.and_then(|workspace_region| workspace_region.provision_error.clone()),
             max_24h: region.max_24h,
         }
     }

@@ -31,6 +31,14 @@ pub trait AwsIdentity: Send + Sync {
 pub trait SesGateway: Send + Sync {
     async fn account(&self, target: &Target) -> laravel::Result<SesAccount>;
     async fn enable_account_suppression(&self, target: &Target) -> laravel::Result<()>;
+    /// Succeeds when the set already exists: names are deterministic, so an existing set is ours.
+    async fn create_configuration_set(&self, target: &Target, name: &str) -> laravel::Result<()>;
+    async fn put_event_destination(
+        &self,
+        target: &Target,
+        configuration_set: &str,
+        destination: &EventDestination,
+    ) -> laravel::Result<()>;
     async fn create_email_identity(
         &self,
         target: &Target,
@@ -58,6 +66,13 @@ pub trait EventQueue: Send + Sync {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EventDestination {
+    pub name: String,
+    pub topic_arn: String,
+    pub event_types: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueueSpec {
     pub name: String,
     pub dead_letter_arn: Option<String>,
@@ -76,14 +91,20 @@ pub struct AccessDenied {
     pub action: String,
 }
 
-/// Missing permissions won't fix themselves, so a workflow step fails at once instead of retrying.
-pub fn fail_fast_when_denied(error: laravel::Error) -> laravel::Error {
+/// Missing permissions won't fix themselves, so the step fails at once. A busy control plane does, so rather
+/// than hold a worker the step is retried later; that counts against its tries, hence `THROTTLED_STEP_TRIES`.
+pub fn step_error(error: laravel::Error) -> laravel::Error {
     if error.is::<AccessDenied>() {
         laravel::workflow::fatal(error)
+    } else if error.is::<limiter::Throttled>() {
+        laravel::workflow::retry_after(THROTTLE_RETRY, error)
     } else {
         error
     }
 }
+
+pub const THROTTLED_STEP_TRIES: u32 = 60;
+const THROTTLE_RETRY: laravel::time::SignedDuration = laravel::time::SignedDuration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CallerIdentity {

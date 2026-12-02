@@ -5,7 +5,7 @@ use laravel::str::Uuid;
 use laravel::workflow::{self, Run, workflow};
 
 use crate::models::{AwsConnection, ConnectionRegion, ConnectionStatus, ProvisionStep, RegionStatus, WiringStatus};
-use crate::services::aws::{AwsIdentity, SesAccount, SesGateway, fail_fast_when_denied, limiter};
+use crate::services::aws::{AwsIdentity, SesAccount, SesGateway, THROTTLED_STEP_TRIES};
 use crate::workflows::{WireRegion, failure_message};
 
 #[derive(Queueable)]
@@ -27,15 +27,12 @@ impl ConnectAws {
         identity: Inject<dyn AwsIdentity>,
         ses: Inject<dyn SesGateway>,
     ) -> laravel::Result<()> {
-        let account_id = run.step("verify identity", self.verify_identity(&*identity)).await?;
+        run.step("verify identity", self.verify_identity(&*identity)).await?;
 
         for region in &self.regions {
-            run.step(
-                format!("read account {region}"),
-                self.read_account(&*ses, &account_id, region),
-            )
-            .tries(limiter::THROTTLED_STEP_TRIES)
-            .await?;
+            run.step(format!("read account {region}"), self.read_account(&*ses, region))
+                .tries(THROTTLED_STEP_TRIES)
+                .await?;
         }
 
         let regions = run.step("mark ready", self.mark_ready()).await?;
@@ -81,7 +78,7 @@ impl ConnectAws {
             connection.subject(),
             "sts:GetCallerIdentity",
             async {
-                let caller = identity.caller_identity(&target).await.map_err(fail_fast_when_denied)?;
+                let caller = identity.caller_identity(&target).await?;
 
                 if connection.account_taken(&caller.account_id).await? {
                     return Err(workflow::fatal(AccountTaken));
@@ -100,18 +97,13 @@ impl ConnectAws {
         Ok(caller.account_id)
     }
 
-    async fn read_account(&self, ses: &dyn SesGateway, account_id: &str, region: &str) -> laravel::Result<()> {
+    async fn read_account(&self, ses: &dyn SesGateway, region: &str) -> laravel::Result<()> {
         let connection = AwsConnection::current(self.connection_id, self.credential_version).await?;
-        limiter::acquire_in_step(account_id, region).await?;
 
         let account = ProvisionStep::track(
             connection.subject(),
             format!("ses:GetAccount {region}"),
-            async {
-                ses.account(&connection.target(region))
-                    .await
-                    .map_err(fail_fast_when_denied)
-            },
+            async { ses.account(&connection.target(region)).await },
             |account| Some(account_summary(account)),
         )
         .await?;

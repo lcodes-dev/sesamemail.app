@@ -6,6 +6,7 @@ use laravel::str;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
+/// Each call gets its own connection, so its own control-plane bucket.
 fn target(region: &str) -> Target {
     Target {
         connection: str::uuid7(),
@@ -102,19 +103,19 @@ async fn special_recipients_choose_the_send_outcome(app: Application) {
 #[laravel::test]
 async fn identities_verify_after_twenty_seconds(app: Application) -> laravel::Result<()> {
     let ses = app.resolve::<dyn SesGateway>().await;
-    let eu = target("eu-west-1");
+    let eu = || target("eu-west-1");
 
-    let created = ses.create_email_identity(&eu, "Acme.io", None).await?;
+    let created = ses.create_email_identity(&eu(), "Acme.io", None).await?;
     assert!(!created.verified);
     assert_eq!(created.dkim_tokens.len(), 3);
-    ses.create_email_identity(&eu, "fail.acme.io", None).await?;
+    ses.create_email_identity(&eu(), "fail.acme.io", None).await?;
 
     app.travel(21.seconds());
 
-    let identity = ses.email_identity(&eu, "acme.io").await?.unwrap();
+    let identity = ses.email_identity(&eu(), "acme.io").await?.unwrap();
     assert!(identity.verified);
     assert_eq!(identity.dkim_tokens, created.dkim_tokens);
-    let failing = ses.email_identity(&eu, "fail.acme.io").await?.unwrap();
+    let failing = ses.email_identity(&eu(), "fail.acme.io").await?.unwrap();
     assert_eq!(failing.dkim_status, DkimStatus::Failed);
     assert!(ses.email_identity(&target("us-east-1"), "acme.io").await?.is_none());
 

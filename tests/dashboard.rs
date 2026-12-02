@@ -1,5 +1,8 @@
 use app::http::handlers::dashboard;
-use app::models::{Membership, Role, User, Workspace};
+use app::models::{
+    AwsConnection, ConnectionRegion, ConnectionStatus, Membership, RegionStatus, Role, User, WiringStatus, Workspace,
+    WorkspaceRegion, WorkspaceRegionStatus,
+};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -104,6 +107,91 @@ async fn home_opens_the_first_workspace_by_name(app: Application) -> laravel::Re
         .acting_as(&user)
         .await
         .assert_redirect_to(route!(dashboard::show, &acme)?);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn connected_workspaces_see_a_card_per_region(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let workspace = Workspace::factory().create().await?;
+    Membership::factory()
+        .for_(Membership::user, &user)
+        .for_(Membership::workspace, &workspace)
+        .create()
+        .await?;
+    let connection = create!(AwsConnection::factory() {
+        workspace_id: Some(workspace.id),
+        status: ConnectionStatus::Ready,
+    })
+    .await?;
+    let region = create!(ConnectionRegion {
+        aws_connection_id: connection.id,
+        region: "eu-west-1",
+        status: RegionStatus::Production,
+        wiring_status: WiringStatus::Ready,
+        max_24h: 50_000.0,
+        max_rate: 14.0,
+    })
+    .await?;
+    create!(WorkspaceRegion {
+        workspace_id: workspace.id,
+        connection_region_id: region.id,
+        region: "eu-west-1",
+        status: WorkspaceRegionStatus::Active,
+    })
+    .await?;
+
+    app.get(route!(dashboard::show, &workspace)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("connection.status", "ready")
+        .has_count("regions", 1)
+        .first("regions", |region| {
+            region
+                .equals("region", "eu-west-1")
+                .equals("status", "active")
+                .equals("access", "production")
+                .equals("max_24h", 50_000.0)
+                .etc()
+        });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn failed_wiring_is_reported_on_the_dashboard(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let workspace = Workspace::factory().create().await?;
+    Membership::factory()
+        .for_(Membership::user, &user)
+        .for_(Membership::workspace, &workspace)
+        .create()
+        .await?;
+    let connection = create!(AwsConnection::factory() {
+        workspace_id: Some(workspace.id),
+        status: ConnectionStatus::Ready,
+    })
+    .await?;
+    create!(ConnectionRegion {
+        aws_connection_id: connection.id,
+        region: "eu-west-1",
+        status: RegionStatus::Sandbox,
+        wiring_status: WiringStatus::Failed,
+        wiring_error: Some("access denied — add sns:CreateTopic to the IAM policy"),
+    })
+    .await?;
+
+    app.get(route!(dashboard::show, &workspace)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("regions", 0)
+        .equals(
+            "problems",
+            serde_json::json!(["eu-west-1: access denied — add sns:CreateTopic to the IAM policy"]),
+        );
 
     Ok(())
 }

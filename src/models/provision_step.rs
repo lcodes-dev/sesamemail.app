@@ -1,8 +1,12 @@
+use laravel::db::Condition;
 use laravel::model::{create, model, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
+
+use crate::services::aws::limiter::Throttled;
+use crate::services::aws::step_error;
 
 #[model]
 pub struct ProvisionStep {
@@ -30,24 +34,29 @@ pub struct Subject {
 }
 
 impl ProvisionStep {
-    pub async fn of(subject: Subject) -> laravel::Result<Vec<ProvisionStep>> {
+    pub async fn of(subjects: &[Subject]) -> laravel::Result<Vec<ProvisionStep>> {
+        let Some(matching) = matching(subjects) else {
+            return Ok(Vec::new());
+        };
+
         ProvisionStep::query()
-            .filter(ProvisionStep::subject_type.eq(subject.kind) & ProvisionStep::subject_id.eq(subject.id))
+            .filter(matching)
             .order_by(ProvisionStep::created_at.asc())
             .order_by(ProvisionStep::id.asc())
             .get()
             .await
     }
 
-    pub async fn clear(subject: Subject) -> laravel::Result<()> {
-        ProvisionStep::query()
-            .filter(ProvisionStep::subject_type.eq(subject.kind) & ProvisionStep::subject_id.eq(subject.id))
-            .delete()
-            .await
-            .map(drop)
+    pub async fn clear(subjects: &[Subject]) -> laravel::Result<()> {
+        let Some(matching) = matching(subjects) else {
+            return Ok(());
+        };
+
+        ProvisionStep::query().filter(matching).delete().await.map(drop)
     }
 
-    /// A retried step reuses its line, so the log shows each operation once with its latest outcome.
+    /// For workflow steps. A retried step reuses its line, so the log shows each operation once with its latest
+    /// outcome, and a throttled try leaves it running rather than failed.
     pub async fn track<T>(
         subject: Subject,
         label: impl Into<String>,
@@ -66,13 +75,20 @@ impl ProvisionStep {
                 .await?;
                 Ok(value)
             }
+            Err(error) if error.is::<Throttled>() => {
+                update!(line {
+                    detail: Some("waiting for the SES rate limit".to_owned()),
+                })
+                .await?;
+                Err(step_error(error))
+            }
             Err(error) => {
                 update!(line {
                     status: StepStatus::Failed,
                     detail: Some(error.to_string()),
                 })
                 .await?;
-                Err(error)
+                Err(step_error(error))
             }
         }
     }
@@ -106,4 +122,11 @@ impl ProvisionStep {
             }
         }
     }
+}
+
+fn matching(subjects: &[Subject]) -> Option<Condition> {
+    subjects
+        .iter()
+        .map(|subject| ProvisionStep::subject_type.eq(subject.kind) & ProvisionStep::subject_id.eq(subject.id))
+        .reduce(|any, next| any | next)
 }

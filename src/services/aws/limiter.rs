@@ -1,13 +1,19 @@
 use std::time::Duration;
 
-use laravel::time::SignedDuration;
-use laravel::{task, workflow};
+use laravel::task;
 
 use crate::models::{PolicyParameter, RateBucket};
+use crate::services::aws::Target;
 
-pub async fn acquire(account_id: &str, region: &str, wait: Duration) -> laravel::Result<()> {
+/// Keyed by connection rather than account: an account has at most one connection, so it's the same bucket,
+/// and a connection is known before its account is.
+pub async fn control_plane(target: &Target) -> laravel::Result<()> {
+    acquire(&target.connection.to_string(), &target.region, WAIT).await
+}
+
+pub async fn acquire(scope: &str, region: &str, wait: Duration) -> laravel::Result<()> {
     let rate: f64 = PolicyParameter::current("aws.control_plane_rps").await?;
-    let key = format!("ses_api:{account_id}:{region}");
+    let key = format!("ses_api:{scope}:{region}");
 
     if !(rate.is_finite() && rate > 0.0) {
         return Err(Throttled { key }.into());
@@ -37,16 +43,4 @@ pub struct Throttled {
     pub key: String,
 }
 
-/// Rather than hold a worker while the bucket refills, the step is retried later. Each retry counts against
-/// the step's tries, so steps that call this need `THROTTLED_STEP_TRIES`.
-pub async fn acquire_in_step(account_id: &str, region: &str) -> laravel::Result<()> {
-    match acquire(account_id, region, STEP_WAIT).await {
-        Err(error) if error.is::<Throttled>() => Err(workflow::retry_after(STEP_RETRY, error)),
-        other => other,
-    }
-}
-
-pub const THROTTLED_STEP_TRIES: u32 = 60;
-
-const STEP_WAIT: Duration = Duration::from_millis(1500);
-const STEP_RETRY: SignedDuration = SignedDuration::from_secs(5);
+const WAIT: Duration = Duration::from_millis(1500);

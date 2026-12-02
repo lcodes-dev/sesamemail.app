@@ -1,12 +1,14 @@
 use laravel::container::Inject;
-use laravel::model::update;
+use laravel::model::{create, update};
 use laravel::queue::Queueable;
 use laravel::str::Uuid;
 use laravel::workflow::{Run, workflow};
 
-use crate::models::{AwsConnection, ConnectionRegion, ProvisionStep, WiringStatus};
-use crate::services::aws::{EventQueue, QueueRef, QueueSpec, SesGateway, fail_fast_when_denied, limiter};
-use crate::workflows::failure_message;
+use crate::models::{
+    AwsConnection, ConnectionRegion, ProvisionStep, WiringStatus, WorkspaceRegion, WorkspaceRegionStatus,
+};
+use crate::services::aws::{EventQueue, QueueRef, QueueSpec, SesGateway, THROTTLED_STEP_TRIES};
+use crate::workflows::{ProvisionWorkspaceRegion, failure_message};
 
 const EVENTS: &str = "sesame-events";
 const DEAD_LETTERS: &str = "sesame-events-dlq";
@@ -36,8 +38,10 @@ impl WireRegion {
         run.step("subscribe", self.subscribe(&*sqs, &topic_arn, &queue.arn))
             .await?;
         run.step("enable account suppression", self.enable_suppression(&*ses))
+            .tries(THROTTLED_STEP_TRIES)
             .await?;
         run.step("mark wired", self.mark_wired()).await?;
+        run.step("provision workspace", self.provision_workspace()).await?;
 
         Ok(())
     }
@@ -80,7 +84,7 @@ impl WireRegion {
         let topic_arn = ProvisionStep::track(
             connection.subject(),
             format!("sns:CreateTopic {EVENTS} · {}", region.region),
-            async { sqs.create_topic(&target, EVENTS).await.map_err(fail_fast_when_denied) },
+            async { sqs.create_topic(&target, EVENTS).await },
             |_| None,
         )
         .await?;
@@ -111,7 +115,7 @@ impl WireRegion {
         let queue = ProvisionStep::track(
             connection.subject(),
             format!("sqs:CreateQueue {name} · {}", region.region),
-            async { sqs.create_queue(&target, &spec).await.map_err(fail_fast_when_denied) },
+            async { sqs.create_queue(&target, &spec).await },
             |_| None,
         )
         .await?;
@@ -134,11 +138,7 @@ impl WireRegion {
         let subscription_arn = ProvisionStep::track(
             connection.subject(),
             format!("sns:Subscribe {EVENTS} → {EVENTS} · {}", region.region),
-            async {
-                sqs.subscribe(&target, topic_arn, queue_arn)
-                    .await
-                    .map_err(fail_fast_when_denied)
-            },
+            async { sqs.subscribe(&target, topic_arn, queue_arn).await },
             |_| None,
         )
         .await?;
@@ -153,17 +153,11 @@ impl WireRegion {
     async fn enable_suppression(&self, ses: &dyn SesGateway) -> laravel::Result<()> {
         let (region, connection) = self.load().await?;
         let target = connection.target(&region.region);
-        let account_id = connection.account_id.clone().unwrap_or_default();
-        limiter::acquire_in_step(&account_id, &region.region).await?;
 
         ProvisionStep::track(
             connection.subject(),
             format!("ses:PutAccountSuppressionAttributes · {}", region.region),
-            async {
-                ses.enable_account_suppression(&target)
-                    .await
-                    .map_err(fail_fast_when_denied)
-            },
+            async { ses.enable_account_suppression(&target).await },
             |_| Some("bounces and complaints".to_owned()),
         )
         .await
@@ -178,5 +172,30 @@ impl WireRegion {
         })
         .await
         .map(drop)
+    }
+
+    async fn provision_workspace(&self) -> laravel::Result<()> {
+        let (region, connection) = self.load().await?;
+        let Some(workspace_id) = connection.workspace_id else {
+            return Ok(());
+        };
+
+        let workspace_region = WorkspaceRegion::update_or_create(
+            WorkspaceRegion::workspace_id.eq(workspace_id) & WorkspaceRegion::region.eq(&region.region),
+            create!(WorkspaceRegion {
+                connection_region_id: region.id,
+                status: WorkspaceRegionStatus::Provisioning,
+                provision_error: None::<String>,
+                ..
+            }),
+        )
+        .await?;
+
+        let provision = ProvisionWorkspaceRegion {
+            workspace_region_id: workspace_region.id,
+            credential_version: self.credential_version,
+        };
+        let key = provision.unique_key();
+        provision.start().unique(key).await.map(drop)
     }
 }

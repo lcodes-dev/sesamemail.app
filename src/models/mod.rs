@@ -7,6 +7,7 @@ mod provision_step;
 mod rate_bucket;
 mod user;
 mod workspace;
+mod workspace_region;
 
 pub use audit_log::{ActorType, Audit, AuditLog};
 pub use aws_connection::{
@@ -20,3 +21,4 @@ pub use provision_step::{ProvisionStep, StepStatus, Subject};
 pub use rate_bucket::RateBucket;
 pub use user::{PlatformRole, User, UserFactory};
 pub use workspace::{SendingStatus, Workspace, WorkspaceFactory, WorkspaceMode, WorkspacePolicy};
+pub use workspace_region::{WorkspaceRegion, WorkspaceRegionStatus};

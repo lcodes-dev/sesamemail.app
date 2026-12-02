@@ -8,9 +8,10 @@ use laravel::time::{SignedDuration, Timestamp};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use super::limiter;
 use super::{
-    AccessDenied, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity, EventQueue, OutgoingEmail, QueueMessage,
-    QueueRef, QueueSpec, SendOutcome, SesAccount, SesGateway, Target,
+    AccessDenied, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity, EventDestination, EventQueue, OutgoingEmail,
+    QueueMessage, QueueRef, QueueSpec, SendOutcome, SesAccount, SesGateway, Target,
 };
 
 pub const ACCOUNT_ID: &str = "123456789012";
@@ -28,6 +29,7 @@ struct State {
     denied: HashSet<&'static str>,
     without_workload: bool,
     identities: HashMap<(String, String), Timestamp>,
+    configuration_sets: HashMap<(String, String), HashMap<String, EventDestination>>,
     queues: HashMap<String, VecDeque<QueueMessage>>,
     in_flight: HashMap<String, (String, QueueMessage, Timestamp)>,
 }
@@ -76,6 +78,14 @@ impl FakeAws {
             .count()
     }
 
+    pub fn event_destination(&self, region: &str, configuration_set: &str, name: &str) -> Option<EventDestination> {
+        self.state()
+            .configuration_sets
+            .get(&(region.to_owned(), configuration_set.to_owned()))?
+            .get(name)
+            .cloned()
+    }
+
     pub fn deny(&self, operation: &'static str) {
         self.state().denied.insert(operation);
     }
@@ -98,7 +108,14 @@ impl FakeAws {
         state
     }
 
-    fn call(&self, operation: &'static str, target: &Target) -> laravel::Result<std::sync::MutexGuard<'_, State>> {
+    async fn call(
+        &self,
+        operation: &'static str,
+        target: &Target,
+    ) -> laravel::Result<std::sync::MutexGuard<'_, State>> {
+        if operation.starts_with("ses:") && operation != "ses:SendEmail" {
+            limiter::control_plane(target).await?;
+        }
         let state = self.record(operation, target);
 
         if state.denied.contains(operation) {
@@ -131,7 +148,7 @@ impl FakeAws {
 #[async_trait]
 impl AwsIdentity for FakeAws {
     async fn caller_identity(&self, target: &Target) -> laravel::Result<CallerIdentity> {
-        drop(self.call("sts:GetCallerIdentity", target)?);
+        drop(self.call("sts:GetCallerIdentity", target).await?);
 
         Ok(caller())
     }
@@ -144,7 +161,7 @@ impl AwsIdentity for FakeAws {
 #[async_trait]
 impl SesGateway for FakeAws {
     async fn account(&self, target: &Target) -> laravel::Result<SesAccount> {
-        drop(self.call("ses:GetAccount", target)?);
+        drop(self.call("ses:GetAccount", target).await?);
         let production = target.region == self.production_region;
 
         Ok(SesAccount {
@@ -158,7 +175,51 @@ impl SesGateway for FakeAws {
     }
 
     async fn enable_account_suppression(&self, target: &Target) -> laravel::Result<()> {
-        drop(self.call("ses:PutAccountSuppressionAttributes", target)?);
+        drop(self.call("ses:PutAccountSuppressionAttributes", target).await?);
+
+        Ok(())
+    }
+
+    async fn create_configuration_set(&self, target: &Target, name: &str) -> laravel::Result<()> {
+        let mut state = self.call("ses:CreateConfigurationSet", target).await?;
+        state
+            .configuration_sets
+            .entry((target.region.clone(), name.to_owned()))
+            .or_default();
+
+        Ok(())
+    }
+
+    async fn put_event_destination(
+        &self,
+        target: &Target,
+        configuration_set: &str,
+        destination: &EventDestination,
+    ) -> laravel::Result<()> {
+        let operation = {
+            let state = self.call("ses:GetConfigurationSetEventDestinations", target).await?;
+            let Some(destinations) = state
+                .configuration_sets
+                .get(&(target.region.clone(), configuration_set.to_owned()))
+            else {
+                return Err(laravel::Error::msg(format!(
+                    "NotFoundException: configuration set {configuration_set} does not exist"
+                )));
+            };
+
+            match destinations.get(&destination.name) {
+                Some(existing) if existing == destination => return Ok(()),
+                Some(_) => "ses:UpdateConfigurationSetEventDestination",
+                None => "ses:CreateConfigurationSetEventDestination",
+            }
+        };
+
+        let mut state = self.call(operation, target).await?;
+        state
+            .configuration_sets
+            .entry((target.region.clone(), configuration_set.to_owned()))
+            .or_default()
+            .insert(destination.name.clone(), destination.clone());
 
         Ok(())
     }
@@ -169,7 +230,7 @@ impl SesGateway for FakeAws {
         name: &str,
         _configuration_set: Option<&str>,
     ) -> laravel::Result<EmailIdentity> {
-        let mut state = self.call("ses:CreateEmailIdentity", target)?;
+        let mut state = self.call("ses:CreateEmailIdentity", target).await?;
         let key = (target.region.clone(), name.to_lowercase());
 
         if state.identities.contains_key(&key) {
@@ -183,13 +244,13 @@ impl SesGateway for FakeAws {
     }
 
     async fn email_identity(&self, target: &Target, name: &str) -> laravel::Result<Option<EmailIdentity>> {
-        let state = self.call("ses:GetEmailIdentity", target)?;
+        let state = self.call("ses:GetEmailIdentity", target).await?;
 
         Ok(self.identity(&state, target, &name.to_lowercase()))
     }
 
     async fn send_email(&self, target: &Target, email: &OutgoingEmail) -> SendOutcome {
-        let mut state = match self.call("ses:SendEmail", target) {
+        let mut state = match self.call("ses:SendEmail", target).await {
             Ok(state) => state,
             Err(error) => {
                 return SendOutcome::Rejected {
@@ -229,13 +290,13 @@ impl SesGateway for FakeAws {
 #[async_trait]
 impl EventQueue for FakeAws {
     async fn create_topic(&self, target: &Target, name: &str) -> laravel::Result<String> {
-        drop(self.call("sns:CreateTopic", target)?);
+        drop(self.call("sns:CreateTopic", target).await?);
 
         Ok(format!("arn:aws:sns:{}:{ACCOUNT_ID}:{name}", target.region))
     }
 
     async fn create_queue(&self, target: &Target, queue: &QueueSpec) -> laravel::Result<QueueRef> {
-        drop(self.call("sqs:CreateQueue", target)?);
+        drop(self.call("sqs:CreateQueue", target).await?);
 
         Ok(QueueRef {
             url: format!(
@@ -247,7 +308,7 @@ impl EventQueue for FakeAws {
     }
 
     async fn subscribe(&self, target: &Target, topic_arn: &str, _queue_arn: &str) -> laravel::Result<String> {
-        drop(self.call("sns:Subscribe", target)?);
+        drop(self.call("sns:Subscribe", target).await?);
 
         Ok(format!("{topic_arn}:{}", str::uuid7()))
     }
@@ -259,7 +320,7 @@ impl EventQueue for FakeAws {
         max: u8,
         _wait: Duration,
     ) -> laravel::Result<Vec<QueueMessage>> {
-        let mut state = self.call("sqs:ReceiveMessage", target)?;
+        let mut state = self.call("sqs:ReceiveMessage", target).await?;
         let now = laravel::now().timestamp();
         state.redeliver_expired(now);
 
@@ -276,7 +337,7 @@ impl EventQueue for FakeAws {
     }
 
     async fn delete(&self, target: &Target, _queue_url: &str, receipt_handles: &[String]) -> laravel::Result<()> {
-        let mut state = self.call("sqs:DeleteMessageBatch", target)?;
+        let mut state = self.call("sqs:DeleteMessageBatch", target).await?;
 
         for handle in receipt_handles {
             state.in_flight.remove(handle);

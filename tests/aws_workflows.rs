@@ -1,9 +1,9 @@
 use app::models::{
     AwsConnection, ConnectionRegion, ConnectionStatus, PolicyParameter, ProvisionStep, RegionStatus, StepStatus,
-    WiringStatus,
+    WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
 };
 use app::services::aws::FakeAws;
-use app::workflows::{ConnectAws, WireRegion};
+use app::workflows::{ConnectAws, ProvisionWorkspaceRegion, WireRegion};
 use laravel::Application;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -51,7 +51,7 @@ async fn connecting_reads_the_account_in_each_region(app: Application) -> larave
     assert_eq!(regions[1].status, RegionStatus::Sandbox);
     assert_eq!(regions[1].max_rate, 1.0);
 
-    let log: Vec<_> = ProvisionStep::of(connection.subject())
+    let log: Vec<_> = ProvisionStep::of(&[connection.subject()])
         .await?
         .into_iter()
         .map(|step| (step.label, step.detail))
@@ -116,7 +116,7 @@ async fn an_aws_account_connects_to_one_workspace_only(app: Application) -> lara
 
 #[laravel::test]
 async fn wiring_creates_the_event_pipeline(app: Application) -> laravel::Result<()> {
-    let _workflows = workflow::fake();
+    let workflows = workflow::fake();
     let connection = connect(&app, &["eu-west-1"]).await?;
     let region = connection.regions().first().await?.unwrap();
 
@@ -145,13 +145,20 @@ async fn wiring_creates_the_event_pipeline(app: Application) -> laravel::Result<
     assert_eq!(fake.calls_to("sns:Subscribe"), 1);
     assert_eq!(fake.calls_to("ses:PutAccountSuppressionAttributes"), 1);
 
-    let steps = ProvisionStep::of(connection.subject()).await?;
+    let steps = ProvisionStep::of(&[connection.subject()]).await?;
     assert!(steps.iter().all(|step| step.status == StepStatus::Ok));
     assert!(
         steps
             .iter()
             .any(|step| step.label == "sqs:CreateQueue sesame-events-dlq · eu-west-1")
     );
+
+    let workspace_region = WorkspaceRegion::first_where(WorkspaceRegion::connection_region_id.eq(region.id))
+        .await?
+        .unwrap();
+    assert_eq!(Some(workspace_region.workspace_id), connection.workspace_id);
+    assert_eq!(workspace_region.status, WorkspaceRegionStatus::Provisioning);
+    workflows.assert_started_where::<ProvisionWorkspaceRegion>(|run| run.workspace_region_id == workspace_region.id);
 
     Ok(())
 }
@@ -179,7 +186,7 @@ async fn a_missing_permission_fails_the_region_and_names_the_action(app: Applica
         Some("access denied — add sns:CreateTopic to the IAM policy")
     );
 
-    let failed = ProvisionStep::of(connection.subject())
+    let failed = ProvisionStep::of(&[connection.subject()])
         .await?
         .into_iter()
         .find(|step| step.status == StepStatus::Failed)
@@ -228,7 +235,7 @@ async fn throttled_steps_get_a_larger_retry_budget(app: Application) -> laravel:
     let connection = AwsConnection::factory().create().await?;
     let mut rate = PolicyParameter::find("aws.control_plane_rps").await?.unwrap();
     update!(rate { value: json!(0.0001) }).await?;
-    app::services::aws::limiter::acquire("123456789012", "eu-west-1", std::time::Duration::ZERO).await?;
+    app::services::aws::limiter::acquire(&connection.id.to_string(), "eu-west-1", std::time::Duration::ZERO).await?;
 
     let run = app
         .workflow(ConnectAws {
@@ -243,6 +250,135 @@ async fn throttled_steps_get_a_larger_retry_budget(app: Application) -> laravel:
         run.advance().await;
     }
     run.assert_retrying("read account eu-west-1");
+
+    let line = ProvisionStep::of(&[connection.subject()])
+        .await?
+        .into_iter()
+        .find(|step| step.label == "ses:GetAccount eu-west-1")
+        .unwrap();
+    assert_eq!(line.status, StepStatus::Running);
+
+    Ok(())
+}
+
+async fn wired(app: &Application) -> laravel::Result<(AwsConnection, WorkspaceRegion)> {
+    let _workflows = workflow::fake();
+    let connection = connect(app, &["eu-west-1"]).await?;
+    let region = connection.regions().first().await?.unwrap();
+
+    app.workflow(WireRegion {
+        connection_region_id: region.id,
+        credential_version: connection.credential_version,
+    })
+    .await
+    .assert_completed();
+
+    let workspace_region = WorkspaceRegion::first_where(WorkspaceRegion::connection_region_id.eq(region.id))
+        .await?
+        .unwrap();
+
+    Ok((connection, workspace_region))
+}
+
+#[laravel::test]
+async fn provisioning_creates_both_configuration_sets(app: Application) -> laravel::Result<()> {
+    let (connection, workspace_region) = wired(&app).await?;
+    let workspace = Workspace::find_or_fail(workspace_region.workspace_id).await?;
+    let provision = ProvisionWorkspaceRegion {
+        workspace_region_id: workspace_region.id,
+        credential_version: connection.credential_version,
+    };
+
+    app.workflow(provision).await.assert_completed();
+
+    let workspace_region = WorkspaceRegion::find_or_fail(workspace_region.id).await?;
+    let transactional = format!("sesame-{}", workspace.slug);
+    let marketing = format!("sesame-{}-mktg", workspace.slug);
+    assert_eq!(workspace_region.status, WorkspaceRegionStatus::Active);
+    assert_eq!(workspace_region.config_set.as_deref(), Some(transactional.as_str()));
+    assert_eq!(workspace_region.mktg_config_set.as_deref(), Some(marketing.as_str()));
+
+    let fake = app.resolve::<FakeAws>().await;
+    let events = fake
+        .event_destination("eu-west-1", &transactional, "sesame-events")
+        .unwrap();
+    assert_eq!(events.topic_arn, "arn:aws:sns:eu-west-1:123456789012:sesame-events");
+    assert!(events.event_types.contains(&"BOUNCE".to_owned()));
+    assert!(!events.event_types.contains(&"OPEN".to_owned()));
+    let engagement = fake
+        .event_destination("eu-west-1", &marketing, "sesame-events")
+        .unwrap();
+    assert!(engagement.event_types.contains(&"CLICK".to_owned()));
+
+    let log = ProvisionStep::of(&[workspace_region.subject()]).await?;
+    assert_eq!(log.len(), 4);
+    assert!(log.iter().all(|step| step.status == StepStatus::Ok));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn provisioning_again_changes_nothing(app: Application) -> laravel::Result<()> {
+    let (connection, workspace_region) = wired(&app).await?;
+
+    for _ in 0..2 {
+        app.workflow(ProvisionWorkspaceRegion {
+            workspace_region_id: workspace_region.id,
+            credential_version: connection.credential_version,
+        })
+        .await
+        .assert_completed();
+    }
+
+    let fake = app.resolve::<FakeAws>().await;
+    assert_eq!(fake.calls_to("ses:CreateConfigurationSetEventDestination"), 2);
+    assert_eq!(fake.calls_to("ses:UpdateConfigurationSetEventDestination"), 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn provisioning_names_a_missing_permission(app: Application) -> laravel::Result<()> {
+    let (connection, workspace_region) = wired(&app).await?;
+    app.resolve::<FakeAws>().await.deny("ses:CreateConfigurationSet");
+
+    app.workflow(ProvisionWorkspaceRegion {
+        workspace_region_id: workspace_region.id,
+        credential_version: connection.credential_version,
+    })
+    .await
+    .assert_failed()
+    .assert_step_tries("create transactional configuration set", 1);
+
+    let workspace_region = WorkspaceRegion::find_or_fail(workspace_region.id).await?;
+    assert_eq!(workspace_region.status, WorkspaceRegionStatus::Failed);
+    assert_eq!(
+        workspace_region.provision_error.as_deref(),
+        Some("access denied — add ses:CreateConfigurationSet to the IAM policy")
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_superseded_provisioning_run_leaves_the_region_alone(app: Application) -> laravel::Result<()> {
+    let (mut connection, workspace_region) = wired(&app).await?;
+    let stale = connection.credential_version;
+    update!(connection {
+        credential_version: stale + 1,
+    })
+    .await?;
+
+    app.workflow(ProvisionWorkspaceRegion {
+        workspace_region_id: workspace_region.id,
+        credential_version: stale,
+    })
+    .await
+    .assert_failed();
+
+    let workspace_region = WorkspaceRegion::find_or_fail(workspace_region.id).await?;
+    assert_eq!(workspace_region.status, WorkspaceRegionStatus::Provisioning);
+    assert!(workspace_region.provision_error.is_none());
 
     Ok(())
 }
