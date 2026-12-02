@@ -1,21 +1,14 @@
-use contracts::{Admit, Billing, LedgerRef, WorkspaceId, WorkspaceMode};
+use app::models::Workspace;
+use app::services::billing::{Admit, Billing};
 use laravel::str;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
-async fn sends_are_permitted_without_the_saas_module(app: Application) -> laravel::Result<()> {
+async fn sends_are_permitted_without_saas_billing(app: Application) -> laravel::Result<()> {
     let billing = app.resolve::<dyn Billing>().await;
+    let workspace = Workspace::factory().tenant().create().await?;
 
-    let admit = billing
-        .admit(
-            WorkspaceId(str::uuid7()),
-            WorkspaceMode::Tenant,
-            LedgerRef(str::uuid7()),
-            10,
-        )
-        .await?;
-
-    assert_eq!(admit, Admit::Permit);
+    assert_eq!(billing.admit(&workspace, str::uuid7(), 10).await?, Admit::Permit);
 
     Ok(())
 }

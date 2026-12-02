@@ -2,7 +2,6 @@ use app::models::{ActorType, Audit, AuditLog, PolicyParameter, User};
 use laravel::Application;
 use laravel::testing::prelude::*;
 
-#[cfg(feature = "saas")]
 fn saas_app() -> Application {
     app::testing::configure().with_env("SAAS_ENABLED", "true").create()
 }
@@ -34,7 +33,6 @@ async fn private_webhook_targets_are_allowed_when_self_hosting(_app: Application
     Ok(())
 }
 
-#[cfg(feature = "saas")]
 #[laravel::test(app = saas_app)]
 async fn private_webhook_targets_are_refused_with_saas(_app: Application) -> laravel::Result<()> {
     assert!(!PolicyParameter::current::<bool>("webhooks.allow_private_targets").await?);

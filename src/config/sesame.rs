@@ -4,6 +4,8 @@ use laravel::config::Section;
 
 #[derive(Debug, Clone, Section)]
 pub struct Sesame {
+    #[env("SAAS_ENABLED", default = false)]
+    pub saas_enabled: bool,
     #[env("AWS_REGION", default = "eu-west-1")]
     pub aws_region: String,
     #[env("AWS_DRIVER", default = AwsDriver::Real)]

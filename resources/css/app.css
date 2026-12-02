@@ -3,7 +3,6 @@
 @import 'tailwindcss';
 
 @source '../js';
-@source '../../crates/saas/resources/js';
 
 @source not '../../src';
 @source not '../../storage';

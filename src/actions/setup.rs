@@ -6,7 +6,7 @@ use laravel::prelude::*;
 
 use crate::config::{Sesame, saas_enabled};
 use crate::models::{
-    ActorType, Audit, Membership, MembershipStatus, PlatformRole, Role, SendingStatus, User, Workspace,
+    ActorType, Audit, Membership, MembershipStatus, PlatformRole, Role, SendingStatus, User, Workspace, WorkspaceMode,
 };
 
 pub struct FirstAdmin {
@@ -66,7 +66,7 @@ async fn create_admin(admin: &FirstAdmin) -> laravel::Result<User> {
         let workspace = create!(Workspace {
             slug: Workspace::unique_slug(name).await?,
             name: name,
-            mode: contracts::WorkspaceMode::Byo,
+            mode: WorkspaceMode::Byo,
             sending_status: SendingStatus::Active,
             home_region: laravel::config().section::<Sesame>().aws_region.as_str(),
         })

@@ -993,15 +993,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
-name = "contracts"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "laravel-rust",
- "serde",
-]
-
-[[package]]
 name = "cookie"
 version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3527,14 +3518,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
-name = "saas"
-version = "0.1.0"
-dependencies = [
- "contracts",
- "laravel-rust",
-]
-
-[[package]]
 name = "same-file"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3660,11 +3643,9 @@ name = "sesamemail"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "contracts",
  "hex",
  "laravel-rust",
  "mimalloc",
- "saas",
  "serde",
  "serde_json",
  "sha2",

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use app::aws::limiter::{self, Throttled};
 use app::models::{PolicyParameter, RateBucket};
+use app::services::aws::limiter::{self, Throttled};
 use laravel::Application;
 use laravel::model::update;
 use laravel::task;

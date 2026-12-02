@@ -1,4 +1,4 @@
-use app::models::{AuditLog, Membership, PlatformRole, Role, User, Workspace};
+use app::models::{AuditLog, Membership, PlatformRole, Role, User, Workspace, WorkspaceMode};
 use laravel::Application;
 use laravel::testing::prelude::*;
 
@@ -37,7 +37,7 @@ async fn setup_creates_the_owner_and_their_workspace(app: Application) -> larave
 
     let workspace = Workspace::first_where(Workspace::name.eq("Acme")).await?.unwrap();
     assert_eq!(workspace.slug, "acme");
-    assert_eq!(workspace.mode, contracts::WorkspaceMode::Byo);
+    assert_eq!(workspace.mode, WorkspaceMode::Byo);
     assert_eq!(workspace.home_region, "eu-west-1");
 
     let membership = Membership::active(workspace.id, user.id).await?.unwrap();
@@ -80,12 +80,10 @@ async fn setup_requires_a_confirmed_password(app: Application) -> laravel::Resul
     Ok(())
 }
 
-#[cfg(feature = "saas")]
 fn saas_app() -> Application {
     app::testing::configure().with_env("SAAS_ENABLED", "true").create()
 }
 
-#[cfg(feature = "saas")]
 #[laravel::test(app = saas_app)]
 async fn with_saas_setup_creates_only_the_platform_owner(app: Application) -> laravel::Result<()> {
     app.post("/setup").form(setup_form()).await.assert_redirect_to("/");

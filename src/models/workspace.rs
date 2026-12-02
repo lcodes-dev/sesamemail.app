@@ -1,4 +1,3 @@
-use contracts::WorkspaceMode;
 use laravel::auth::{Access, policy};
 use laravel::db::Builder;
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
@@ -23,6 +22,13 @@ pub struct Workspace {
 
     #[has_many]
     pub memberships: HasMany<Membership>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceMode {
+    Byo,
+    Tenant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]

@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use serde::Serialize;
 
 use crate::config::saas_enabled;
-use crate::models::{Membership, Role, User, Workspace};
+use crate::models::{Membership, Role, User, Workspace, WorkspaceMode};
 
 pub struct HandleInertiaRequests;
 
@@ -51,7 +51,7 @@ struct SharedUser {
 struct SharedWorkspace {
     slug: String,
     name: String,
-    mode: contracts::WorkspaceMode,
+    mode: WorkspaceMode,
     home_region: String,
     role: Role,
 }

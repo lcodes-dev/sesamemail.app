@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use app::aws::{DkimStatus, EventQueue, FakeAws, OutgoingEmail, SendOutcome, SesGateway, Target};
+use app::services::aws::{DkimStatus, EventQueue, FakeAws, OutgoingEmail, SendOutcome, SesGateway, Target};
 use laravel::Application;
 use laravel::str;
 use laravel::testing::prelude::*;
@@ -24,7 +24,7 @@ fn email(to: &str) -> OutgoingEmail {
     }
 }
 
-fn event_types(messages: &[app::aws::QueueMessage]) -> Vec<String> {
+fn event_types(messages: &[app::services::aws::QueueMessage]) -> Vec<String> {
     messages
         .iter()
         .map(|message| {
