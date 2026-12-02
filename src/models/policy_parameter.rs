@@ -16,7 +16,6 @@ pub struct PolicyParameter {
 }
 
 impl PolicyParameter {
-    /// The current value of a policy parameter, read once per request or job.
     pub async fn current<T: DeserializeOwned>(key: &str) -> laravel::Result<T> {
         let stored = laravel::once_for(key.to_owned(), async |key| PolicyParameter::find(key).await).await?;
 

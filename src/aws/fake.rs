@@ -15,8 +15,8 @@ use super::{
 
 pub const ACCOUNT_ID: &str = "123456789012";
 const VERIFICATION_DELAY: SignedDuration = SignedDuration::from_secs(20);
+const VISIBILITY_TIMEOUT: SignedDuration = SignedDuration::from_secs(60);
 
-/// Deterministic in-process AWS for local development and tests. It records every call it answers.
 pub struct FakeAws {
     production_region: String,
     state: Mutex<State>,
@@ -27,7 +27,25 @@ struct State {
     calls: Vec<Call>,
     identities: HashMap<(String, String), Timestamp>,
     queues: HashMap<String, VecDeque<QueueMessage>>,
-    in_flight: HashMap<String, QueueMessage>,
+    in_flight: HashMap<String, (String, QueueMessage, Timestamp)>,
+}
+
+impl State {
+    /// Like SQS, a message received but not deleted within the visibility timeout comes back...
+    fn redeliver_expired(&mut self, now: Timestamp) {
+        let expired: Vec<String> = self
+            .in_flight
+            .iter()
+            .filter(|(_, (_, _, received))| now.duration_since(*received) >= VISIBILITY_TIMEOUT)
+            .map(|(handle, _)| handle.clone())
+            .collect();
+
+        for handle in expired {
+            if let Some((region, message, _)) = self.in_flight.remove(&handle) {
+                self.queues.entry(region).or_default().push_back(message);
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -182,11 +200,16 @@ impl EventQueue for FakeAws {
         _wait: Duration,
     ) -> laravel::Result<Vec<QueueMessage>> {
         let mut state = self.record("sqs:ReceiveMessage", target);
-        let queue = state.queues.entry(target.region.clone()).or_default();
-        let messages: Vec<QueueMessage> = (0..max).map_while(|_| queue.pop_front()).collect();
+        let now = laravel::now().timestamp();
+        state.redeliver_expired(now);
 
-        for message in &messages {
-            state.in_flight.insert(message.receipt_handle.clone(), message.clone());
+        let queue = state.queues.entry(target.region.clone()).or_default();
+        let mut messages: Vec<QueueMessage> = (0..max).map_while(|_| queue.pop_front()).collect();
+
+        for message in &mut messages {
+            message.receipt_handle = str::random(32);
+            let entry = (target.region.clone(), message.clone(), now);
+            state.in_flight.insert(message.receipt_handle.clone(), entry);
         }
 
         Ok(messages)
@@ -285,7 +308,7 @@ fn notification(
 
     QueueMessage {
         message_id: str::uuid7().to_string(),
-        receipt_handle: str::random(32),
+        receipt_handle: String::new(),
         body: body.to_string(),
     }
 }

@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use serde::Serialize;
 
 use crate::config::saas_enabled;
-use crate::models::{Membership, MembershipStatus, Role, User, Workspace};
+use crate::models::{Membership, Role, User, Workspace};
 
 pub struct HandleInertiaRequests;
 
@@ -80,14 +80,7 @@ async fn current_workspace(request: &Request, user: &User) -> laravel::Result<Op
 }
 
 async fn workspaces_of(user: &User) -> laravel::Result<Vec<WorkspaceLink>> {
-    let workspaces = Workspace::query()
-        .has_where(
-            Workspace::memberships,
-            Membership::user_id.eq(user.id) & Membership::status.eq(MembershipStatus::Active),
-        )
-        .order_by(Workspace::name.asc())
-        .get()
-        .await?;
+    let workspaces = Workspace::of_member(user).get().await?;
 
     Ok(workspaces
         .into_iter()

@@ -1,5 +1,6 @@
 use contracts::WorkspaceMode;
 use laravel::auth::{Access, policy};
+use laravel::db::Builder;
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::str::{self, Uuid};
@@ -34,21 +35,38 @@ pub enum SendingStatus {
 }
 
 impl Workspace {
-    /// A free slug derived from `name`: lowercase letters, digits and dashes, 3 to 40 characters.
+    pub fn of_member(user: &User) -> Builder<Workspace> {
+        Workspace::query()
+            .has_where(Workspace::memberships, Membership::is_active_for(user))
+            .order_by(Workspace::name.asc())
+    }
+
     pub async fn unique_slug(name: &str) -> laravel::Result<String> {
-        let mut base: String = str::slug(name).chars().take(33).collect();
-        base = base.trim_end_matches('-').to_owned();
-        if base.len() < 3 {
-            base = "workspace".to_owned();
-        }
+        let base = slug_base(name);
 
         let mut slug = base.clone();
         while Workspace::query().filter(Workspace::slug.eq(&slug)).exists().await? {
-            slug = format!("{base}-{}", str::random(6).to_lowercase());
+            slug = suffixed(&base);
         }
 
         Ok(slug)
     }
+}
+
+/// Leaves room for a `-xxxxxx` suffix within the 40-character slug column...
+fn slug_base(name: &str) -> String {
+    let base: String = str::slug(name).chars().take(33).collect();
+    let base = base.trim_end_matches('-');
+
+    if base.len() < 3 {
+        "workspace".to_owned()
+    } else {
+        base.to_owned()
+    }
+}
+
+fn suffixed(base: &str) -> String {
+    format!("{base}-{}", str::random(6).to_lowercase())
 }
 
 pub struct WorkspacePolicy;
@@ -69,10 +87,9 @@ pub struct WorkspaceFactory;
 impl WorkspaceFactory {
     fn definition(fake: &mut Faker) -> impl IntoCreate<Workspace> {
         let name = fake.company();
-        let slug = format!("{}-{}", str::slug(&name), str::random(6).to_lowercase());
 
         create!(Workspace {
-            slug: slug.chars().take(40).collect::<String>(),
+            slug: suffixed(&slug_base(&name)),
             name: name,
             mode: WorkspaceMode::Byo,
             sending_status: SendingStatus::Active,

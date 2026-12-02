@@ -1,7 +1,6 @@
 use laravel::db;
 use laravel::time::Timestamp;
 
-/// A token bucket shared by every process, refilled at `rate` tokens a second up to `burst`.
 pub struct RateBucket<'a> {
     pub key: &'a str,
     pub rate: f64,
@@ -9,7 +8,7 @@ pub struct RateBucket<'a> {
 }
 
 impl RateBucket<'_> {
-    /// Takes one token if the bucket has one. A single statement, so concurrent callers never overdraw.
+    /// One statement, so concurrent callers can't overdraw the bucket...
     pub async fn take(&self) -> laravel::Result<bool> {
         let (key, rate, burst) = (self.key, self.rate, self.burst);
         let now: Timestamp = laravel::now().into();

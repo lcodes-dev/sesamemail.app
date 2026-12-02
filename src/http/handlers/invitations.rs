@@ -4,8 +4,9 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::update;
 use laravel::prelude::*;
 
+use crate::actions::{invitations, login};
 use crate::http::handlers::dashboard;
-use crate::models::{ActorType, Audit, Membership, MembershipStatus, User};
+use crate::models::{Membership, User};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -40,10 +41,11 @@ pub async fn show(Params(token): Params<String>) -> laravel::Result<Page> {
 }
 
 pub async fn store(Params(token): Params<String>, auth: Auth<User>, request: Request) -> laravel::Result<Redirect> {
-    let Some(mut membership) = Membership::invited_by_token(&token).await? else {
+    let Some(membership) = Membership::invited_by_token(&token).await? else {
         laravel::abort!(404);
     };
     let mut user = membership.user.clone();
+    let workspace = membership.workspace.clone();
 
     if user.email_verified_at.is_none() {
         let form: NewAccount = request.validate().await?;
@@ -58,23 +60,10 @@ pub async fn store(Params(token): Params<String>, auth: Auth<User>, request: Req
     } else {
         let form: ExistingAccount = request.validate().await?;
 
-        auth.attempt(&user.email, &form.password).await?;
+        login::attempt(&auth, &user.email, &form.password, request.ip(), false).await?;
     }
 
-    update!(membership {
-        status: MembershipStatus::Active,
-        invite_token_hash: None::<String>,
-    })
-    .await?;
+    invitations::accept(membership, request.ip()).await?;
 
-    Audit {
-        workspace_id: Some(membership.workspace_id),
-        target: Some(("membership", membership.id.to_string())),
-        ip: Some(request.ip()),
-        ..Audit::new((ActorType::User, Some(user.id)), "invitation.accepted")
-    }
-    .record()
-    .await?;
-
-    Ok(redirect!(dashboard::show, &*membership.workspace))
+    Ok(redirect!(dashboard::show, &*workspace))
 }

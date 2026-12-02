@@ -32,8 +32,11 @@ pub fn configure() -> ApplicationBuilder {
             });
         })
         .booted(async |_| {
-            if let Some(admin) = actions::setup::complete_from_env().await? {
-                tracing::info!(email = %admin.email, "created the platform owner from ADMIN_EMAIL");
+            // A failure must not stop the boot, or `migrate` could never run to fix the schema...
+            match actions::setup::complete_from_env().await {
+                Ok(Some(admin)) => tracing::info!(email = %admin.email, "created the platform owner from ADMIN_EMAIL"),
+                Ok(None) => {}
+                Err(error) => tracing::warn!(%error, "couldn't create the platform owner from ADMIN_EMAIL"),
             }
 
             Ok(())

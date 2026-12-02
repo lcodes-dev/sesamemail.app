@@ -29,12 +29,13 @@ async fn a_wrong_password_is_refused(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
-async fn failed_logins_are_throttled_per_ip(app: Application) -> laravel::Result<()> {
+async fn failed_logins_are_throttled_per_account(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
+    let other = User::factory().create().await?;
 
-    for _ in 0..10 {
+    for _ in 0..5 {
         app.post("/login")
-            .json(json!({ "email": "someone@example.com", "password": "nope" }))
+            .json(json!({ "email": user.email, "password": "nope" }))
             .await;
     }
 
@@ -43,6 +44,11 @@ async fn failed_logins_are_throttled_per_ip(app: Application) -> laravel::Result
         .await
         .assert_status(429)
         .assert_guest();
+
+    app.post("/login")
+        .json(json!({ "email": other.email, "password": "password" }))
+        .await
+        .assert_redirect();
 
     Ok(())
 }

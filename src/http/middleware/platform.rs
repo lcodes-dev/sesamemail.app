@@ -3,7 +3,6 @@ use laravel::prelude::*;
 
 use crate::models::User;
 
-/// Hides `/admin` from everyone without a platform role.
 #[middleware]
 pub async fn require_platform_role(
     Authenticated(user): Authenticated<User>,

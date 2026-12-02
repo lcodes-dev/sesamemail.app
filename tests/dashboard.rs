@@ -74,6 +74,20 @@ async fn guests_cannot_open_a_workspace(app: Application) -> laravel::Result<()>
 }
 
 #[laravel::test]
+async fn users_without_a_workspace_are_told_so(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("NoWorkspace");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn home_opens_the_first_workspace_by_name(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     for name in ["Zeta", "Acme"] {

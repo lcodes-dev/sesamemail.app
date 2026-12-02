@@ -31,7 +31,6 @@ pub enum ActorType {
     PlatformAdmin,
 }
 
-/// One audited action, written with [`Audit::record`].
 pub struct Audit {
     pub actor: (ActorType, Option<Uuid>),
     pub action: &'static str,

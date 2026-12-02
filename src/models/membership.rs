@@ -1,3 +1,4 @@
+use laravel::db::Condition;
 use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -46,7 +47,10 @@ pub enum MembershipStatus {
 }
 
 impl Membership {
-    /// The user's active membership of the workspace, looked up once per request.
+    pub fn is_active_for(user: &User) -> Condition {
+        Membership::user_id.eq(user.id) & Membership::status.eq(MembershipStatus::Active)
+    }
+
     #[laravel::once]
     pub async fn active(workspace_id: Uuid, user_id: Uuid) -> laravel::Result<Option<Membership>> {
         Membership::first_where(
@@ -57,7 +61,6 @@ impl Membership {
         .await
     }
 
-    /// The pending invitation a token from an invite email opens, if it hasn't expired.
     pub async fn invited_by_token(token: &str) -> laravel::Result<Option<Membership>> {
         let membership = Membership::query()
             .filter(

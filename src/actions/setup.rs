@@ -19,26 +19,6 @@ pub struct FirstAdmin {
 /// Creates the platform owner and, without SaaS, their BYO workspace.
 ///
 /// Returns `None` when the install already has users, so a second submission does nothing.
-/// Runs setup from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when both are set and the install has no users yet.
-pub async fn complete_from_env() -> laravel::Result<Option<User>> {
-    let config = laravel::config().section::<Sesame>().clone();
-    let (Some(email), Some(password)) = (&config.admin_email, &config.admin_password) else {
-        return Ok(None);
-    };
-
-    if !db::default_connection()?.schema().has_table("users").await? {
-        return Ok(None);
-    }
-
-    complete(FirstAdmin {
-        name: email.split('@').next().unwrap_or(email).to_owned(),
-        email: email.clone(),
-        password: Password::from(password.as_str()),
-        workspace: config.admin_workspace.clone(),
-    })
-    .await
-}
-
 pub async fn complete(admin: FirstAdmin) -> laravel::Result<Option<User>> {
     cache::lock("setup", 30.seconds())?
         .block(10.seconds())
@@ -50,6 +30,27 @@ pub async fn complete(admin: FirstAdmin) -> laravel::Result<Option<User>> {
             db::transaction(async |_| create_admin(&admin).await).await.map(Some)
         })
         .await
+}
+
+/// Runs setup unattended when `ADMIN_EMAIL` and `ADMIN_PASSWORD` are set.
+pub async fn complete_from_env() -> laravel::Result<Option<User>> {
+    let config = laravel::config();
+    let sesame = config.section::<Sesame>();
+    let (Some(email), Some(password)) = (&sesame.admin_email, &sesame.admin_password) else {
+        return Ok(None);
+    };
+
+    if !db::default_connection()?.schema().has_table("users").await? {
+        return Ok(None);
+    }
+
+    complete(FirstAdmin {
+        name: email.split('@').next().unwrap_or(email).to_owned(),
+        email: email.clone(),
+        password: Password::from(password.as_str()),
+        workspace: sesame.admin_workspace.clone(),
+    })
+    .await
 }
 
 async fn create_admin(admin: &FirstAdmin) -> laravel::Result<User> {

@@ -30,7 +30,7 @@ pub async fn store(auth: Auth<User>, Valid(form): Valid<CompleteSetup>) -> larav
         name: form.name,
         email: form.email,
         password: form.password,
-        workspace: form.workspace.filter(|name| !name.trim().is_empty()),
+        workspace: form.workspace,
     };
 
     let Some(user) = setup::complete(admin).await? else {

@@ -59,6 +59,26 @@ async fn sends_publish_events_to_the_region_queue(app: Application) -> laravel::
 }
 
 #[laravel::test]
+async fn undeleted_messages_come_back_after_the_visibility_timeout(app: Application) -> laravel::Result<()> {
+    let ses = app.resolve::<dyn SesGateway>().await;
+    let queue = app.resolve::<dyn EventQueue>().await;
+    let eu = target("eu-west-1");
+    ses.send_email(&eu, &email("someone@example.com")).await;
+
+    let first = queue.receive(&eu, "queue", 10, Duration::ZERO).await?;
+    queue.delete(&eu, "queue", &[first[0].receipt_handle.clone()]).await?;
+    assert!(queue.receive(&eu, "queue", 10, Duration::ZERO).await?.is_empty());
+
+    app.travel(61.seconds());
+
+    let again = queue.receive(&eu, "queue", 10, Duration::ZERO).await?;
+    assert_eq!(event_types(&again), ["Delivery"]);
+    assert_ne!(again[0].receipt_handle, first[1].receipt_handle);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn special_recipients_choose_the_send_outcome(app: Application) {
     let ses = app.resolve::<dyn SesGateway>().await;
     let fake = app.resolve::<FakeAws>().await;

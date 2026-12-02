@@ -2,9 +2,9 @@ use laravel::auth::Auth;
 use laravel::hash::Password;
 use laravel::inertia::{self, Inertia, props};
 use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit};
 use laravel::validation::ValidRequest;
 
+use crate::actions::login;
 use crate::http::handlers::{home, setup};
 use crate::models::User;
 
@@ -30,19 +30,8 @@ pub async fn create() -> laravel::Result<Response> {
 }
 
 pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
-    let limit = Limit::per_minute(10);
-    let key = format!("login:{}", login.request().ip());
-
-    rate_limit::check(&key, limit).await??;
-
-    if let Err(error) = auth
-        .attempt(&login.email, &login.password)
-        .remember(login.remember)
-        .await
-    {
-        rate_limit::hit(&key, limit).await?;
-        return Err(error);
-    }
+    let ip = login.request().ip();
+    login::attempt(&auth, &login.email, &login.password, ip, login.remember).await?;
 
     Ok(Redirect::intended(home::show, ()))
 }

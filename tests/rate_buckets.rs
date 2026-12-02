@@ -1,8 +1,9 @@
 use std::time::Duration;
 
 use app::aws::limiter::{self, Throttled};
-use app::models::RateBucket;
+use app::models::{PolicyParameter, RateBucket};
 use laravel::Application;
+use laravel::model::update;
 use laravel::task;
 use laravel::testing::prelude::*;
 
@@ -63,6 +64,19 @@ async fn the_ses_limiter_waits_for_the_next_token(_app: Application) -> laravel:
     limiter::acquire("123456789012", "eu-west-1", Duration::ZERO).await?;
 
     limiter::acquire("123456789012", "eu-west-1", Duration::from_secs(3)).await?;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_zero_rate_refuses_instead_of_waiting_forever(_app: Application) -> laravel::Result<()> {
+    let mut rate = PolicyParameter::find_or_fail("aws.control_plane_rps").await?;
+    update!(rate { value: json!(0) }).await?;
+
+    let error = limiter::acquire("123456789012", "eu-west-1", Duration::from_secs(5))
+        .await
+        .unwrap_err();
+    assert!(error.is::<Throttled>());
 
     Ok(())
 }

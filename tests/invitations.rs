@@ -96,3 +96,39 @@ async fn invitations_expire_after_a_week(app: Application) -> laravel::Result<()
 async fn unknown_tokens_are_not_found(app: Application) {
     app.get("/invitations/not-a-token").await.assert_not_found();
 }
+
+#[laravel::test]
+async fn expired_invitations_can_be_sent_again(app: Application) -> laravel::Result<()> {
+    let mail = mail::fake();
+    let (workspace, _) = invite("late@example.com").await?;
+    let mut membership = Membership::first_where(Membership::status.eq(MembershipStatus::Invited))
+        .await?
+        .unwrap();
+    update!(membership {
+        invited_at: laravel::now() - 8.days()
+    })
+    .await?;
+
+    let inviter = User::factory().create().await?;
+    invitations::send(&workspace, "late@example.com", Role::Viewer, &inviter).await?;
+
+    let url = mail.queued::<Invitation>()[0].mailable().url.clone();
+    app.get(&url).await.assert_ok();
+    assert_eq!(Membership::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn members_cannot_be_invited_again(_app: Application) -> laravel::Result<()> {
+    let membership = Membership::factory().create().await?;
+    let workspace = Workspace::find_or_fail(membership.workspace_id).await?;
+    let user = User::find_or_fail(membership.user_id).await?;
+
+    let error = invitations::send(&workspace, &user.email, Role::Viewer, &user)
+        .await
+        .unwrap_err();
+    assert_eq!(error.status(), 422);
+
+    Ok(())
+}

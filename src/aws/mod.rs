@@ -107,7 +107,6 @@ impl OutgoingEmail {
     }
 }
 
-/// How SES answered one `SendEmail`, in the shapes the send job tells apart.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SendOutcome {
     Accepted { message_id: String },

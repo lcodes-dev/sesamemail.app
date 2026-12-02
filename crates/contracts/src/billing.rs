@@ -33,7 +33,6 @@ pub trait Billing: Send + Sync {
     async fn status(&self, ws: WorkspaceId) -> laravel::Result<BillingStatus>;
 }
 
-/// Billing for installs without the SaaS module: every send is permitted.
 pub struct FreeBilling;
 
 #[async_trait]

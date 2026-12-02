@@ -1,22 +1,18 @@
+use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
 use crate::http::handlers::{admin, dashboard};
-use crate::models::{Membership, MembershipStatus, User, Workspace};
+use crate::models::{User, Workspace};
 
 #[laravel::auth::page(home)]
-pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<Redirect> {
-    let workspace = Workspace::query()
-        .has_where(
-            Workspace::memberships,
-            Membership::user_id.eq(user.id) & Membership::status.eq(MembershipStatus::Active),
-        )
-        .order_by(Workspace::name.asc())
-        .first()
-        .await?;
-
-    match workspace {
-        Some(workspace) => Ok(redirect!(dashboard::show, &workspace)),
-        None if user.platform_role.is_some() => Ok(redirect!(admin::overview::show)),
-        None => laravel::abort!(404),
+pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
+    if let Some(workspace) = Workspace::of_member(&user).first().await? {
+        return Ok(redirect!(dashboard::show, &workspace).into_response());
     }
+
+    if user.platform_role.is_some() {
+        return Ok(redirect!(admin::overview::show).into_response());
+    }
+
+    Ok(inertia::render("NoWorkspace", props! {}).into_response())
 }
