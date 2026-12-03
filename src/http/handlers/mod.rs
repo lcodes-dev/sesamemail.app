@@ -4,6 +4,7 @@ pub mod api_keys;
 pub mod aws;
 pub mod aws_connections;
 pub mod dashboard;
+pub mod direct_sending;
 pub mod email_identities;
 pub mod home;
 pub mod identities;

@@ -4,8 +4,8 @@ use laravel::prelude::*;
 use laravel::routing::resource;
 
 use crate::http::handlers::{
-    admin, api_keys, aws_connections, dashboard, email_identities, home, identities, invitations, password_resets,
-    production_access_requests, regions, sessions, settings, setup, signed_password_resets,
+    admin, api_keys, aws_connections, dashboard, direct_sending, email_identities, home, identities, invitations,
+    password_resets, production_access_requests, regions, sessions, settings, setup, signed_password_resets,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
 
@@ -52,6 +52,7 @@ pub fn routes(route: &mut Router) {
                 resource!(api_keys::{index, store, destroy});
 
                 route.get("/settings/aws", settings::aws::show);
+                route.get("/direct-sending", direct_sending::show);
             });
         });
 

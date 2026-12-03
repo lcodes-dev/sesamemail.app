@@ -55,7 +55,12 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavGroup[] {
             items: [
                 { label: 'Senders', href: `${base}/identities`, section: 'senders' },
                 { label: 'API keys', href: `${base}/api-keys`, section: 'keys' },
-                ...(byo ? [{ label: 'Regions', href: `${base}/regions`, section: 'regions' as const }] : []),
+                ...(byo
+                    ? [
+                          { label: 'Send directly', href: `${base}/direct-sending`, section: 'direct' as const },
+                          { label: 'Regions', href: `${base}/regions`, section: 'regions' as const },
+                      ]
+                    : []),
             ],
         },
         ...(byo && ['owner', 'admin'].includes(workspace.role)
