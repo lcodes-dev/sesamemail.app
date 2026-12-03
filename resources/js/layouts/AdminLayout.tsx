@@ -8,7 +8,15 @@ interface Props {
     children: React.ReactNode;
 }
 
-const nav: NavGroup[] = [{ group: 'Platform', items: [{ label: 'Overview', href: '/admin', section: 'overview' }] }];
+const nav: NavGroup[] = [
+    {
+        group: 'Platform',
+        items: [
+            { label: 'Overview', href: '/admin', section: 'overview' },
+            { label: 'Event ingest', href: '/admin/ingest', section: 'events' },
+        ],
+    },
+];
 
 export default function AdminLayout({ title, parent, children }: Props) {
     const { workspaces } = usePage().props;

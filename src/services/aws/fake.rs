@@ -466,6 +466,13 @@ impl EventQueue for FakeAws {
         Ok(messages)
     }
 
+    async fn depth(&self, target: &Target, queue_url: &str) -> laravel::Result<u64> {
+        let state = self.call("sqs:GetQueueAttributes", target).await?;
+        let waiting = state.queues.get(&target.region).map_or(0, VecDeque::len);
+
+        Ok(if queue_url.ends_with("-dlq") { 0 } else { waiting as u64 })
+    }
+
     async fn delete(&self, target: &Target, _queue_url: &str, receipt_handles: &[String]) -> laravel::Result<()> {
         let mut state = self.call("sqs:DeleteMessageBatch", target).await?;
 

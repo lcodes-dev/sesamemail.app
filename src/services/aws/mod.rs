@@ -85,6 +85,8 @@ pub trait EventQueue: Send + Sync {
         wait: Duration,
     ) -> laravel::Result<Vec<QueueMessage>>;
     async fn delete(&self, target: &Target, queue_url: &str, receipt_handles: &[String]) -> laravel::Result<()>;
+    /// About how many messages wait in the queue.
+    async fn depth(&self, target: &Target, queue_url: &str) -> laravel::Result<u64>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

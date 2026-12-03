@@ -67,6 +67,7 @@ pub fn routes(route: &mut Router) {
 
         route.middleware(require_platform_role).group(|route| {
             route.get("/admin", admin::overview::show);
+            route.get("/admin/ingest", admin::ingest::show);
         });
     });
 
