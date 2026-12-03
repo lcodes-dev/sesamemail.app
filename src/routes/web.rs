@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::routing::resource;
 
 use crate::http::handlers::{
-    admin, api_docs, api_keys, aws_connections, dashboard, direct_sending, email_identities, home, identities,
+    admin, api_docs, api_keys, aws_connections, dashboard, direct_sending, email_identities, events, home, identities,
     invitations, password_resets, production_access_requests, regions, sessions, settings, setup,
     signed_password_resets, suppressions,
 };
@@ -54,6 +54,7 @@ pub fn routes(route: &mut Router) {
                 resource!(production_access_requests::{store});
                 resource!(api_keys::{index, store, destroy});
                 resource!(suppressions::{index, store, destroy});
+                resource!(events::{index});
 
                 route.get("/settings/aws", settings::aws::show);
                 route.get("/direct-sending", direct_sending::show);

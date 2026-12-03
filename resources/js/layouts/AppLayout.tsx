@@ -70,7 +70,10 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavGroup[] {
         },
         {
             group: 'Monitoring',
-            items: [{ label: 'Suppression list', href: `${base}/suppressions`, section: 'suppressions' }],
+            items: [
+                { label: 'Events', href: `${base}/events`, section: 'events' },
+                { label: 'Suppression list', href: `${base}/suppressions`, section: 'suppressions' },
+            ],
         },
         ...(byo && ['owner', 'admin'].includes(workspace.role)
             ? [

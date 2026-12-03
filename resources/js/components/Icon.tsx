@@ -24,6 +24,7 @@ const paths = {
             <circle cx="12" cy="9.5" r="2.5" />
         </>
     ),
+    events: <path d="M3 12h4l3-8 4 16 3-8h4" />,
     suppressions: (
         <>
             <circle cx="12" cy="12" r="9" />
