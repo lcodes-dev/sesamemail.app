@@ -3,6 +3,7 @@ mod audit_log;
 mod aws_connection;
 mod connection_region;
 mod dns_record;
+mod email_event;
 mod identity;
 mod membership;
 mod message;
@@ -22,6 +23,7 @@ pub use aws_connection::{
 };
 pub use connection_region::{ConnectionRegion, ConnectionRegionPolicy, RegionStatus, WiringStatus};
 pub use dns_record::{DnsRecord, ExpectedRecord, RecordPurpose, RecordStatus, RecordType};
+pub use email_event::{EmailEvent, EventType, InboundReceipt, Stream};
 pub use identity::{Identity, IdentityKind, IdentityPolicy, IdentityStatus, domain_of};
 pub use membership::{INVITATION_LIFETIME, Membership, MembershipFactory, MembershipStatus, Role, hash_token};
 pub use message::{AttemptOutcome, Message, MessageState, Payload, SendAttempt, Source, TransientPayload};
