@@ -4,6 +4,7 @@ use laravel::model::{create, update};
 use laravel::queue::{Attempt, Queueable, job};
 use laravel::str::Uuid;
 use laravel::time::SignedDuration;
+use serde_json::json;
 
 use crate::models::{
     AttemptOutcome, ConnectionRegion, Message, MessageState, PolicyParameter, RateBucket, SendAttempt, SendingStatus,
@@ -11,6 +12,7 @@ use crate::models::{
 };
 use crate::services::aws::{OutgoingEmail, SendOutcome, SesGateway, Target};
 use crate::services::billing::Billing;
+use crate::webhooks;
 
 const RATE_WAIT: SignedDuration = SignedDuration::from_secs(1);
 const PAUSED_WAIT: SignedDuration = SignedDuration::from_mins(1);
@@ -215,10 +217,29 @@ async fn finish(message: &mut Message, state: MessageState, reason: Option<&str>
             .filter(TransientPayload::message_id.eq(message.id))
             .delete()
             .await?;
-
-        Ok(())
+        notify(message).await
     })
     .await
+}
+
+/// Tells webhooks what happened to a send, before SES reports anything about delivery.
+async fn notify(message: &Message) -> laravel::Result<()> {
+    let event_type = match message.state {
+        MessageState::Accepted => "message.accepted",
+        MessageState::Rejected => "message.rejected",
+        _ => return Ok(()),
+    };
+    let workspace = message.workspace().first_or_fail().await?;
+    let data = json!({
+        "message_id": message.id,
+        "ses_message_id": message.ses_message_id,
+        "client_ref": message.client_ref,
+        "state": message.state,
+        "state_reason": message.state_reason,
+        "recipients": message.recipients_preview,
+    });
+
+    webhooks::notify(&workspace, event_type, None, data).await
 }
 
 /// Re-dispatches messages whose job was lost between commit and push. Only never-claimed ones: a claimed message

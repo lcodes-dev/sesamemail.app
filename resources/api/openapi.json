@@ -3,7 +3,7 @@
     "info": {
         "title": "Sesame API",
         "version": "1",
-        "description": "Send email through your Sesame workspace and read what happened to it. Authenticate with an API key from the API keys page as a bearer token."
+        "description": "Send email through your Sesame workspace and read what happened to it. Authenticate with an API key from the API keys page as a bearer token. Webhooks receive the same SES event types (delivery, bounce, complaint, \u2026) plus message.accepted and message.rejected when SES takes or refuses a send, signed with a Sesame-Signature header."
     },
     "servers": [
         {

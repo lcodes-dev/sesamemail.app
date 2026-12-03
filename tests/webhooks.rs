@@ -170,3 +170,38 @@ fn private_and_internal_addresses_are_refused() {
     }
     assert!(app::webhooks::is_public("93.184.216.34".parse().unwrap()));
 }
+
+#[laravel::test]
+async fn send_outcomes_reach_webhooks_too(app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("hooks.acme.io/*", 200);
+    let (user, workspace) = member(Role::Owner).await?;
+    let region = sending_region(&workspace, "eu-west-1").await?;
+    let mut domain = identity(&region, IdentityKind::Domain, "acme.io").await?;
+    update!(domain {
+        status: IdentityStatus::Verified
+    })
+    .await?;
+    endpoint(
+        &workspace,
+        "https://hooks.acme.io/sends",
+        &["message.accepted", "message.rejected"],
+    )
+    .await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", Scope::Send, &user).await?;
+
+    for to in ["a@example.com", "b+reject@example.com"] {
+        app.post("/v1/send")
+            .token(&key)
+            .json(json!({ "from": "hello@acme.io", "to": [to], "subject": "Hi", "text": "Hello" }))
+            .await
+            .assert_status(202);
+    }
+
+    http.assert_sent(|request| request.data()["type"] == "message.accepted");
+    http.assert_sent(|request| {
+        request.data()["type"] == "message.rejected"
+            && request.data()["data"]["state_reason"] == "ses_rejected:MessageRejected"
+    });
+
+    Ok(())
+}
