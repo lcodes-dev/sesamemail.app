@@ -10,9 +10,9 @@ use sha2::{Digest, Sha256};
 
 use super::limiter;
 use super::{
-    AccessDenied, AccountReview, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity, EventDestination, EventQueue,
-    MailFromStatus, OutgoingEmail, ProductionAccessRequest, QueueMessage, QueueRef, QueueSpec, ReviewStatus,
-    SendOutcome, SesAccount, SesGateway, Target,
+    AccessDenied, AccountReview, AccountSuppression, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity,
+    EventDestination, EventQueue, MailFromStatus, OutgoingEmail, ProductionAccessRequest, QueueMessage, QueueRef,
+    QueueSpec, ReviewStatus, SendOutcome, SesAccount, SesGateway, Target,
 };
 use crate::models::{ExpectedRecord, Identity, RecordType};
 use crate::services::dns::Dns;
@@ -38,6 +38,7 @@ struct State {
     queues: HashMap<String, VecDeque<QueueMessage>>,
     in_flight: HashMap<String, (String, QueueMessage, Timestamp)>,
     reviews: HashMap<String, FakeReview>,
+    account_suppressions: HashMap<String, Vec<AccountSuppression>>,
 }
 
 impl State {
@@ -343,6 +344,16 @@ impl SesGateway for FakeAws {
         Ok(())
     }
 
+    async fn account_suppressions(&self, target: &Target) -> laravel::Result<Vec<AccountSuppression>> {
+        let state = self.call("ses:ListSuppressedDestinations", target).await?;
+
+        Ok(state
+            .account_suppressions
+            .get(&target.region)
+            .cloned()
+            .unwrap_or_default())
+    }
+
     async fn send_email(&self, target: &Target, email: &OutgoingEmail) -> SendOutcome {
         let mut state = match self.call("ses:SendEmail", target).await {
             Ok(state) => state,
@@ -384,6 +395,23 @@ impl SesGateway for FakeAws {
             let (event_type, detail) = outcome_for(recipient);
             queue.push_back(sns_notification(target, email, &message_id, event_type, detail));
         }
+        let suppressed = email.recipients().filter_map(|recipient| {
+            let reason = match outcome_for(recipient).0 {
+                "Bounce" => "BOUNCE",
+                "Complaint" => "COMPLAINT",
+                _ => return None,
+            };
+            Some(AccountSuppression {
+                email: recipient.clone(),
+                reason: reason.to_owned(),
+            })
+        });
+        let suppressed: Vec<_> = suppressed.collect();
+        state
+            .account_suppressions
+            .entry(target.region.clone())
+            .or_default()
+            .extend(suppressed);
 
         SendOutcome::Accepted { message_id }
     }

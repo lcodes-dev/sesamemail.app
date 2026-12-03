@@ -1,3 +1,4 @@
+use laravel::auth::{Access, policy};
 use laravel::db::Condition;
 use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::prelude::*;
@@ -104,5 +105,21 @@ impl MembershipFactory {
 
     pub fn invited(self) -> Self {
         self.state(|membership, _| membership.status(MembershipStatus::Invited))
+    }
+}
+
+/// Senders, API keys, suppressions and webhooks: the day-to-day sending setup.
+pub struct SendingPolicy;
+
+#[policy]
+impl SendingPolicy {
+    pub async fn manage(user: &User, workspace: &Workspace) -> laravel::Result<Access> {
+        Ok(match Membership::active(workspace.id, user.id).await? {
+            Some(membership) if matches!(membership.role, Role::Owner | Role::Admin | Role::Developer) => {
+                Access::allow()
+            }
+            Some(_) => Access::deny("Only owners, admins and developers can change the sending setup."),
+            None => Access::deny_as_not_found(),
+        })
     }
 }

@@ -7,12 +7,10 @@ use serde_json::{Value, json};
 use crate::jobs::SendMessage;
 use crate::models::{
     ApiKey, ConnectionRegion, Identity, IdentityKind, IdentityStatus, Message, MessageState, Payload, PolicyParameter,
-    RegionStatus, Scope, SendingStatus, Source, Suppression, TransientPayload, WiringStatus, Workspace,
-    WorkspaceRegion, WorkspaceRegionStatus, domain_of, hash_token,
+    RegionStatus, SIMULATOR_DOMAIN, Scope, SendingStatus, Source, Suppression, TransientPayload, WiringStatus,
+    Workspace, WorkspaceRegion, WorkspaceRegionStatus, domain_of, hash_token,
 };
 use crate::services::billing::{Admit, Billing};
-
-const SIMULATOR_DOMAIN: &str = "simulator.amazonses.com";
 
 /// A send that Sesame refuses, named after the gate that refused it.
 #[derive(Debug, thiserror::Error, Status)]

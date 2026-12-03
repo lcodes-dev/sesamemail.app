@@ -16,7 +16,7 @@ mod user;
 mod workspace;
 mod workspace_region;
 
-pub use api_key::{ApiKey, ApiKeyPolicy, Scope};
+pub use api_key::{ApiKey, Scope};
 pub use audit_log::{ActorType, Audit, AuditLog};
 pub use aws_connection::{
     AwsConnection, AwsConnectionFactory, AwsConnectionPolicy, ConnectionStatus, CredentialMode, new_external_id,
@@ -24,14 +24,16 @@ pub use aws_connection::{
 pub use connection_region::{ConnectionRegion, ConnectionRegionPolicy, RegionStatus, WiringStatus};
 pub use dns_record::{DnsRecord, ExpectedRecord, RecordPurpose, RecordStatus, RecordType};
 pub use email_event::{EmailEvent, EventType, InboundReceipt, Stream};
-pub use identity::{Identity, IdentityKind, IdentityPolicy, IdentityStatus, domain_of};
-pub use membership::{INVITATION_LIFETIME, Membership, MembershipFactory, MembershipStatus, Role, hash_token};
+pub use identity::{Identity, IdentityKind, IdentityStatus, domain_of};
+pub use membership::{
+    INVITATION_LIFETIME, Membership, MembershipFactory, MembershipStatus, Role, SendingPolicy, hash_token,
+};
 pub use message::{AttemptOutcome, Message, MessageState, Payload, SendAttempt, Source, TransientPayload};
 pub use policy_parameter::PolicyParameter;
 pub use provision_step::{ProvisionStep, StepStatus, Subject};
 pub use rate_bucket::RateBucket;
 pub use sender::Sender;
-pub use suppression::{Suppression, SuppressionReason};
+pub use suppression::{SIMULATOR_DOMAIN, Suppression, SuppressionReason};
 pub use user::{PlatformRole, User, UserFactory};
 pub use workspace::{SendingStatus, Workspace, WorkspaceFactory, WorkspaceMode, WorkspacePolicy};
 pub use workspace_region::{WorkspaceRegion, WorkspaceRegionStatus};

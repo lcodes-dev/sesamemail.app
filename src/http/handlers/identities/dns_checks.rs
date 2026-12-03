@@ -4,7 +4,7 @@ use laravel::workflow::{self, Resumed};
 
 use crate::actions;
 use crate::http::handlers::identities;
-use crate::models::{Identity, IdentityPolicy, IdentityStatus, User, Workspace};
+use crate::models::{Identity, IdentityStatus, SendingPolicy, User, Workspace};
 use crate::workflows::check_now;
 
 pub async fn store(
@@ -12,7 +12,7 @@ pub async fn store(
     workspace: Workspace,
     mut identity: Identity,
 ) -> laravel::Result<Redirect> {
-    user.authorize(IdentityPolicy::manage, &workspace).await?;
+    user.authorize(SendingPolicy::manage, &workspace).await?;
 
     let toast = match identity.status {
         IdentityStatus::Verified => "Already verified.",

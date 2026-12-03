@@ -24,6 +24,12 @@ const paths = {
             <circle cx="12" cy="9.5" r="2.5" />
         </>
     ),
+    suppressions: (
+        <>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M5.6 5.6l12.8 12.8" />
+        </>
+    ),
     settings: (
         <>
             <circle cx="12" cy="12" r="3" />

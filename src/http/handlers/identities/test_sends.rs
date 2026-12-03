@@ -3,14 +3,14 @@ use laravel::prelude::*;
 
 use crate::actions::sending::{self, Origin, Outgoing, SendError};
 use crate::http::handlers::identities;
-use crate::models::{Identity, IdentityKind, IdentityPolicy, Payload, User, Workspace};
+use crate::models::{Identity, IdentityKind, Payload, SendingPolicy, User, Workspace};
 
 pub async fn store(
     Authenticated(user): Authenticated<User>,
     workspace: Workspace,
     identity: Identity,
 ) -> laravel::Result<Redirect> {
-    user.authorize(IdentityPolicy::manage, &workspace).await?;
+    user.authorize(SendingPolicy::manage, &workspace).await?;
 
     let from = match identity.kind {
         IdentityKind::Email => identity.name.clone(),

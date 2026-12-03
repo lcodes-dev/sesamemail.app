@@ -4,7 +4,7 @@ use laravel::prelude::*;
 
 use crate::actions;
 use crate::http::handlers::identities;
-use crate::models::{Identity, IdentityKind, IdentityPolicy, IdentityStatus, User, Workspace};
+use crate::models::{Identity, IdentityKind, IdentityStatus, SendingPolicy, User, Workspace};
 use crate::services::aws::SesGateway;
 
 pub async fn store(
@@ -13,7 +13,7 @@ pub async fn store(
     mut identity: Identity,
     ses: Inject<dyn SesGateway>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(IdentityPolicy::manage, &workspace).await?;
+    user.authorize(SendingPolicy::manage, &workspace).await?;
     if identity.kind != IdentityKind::Email || identity.status == IdentityStatus::Verified {
         return Err(laravel::abort(404));
     }

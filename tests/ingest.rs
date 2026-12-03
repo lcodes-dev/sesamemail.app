@@ -186,3 +186,22 @@ async fn a_queue_sesame_cannot_read_degrades_the_connection(app: Application) ->
 
     Ok(())
 }
+
+#[laravel::test]
+async fn hard_bounces_suppress_the_address_but_simulator_ones_do_not(_app: Application) -> laravel::Result<()> {
+    let (workspace, region, _) = workspace().await?;
+    let connection_region = connection_region(&region).await?;
+    let configuration_set = region.config_set.clone().unwrap_or_default();
+    let mut simulated = bounce(&configuration_set);
+    simulated["bounce"]["bouncedRecipients"][0]["emailAddress"] = json!("bounce@simulator.amazonses.com");
+    let mut simulated = notification(&topic(), simulated);
+    simulated.body = simulated.body.replace("sns-1", "sns-2");
+
+    ingest::ingest(&connection_region, &notification(&topic(), bounce(&configuration_set))).await?;
+    ingest::ingest(&connection_region, &simulated).await?;
+
+    let suppressed = workspace.suppressions().pluck(app::models::Suppression::email).await?;
+    assert_eq!(suppressed, ["gone@example.com"]);
+
+    Ok(())
+}

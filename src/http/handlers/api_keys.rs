@@ -2,10 +2,10 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::update;
 use laravel::prelude::*;
 
-use crate::models::{ActorType, ApiKey, ApiKeyPolicy, Audit, Scope, User, Workspace};
+use crate::models::{ActorType, ApiKey, Audit, Scope, SendingPolicy, User, Workspace};
 
 #[laravel::input]
-#[validate(authorize(ApiKeyPolicy::manage, route("workspace")))]
+#[validate(authorize(SendingPolicy::manage, route("workspace")))]
 pub struct CreateApiKey {
     #[validate(required, max_length(80))]
     name: String,
@@ -25,7 +25,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
         props! {
             keys,
             send_url => format!("{}/v1/send", laravel::config().app.url.trim_end_matches('/')),
-            can_manage => user.can(ApiKeyPolicy::manage, &workspace).await?,
+            can_manage => user.can(SendingPolicy::manage, &workspace).await?,
         },
     ))
 }
@@ -48,7 +48,7 @@ pub async fn destroy(
     workspace: Workspace,
     mut api_key: ApiKey,
 ) -> laravel::Result<Redirect> {
-    user.authorize(ApiKeyPolicy::manage, &workspace).await?;
+    user.authorize(SendingPolicy::manage, &workspace).await?;
 
     update!(api_key {
         revoked_at: Some(laravel::now())

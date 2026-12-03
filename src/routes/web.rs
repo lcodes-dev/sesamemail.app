@@ -6,7 +6,7 @@ use laravel::routing::resource;
 use crate::http::handlers::{
     admin, api_docs, api_keys, aws_connections, dashboard, direct_sending, email_identities, home, identities,
     invitations, password_resets, production_access_requests, regions, sessions, settings, setup,
-    signed_password_resets,
+    signed_password_resets, suppressions,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
 
@@ -53,6 +53,7 @@ pub fn routes(route: &mut Router) {
                 resource!(regions::{index});
                 resource!(production_access_requests::{store});
                 resource!(api_keys::{index, store, destroy});
+                resource!(suppressions::{index, store, destroy});
 
                 route.get("/settings/aws", settings::aws::show);
                 route.get("/direct-sending", direct_sending::show);

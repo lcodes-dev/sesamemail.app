@@ -2,10 +2,10 @@ use laravel::prelude::*;
 
 use crate::actions;
 use crate::http::handlers::identities;
-use crate::models::{IdentityKind, IdentityPolicy, User, Workspace, WorkspaceRegion, WorkspaceRegionStatus};
+use crate::models::{IdentityKind, SendingPolicy, User, Workspace, WorkspaceRegion, WorkspaceRegionStatus};
 
 #[laravel::input]
-#[validate(authorize(IdentityPolicy::manage, route("workspace")))]
+#[validate(authorize(SendingPolicy::manage, route("workspace")))]
 pub struct AddEmailIdentity {
     #[transform(lowercase)]
     #[validate(required, email, max_length(254))]

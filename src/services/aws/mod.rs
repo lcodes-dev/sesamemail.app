@@ -66,6 +66,8 @@ pub trait SesGateway: Send + Sync {
     ) -> laravel::Result<()>;
     /// Succeeds when the identity is already gone.
     async fn delete_email_identity(&self, target: &Target, identity: &str) -> laravel::Result<()>;
+    /// The account-level suppression list SES keeps for this region.
+    async fn account_suppressions(&self, target: &Target) -> laravel::Result<Vec<AccountSuppression>>;
     /// Must never retry: a retried send can deliver the same email twice...
     async fn send_email(&self, target: &Target, email: &OutgoingEmail) -> SendOutcome;
 }
@@ -250,6 +252,12 @@ pub enum SendOutcome {
     Rejected { code: String, message: String },
     ServerError { message: String },
     TimedOut,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AccountSuppression {
+    pub email: String,
+    pub reason: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

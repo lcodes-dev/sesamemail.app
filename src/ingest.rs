@@ -11,8 +11,8 @@ use laravel::time::Timestamp;
 use serde_json::Value;
 
 use crate::models::{
-    AwsConnection, ConnectionRegion, ConnectionStatus, EmailEvent, EventType, Message, Stream, WiringStatus,
-    WorkspaceRegion,
+    AwsConnection, ConnectionRegion, ConnectionStatus, EmailEvent, EventType, Message, SIMULATOR_DOMAIN, Stream,
+    Suppression, SuppressionReason, WiringStatus, WorkspaceRegion, domain_of,
 };
 use crate::services::aws::{AccessDenied, EventQueue, QueueMessage, Target};
 
@@ -115,7 +115,7 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
                 stream: stream,
                 event_type: kind,
                 subtype: subtype(&event, kind),
-                recipient: recipient,
+                recipient: recipient.clone(),
                 ses_message_id: ses_message_id.clone(),
                 detail: detail(&event, kind),
                 client_ref: message.as_ref().and_then(|message| message.client_ref.clone()),
@@ -125,6 +125,7 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
             })
             .await?;
             count(&workspace_region, kind).await?;
+            suppress(&workspace_region, &event, kind, &recipient).await?;
         }
 
         if let Some(mut message) = message {
@@ -331,6 +332,24 @@ fn strip_ip_addresses(value: &mut Value) {
         Value::Array(items) => items.iter_mut().for_each(strip_ip_addresses),
         _ => {}
     }
+}
+
+async fn suppress(
+    workspace_region: &WorkspaceRegion,
+    event: &Value,
+    kind: EventType,
+    recipient: &str,
+) -> laravel::Result<()> {
+    let reason = match kind {
+        EventType::Bounce if event["bounce"]["bounceType"] == "Permanent" => SuppressionReason::Bounce,
+        EventType::Complaint => SuppressionReason::Complaint,
+        _ => return Ok(()),
+    };
+    if domain_of(recipient) == SIMULATOR_DOMAIN {
+        return Ok(());
+    }
+
+    Suppression::add(workspace_region.workspace_id, recipient, reason, "ses", None).await
 }
 
 async fn count(workspace_region: &WorkspaceRegion, kind: EventType) -> laravel::Result<()> {

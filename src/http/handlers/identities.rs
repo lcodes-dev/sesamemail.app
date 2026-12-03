@@ -8,13 +8,13 @@ use laravel::prelude::*;
 
 use crate::actions;
 use crate::models::{
-    ActorType, Audit, DnsRecord, Identity, IdentityKind, IdentityPolicy, Sender, User, Workspace, WorkspaceRegion,
+    ActorType, Audit, DnsRecord, Identity, IdentityKind, Sender, SendingPolicy, User, Workspace, WorkspaceRegion,
     WorkspaceRegionStatus,
 };
 use crate::services::aws::SesGateway;
 
 #[laravel::input]
-#[validate(authorize(IdentityPolicy::manage, route("workspace")))]
+#[validate(authorize(SendingPolicy::manage, route("workspace")))]
 pub struct AddDomain {
     #[transform(lowercase)]
     #[validate(
@@ -54,7 +54,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
         props! {
             identities,
             regions,
-            can_manage => user.can(IdentityPolicy::manage, &workspace).await?,
+            can_manage => user.can(SendingPolicy::manage, &workspace).await?,
         },
     ))
 }
@@ -79,7 +79,7 @@ pub async fn show(
             records,
             senders,
             configuration_set => region.config_set,
-            can_manage => user.can(IdentityPolicy::manage, &workspace).await?,
+            can_manage => user.can(SendingPolicy::manage, &workspace).await?,
             identity,
         },
     ))
@@ -102,7 +102,7 @@ pub async fn destroy(
     identity: Identity,
     ses: Inject<dyn SesGateway>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(IdentityPolicy::manage, &workspace).await?;
+    user.authorize(SendingPolicy::manage, &workspace).await?;
 
     Audit {
         workspace_id: Some(workspace.id),

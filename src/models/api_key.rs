@@ -1,4 +1,4 @@
-use laravel::auth::{Access, Authenticatable, policy};
+use laravel::auth::Authenticatable;
 use laravel::hash::PasswordHash;
 use laravel::model::{BelongsTo, create, model};
 use laravel::prelude::*;
@@ -6,7 +6,7 @@ use laravel::str::{self, Uuid};
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Membership, Role, User, Workspace, hash_token};
+use crate::models::{User, Workspace, hash_token};
 
 const PREFIX: &str = "ssm_live_";
 
@@ -93,20 +93,5 @@ impl Authenticatable for ApiKey {
 
     fn remember_token(&self) -> Option<&str> {
         None
-    }
-}
-
-pub struct ApiKeyPolicy;
-
-#[policy]
-impl ApiKeyPolicy {
-    pub async fn manage(user: &User, workspace: &Workspace) -> laravel::Result<Access> {
-        Ok(match Membership::active(workspace.id, user.id).await? {
-            Some(membership) if matches!(membership.role, Role::Owner | Role::Admin | Role::Developer) => {
-                Access::allow()
-            }
-            Some(_) => Access::deny("Only owners, admins and developers can manage API keys."),
-            None => Access::deny_as_not_found(),
-        })
     }
 }

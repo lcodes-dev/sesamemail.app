@@ -1,4 +1,3 @@
-use laravel::auth::{Access, policy};
 use laravel::db::Condition;
 use laravel::model::{BelongsTo, HasMany, model};
 use laravel::prelude::*;
@@ -6,7 +5,7 @@ use laravel::str::Uuid;
 use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::models::{DnsRecord, Membership, PolicyParameter, Role, Sender, User, Workspace, WorkspaceRegion};
+use crate::models::{DnsRecord, PolicyParameter, Sender, Workspace, WorkspaceRegion};
 use crate::services::aws::{DkimStatus, MailFromStatus, Target};
 
 #[model]
@@ -96,19 +95,4 @@ impl Identity {
 
 pub fn domain_of(address: &str) -> &str {
     address.rsplit_once('@').map_or("", |(_, domain)| domain)
-}
-
-pub struct IdentityPolicy;
-
-#[policy]
-impl IdentityPolicy {
-    pub async fn manage(user: &User, workspace: &Workspace) -> laravel::Result<Access> {
-        Ok(match Membership::active(workspace.id, user.id).await? {
-            Some(membership) if matches!(membership.role, Role::Owner | Role::Admin | Role::Developer) => {
-                Access::allow()
-            }
-            Some(_) => Access::deny("Only owners, admins and developers can change domains and senders."),
-            None => Access::deny_as_not_found(),
-        })
-    }
 }

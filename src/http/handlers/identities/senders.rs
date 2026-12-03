@@ -3,10 +3,10 @@ use laravel::model::create;
 use laravel::prelude::*;
 
 use crate::http::handlers::identities;
-use crate::models::{Identity, IdentityKind, IdentityPolicy, Sender, User, Workspace};
+use crate::models::{Identity, IdentityKind, Sender, SendingPolicy, User, Workspace};
 
 #[laravel::input]
-#[validate(authorize(IdentityPolicy::manage, route("workspace")))]
+#[validate(authorize(SendingPolicy::manage, route("workspace")))]
 pub struct AddSender {
     #[transform(lowercase)]
     #[validate(
@@ -47,7 +47,7 @@ pub async fn destroy(
     identity: Identity,
     sender: Sender,
 ) -> laravel::Result<Redirect> {
-    user.authorize(IdentityPolicy::manage, &workspace).await?;
+    user.authorize(SendingPolicy::manage, &workspace).await?;
 
     inertia::flash("toast", format!("{}@{} was removed.", sender.local_part, identity.name))?;
     sender.delete().await?;
