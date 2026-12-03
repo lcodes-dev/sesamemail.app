@@ -1,8 +1,10 @@
 use laravel::model::{create, update};
 use laravel::time::Timestamp;
 use laravel::validation::invalid;
+use laravel::workflow::{self, Started};
 
 use crate::models::{ActorType, Audit, Identity, IdentityKind, IdentityStatus, User, Workspace, WorkspaceRegion};
+use crate::services::aws::SesGateway;
 use crate::workflows::{VerifyIdentity, check_now};
 
 pub async fn add(
@@ -68,6 +70,23 @@ pub async fn restart(identity: &mut Identity) -> laravel::Result<()> {
     .await?;
 
     verify(identity).await
+}
+
+/// SES can't resend a verification email, but creating the identity again sends a fresh link.
+pub async fn resend(identity: &mut Identity, ses: &dyn SesGateway) -> laravel::Result<()> {
+    ses.delete_email_identity(&identity.target(), &identity.name).await?;
+
+    let run = VerifyIdentity {
+        identity_id: identity.id,
+    };
+    let key = run.unique_key();
+    if let Started::Existing(run_id) = run.start().unique(key).claim(check_now(identity.id)).await? {
+        workflow::cancel(run_id)
+            .reason("resending the verification email")
+            .await?;
+    }
+
+    restart(identity).await
 }
 
 pub async fn verify(identity: &Identity) -> laravel::Result<()> {

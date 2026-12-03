@@ -374,3 +374,21 @@ async fn members_send_a_test_to_themselves(app: Application) -> laravel::Result<
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_pending_address_gets_a_fresh_verification_email(app: Application) -> laravel::Result<()> {
+    let workflows = workflow::fake();
+    let (user, workspace) = member(Role::Developer).await?;
+    let region = workspace.regions().first_or_fail().await?;
+    let address = app::testing::identity(&region, IdentityKind::Email, "me@solo.dev").await?;
+
+    app.post(route!(identities::resends::store, &workspace, &address)?)
+        .acting_as(&user)
+        .await
+        .assert_redirect();
+
+    assert_eq!(app.resolve::<FakeAws>().await.calls_to("ses:DeleteEmailIdentity"), 1);
+    workflows.assert_started_where::<VerifyIdentity>(|run| run.identity_id == address.id);
+
+    Ok(())
+}

@@ -1,4 +1,5 @@
 pub mod dns_checks;
+pub mod resends;
 pub mod senders;
 pub mod test_sends;
 

@@ -207,6 +207,7 @@ async fn the_dashboard_lists_senders_so_unverified_ones_need_attention(app: Appl
         .await
         .assert_inertia()
         .has_count("identities", 1)
+        .equals("workspace.unverified_senders", 1)
         .first("identities", |identity| {
             identity
                 .equals("name", "hello@acme.io")

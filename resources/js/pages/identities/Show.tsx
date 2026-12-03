@@ -33,6 +33,7 @@ export default function Show({ identity, records, senders, configuration_set, ca
     const domain = `${base}/identities/${identity.id}`;
 
     const check = () => router.post(`${domain}/dns-checks`, {}, { preserveScroll: true });
+    const resend = () => router.post(`${domain}/resends`, {}, { preserveScroll: true });
     const sendTest = () => router.post(`${domain}/test-sends`, {}, { preserveScroll: true });
 
     return (
@@ -52,9 +53,20 @@ export default function Show({ identity, records, senders, configuration_set, ca
                     (identity.status === 'verified' ? (
                         <Button onClick={sendTest}>Send a test</Button>
                     ) : (
-                        <Button onClick={check}>
-                            {identity.status === 'failed' ? 'Check again' : isDomain ? 'Check DNS now' : 'Check status'}
-                        </Button>
+                        <>
+                            {!isDomain && (
+                                <Button variant="secondary" onClick={resend}>
+                                    Resend email
+                                </Button>
+                            )}
+                            <Button onClick={check}>
+                                {identity.status === 'failed'
+                                    ? 'Check again'
+                                    : isDomain
+                                      ? 'Check DNS now'
+                                      : 'Check status'}
+                            </Button>
+                        </>
                     ))
                 }
             />

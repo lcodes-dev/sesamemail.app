@@ -15,6 +15,7 @@ export interface SharedWorkspace {
     mode: WorkspaceMode;
     home_region: string;
     role: WorkspaceRole;
+    unverified_senders: number;
 }
 
 export interface SharedProps {
