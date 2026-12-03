@@ -8,14 +8,6 @@ const tones: Record<Tone, string> = {
     neutral: 'bg-neutral-bg text-neutral',
 };
 
-const dots: Record<Tone, string> = {
-    ok: 'bg-ok-dot',
-    warn: 'bg-warn-dot',
-    bad: 'bg-bad-dot',
-    info: 'bg-info-dot',
-    neutral: 'bg-neutral-dot',
-};
-
 const statusTones: Record<string, Tone> = {
     verified: 'ok',
     production: 'ok',
@@ -56,9 +48,9 @@ export default function Pill({ tone, status, children }: Props) {
 
     return (
         <span
-            className={`inline-flex h-5 items-center gap-[5px] rounded-full px-[7px] text-[11.5px] font-medium whitespace-nowrap ${tones[resolved]}`}
+            className={`inline-flex h-5 items-center gap-[5px] rounded-full px-[7px] text-[11.5px] font-semibold whitespace-nowrap ${tones[resolved]}`}
         >
-            <span className={`size-1.5 rounded-full ${dots[resolved]}`} />
+            <span className="seed h-[7px] w-[5px] bg-current opacity-80" />
             {children}
         </span>
     );

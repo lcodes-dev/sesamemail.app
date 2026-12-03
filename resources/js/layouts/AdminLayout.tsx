@@ -1,4 +1,4 @@
-import { Link, usePage } from '@inertiajs/react';
+import { usePage } from '@inertiajs/react';
 
 import Shell, { type Crumb, type NavGroup } from '@/components/Shell';
 
@@ -8,7 +8,7 @@ interface Props {
     children: React.ReactNode;
 }
 
-const nav: NavGroup[] = [{ group: 'Platform', items: [{ label: 'Overview', href: '/admin' }] }];
+const nav: NavGroup[] = [{ group: 'Platform', items: [{ label: 'Overview', href: '/admin', section: 'overview' }] }];
 
 export default function AdminLayout({ title, parent, children }: Props) {
     const { workspaces } = usePage().props;
@@ -18,15 +18,8 @@ export default function AdminLayout({ title, parent, children }: Props) {
             title={title}
             parent={parent}
             nav={nav}
-            card={{ initials: 'P', name: 'Platform', context: 'admin console' }}
-            chip="platform"
-            footer={
-                workspaces[0] && (
-                    <Link href={`/w/${workspaces[0].slug}`} className="px-2.5 text-xs">
-                        ← Back to workspace
-                    </Link>
-                )
-            }
+            card={{ initials: 'P', name: 'Platform', context: 'Admin console' }}
+            switcher={workspaces.map((workspace) => ({ label: workspace.name, href: `/w/${workspace.slug}` }))}
         >
             {children}
         </Shell>

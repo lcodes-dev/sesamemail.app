@@ -17,7 +17,7 @@ export default function Setup() {
             }
             note="First run"
         >
-            <Form action="/setup" method="post" className="flex flex-col gap-4">
+            <Form action="/setup" method="post" className="flex flex-col gap-3">
                 {({ errors, processing }) => (
                     <>
                         <Field

@@ -1,12 +1,24 @@
-import { Head, Link, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { useCallback, useState } from 'react';
 
+import CommandPalette, { type Command, usePaletteShortcut } from '@/components/CommandPalette';
+import Icon, { type IconName } from '@/components/Icon';
 import Logo from '@/components/Logo';
 import { ToastProvider } from '@/components/Toast';
+import { toggleMode, useMode } from '@/lib/mode';
+
+export type Section = 'overview' | 'senders' | 'regions' | 'settings';
+
+export interface NavItem {
+    label: string;
+    href: string;
+    section: Section;
+    badge?: number;
+}
 
 export interface NavGroup {
-    group: string;
-    items: { label: string; href: string; badge?: number }[];
+    group?: string;
+    items: NavItem[];
 }
 
 export interface Crumb {
@@ -19,79 +31,83 @@ interface Props {
     parent?: Crumb;
     nav: NavGroup[];
     card: { initials: string; name: string; context: string };
-    switcher?: { label: string; href: string }[];
-    chip: string;
-    footer?: React.ReactNode;
+    switcher?: Crumb[];
+    actions?: Crumb[];
     children: React.ReactNode;
 }
 
-export default function Shell({ title, parent, nav, card, switcher = [], chip, footer, children }: Props) {
-    const { user } = usePage().props;
+const sectionColor = (section: Section) => `var(--color-section-${section})`;
+
+export default function Shell({ title, parent, nav, card, switcher = [], actions = [], children }: Props) {
+    const { url } = usePage();
+    const [palette, setPalette] = useState(false);
+    const togglePalette = useCallback(() => setPalette((open) => !open), []);
+    const mode = useMode();
+    const path = url.split('?')[0];
+    const items = nav.flatMap((group) => group.items);
+    const current = items.find((item) => isActive(item, path, items));
+
+    usePaletteShortcut(togglePalette);
+
+    const commands: Command[] = [
+        { label: `Switch to ${mode === 'dark' ? 'light' : 'dark'} mode`, hint: 'do', run: toggleMode },
+        ...actions.map((action) => ({
+            label: action.label,
+            hint: 'do' as const,
+            run: () => router.visit(action.href),
+        })),
+        ...[...items, ...switcher].map((item) => ({
+            label: `Go to ${item.label}`,
+            hint: 'open' as const,
+            run: () => router.visit(item.href),
+        })),
+        { label: 'Log out', hint: 'do', run: () => router.delete('/logout') },
+    ];
 
     return (
         <ToastProvider>
             <Head title={title} />
-            <div className="flex min-h-screen">
-                <aside className="sticky top-0 flex h-screen w-[232px] flex-none flex-col gap-3.5 border-r border-line px-3 py-3.5">
-                    <div className="px-2 py-1">
+            <div className="min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)]">
+                <aside className="flex gap-0.5 border-side-line bg-side px-2.5 py-3 text-ink max-md:items-center max-md:overflow-x-auto max-md:p-2 md:sticky md:top-0 md:h-screen md:flex-col md:overflow-auto md:border-r">
+                    <div className="px-2 pt-0.5 pb-2.5 max-md:hidden">
                         <Logo />
                     </div>
                     <WorkspaceCard card={card} switcher={switcher} />
-                    <Nav groups={nav} />
-                    {footer}
+                    <button
+                        type="button"
+                        onClick={togglePalette}
+                        className="mb-2.5 flex min-h-[34px] flex-none cursor-pointer items-center gap-2 rounded-lg border border-side-line bg-surface px-2.5 py-1.5 text-left text-side-muted max-md:mr-1 max-md:mb-0"
+                    >
+                        Search or do…
+                        <kbd className="ml-auto font-mono text-[11px] max-md:hidden">⌘K</kbd>
+                    </button>
+                    <Nav groups={nav} current={current} />
+                    <Footer mode={mode} />
                 </aside>
-                <main className="flex min-w-0 flex-1 flex-col">
-                    <header className="sticky top-0 z-10 flex h-14 flex-none items-center justify-between gap-3 border-b border-line bg-page px-7">
-                        <div className="flex min-w-0 items-center gap-2">
-                            {parent && (
-                                <>
-                                    <Link href={parent.href} className="text-ink-muted hover:text-ink">
-                                        {parent.label}
-                                    </Link>
-                                    <span className="text-[#b5b3ad]">/</span>
-                                </>
-                            )}
-                            <span className="truncate font-semibold">{title}</span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                            <div className="flex h-7 items-center gap-1.5 rounded-control border border-line bg-surface px-2.5 font-mono text-[11.5px] whitespace-nowrap text-ink-soft">
-                                <span className="size-1.5 rounded-full bg-ok-dot" />
-                                {chip}
-                            </div>
-                            {user && <AccountMenu name={user.name} email={user.email} />}
-                        </div>
-                    </header>
-                    <div className="flex-1">
-                        <div className="mx-auto max-w-[1240px] px-8 pt-7 pb-[72px]">{children}</div>
-                    </div>
+                <main
+                    className="w-full max-w-[1220px] px-[clamp(16px,3vw,36px)] pt-[18px] pb-[60px]"
+                    style={{ '--section': sectionColor(current?.section ?? 'overview') } as React.CSSProperties}
+                >
+                    {parent && (
+                        <Link
+                            href={parent.href}
+                            className="mb-0.5 inline-block pl-[22px] text-[13px] text-ink-muted no-underline hover:text-ink"
+                        >
+                            {parent.label} /
+                        </Link>
+                    )}
+                    {children}
                 </main>
             </div>
+            {palette && <CommandPalette commands={commands} onClose={() => setPalette(false)} />}
         </ToastProvider>
     );
 }
 
-function AccountMenu({ name, email }: { name: string; email: string }) {
-    return (
-        <details className="relative">
-            <summary className="grid size-7 cursor-pointer list-none place-items-center rounded-full bg-ink text-[11px] font-semibold text-white [&::-webkit-details-marker]:hidden">
-                {initials(name)}
-            </summary>
-            <div className="absolute right-0 mt-2 w-56 overflow-hidden rounded-card border border-line bg-surface shadow-[0_8px_24px_rgba(0,0,0,.08)]">
-                <div className="border-b border-divider px-3.5 py-2.5">
-                    <div className="truncate font-medium">{name}</div>
-                    <div className="truncate text-xs text-ink-muted">{email}</div>
-                </div>
-                <Link
-                    href="/logout"
-                    method="delete"
-                    as="button"
-                    className="w-full cursor-pointer px-3.5 py-2.5 text-left text-[13px] hover:bg-subtle"
-                >
-                    Log out
-                </Link>
-            </div>
-        </details>
-    );
+function isActive(item: NavItem, path: string, items: NavItem[]) {
+    const isRoot = items.some((other) => other !== item && other.href.startsWith(`${item.href}/`));
+
+    return path === item.href || (!isRoot && path.startsWith(`${item.href}/`));
 }
 
 export function initials(name: string) {
@@ -106,40 +122,31 @@ export function initials(name: string) {
 function WorkspaceCard({ card, switcher }: { card: Props['card']; switcher: Crumb[] }) {
     const [open, setOpen] = useState(false);
 
-    const body = (
-        <>
-            <div className="grid size-7 place-items-center rounded-control bg-[oklch(0.93_0.04_265)] text-xs font-semibold text-[oklch(0.42_0.16_265)]">
-                {card.initials}
-            </div>
-            <div className="min-w-0 flex-1 text-left">
-                <div className="truncate text-[13px] font-semibold">{card.name}</div>
-                <div className="truncate font-mono text-[11px] text-ink-muted">{card.context}</div>
-            </div>
-            {switcher.length > 0 && <span className="text-ink-muted">↕</span>}
-        </>
-    );
-
-    if (switcher.length === 0) {
-        return <div className="flex items-center gap-2.5 rounded-[9px] border border-line bg-surface p-2">{body}</div>;
-    }
-
     return (
-        <div className="relative">
+        <div className="relative mb-2 max-md:hidden">
             <button
                 type="button"
                 onClick={() => setOpen(!open)}
+                disabled={switcher.length === 0}
                 aria-expanded={open}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-[9px] border border-line bg-surface p-2 hover:bg-subtle"
+                className="flex min-h-10 w-full items-center gap-[9px] rounded-[10px] border border-side-line bg-surface px-2 py-1.5 text-left text-ink enabled:cursor-pointer"
             >
-                {body}
+                <span className="grid size-[26px] flex-none place-items-center rounded-lg bg-honey font-display text-[11px] font-bold text-bubble-ink">
+                    {card.initials}
+                </span>
+                <span className="min-w-0 flex-1">
+                    <b className="block truncate font-semibold">{card.name}</b>
+                    <small className="block truncate text-[11.5px] text-side-muted">{card.context}</small>
+                </span>
+                {switcher.length > 0 && <span className="text-side-muted">↕</span>}
             </button>
             {open && (
-                <div className="absolute inset-x-0 top-full z-20 mt-1 flex flex-col rounded-[9px] border border-line bg-surface p-1 shadow-[0_10px_30px_rgba(0,0,0,.08)]">
+                <div className="absolute inset-x-0 top-full z-20 mt-1 flex flex-col rounded-[10px] border border-line bg-surface p-1 shadow-float">
                     {switcher.map((item) => (
                         <Link
                             key={item.href}
                             href={item.href}
-                            className="rounded-md px-2.5 py-1.5 text-[13px] text-ink no-underline hover:bg-fill hover:no-underline"
+                            className="rounded-lg px-2.5 py-1.5 text-[13px] text-ink no-underline hover:bg-fill hover:no-underline"
                         >
                             {item.label}
                         </Link>
@@ -150,41 +157,95 @@ function WorkspaceCard({ card, switcher }: { card: Props['card']; switcher: Crum
     );
 }
 
-function Nav({ groups }: { groups: NavGroup[] }) {
-    const { url } = usePage();
-    const path = url.split('?')[0];
-
+function Nav({ groups, current }: { groups: NavGroup[]; current?: NavItem }) {
     return (
-        <nav className="flex flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto">
-            {groups.map((group) => (
-                <div key={group.group} className="flex flex-col gap-px">
-                    <div className="px-2.5 pb-1 text-[11px] font-medium tracking-[.02em] text-ink-muted">
-                        {group.group}
-                    </div>
-                    {group.items.map((item) => {
-                        const active = path === item.href;
-
-                        return (
-                            <Link
-                                key={item.href}
-                                href={item.href}
-                                className={`flex h-8 items-center justify-between rounded-control px-2.5 text-[13.5px] no-underline hover:bg-fill hover:no-underline ${
-                                    active
-                                        ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,.06)]'
-                                        : 'text-ink-soft'
-                                }`}
-                            >
-                                <span>{item.label}</span>
-                                {item.badge ? (
-                                    <span className="grid h-[18px] min-w-[18px] place-items-center rounded-[9px] bg-ink px-[5px] text-[10.5px] font-semibold text-white">
-                                        {item.badge}
-                                    </span>
-                                ) : null}
-                            </Link>
-                        );
-                    })}
+        <nav className="flex gap-0.5 max-md:flex-row md:flex-col">
+            {groups.map((group, index) => (
+                <div key={group.group ?? index} className="flex gap-0.5 max-md:flex-row md:flex-col">
+                    {group.group && (
+                        <h6 className="mx-2.5 mt-2.5 mb-[3px] text-[11px] font-semibold text-side-muted max-md:hidden">
+                            {group.group}
+                        </h6>
+                    )}
+                    {group.items.map((item) => (
+                        <NavLink key={item.href} item={item} active={item === current} />
+                    ))}
                 </div>
             ))}
         </nav>
+    );
+}
+
+const navIcons: Record<Section, IconName> = {
+    overview: 'overview',
+    senders: 'senders',
+    regions: 'regions',
+    settings: 'settings',
+};
+
+function NavLink({ item, active }: { item: NavItem; active: boolean }) {
+    return (
+        <Link
+            href={item.href}
+            aria-current={active ? 'page' : undefined}
+            style={{ '--c': sectionColor(item.section) } as React.CSSProperties}
+            className={`group flex min-h-[34px] flex-none items-center gap-[9px] rounded-[10px] py-1 pr-2 pl-[5px] font-semibold no-underline hover:no-underline ${
+                active ? 'bg-side-active text-side-active-ink' : 'text-ink hover:bg-side-hover'
+            }`}
+        >
+            <Icon
+                name={navIcons[item.section]}
+                className={`seed size-6 flex-none bg-(--c) p-[4.5px] text-bubble-ink transition-transform group-hover:-rotate-12 ${active ? '-rotate-12' : ''}`}
+            />
+            {item.label}
+            {item.badge ? (
+                <span className="ml-auto rounded-full bg-surface px-[7px] text-[11px] leading-[18px] font-semibold text-ink-muted">
+                    {item.badge}
+                </span>
+            ) : null}
+        </Link>
+    );
+}
+
+function Footer({ mode }: { mode: 'light' | 'dark' }) {
+    const { user } = usePage().props;
+    const next = mode === 'dark' ? 'light' : 'dark';
+
+    return (
+        <div className="flex items-center gap-2 border-side-line px-2 pt-2.5 pb-0.5 md:mt-auto md:border-t">
+            {user && (
+                <details className="relative min-w-0 max-md:hidden">
+                    <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+                        <span className="grid size-7 flex-none place-items-center rounded-full bg-honey text-[11px] font-bold text-bubble-ink">
+                            {initials(user.name)}
+                        </span>
+                        <span className="truncate">{user.name.split(' ')[0]}</span>
+                    </summary>
+                    <div className="absolute bottom-full left-0 mb-2 w-56 overflow-hidden rounded-[10px] border border-line bg-surface shadow-float">
+                        <div className="border-b border-line px-3.5 py-2.5">
+                            <div className="truncate font-semibold">{user.name}</div>
+                            <div className="truncate text-xs text-ink-muted">{user.email}</div>
+                        </div>
+                        <Link
+                            href="/logout"
+                            method="delete"
+                            as="button"
+                            className="w-full cursor-pointer px-3.5 py-2.5 text-left text-[13px] hover:bg-fill"
+                        >
+                            Log out
+                        </Link>
+                    </div>
+                </details>
+            )}
+            <button
+                type="button"
+                onClick={toggleMode}
+                aria-label={`Switch to ${next} mode`}
+                title={`Switch to ${next} mode`}
+                className="ml-auto grid size-[34px] flex-none cursor-pointer place-items-center rounded-full border border-side-line bg-transparent text-side-muted hover:text-ink"
+            >
+                <Icon name={mode === 'dark' ? 'sun' : 'moon'} className="size-[17px]" />
+            </button>
+        </div>
     );
 }

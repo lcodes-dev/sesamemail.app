@@ -36,7 +36,6 @@ pub struct AddDomain {
 pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
     let identities = workspace
         .identities()
-        .with(Identity::dns_records)
         .with_count(Identity::senders)
         .order_by(Identity::created_at.desc())
         .get()

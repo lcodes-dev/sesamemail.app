@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Button, { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
 import Field from '@/components/Field';
-import Modal from '@/components/Modal';
+import Drawer from '@/components/Drawer';
 import PageHeader from '@/components/PageHeader';
 import QuotaBar from '@/components/QuotaBar';
 import RegionStatus from '@/components/RegionStatus';
@@ -35,9 +35,9 @@ export default function Index({ connected, account_id, regions, identities, can_
     usePollWhile(reviewing, 10000, ['regions']);
 
     return (
-        <AppLayout title="Regions & access">
+        <AppLayout title="Regions">
             <PageHeader
-                title="Regions & access"
+                title="Regions"
                 description="Each region is a separate SES account with its own quota, sandbox status and reputation."
                 actions={
                     connected &&
@@ -58,7 +58,7 @@ export default function Index({ connected, account_id, regions, identities, can_
                     }
                 />
             ) : (
-                <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-3">
                     <dl className="m-0 flex flex-wrap gap-x-8 gap-y-2 rounded-card border border-line bg-surface px-5 py-3.5 text-[13px]">
                         {[
                             ['AWS account', account_id ?? '—'],
@@ -72,7 +72,7 @@ export default function Index({ connected, account_id, regions, identities, can_
                         ))}
                     </dl>
 
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
                         {regions.map((region) => (
                             <RegionCard
                                 key={region.id}
@@ -194,7 +194,7 @@ function RequestAccess({ region, base, onClose }: { region: string; base: string
     const contactError = Object.entries(errors).find(([key]) => key.startsWith('contacts'))?.[1];
 
     return (
-        <Modal
+        <Drawer
             title={`Request production access in ${region}`}
             description="AWS support reviews the request, usually within a day. Out of the sandbox you can send to anyone, within your quota."
             onClose={onClose}
@@ -236,7 +236,7 @@ function RequestAccess({ region, base, onClose }: { region: string; base: string
                 <span className="text-[12.5px] font-medium">Use case</span>
                 <textarea
                     rows={5}
-                    className={`rounded-lg border bg-surface px-3 py-2 text-sm outline-none focus:border-ink ${errors.use_case ? 'border-bad' : 'border-field'}`}
+                    className={`rounded-lg border bg-surface px-3 py-2 text-sm outline-none focus:border-primary ${errors.use_case ? 'border-bad' : 'border-line'}`}
                     placeholder="What you send, to whom, how recipients opt in, and how you handle bounces and complaints."
                     value={form.data.use_case}
                     onChange={(event) => form.setData('use_case', event.target.value)}
@@ -278,6 +278,6 @@ function RequestAccess({ region, base, onClose }: { region: string; base: string
                     </span>
                 </label>
             ))}
-        </Modal>
+        </Drawer>
     );
 }

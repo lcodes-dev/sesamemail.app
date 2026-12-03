@@ -1,4 +1,5 @@
 import Card from '@/components/Card';
+import PageHeader from '@/components/PageHeader';
 import AdminLayout from '@/layouts/AdminLayout';
 
 interface Props {
@@ -9,17 +10,14 @@ interface Props {
 export default function Overview({ workspaces, users }: Props) {
     return (
         <AdminLayout title="Overview">
-            <div className="mb-[22px]">
-                <h1 className="m-0">Platform</h1>
-                <p className="mt-1 text-ink-muted">Every workspace and account on this install.</p>
-            </div>
+            <PageHeader title="Platform" description="Every workspace and account on this install." />
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 gap-3">
                 <Card title="Workspaces">
-                    <div className="text-[26px] font-semibold tracking-[-0.02em]">{workspaces}</div>
+                    <div className="font-display text-[26px] font-extrabold tracking-[-0.03em]">{workspaces}</div>
                 </Card>
                 <Card title="Users">
-                    <div className="text-[26px] font-semibold tracking-[-0.02em]">{users}</div>
+                    <div className="font-display text-[26px] font-extrabold tracking-[-0.03em]">{users}</div>
                 </Card>
             </div>
         </AdminLayout>

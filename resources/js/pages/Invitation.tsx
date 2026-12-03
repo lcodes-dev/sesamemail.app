@@ -21,7 +21,7 @@ export default function Invitation({ token, workspace, email, new_account }: Pro
                     : 'Enter your password to accept the invitation.'
             }
         >
-            <Form action={`/invitations/${token}`} method="post" className="flex flex-col gap-4">
+            <Form action={`/invitations/${token}`} method="post" className="flex flex-col gap-3">
                 {({ errors, processing }) => (
                     <>
                         <Field

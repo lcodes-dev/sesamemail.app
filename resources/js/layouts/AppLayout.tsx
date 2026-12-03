@@ -1,4 +1,4 @@
-import { Link, usePage } from '@inertiajs/react';
+import { usePage } from '@inertiajs/react';
 
 import Shell, { type Crumb, type NavGroup, initials } from '@/components/Shell';
 import type { SharedWorkspace } from '@/types';
@@ -16,43 +16,53 @@ export default function AppLayout({ title, parent, children }: Props) {
         throw new Error('AppLayout needs a current workspace');
     }
 
+    const base = `/w/${workspace.slug}`;
+
     return (
         <Shell
             title={title}
             parent={parent}
-            nav={workspaceNav(workspace)}
-            card={{ initials: initials(workspace.name), name: workspace.name, context: workspace.slug }}
-            switcher={workspaces
-                .filter((other) => other.slug !== workspace.slug)
-                .map((other) => ({ label: other.name, href: `/w/${other.slug}` }))}
-            chip={`${workspace.mode === 'byo' ? 'byo' : 'tenant'} · ${workspace.home_region}`}
-            footer={
-                user?.platform_role && (
-                    <Link href="/admin" className="px-2.5 text-xs">
-                        Platform admin →
-                    </Link>
-                )
-            }
+            nav={workspaceNav(workspace, base)}
+            card={{
+                initials: initials(workspace.name),
+                name: workspace.name,
+                context: `${workspace.mode === 'byo' ? 'Own AWS' : 'Shared AWS'} · ${workspace.home_region}`,
+            }}
+            switcher={[
+                ...workspaces
+                    .filter((other) => other.slug !== workspace.slug)
+                    .map((other) => ({ label: other.name, href: `/w/${other.slug}` })),
+                ...(user?.platform_role ? [{ label: 'Platform admin', href: '/admin' }] : []),
+            ]}
+            actions={[
+                { label: 'Add a domain', href: `${base}/identities?add=domain` },
+                { label: 'Add a single email address', href: `${base}/identities?add=email` },
+            ]}
         >
             {children}
         </Shell>
     );
 }
 
-function workspaceNav(workspace: SharedWorkspace): NavGroup[] {
-    const base = `/w/${workspace.slug}`;
+function workspaceNav(workspace: SharedWorkspace, base: string): NavGroup[] {
+    const byo = workspace.mode === 'byo';
 
     return [
-        { group: 'Overview', items: [{ label: 'Dashboard', href: base }] },
+        { items: [{ label: 'Overview', href: base, section: 'overview' }] },
         {
             group: 'Sending',
             items: [
-                { label: 'Domains & senders', href: `${base}/identities` },
-                ...(workspace.mode === 'byo' ? [{ label: 'Regions & access', href: `${base}/regions` }] : []),
+                { label: 'Senders', href: `${base}/identities`, section: 'senders' },
+                ...(byo ? [{ label: 'Regions', href: `${base}/regions`, section: 'regions' as const }] : []),
             ],
         },
-        ...(workspace.mode === 'byo' && ['owner', 'admin'].includes(workspace.role)
-            ? [{ group: 'Settings', items: [{ label: 'AWS connection', href: `${base}/settings/aws` }] }]
+        ...(byo && ['owner', 'admin'].includes(workspace.role)
+            ? [
+                  {
+                      group: 'Workspace',
+                      items: [{ label: 'Settings', href: `${base}/settings/aws`, section: 'settings' as const }],
+                  },
+              ]
             : []),
     ];
 }

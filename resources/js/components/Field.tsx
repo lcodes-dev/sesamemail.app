@@ -10,9 +10,9 @@ interface Props extends ComponentProps<'input'> {
 export default function Field({ label, error, hint, mono = false, className = '', ...input }: Props) {
     return (
         <label className="flex flex-col gap-1.5">
-            <span className="text-[12.5px] font-medium">{label}</span>
+            <span className="text-[12.5px] font-semibold text-ink-muted">{label}</span>
             <input
-                className={`h-[38px] rounded-lg border bg-surface px-3 text-sm outline-none focus:border-ink ${error ? 'border-bad' : 'border-field'} ${mono ? 'font-mono text-[13px]' : ''} ${className}`}
+                className={`h-10 rounded-lg border bg-surface px-2.5 text-base outline-none focus:border-primary sm:text-sm ${error ? 'border-bad' : 'border-line'} ${mono ? 'font-mono text-[13px]' : ''} ${className}`}
                 aria-invalid={error ? true : undefined}
                 {...input}
             />

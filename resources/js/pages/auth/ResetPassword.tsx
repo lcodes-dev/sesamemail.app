@@ -24,7 +24,7 @@ export default function ResetPassword({ action, token, email, expired }: Props) 
 
     return (
         <AuthLayout title="Choose a new password" note={<Link href="/login">Back to log in</Link>}>
-            <Form action={action} method="post" className="flex flex-col gap-4">
+            <Form action={action} method="post" className="flex flex-col gap-3">
                 {({ errors, processing }) => (
                     <>
                         {token && <input type="hidden" name="token" value={token} />}

@@ -2,7 +2,8 @@ use laravel::inertia::{self, Page, props};
 use serde::Serialize;
 
 use crate::models::{
-    AwsConnection, ConnectionRegion, RegionStatus, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
+    AwsConnection, ConnectionRegion, Identity, RegionStatus, WiringStatus, Workspace, WorkspaceRegion,
+    WorkspaceRegionStatus,
 };
 
 #[derive(Serialize)]
@@ -28,6 +29,11 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
         .order_by(WorkspaceRegion::region.asc())
         .get()
         .await?;
+    let identities = workspace
+        .identities()
+        .order_by(Identity::created_at.asc())
+        .get()
+        .await?;
 
     Ok(inertia::render(
         "Dashboard",
@@ -35,6 +41,7 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
             connection,
             regions => regions.into_iter().filter_map(RegionCard::new).collect::<Vec<_>>(),
             problems,
+            identities,
         },
     ))
 }

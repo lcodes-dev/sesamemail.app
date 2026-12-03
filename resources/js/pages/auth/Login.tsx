@@ -7,7 +7,7 @@ import AuthLayout from '@/layouts/AuthLayout';
 export default function Login() {
     return (
         <AuthLayout title="Log in" lead="Welcome back to Sesame.">
-            <Form action="/login" method="post" resetOnError={['password']} className="flex flex-col gap-4">
+            <Form action="/login" method="post" resetOnError={['password']} className="flex flex-col gap-3">
                 {({ errors, processing }) => (
                     <>
                         <Field

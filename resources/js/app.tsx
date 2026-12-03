@@ -3,7 +3,7 @@ import { createInertiaApp, router } from '@inertiajs/react';
 void createInertiaApp({
     serverHead: true,
     progress: {
-        color: '#17191c',
+        color: '#dc9a12',
     },
 });
 

@@ -1,109 +1,142 @@
-import { Link, useForm } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 import Button from '@/components/Button';
+import Card from '@/components/Card';
+import Drawer from '@/components/Drawer';
 import Field from '@/components/Field';
 import IdentityStatus from '@/components/IdentityStatus';
-import Modal from '@/components/Modal';
 import PageHeader from '@/components/PageHeader';
-import type { DnsRecord } from '@/components/RecordTable';
+import Pill from '@/components/Pill';
 import AppLayout from '@/layouts/AppLayout';
 import { useWorkspace } from '@/lib/hooks';
 import type { Identity } from '@/types';
 
+type Kind = Identity['kind'];
+
 interface Props {
-    identities: (Identity & { dns_records: DnsRecord[]; senders_count: number })[];
+    identities: (Identity & { senders_count: number })[];
     regions: string[];
     can_manage: boolean;
 }
-
-const columns = 'grid-cols-[minmax(200px,1.6fr)_110px_120px_minmax(190px,1.2fr)_80px_110px]';
 
 const added = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' });
 
 export default function Index({ identities, regions, can_manage }: Props) {
     const workspace = useWorkspace();
-    const [adding, setAdding] = useState<'domain' | 'email' | null>(null);
-    const ready = regions.length > 0;
+    const requested = new URLSearchParams(usePage().url.split('?')[1]).get('add');
+    const canAdd = can_manage && regions.length > 0;
+    const [adding, setAdding] = useState<Kind | null>(
+        canAdd && (requested === 'domain' || requested === 'email') ? requested : null,
+    );
+    const domains = identities.filter((identity) => identity.kind === 'domain');
+    const addresses = identities.filter((identity) => identity.kind === 'email');
+    const waiting = addresses.filter((identity) => identity.status !== 'verified').length;
+    const open = (identity: Identity) => router.visit(`${workspace.base}/identities/${identity.id}`);
 
     return (
-        <AppLayout title="Domains & senders">
+        <AppLayout title="Senders">
             <PageHeader
-                title="Domains & senders"
+                title="Senders"
                 description={
-                    ready
-                        ? 'Verify the domains you send from. Sesame creates the SES identity, Easy DKIM and a custom MAIL FROM; you publish the DNS records.'
-                        : 'Domains can be added once a region has finished setting up.'
+                    regions.length > 0
+                        ? 'Domains and single addresses you can send from. Select one to see its details.'
+                        : 'You can add senders once a region has finished setting up.'
                 }
-                actions={
-                    can_manage &&
-                    ready && (
-                        <>
-                            <Button variant="secondary" onClick={() => setAdding('email')}>
-                                Verify an email address
-                            </Button>
-                            <Button onClick={() => setAdding('domain')}>Add domain</Button>
-                        </>
-                    )
-                }
+                actions={canAdd && <Button onClick={() => setAdding('domain')}>Add sender</Button>}
             />
 
-            <div className="overflow-x-auto rounded-[10px] border border-line bg-surface">
-                <div className="min-w-[820px]">
-                    <div
-                        className={`grid ${columns} gap-3 border-b border-line bg-page px-4 py-2.5 text-xs font-medium text-ink-muted`}
-                    >
-                        <span>Domain</span>
-                        <span>Region</span>
-                        <span>Status</span>
-                        <span>Authentication</span>
-                        <span>Senders</span>
-                        <span>Added</span>
-                    </div>
-                    {identities.length === 0 && (
-                        <p className="m-0 px-4 py-6 text-center text-[13px] text-ink-muted">
-                            No domains or addresses yet.
-                        </p>
+            <div className="flex flex-col gap-3">
+                <Card title="Domains" description="Any address at the domain · signed with your DKIM" flush>
+                    <table className="data-table">
+                        <thead>
+                            <tr>
+                                <th>Domain</th>
+                                <th>Status</th>
+                                <th className="max-sm:hidden">Region</th>
+                                <th className="text-right!">Addresses in use</th>
+                                <th className="max-sm:hidden">Added</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {domains.map((identity) => (
+                                <tr
+                                    key={identity.id}
+                                    onClick={() => open(identity)}
+                                    className="cursor-pointer hover:bg-fill"
+                                >
+                                    <td>
+                                        <Name identity={identity} />
+                                    </td>
+                                    <td>
+                                        <IdentityStatus status={identity.status} />
+                                    </td>
+                                    <td className="max-sm:hidden">
+                                        <code className="font-mono text-[12.5px]">{identity.region}</code>
+                                    </td>
+                                    <td className="text-right tabular-nums">{identity.senders_count}</td>
+                                    <td className="text-ink-muted max-sm:hidden">
+                                        {added.format(new Date(identity.created_at))}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    {domains.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">No domains yet.</p>}
+                </Card>
+
+                <Card
+                    title={
+                        <>
+                            Email addresses
+                            {waiting > 0 && <Pill tone="warn">{waiting} waiting</Pill>}
+                        </>
+                    }
+                    description="Just that address · verified by email, no DNS"
+                    flush
+                >
+                    <table className="data-table">
+                        <thead>
+                            <tr>
+                                <th>Address</th>
+                                <th>Status</th>
+                                <th className="max-sm:hidden">Region</th>
+                                <th className="max-sm:hidden">Added</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {addresses.map((identity) => (
+                                <tr
+                                    key={identity.id}
+                                    onClick={() => open(identity)}
+                                    className="cursor-pointer hover:bg-fill"
+                                >
+                                    <td>
+                                        <Name identity={identity} />
+                                    </td>
+                                    <td>
+                                        <IdentityStatus status={identity.status} />
+                                    </td>
+                                    <td className="max-sm:hidden">
+                                        <code className="font-mono text-[12.5px]">{identity.region}</code>
+                                    </td>
+                                    <td className="text-ink-muted max-sm:hidden">
+                                        {added.format(new Date(identity.created_at))}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    {addresses.length === 0 && (
+                        <p className="m-0 px-3.5 py-4 text-ink-muted">No single addresses yet.</p>
                     )}
-                    {identities.map((identity) => (
-                        <Link
-                            key={identity.id}
-                            href={`${workspace.base}/identities/${identity.id}`}
-                            className={`grid ${columns} items-center gap-3 border-b border-divider px-4 py-3 text-[13px] text-ink no-underline last:border-b-0 hover:bg-subtle hover:no-underline`}
-                        >
-                            <span className="truncate font-medium">{identity.name}</span>
-                            <span className="font-mono text-xs text-ink-muted">{identity.region}</span>
-                            <span>
-                                <IdentityStatus status={identity.status} />
-                            </span>
-                            <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                                {identity.kind === 'email' ? (
-                                    <span className="text-ink-muted">Email address</span>
-                                ) : (
-                                    checks(identity).map((check) => (
-                                        <span key={check.label} className="inline-flex items-center gap-1">
-                                            <span className={check.ok ? 'text-ok' : 'text-ink-muted'}>
-                                                {check.ok ? '✓' : '○'}
-                                            </span>
-                                            <span className="text-ink-muted">{check.label}</span>
-                                        </span>
-                                    ))
-                                )}
-                            </span>
-                            <span className="tabular-nums">
-                                {identity.kind === 'domain' ? identity.senders_count : '—'}
-                            </span>
-                            <span className="text-xs text-ink-muted">
-                                {added.format(new Date(identity.created_at))}
-                            </span>
-                        </Link>
-                    ))}
-                </div>
+                </Card>
             </div>
 
             {adding && (
-                <AddIdentity
+                <AddSender
                     kind={adding}
+                    onKind={setAdding}
                     regions={regions}
                     home={workspace.home_region}
                     base={workspace.base}
@@ -114,14 +147,30 @@ export default function Index({ identities, regions, can_manage }: Props) {
     );
 }
 
-function AddIdentity({
+function Name({ identity }: { identity: Identity }) {
+    const { base } = useWorkspace();
+
+    return (
+        <Link
+            href={`${base}/identities/${identity.id}`}
+            onClick={(event) => event.stopPropagation()}
+            className="font-semibold text-ink no-underline"
+        >
+            {identity.name}
+        </Link>
+    );
+}
+
+function AddSender({
     kind,
+    onKind,
     regions,
     home,
     base,
     onClose,
 }: {
-    kind: 'domain' | 'email';
+    kind: Kind;
+    onKind: (kind: Kind) => void;
     regions: string[];
     home: string;
     base: string;
@@ -132,13 +181,8 @@ function AddIdentity({
         form.post(kind === 'domain' ? `${base}/identities` : `${base}/email-identities`, { onSuccess: onClose });
 
     return (
-        <Modal
-            title={kind === 'domain' ? 'Add a domain' : 'Verify an email address'}
-            description={
-                kind === 'domain'
-                    ? "You'll get six DNS records to publish. Sesame checks for them automatically."
-                    : 'SES emails a verification link to this address. Use this when you can’t change DNS.'
-            }
+        <Drawer
+            title="Add a sender"
             onClose={onClose}
             footer={
                 <>
@@ -146,7 +190,7 @@ function AddIdentity({
                         Cancel
                     </Button>
                     <Button onClick={submit} disabled={form.processing}>
-                        {kind === 'domain' ? 'Add domain' : 'Send verification email'}
+                        {kind === 'domain' ? 'Create domain' : 'Send verification email'}
                     </Button>
                 </>
             }
@@ -158,6 +202,25 @@ function AddIdentity({
                     submit();
                 }}
             >
+                <Question
+                    title="What do you want to send from?"
+                    lead="AWS can verify a whole domain or a single address."
+                />
+                <div className="grid gap-2">
+                    <Choice
+                        selected={kind === 'domain'}
+                        onSelect={() => onKind('domain')}
+                        title="A domain (recommended)"
+                        detail="Any address @yourdomain.com can send. Needs a few DNS records; best deliverability."
+                    />
+                    <Choice
+                        selected={kind === 'email'}
+                        onSelect={() => onKind('email')}
+                        title="A single email address"
+                        detail="Only that address can send. Verified with one click in an email; no DNS needed."
+                    />
+                </div>
+
                 {kind === 'domain' ? (
                     <Field
                         label="Domain"
@@ -167,48 +230,86 @@ function AddIdentity({
                         value={form.data.name}
                         onChange={(event) => form.setData('name', event.target.value)}
                         error={form.errors.name}
+                        hint="The part after the @ in your From address."
                     />
                 ) : (
-                    <Field
-                        label="Email address"
-                        type="email"
-                        placeholder="hello@acme.io"
-                        autoFocus
-                        value={form.data.email}
-                        onChange={(event) => form.setData('email', event.target.value)}
-                        error={form.errors.email}
-                    />
+                    <>
+                        <Field
+                            label="Email address"
+                            type="email"
+                            inputMode="email"
+                            placeholder="hello@acme.io"
+                            autoFocus
+                            value={form.data.email}
+                            onChange={(event) => form.setData('email', event.target.value)}
+                            error={form.errors.email}
+                            hint="AWS sends a verification link to this inbox, so you need to be able to read it."
+                        />
+                        {/@(gmail|yahoo|outlook|hotmail|icloud)\./i.test(form.data.email) && (
+                            <p className="m-0 rounded-[9px] bg-warn-bg px-2.5 py-2 text-[13px] font-semibold text-warn">
+                                Mail from free inboxes like this one is often rejected or sent to spam, because AWS
+                                can’t sign it for that domain. Use an address at your own domain if you can.
+                            </p>
+                        )}
+                    </>
                 )}
-                <label className="flex flex-col gap-1.5 text-[13px] font-medium">
-                    Region
-                    <select
-                        className="h-[34px] rounded-control border border-field bg-surface px-2.5 font-mono text-[13px] font-normal"
-                        value={form.data.region}
-                        onChange={(event) => form.setData('region', event.target.value)}
-                    >
+
+                <div>
+                    <span className="mb-1.5 block text-[12.5px] font-semibold text-ink-muted">Region</span>
+                    <div className="flex flex-wrap gap-1.5">
                         {regions.map((region) => (
-                            <option key={region} value={region}>
+                            <button
+                                key={region}
+                                type="button"
+                                aria-pressed={form.data.region === region}
+                                onClick={() => form.setData('region', region)}
+                                className="min-h-9 cursor-pointer rounded-full border border-line bg-surface px-3 font-mono text-[12.5px] font-semibold text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-page"
+                            >
                                 {region}
-                            </option>
+                            </button>
                         ))}
-                    </select>
-                    {form.errors.region && <span className="text-xs font-normal text-bad">{form.errors.region}</span>}
-                </label>
+                    </div>
+                    {form.errors.region && <span className="text-xs text-bad">{form.errors.region}</span>}
+                </div>
             </form>
-        </Modal>
+        </Drawer>
     );
 }
 
-function checks(identity: Props['identities'][number]) {
-    const published = (purpose: string) => {
-        const records = identity.dns_records.filter((record) => record.purpose === purpose);
-        return records.length > 0 && records.every((record) => record.status === 'verified');
-    };
+function Question({ title, lead }: { title: string; lead: string }) {
+    return (
+        <div>
+            <h3 className="m-0 font-display text-xl leading-tight font-extrabold tracking-[-0.02em]">{title}</h3>
+            <p className="mt-1.5 mb-0 text-ink-muted">{lead}</p>
+        </div>
+    );
+}
 
-    return [
-        { label: 'DKIM', ok: identity.status === 'verified' || published('dkim') },
-        { label: 'SPF', ok: published('mail_from_spf') },
-        { label: 'DMARC', ok: published('dmarc') },
-        { label: 'MAIL FROM', ok: identity.mail_from_status === 'success' },
-    ];
+function Choice({
+    selected,
+    onSelect,
+    title,
+    detail,
+}: {
+    selected: boolean;
+    onSelect: () => void;
+    title: string;
+    detail: string;
+}) {
+    return (
+        <button
+            type="button"
+            aria-pressed={selected}
+            onClick={onSelect}
+            className="flex cursor-pointer items-start gap-2.5 rounded-[10px] border border-line bg-surface px-3 py-2.5 text-left text-ink aria-pressed:border-ink aria-pressed:shadow-[inset_0_0_0_1px_var(--color-ink)]"
+        >
+            <span
+                className={`mt-0.5 size-3.5 flex-none rounded-full ${selected ? 'border-4 border-ink' : 'border-[1.5px] border-ink-muted'}`}
+            />
+            <span>
+                <b className="block font-semibold">{title}</b>
+                <span className="text-[12.5px] text-ink-muted">{detail}</span>
+            </span>
+        </button>
+    );
 }

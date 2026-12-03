@@ -11,7 +11,7 @@ export default function ForgotPassword() {
             lead="Enter the email you log in with and we'll send you a link to choose a new password."
             note={<Link href="/login">Back to log in</Link>}
         >
-            <Form action="/forgot-password" method="post" className="flex flex-col gap-4">
+            <Form action="/forgot-password" method="post" className="flex flex-col gap-3">
                 {({ errors, processing }) => (
                     <>
                         <Field

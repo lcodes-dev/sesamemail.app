@@ -1,10 +1,10 @@
 import { Form, router } from '@inertiajs/react';
 import { useState } from 'react';
 
-import Button from '@/components/Button';
+import Button, { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
 import IdentityStatus from '@/components/IdentityStatus';
-import Modal from '@/components/Modal';
+import Drawer from '@/components/Drawer';
 import PageHeader from '@/components/PageHeader';
 import RecordTable, { type DnsRecord } from '@/components/RecordTable';
 import AppLayout from '@/layouts/AppLayout';
@@ -35,7 +35,7 @@ export default function Show({ identity, records, senders, configuration_set, ca
     const check = () => router.post(`${domain}/dns-checks`, {}, { preserveScroll: true });
 
     return (
-        <AppLayout title={identity.name} parent={{ label: 'Domains & senders', href: `${base}/identities` }}>
+        <AppLayout title={identity.name} parent={{ label: 'Senders', href: `${base}/identities` }}>
             <PageHeader
                 title={identity.name}
                 badge={<IdentityStatus status={identity.status} />}
@@ -81,7 +81,21 @@ export default function Show({ identity, records, senders, configuration_set, ca
                 </div>
             )}
 
-            <div className="flex flex-col gap-4">
+            {!isDomain && (
+                <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-warn-bg px-3.5 py-3 text-[13px] text-warn">
+                    <span className="flex-1">
+                        Mail is signed by Amazon, not by {domainOf(identity.name)}, so strict inboxes may filter it.
+                        Verify {domainOf(identity.name)} to sign it yourself and send from any address there.
+                    </span>
+                    {can_manage && (
+                        <ButtonLink href={`${base}/identities?add=domain`} variant="secondary">
+                            Verify {domainOf(identity.name)}
+                        </ButtonLink>
+                    )}
+                </div>
+            )}
+
+            <div className="flex flex-col gap-3">
                 {isDomain && (
                     <Card
                         title="DNS records"
@@ -95,7 +109,7 @@ export default function Show({ identity, records, senders, configuration_set, ca
                     </Card>
                 )}
 
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] gap-4">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] gap-3">
                     {isDomain && (
                         <Senders domain={domain} name={identity.name} senders={senders} canManage={can_manage} />
                     )}
@@ -130,7 +144,7 @@ export default function Show({ identity, records, senders, configuration_set, ca
             </div>
 
             {deleting && (
-                <Modal
+                <Drawer
                     title={`Delete ${identity.name}?`}
                     description={`This also deletes the identity from SES in ${identity.region}, so nothing can send from it.`}
                     onClose={() => setDeleting(false)}
@@ -200,7 +214,7 @@ function Senders({
                     {({ errors, processing }) => (
                         <>
                             <div className="flex min-w-[200px] flex-1 flex-col gap-1">
-                                <div className="flex h-[34px] items-center rounded-control border border-field bg-surface pr-2.5 font-mono text-[13px]">
+                                <div className="flex h-9 items-center rounded-lg border border-line bg-surface pr-2.5 font-mono text-[13px]">
                                     <input
                                         name="local_part"
                                         className="h-full min-w-0 flex-1 border-0 bg-transparent px-2.5 font-mono outline-none"
@@ -219,4 +233,8 @@ function Senders({
             )}
         </Card>
     );
+}
+
+function domainOf(email: string) {
+    return email.split('@')[1];
 }

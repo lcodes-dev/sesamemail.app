@@ -80,7 +80,7 @@ export default function Aws({ connection, external_id, regions }: Props) {
                 </div>
             )}
 
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-3">
                 <Card title="Account">
                     <dl className="m-0 flex flex-col gap-2.5 text-[13px]">
                         <Row label="AWS account">{connection.account_id ?? '—'}</Row>
@@ -166,7 +166,7 @@ export default function Aws({ connection, external_id, regions }: Props) {
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
     return (
-        <div className="grid grid-cols-[140px_1fr] items-center gap-4">
+        <div className="grid grid-cols-[140px_1fr] items-center gap-3">
             <dt className="text-ink-muted">{label}</dt>
             <dd className="m-0 min-w-0 font-mono text-xs break-all">{children}</dd>
         </div>

@@ -13,8 +13,8 @@ export interface DnsRecord {
 
 export default function RecordTable({ records }: { records: DnsRecord[] }) {
     return (
-        <div className="overflow-x-auto rounded-[9px] border border-line">
-            <div className="grid min-w-[720px] grid-cols-[62px_90px_minmax(0,1fr)_minmax(0,1.4fr)_90px] gap-2.5 border-b border-line bg-page px-3 py-2 text-xs font-medium text-ink-muted">
+        <div className="overflow-x-auto rounded-[10px] border border-line bg-surface">
+            <div className="grid min-w-[720px] grid-cols-[62px_90px_minmax(0,1fr)_minmax(0,1.4fr)_90px] gap-2.5 border-b border-line px-3 py-2 text-xs font-medium text-ink-muted">
                 <span>Type</span>
                 <span>Purpose</span>
                 <span>Host</span>

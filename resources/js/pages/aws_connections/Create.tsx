@@ -68,7 +68,7 @@ export default function Create({ external_id, workload_account, methods, regions
             <Stepper steps={['Connect AWS', 'Verify access', 'Add a domain', 'Ready']} current={0} />
 
             <form
-                className="flex flex-col gap-4"
+                className="flex flex-col gap-3"
                 onSubmit={(event) => {
                     event.preventDefault();
                     form.post(`${base}/aws-connections`);
@@ -86,7 +86,7 @@ export default function Create({ external_id, workload_account, methods, regions
                                 key={card.method}
                                 type="button"
                                 onClick={() => form.setData('method', card.method)}
-                                className={`cursor-pointer rounded-[9px] border bg-surface p-3.5 text-left ${
+                                className={`cursor-pointer rounded-[10px] border bg-surface p-3.5 text-left ${
                                     form.data.method === card.method
                                         ? 'border-ink shadow-[0_0_0_1px_var(--color-ink)]'
                                         : 'border-line'
@@ -107,7 +107,7 @@ export default function Create({ external_id, workload_account, methods, regions
                 )}
 
                 {form.data.method === 'assume_role' && (
-                    <div className="flex flex-col gap-2.5 rounded-[9px] bg-page p-3.5">
+                    <div className="flex flex-col gap-2.5 rounded-[10px] bg-fill p-3.5">
                         <p className="text-[13px] text-ink-soft">
                             1 · Launch the stack in your AWS console. It creates a role that trusts this server, with
                             this external ID:
@@ -162,7 +162,7 @@ export default function Create({ external_id, workload_account, methods, regions
                 )}
 
                 {form.data.method === 'workload' && workload_account && (
-                    <p className="rounded-[9px] bg-page p-3.5 text-[13px] text-ink-soft">
+                    <p className="rounded-[10px] bg-fill p-3.5 text-[13px] text-ink-soft">
                         Sesame will manage SES in account <span className="font-mono">{workload_account}</span> with the
                         credentials it already runs with.
                     </p>
@@ -181,7 +181,7 @@ export default function Create({ external_id, workload_account, methods, regions
                                     aria-pressed={on}
                                     onClick={() => toggleRegion(region)}
                                     className={`h-[30px] cursor-pointer rounded-full border px-[11px] font-mono text-xs ${
-                                        on ? 'border-ink bg-ink text-white' : 'border-field bg-surface text-ink-soft'
+                                        on ? 'border-ink bg-ink text-page' : 'border-line bg-surface text-ink-soft'
                                     }`}
                                 >
                                     {region}

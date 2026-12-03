@@ -33,9 +33,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             {message && (
                 <div
                     role="status"
-                    className="fixed bottom-6 left-1/2 z-60 flex max-w-[calc(100vw-40px)] -translate-x-1/2 items-center gap-2.5 rounded-[9px] bg-ink px-4 py-[11px] text-[13px] text-[#f2f1ed] shadow-[0_10px_30px_rgba(0,0,0,.25)]"
+                    className="fixed bottom-6 left-1/2 z-60 flex max-w-[calc(100vw-40px)] -translate-x-1/2 items-center gap-2.5 rounded-[9px] bg-ink px-4 py-2.5 text-[13.5px] text-page shadow-float"
                 >
-                    <span className="text-[oklch(0.78_0.14_155)]">●</span>
+                    <span className="seed h-2.5 w-2 bg-honey" />
                     {message.text}
                 </div>
             )}

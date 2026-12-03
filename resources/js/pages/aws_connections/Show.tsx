@@ -53,7 +53,7 @@ export default function Show({ connection, regions, steps }: Props) {
             />
             <div className="h-1 overflow-hidden rounded bg-fill">
                 <div
-                    className={`h-full transition-[width] duration-400 ${failed ? 'bg-bad' : 'bg-ink'}`}
+                    className={`h-full transition-[width] duration-400 ${failed ? 'bg-bad' : 'bg-primary'}`}
                     style={{ width: `${progress}%` }}
                 />
             </div>

@@ -22,7 +22,7 @@ export default function AuthLayout({ title, lead, note, wide = false, children }
                 </div>
                 <div className="flex flex-1 justify-center px-5 pt-6 pb-[60px]">
                     <div className={`w-full ${wide ? 'max-w-[640px]' : 'max-w-[420px]'}`}>
-                        <div className="rounded-xl border border-line bg-surface shadow-[0_1px_2px_rgba(0,0,0,.04)]">
+                        <div className="rounded-[18px] border border-line bg-surface shadow-card">
                             <div className="px-7 pt-7 pb-2">
                                 <h1 className="m-0">{title}</h1>
                                 {lead && <p className="mt-1.5 text-ink-soft">{lead}</p>}

@@ -1,7 +1,7 @@
 use app::http::handlers::dashboard;
 use app::models::{
-    AwsConnection, ConnectionRegion, ConnectionStatus, Membership, RegionStatus, Role, User, WiringStatus, Workspace,
-    WorkspaceRegion, WorkspaceRegionStatus,
+    AwsConnection, ConnectionRegion, ConnectionStatus, IdentityKind, Membership, RegionStatus, Role, User,
+    WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
 };
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -192,6 +192,28 @@ async fn failed_wiring_is_reported_on_the_dashboard(app: Application) -> laravel
             "problems",
             serde_json::json!(["eu-west-1: access denied — add sns:CreateTopic to the IAM policy"]),
         );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_dashboard_lists_senders_so_unverified_ones_need_attention(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = app::testing::member(Role::Owner).await?;
+    let region = app::testing::sending_region(&workspace, "eu-west-1").await?;
+    app::testing::identity(&region, IdentityKind::Email, "hello@acme.io").await?;
+
+    app.get(route!(dashboard::show, &workspace)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("identities", 1)
+        .first("identities", |identity| {
+            identity
+                .equals("name", "hello@acme.io")
+                .equals("kind", "email")
+                .equals("status", "pending")
+                .etc()
+        });
 
     Ok(())
 }
