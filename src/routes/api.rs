@@ -1,6 +1,15 @@
+use laravel::auth::Authenticate;
+use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
-use serde_json::json;
+
+use crate::http::guards::ApiKeys;
+use crate::http::handlers::api::sends;
 
 pub fn routes(route: &mut Router) {
-    route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
+    route
+        .middleware(Authenticate::via::<ApiKeys>())
+        .middleware(Throttle::per_minute(600))
+        .group(|route| {
+            route.post("/send", sends::store);
+        });
 }

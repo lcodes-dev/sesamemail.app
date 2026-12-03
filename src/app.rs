@@ -1,5 +1,10 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::prelude::*;
+use laravel::validation::InvalidInput;
 use laravel::{Application, inertia, model};
+use serde_json::{Value, json};
+
+use crate::actions::sending::SendError;
 
 use crate::http::middleware::HandleInertiaRequests;
 use crate::models::User;
@@ -18,9 +23,20 @@ pub fn configure() -> ApplicationBuilder {
             routing
                 .web(routes::web::routes)
                 .api(routes::api::routes)
+                .api_prefix("/v1")
                 .routes(routes::public::routes)
                 .channels(routes::channels::routes)
                 .health("/up");
+        })
+        .with_errors(|errors, _| {
+            errors.render(|error: &SendError, _, status| Some(api_error(status, error.code(), error, error.details())));
+            errors.render(|error: &InvalidInput, request, status| {
+                let details = serde_json::to_value(error).ok()?;
+                request
+                    .path()
+                    .starts_with("/v1/")
+                    .then(|| api_error(status, "validation", error, details))
+            });
         })
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
@@ -37,6 +53,12 @@ pub fn configure() -> ApplicationBuilder {
 
             Ok(())
         })
+}
+
+fn api_error(status: StatusCode, code: &str, error: &dyn std::fmt::Display, details: Value) -> Response {
+    let body = json!({ "error": { "code": code, "message": error.to_string(), "details": details } });
+
+    (status, Json(body)).into_response()
 }
 
 pub fn create() -> Application {
