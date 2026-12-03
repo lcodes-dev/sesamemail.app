@@ -37,7 +37,6 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.integer("response_code").nullable();
             table.integer("duration_ms").nullable();
             table.text("last_error").nullable();
-            table.timestamp("next_attempt_at").nullable();
             table.timestamp("created_at").index();
             table.timestamp("delivered_at").nullable();
 

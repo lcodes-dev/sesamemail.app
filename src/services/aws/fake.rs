@@ -406,7 +406,6 @@ impl SesGateway for FakeAws {
                 reason: reason.to_owned(),
             })
         });
-        let suppressed: Vec<_> = suppressed.collect();
         state
             .account_suppressions
             .entry(target.region.clone())

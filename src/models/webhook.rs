@@ -65,7 +65,6 @@ pub struct WebhookDelivery {
     pub response_code: Option<i32>,
     pub duration_ms: Option<i32>,
     pub last_error: Option<String>,
-    pub next_attempt_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub delivered_at: Option<Timestamp>,
 

@@ -88,21 +88,22 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
         return drop_one("unregistered_config_set").await;
     };
 
-    let (region_id, now) = (region.id, laravel::now().timestamp());
+    let (region_id, received_at) = (region.id, laravel::now().timestamp());
 
     db::transaction(async |_| {
-        let first = db::query!(
+        let inserted = db::query!(
             "INSERT INTO inbound_receipts (sns_message_id, connection_region_id, received_at)
-             VALUES ({sns_id}, {region_id}, {now}) ON CONFLICT DO NOTHING"
+             VALUES ({sns_id}, {region_id}, {received_at}) ON CONFLICT DO NOTHING"
         )
         .update()
         .await?;
-        if first == 0 {
+        if inserted == 0 {
             return Ok(());
         }
 
         let ses_message_id = event["mail"]["messageId"].as_str().unwrap_or_default().to_owned();
         let message = attributed(&workspace_region, &event, &ses_message_id).await?;
+        // A transactional config set event with no Sesame message was sent straight through SES.
         let stream = match (stream, &message) {
             (Stream::Transactional, None) => Stream::External,
             (stream, _) => stream,

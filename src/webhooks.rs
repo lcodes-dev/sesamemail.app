@@ -96,9 +96,8 @@ pub async fn deliver(mut delivery: WebhookDelivery) -> laravel::Result<()> {
         })
         .await;
     let duration_ms = started.elapsed().as_millis() as i32;
-    let attempts = delivery.attempts + 1;
 
-    let (response_code, error) = match &response {
+    let (response_code, error) = match response {
         Ok(response) if response.status().is_success() => (Some(response.status().as_u16()), None),
         Ok(response) => (
             Some(response.status().as_u16()),
@@ -106,17 +105,18 @@ pub async fn deliver(mut delivery: WebhookDelivery) -> laravel::Result<()> {
         ),
         Err(error) => (None, Some(error.to_string())),
     };
+    let delivered = error.is_none();
     update!(delivery {
-        attempts: attempts,
+        attempts: delivery.attempts + 1,
         response_code: response_code.map(i32::from),
         duration_ms: Some(duration_ms),
         last_error: error.clone(),
-        status: if error.is_none() {
+        status: if delivered {
             DeliveryStatus::Delivered
         } else {
             DeliveryStatus::Pending
         },
-        delivered_at: error.is_none().then(laravel::now),
+        delivered_at: delivered.then(laravel::now),
     })
     .await?;
 

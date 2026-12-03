@@ -9,7 +9,7 @@ use crate::models::{AwsConnection, ConnectionRegion};
 use crate::services::aws::{EventQueue, Target};
 
 #[derive(Serialize, db::FromRow)]
-struct Drop {
+struct DroppedEvents {
     reason: String,
     count: i64,
 }
@@ -25,7 +25,7 @@ pub async fn show(queue: Inject<dyn EventQueue>) -> laravel::Result<Page> {
     let since = laravel::time::today() - SignedDuration::from_hours(7 * 24);
     let drops =
         db::query!("SELECT reason, SUM(count)::bigint AS count FROM ingest_drops WHERE day >= {since} GROUP BY reason")
-            .select_as::<Drop>()
+            .select_as::<DroppedEvents>()
             .await?;
 
     Ok(inertia::render("admin/Ingest", props! { regions, drops }))

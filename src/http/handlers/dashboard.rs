@@ -4,8 +4,8 @@ use laravel::time::SignedDuration;
 use serde::Serialize;
 
 use crate::models::{
-    AwsConnection, ConnectionRegion, EmailEvent, Identity, RegionStatus, WiringStatus, Workspace, WorkspaceRegion,
-    WorkspaceRegionStatus,
+    AwsConnection, ConnectionRegion, DeliveryStatus, EmailEvent, Identity, RegionStatus, WiringStatus, Workspace,
+    WorkspaceRegion, WorkspaceRegionStatus,
 };
 
 /// Event counts for the last 24 hours, and sends for the 24 hours before for the trend.
@@ -98,12 +98,13 @@ async fn failing_webhooks(workspace: &Workspace) -> laravel::Result<Vec<FailingW
         workspace.id,
         laravel::now().timestamp() - SignedDuration::from_hours(24),
     );
+    let delivered = DeliveryStatus::Delivered;
 
     db::query!(
         "SELECT webhook_endpoints.url, COUNT(*) AS failed FROM webhook_deliveries
          JOIN webhook_endpoints ON webhook_endpoints.id = webhook_deliveries.endpoint_id
          WHERE webhook_deliveries.workspace_id = {workspace_id} AND webhook_deliveries.created_at >= {since}
-           AND webhook_deliveries.status <> 'delivered' AND webhook_deliveries.attempts > 0
+           AND webhook_deliveries.status <> {delivered} AND webhook_deliveries.attempts > 0
            AND webhook_endpoints.enabled
          GROUP BY webhook_endpoints.url"
     )
