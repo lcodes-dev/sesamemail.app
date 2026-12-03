@@ -218,3 +218,34 @@ async fn the_dashboard_lists_senders_so_unverified_ones_need_attention(app: Appl
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_dashboard_counts_the_last_days_events(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = app::testing::member(Role::Owner).await?;
+    let region = app::testing::sending_region(&workspace, "eu-west-1").await?;
+    let mut domain = app::testing::identity(&region, IdentityKind::Domain, "acme.io").await?;
+    laravel::model::update!(domain {
+        status: app::models::IdentityStatus::Verified
+    })
+    .await?;
+    let (_, key) = app::models::ApiKey::issue(&workspace, "App", app::models::Scope::Send, &user).await?;
+    for to in ["a@example.com", "bounce@example.com"] {
+        app.post("/v1/send")
+            .token(&key)
+            .json(serde_json::json!({ "from": "hello@acme.io", "to": [to], "subject": "Hi", "text": "Hello" }))
+            .await
+            .assert_status(202);
+    }
+    app.tick("ses.ingest").await?;
+
+    app.get(route!(dashboard::show, &workspace)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("stats.sent", 2)
+        .equals("stats.delivered", 1)
+        .equals("stats.bounced", 1)
+        .has_count("latest_events", 4);
+
+    Ok(())
+}

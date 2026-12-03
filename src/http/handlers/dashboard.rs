@@ -1,10 +1,22 @@
+use laravel::db;
 use laravel::inertia::{self, Page, props};
+use laravel::time::SignedDuration;
 use serde::Serialize;
 
 use crate::models::{
-    AwsConnection, ConnectionRegion, Identity, RegionStatus, WiringStatus, Workspace, WorkspaceRegion,
+    AwsConnection, ConnectionRegion, EmailEvent, Identity, RegionStatus, WiringStatus, Workspace, WorkspaceRegion,
     WorkspaceRegionStatus,
 };
+
+/// Event counts for the last 24 hours, and sends for the 24 hours before for the trend.
+#[derive(Serialize, db::FromRow)]
+struct Stats {
+    sent: i64,
+    sent_before: i64,
+    delivered: i64,
+    bounced: i64,
+    complained: i64,
+}
 
 #[derive(Serialize)]
 struct RegionCard {
@@ -34,6 +46,12 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
         .order_by(Identity::created_at.asc())
         .get()
         .await?;
+    let latest_events = workspace
+        .email_events()
+        .order_by(EmailEvent::occurred_at.desc())
+        .limit(6)
+        .get()
+        .await?;
 
     Ok(inertia::render(
         "Dashboard",
@@ -42,8 +60,29 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
             regions => regions.into_iter().filter_map(RegionCard::new).collect::<Vec<_>>(),
             problems,
             identities,
+            stats => stats(&workspace).await?,
+            latest_events,
         },
     ))
+}
+
+async fn stats(workspace: &Workspace) -> laravel::Result<Stats> {
+    let workspace_id = workspace.id;
+    let day_ago = laravel::now().timestamp() - SignedDuration::from_hours(24);
+    let two_days_ago = day_ago - SignedDuration::from_hours(24);
+
+    db::query!(
+        "SELECT
+            COUNT(*) FILTER (WHERE event_type = 'send' AND occurred_at >= {day_ago}) AS sent,
+            COUNT(*) FILTER (WHERE event_type = 'send' AND occurred_at < {day_ago}) AS sent_before,
+            COUNT(*) FILTER (WHERE event_type = 'delivery' AND occurred_at >= {day_ago}) AS delivered,
+            COUNT(*) FILTER (WHERE event_type = 'bounce' AND occurred_at >= {day_ago}) AS bounced,
+            COUNT(*) FILTER (WHERE event_type = 'complaint' AND occurred_at >= {day_ago}) AS complained
+         FROM email_events WHERE workspace_id = {workspace_id} AND occurred_at >= {two_days_ago}"
+    )
+    .select_one_as::<Stats>()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("the stats query returned no row"))
 }
 
 async fn wiring_problems(connection: &AwsConnection) -> laravel::Result<Vec<String>> {

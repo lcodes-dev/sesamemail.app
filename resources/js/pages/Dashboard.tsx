@@ -3,7 +3,7 @@ import { Link, usePage } from '@inertiajs/react';
 import { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
 import PageHeader from '@/components/PageHeader';
-import Pill from '@/components/Pill';
+import Pill, { type Tone } from '@/components/Pill';
 import RegionStatus from '@/components/RegionStatus';
 import AppLayout from '@/layouts/AppLayout';
 import { number } from '@/lib/format';
@@ -20,11 +20,21 @@ interface Region {
     error: string | null;
 }
 
+interface Stats {
+    sent: number;
+    sent_before: number;
+    delivered: number;
+    bounced: number;
+    complained: number;
+}
+
 interface Props {
     connection: AwsConnection | null;
     regions: Region[];
     problems: string[];
     identities: Identity[];
+    stats: Stats;
+    latest_events: { id: string; event_type: string; recipient: string; occurred_at: string }[];
 }
 
 interface Need {
@@ -40,7 +50,7 @@ const statusPills = {
     failed: { pill: 'failed', label: 'Failed' },
 } as const;
 
-export default function Dashboard({ connection, regions, problems, identities }: Props) {
+export default function Dashboard({ connection, regions, problems, identities, stats, latest_events }: Props) {
     const { user } = usePage().props;
     const workspace = useWorkspace();
     const needs = needsOf(workspace, connection, regions, problems, identities);
@@ -59,36 +69,61 @@ export default function Dashboard({ connection, regions, problems, identities }:
             />
 
             <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-                <Stat tint="bg-tint-1" label="Sent, last 24 h" value={number(sum(active, 'sent_24h'))} />
-                <Stat tint="bg-tint-2" label="Daily quota" value={number(sum(active, 'max_24h'))}>
-                    <Meter used={sum(active, 'sent_24h')} max={sum(active, 'max_24h')} />
+                <Stat tint="bg-tint-1" label="Sent, last 24 h" value={number(stats.sent)} note={trend(stats)} />
+                <Stat tint="bg-tint-2" label="Delivered" value={percent(stats.delivered, stats.sent)} />
+                <Stat tint="bg-tint-3" label="Bounce rate" value={percent(stats.bounced, stats.sent)}>
+                    <Threshold rate={rate(stats.bounced, stats.sent)} review={0.05} />
+                    <small className="mt-[3px] block text-[11px] text-tint-ink">AWS reviews at 5%</small>
                 </Stat>
-                <Stat
-                    tint="bg-tint-3"
-                    label="Regions in production"
-                    value={`${active.filter((region) => region.access === 'production').length} of ${regions.length}`}
-                />
-                <Stat
-                    tint="bg-tint-4"
-                    label="Verified senders"
-                    value={number(identities.filter((identity) => identity.status === 'verified').length)}
-                />
+                <Stat tint="bg-tint-4" label="Complaint rate" value={percent(stats.complained, stats.sent, 3)}>
+                    <Threshold rate={rate(stats.complained, stats.sent)} review={0.001} />
+                    <small className="mt-[3px] block text-[11px] text-tint-ink">AWS reviews at 0.1%</small>
+                </Stat>
             </div>
 
             <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-                <Card
-                    title={
-                        <>
-                            Needs you <Pill tone={needs.length ? 'warn' : 'ok'}>{needs.length || 'All clear'}</Pill>
-                        </>
-                    }
-                    flush
-                >
-                    {needs.map((need) => (
-                        <NeedRow key={need.title} need={need} />
-                    ))}
-                    {needs.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">Nothing needs you. Nice.</p>}
-                </Card>
+                <div className="flex flex-col gap-3">
+                    <Card
+                        title={
+                            <>
+                                Needs you <Pill tone={needs.length ? 'warn' : 'ok'}>{needs.length || 'All clear'}</Pill>
+                            </>
+                        }
+                        flush
+                    >
+                        {needs.map((need) => (
+                            <NeedRow key={need.title} need={need} />
+                        ))}
+                        {needs.length === 0 && (
+                            <p className="m-0 px-3.5 py-4 text-ink-muted">Nothing needs you. Nice.</p>
+                        )}
+                    </Card>
+
+                    <Card
+                        title="Latest events"
+                        actions={
+                            <Link href={`${workspace.base}/events`} className="text-[13px] font-semibold no-underline">
+                                All events
+                            </Link>
+                        }
+                        flush
+                    >
+                        <table className="data-table">
+                            <tbody>
+                                {latest_events.map((event) => (
+                                    <tr key={event.id}>
+                                        <td className="whitespace-nowrap text-ink-muted">{time(event.occurred_at)}</td>
+                                        <td>
+                                            <EventPill type={event.event_type} />
+                                        </td>
+                                        <td>{event.recipient}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                        {latest_events.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">No events yet.</p>}
+                    </Card>
+                </div>
 
                 <Card title="Regions" flush>
                     <table className="data-table">
@@ -275,11 +310,13 @@ function Stat({
     tint,
     label,
     value,
+    note,
     children,
 }: {
     tint: string;
     label: string;
     value: string;
+    note?: string;
     children?: React.ReactNode;
 }) {
     return (
@@ -288,6 +325,7 @@ function Stat({
             <b className="font-display text-[22px] leading-tight font-extrabold tracking-[-0.03em] tabular-nums">
                 {value}
             </b>
+            {note && <em className="ml-1.5 text-xs font-semibold text-ok not-italic">{note}</em>}
             {children}
         </div>
     );
@@ -304,8 +342,48 @@ function Meter({ used, max }: { used: number; max: number }) {
     );
 }
 
-function sum(regions: Region[], key: 'sent_24h' | 'max_24h') {
-    return regions.reduce((total, region) => total + region[key], 0);
+/** A rate on a bar that ends at twice the level where AWS starts a review, with a mark at that level. */
+function Threshold({ rate, review }: { rate: number; review: number }) {
+    return (
+        <div className="relative mt-[5px] h-1 rounded-full bg-ink/10">
+            <div
+                className={`h-full rounded-full ${rate >= review ? 'bg-bad' : 'bg-ok'}`}
+                style={{ width: `${Math.min(100, (rate / (review * 2)) * 100)}%` }}
+            />
+            <span className="absolute -top-[3px] -bottom-[3px] left-1/2 w-0.5 bg-bad" />
+        </div>
+    );
+}
+
+function EventPill({ type }: { type: string }) {
+    const tone = { delivery: 'ok', bounce: 'bad', complaint: 'bad', reject: 'bad', open: 'info', click: 'info' }[type];
+
+    return (
+        <Pill tone={(tone ?? 'neutral') as Tone}>{type.charAt(0).toUpperCase() + type.slice(1).replace('_', ' ')}</Pill>
+    );
+}
+
+function rate(count: number, of: number) {
+    return of ? count / of : 0;
+}
+
+function percent(count: number, of: number, digits = 1) {
+    return of ? `${(rate(count, of) * 100).toFixed(digits)}%` : '—';
+}
+
+function trend({ sent, sent_before }: Stats) {
+    if (!sent_before) {
+        return undefined;
+    }
+    const change = Math.round(((sent - sent_before) / sent_before) * 100);
+
+    return `${change >= 0 ? '+' : ''}${change}%`;
+}
+
+const timeFormat = new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' });
+
+function time(value: string) {
+    return timeFormat.format(new Date(value));
 }
 
 function greeting() {
