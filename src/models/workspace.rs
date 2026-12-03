@@ -6,7 +6,7 @@ use laravel::str::{self, Uuid};
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{ApiKey, AwsConnection, Identity, Membership, User, WorkspaceRegion};
+use crate::models::{ApiKey, AwsConnection, Identity, Membership, Message, Suppression, User, WorkspaceRegion};
 
 #[model(route_key = "slug")]
 pub struct Workspace {
@@ -30,6 +30,10 @@ pub struct Workspace {
     pub regions: HasMany<WorkspaceRegion>,
     #[has_many]
     pub api_keys: HasMany<ApiKey>,
+    #[has_many]
+    pub messages: HasMany<Message>,
+    #[has_many]
+    pub suppressions: HasMany<Suppression>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
