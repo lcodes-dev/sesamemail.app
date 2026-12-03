@@ -81,7 +81,7 @@ export default function Show({ identity, records, senders, configuration_set, ca
                 </div>
             )}
 
-            {!isDomain && (
+            {!isDomain && identity.status === 'verified' && (
                 <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-warn-bg px-3.5 py-3 text-[13px] text-warn">
                     <span className="flex-1">
                         Mail is signed by Amazon, not by {domainOf(identity.name)}, so strict inboxes may filter it.

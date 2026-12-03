@@ -36,7 +36,7 @@ interface Props {
     children: React.ReactNode;
 }
 
-const sectionColor = (section: Section) => `var(--color-section-${section})`;
+const sectionColor = (section: Section) => `var(--section-${section})`;
 
 export default function Shell({ title, parent, nav, card, switcher = [], actions = [], children }: Props) {
     const { url } = usePage();

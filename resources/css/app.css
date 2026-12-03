@@ -52,14 +52,6 @@
     --color-accent: #94600a;
     --color-bubble-ink: #2e2025;
 
-    --color-section-overview: #f6d58a;
-    --color-section-senders: #b7dcd3;
-    --color-section-templates: #f8c6a6;
-    --color-section-regions: #dccbe8;
-    --color-section-campaigns: #f2b9b4;
-    --color-section-audience: #cddfb4;
-    --color-section-settings: #e4d6c6;
-
     --color-tint-1: #f8ebc4;
     --color-tint-2: #f6e0d0;
     --color-tint-3: #e9e6d2;
@@ -101,6 +93,16 @@
 }
 
 @layer base {
+    :root {
+        --section-overview: #f6d58a;
+        --section-senders: #b7dcd3;
+        --section-templates: #f8c6a6;
+        --section-regions: #dccbe8;
+        --section-campaigns: #f2b9b4;
+        --section-audience: #cddfb4;
+        --section-settings: #e4d6c6;
+    }
+
     [data-mode='dark'] {
         color-scheme: dark;
 
