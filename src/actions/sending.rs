@@ -17,7 +17,7 @@ const SIMULATOR_DOMAIN: &str = "simulator.amazonses.com";
 /// A send that Sesame refuses, named after the gate that refused it.
 #[derive(Debug, thiserror::Error, Status)]
 pub enum SendError {
-    #[error("This key can't send email.")]
+    #[error("This key doesn't allow that. Check its access on the API keys page.")]
     #[status(403)]
     Scope,
     #[error("This workspace is suspended.")]
