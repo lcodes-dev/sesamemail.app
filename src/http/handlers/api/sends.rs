@@ -51,7 +51,6 @@ pub async fn store(
             subject: form.subject,
             html: form.html,
             text: form.text,
-            headers: Vec::new(),
         },
         region: form.region,
         client_ref: form.client_ref,

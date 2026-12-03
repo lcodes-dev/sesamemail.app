@@ -45,22 +45,15 @@ impl SendMessage {
             return requeue(&mut message, attempt, PAUSED_WAIT).await;
         }
         let Some(payload) = TransientPayload::find(message.id).await? else {
-            return reject(&mut message, "payload_expired", None).await;
+            return reject(&mut message, "payload_expired").await;
         };
-        let recipients: Vec<&String> = payload
-            .content
-            .to
-            .iter()
-            .chain(&payload.content.cc)
-            .chain(&payload.content.bcc)
-            .collect();
         let suppressed = workspace
             .suppressions()
-            .filter(Suppression::email.is_in(recipients.iter().map(|recipient| recipient.as_str())))
+            .filter(Suppression::email.is_in(payload.content.recipients().map(String::as_str)))
             .exists()
             .await?;
         if suppressed {
-            return reject(&mut message, "suppressed", None).await;
+            return reject(&mut message, "suppressed").await;
         }
 
         let workspace_region = message.workspace_region().first_or_fail().await?;
@@ -80,45 +73,42 @@ impl SendMessage {
             region: connection_region.region.clone(),
         };
         let email = OutgoingEmail {
-            from: payload.content.from.clone(),
-            to: payload.content.to.clone(),
-            cc: payload.content.cc.clone(),
-            bcc: payload.content.bcc.clone(),
-            reply_to: payload.content.reply_to.clone(),
-            subject: payload.content.subject.clone(),
-            html: payload.content.html.clone(),
-            text: payload.content.text.clone(),
             configuration_set: workspace_region.config_set.clone().unwrap_or_default(),
             tenant: workspace_region.ses_tenant_name.clone(),
             tags: vec![
                 ("sesame_message_id".into(), message.id.to_string()),
                 ("sesame_workspace".into(), workspace.slug.clone()),
             ],
+            ..OutgoingEmail::from((*payload.content).clone())
         };
 
-        match ses.send_email(&target, &email).await {
-            SendOutcome::Accepted { message_id } => {
-                update!(send_attempt {
-                    finished_at: Some(laravel::now()),
-                    outcome: Some(AttemptOutcome::Accepted),
-                    ses_message_id: Some(message_id.clone()),
-                })
-                .await?;
+        let outcome = ses.send_email(&target, &email).await;
+        let (recorded, ses_message_id, aws_error_code) = match &outcome {
+            SendOutcome::Accepted { message_id } => (AttemptOutcome::Accepted, Some(message_id.clone()), None),
+            SendOutcome::Throttled => (AttemptOutcome::Throttled, None, None),
+            SendOutcome::Rejected { code, .. } => (AttemptOutcome::Rejected, None, Some(code.clone())),
+            _ => (AttemptOutcome::Uncertain, None, None),
+        };
+        update!(send_attempt {
+            finished_at: Some(laravel::now()),
+            outcome: Some(recorded),
+            ses_message_id: ses_message_id.clone(),
+            aws_error_code: aws_error_code,
+        })
+        .await?;
+
+        match outcome {
+            SendOutcome::Accepted { .. } => {
                 update!(message {
-                    ses_message_id: Some(message_id)
+                    ses_message_id: ses_message_id
                 })
                 .await?;
                 finish(&mut message, MessageState::Accepted, None).await
             }
             SendOutcome::Throttled => {
-                update!(send_attempt {
-                    finished_at: Some(laravel::now()),
-                    outcome: Some(AttemptOutcome::Throttled)
-                })
-                .await?;
                 let max_retries: i32 = PolicyParameter::current("send.max_throttle_retries").await?;
                 if message.throttle_count >= max_retries {
-                    return reject(&mut message, "throttled", None).await;
+                    return reject(&mut message, "throttled").await;
                 }
                 let throttle_count = message.throttle_count + 1;
                 update!(message {
@@ -132,21 +122,9 @@ impl SendMessage {
                 )
                 .await
             }
-            SendOutcome::Rejected { code, .. } => {
-                update!(send_attempt {
-                    finished_at: Some(laravel::now()),
-                    outcome: Some(AttemptOutcome::Rejected),
-                    aws_error_code: Some(code.clone()),
-                })
-                .await?;
-                reject(&mut message, "ses_rejected", Some(code)).await
-            }
+            SendOutcome::Rejected { code, .. } => reject(&mut message, &format!("ses_rejected:{code}")).await,
+            // SES may have the email, so sending again could deliver it twice.
             SendOutcome::AcceptedWithoutId | SendOutcome::ServerError { .. } | SendOutcome::TimedOut => {
-                update!(send_attempt {
-                    finished_at: Some(laravel::now()),
-                    outcome: Some(AttemptOutcome::Uncertain)
-                })
-                .await?;
                 finish(&mut message, MessageState::Uncertain, Some("transport_ambiguous")).await
             }
         }
@@ -187,23 +165,22 @@ async fn rate_allows(
     let fraction: f64 = PolicyParameter::current("send.account_rate_fraction").await?;
     let account_rate = connection_region.max_rate * fraction;
     let workspace_rate = workspace_region.max_rate.unwrap_or(account_rate).min(account_rate);
-    let account = format!("send:{}", connection_region.id);
-    let workspace = format!("send:{}", workspace_region.id);
 
-    Ok(RateBucket {
-        key: &account,
-        rate: account_rate,
-        burst: account_rate.max(1.0),
-    }
-    .take()
-    .await?
-        && RateBucket {
-            key: &workspace,
-            rate: workspace_rate,
-            burst: workspace_rate.max(1.0),
+    for (key, rate) in [
+        (format!("send:{}", connection_region.id), account_rate),
+        (format!("send:{}", workspace_region.id), workspace_rate),
+    ] {
+        let bucket = RateBucket {
+            key: &key,
+            rate,
+            burst: rate.max(1.0),
+        };
+        if !bucket.take().await? {
+            return Ok(false);
         }
-        .take()
-        .await?)
+    }
+
+    Ok(true)
 }
 
 async fn requeue(message: &mut Message, attempt: &Attempt, delay: SignedDuration) -> laravel::Result<()> {
@@ -216,16 +193,14 @@ async fn requeue(message: &mut Message, attempt: &Attempt, delay: SignedDuration
     Ok(())
 }
 
-async fn reject(message: &mut Message, reason: &'static str, code: Option<String>) -> laravel::Result<()> {
+async fn reject(message: &mut Message, reason: &str) -> laravel::Result<()> {
     let workspace = message.workspace().first_or_fail().await?;
-    let recipients = (message.to_count + message.cc_count + message.bcc_count) as u32;
     laravel::resolve::<dyn Billing>()
         .await?
-        .release(&workspace, message.id, recipients)
+        .release(&workspace, message.id, message.recipient_count())
         .await?;
 
-    let reason = code.map_or_else(|| reason.to_owned(), |code| format!("{reason}:{code}"));
-    finish(message, MessageState::Rejected, Some(&reason)).await
+    finish(message, MessageState::Rejected, Some(reason)).await
 }
 
 async fn finish(message: &mut Message, state: MessageState, reason: Option<&str>) -> laravel::Result<()> {

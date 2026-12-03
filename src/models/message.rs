@@ -69,6 +69,12 @@ pub enum MessageState {
     Uncertain,
 }
 
+impl Message {
+    pub fn recipient_count(&self) -> u32 {
+        (self.to_count + self.cc_count + self.bcc_count) as u32
+    }
+}
+
 impl MessageState {
     pub fn is_terminal(self) -> bool {
         matches!(self, Self::Accepted | Self::Rejected | Self::Uncertain)
@@ -118,5 +124,10 @@ pub struct Payload {
     pub subject: String,
     pub html: Option<String>,
     pub text: Option<String>,
-    pub headers: Vec<(String, String)>,
+}
+
+impl Payload {
+    pub fn recipients(&self) -> impl Iterator<Item = &String> {
+        self.to.iter().chain(&self.cc).chain(&self.bcc)
+    }
 }

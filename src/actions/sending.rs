@@ -8,7 +8,7 @@ use crate::jobs::SendMessage;
 use crate::models::{
     ApiKey, ConnectionRegion, Identity, IdentityKind, IdentityStatus, Message, MessageState, Payload, PolicyParameter,
     RegionStatus, Scope, SendingStatus, Source, Suppression, TransientPayload, WiringStatus, Workspace,
-    WorkspaceRegion, WorkspaceRegionStatus, hash_token,
+    WorkspaceRegion, WorkspaceRegionStatus, domain_of, hash_token,
 };
 use crate::services::billing::{Admit, Billing};
 
@@ -119,7 +119,7 @@ pub async fn admit(
     let from = address_of(&payload.from)?;
     let (identity, workspace_region, connection_region) = sender(workspace, &from, outgoing.region).await?;
     usable(&workspace_region, &connection_region)?;
-    let recipients: Vec<&String> = payload.to.iter().chain(&payload.cc).chain(&payload.bcc).collect();
+    let recipients: Vec<&String> = payload.recipients().collect();
     sandbox(&connection_region, &recipients).await?;
     quota(&workspace_region, &connection_region, recipients.len()).await?;
     suppressed(workspace, &recipients).await?;
@@ -202,7 +202,7 @@ async fn validate(payload: &Payload) -> laravel::Result<()> {
         return Err(SendError::Validation("Add an html or text body.".into()).into());
     }
 
-    let recipients = payload.to.len() + payload.cc.len() + payload.bcc.len();
+    let recipients = payload.recipients().count();
     let max_recipients: usize = PolicyParameter::current("send.max_recipients").await?;
     if recipients > max_recipients {
         return Err(SendError::Validation(format!("A send can have at most {max_recipients} recipients.")).into());
@@ -216,22 +216,12 @@ async fn validate(payload: &Payload) -> laravel::Result<()> {
     Ok(())
 }
 
-/// The verified identity that may send as `from`: the exact address, or its domain.
 async fn sender(
     workspace: &Workspace,
     from: &str,
     region: Option<String>,
 ) -> laravel::Result<(Identity, WorkspaceRegion, ConnectionRegion)> {
-    let domain = from.rsplit_once('@').map(|(_, domain)| domain).unwrap_or_default();
-    let mut identities = workspace
-        .identities()
-        .filter(
-            Identity::status.eq(IdentityStatus::Verified)
-                & ((Identity::kind.eq(IdentityKind::Email) & Identity::name.eq(from))
-                    | (Identity::kind.eq(IdentityKind::Domain) & Identity::name.eq(domain))),
-        )
-        .get()
-        .await?;
+    let mut identities = workspace.identities().filter(Identity::sends_as(from)).get().await?;
 
     if let Some(region) = &region {
         identities.retain(|identity| &identity.region == region);
@@ -289,7 +279,7 @@ async fn sandbox(connection_region: &ConnectionRegion, recipients: &[&String]) -
         .map(|identity| (identity.kind, identity.name))
         .collect();
     let allowed = |recipient: &str| {
-        let domain = recipient.rsplit_once('@').map(|(_, domain)| domain).unwrap_or_default();
+        let domain = domain_of(recipient);
         domain == SIMULATOR_DOMAIN
             || verified.iter().any(|(kind, name)| match kind {
                 IdentityKind::Email => name == recipient,
@@ -319,10 +309,8 @@ async fn quota(
     }
 
     if let Some(daily_quota) = workspace_region.daily_quota {
-        let (region_id, since) = (
-            workspace_region.id,
-            laravel::now().timestamp() - SignedDuration::from_hours(24),
-        );
+        let region_id = workspace_region.id;
+        let since = laravel::now().timestamp() - SignedDuration::from_hours(24);
         let sent = db::query!(
             "SELECT COALESCE(SUM(to_count + cc_count + bcc_count), 0)::bigint FROM messages
              WHERE workspace_region_id = {region_id} AND created_at >= {since}"
@@ -353,12 +341,8 @@ async fn suppressed(workspace: &Workspace, recipients: &[&String]) -> laravel::R
 }
 
 async fn count_accepted(message: &Message, sends: usize) -> laravel::Result<()> {
-    let (workspace_id, region, day, sends) = (
-        message.workspace_id,
-        &message.region,
-        laravel::time::today(),
-        sends as i64,
-    );
+    let (workspace_id, region, day) = (message.workspace_id, &message.region, laravel::time::today());
+    let sends = sends as i64;
 
     db::query!(
         "INSERT INTO usage_daily (workspace_id, region, day, metric, count)

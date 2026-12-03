@@ -2,7 +2,7 @@ use laravel::container::Registrar;
 use laravel::mail::{Email, SentMessage, Transport};
 
 use crate::config::saas_enabled;
-use crate::models::{AwsConnection, Identity, IdentityKind, IdentityStatus};
+use crate::models::{AwsConnection, Identity};
 use crate::services::aws::{OutgoingEmail, SendOutcome, SesGateway};
 
 /// Sends invitations and password resets through SES, from `SYSTEM_MAIL_FROM`.
@@ -56,15 +56,8 @@ async fn sender(from: &str) -> laravel::Result<Option<Identity>> {
     let Some(connection) = connection else {
         return Ok(None);
     };
-    let domain = from.rsplit_once('@').map(|(_, domain)| domain).unwrap_or_default();
-
     Identity::query()
-        .filter(
-            Identity::aws_connection_id.eq(connection.id)
-                & Identity::status.eq(IdentityStatus::Verified)
-                & ((Identity::kind.eq(IdentityKind::Email) & Identity::name.eq(from))
-                    | (Identity::kind.eq(IdentityKind::Domain) & Identity::name.eq(domain))),
-        )
+        .filter(Identity::aws_connection_id.eq(connection.id) & Identity::sends_as(from))
         .first()
         .await
 }

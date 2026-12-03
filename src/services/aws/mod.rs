@@ -13,6 +13,7 @@ use laravel::str::Uuid;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{AwsDriver, Sesame};
+use crate::models::Payload;
 use crate::services::dns::{Dns, SystemDns};
 
 pub use fake::{ACCOUNT_ID, FakeAws};
@@ -217,6 +218,22 @@ pub struct OutgoingEmail {
     pub configuration_set: String,
     pub tenant: Option<String>,
     pub tags: Vec<(String, String)>,
+}
+
+impl From<Payload> for OutgoingEmail {
+    fn from(payload: Payload) -> Self {
+        Self {
+            from: payload.from,
+            to: payload.to,
+            cc: payload.cc,
+            bcc: payload.bcc,
+            reply_to: payload.reply_to,
+            subject: payload.subject,
+            html: payload.html,
+            text: payload.text,
+            ..Self::default()
+        }
+    }
 }
 
 impl OutgoingEmail {

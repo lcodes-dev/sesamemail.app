@@ -1,4 +1,5 @@
 use laravel::auth::{Access, policy};
+use laravel::db::Condition;
 use laravel::model::{BelongsTo, HasMany, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -60,6 +61,13 @@ pub enum IdentityStatus {
 }
 
 impl Identity {
+    /// Verified identities that may send as `address`: the exact address, or its domain.
+    pub fn sends_as(address: &str) -> Condition {
+        Identity::status.eq(IdentityStatus::Verified)
+            & ((Identity::kind.eq(IdentityKind::Email) & Identity::name.eq(address))
+                | (Identity::kind.eq(IdentityKind::Domain) & Identity::name.eq(domain_of(address))))
+    }
+
     pub fn target(&self) -> Target {
         Target {
             connection: self.aws_connection_id,
@@ -84,6 +92,10 @@ impl Identity {
         )
         .await
     }
+}
+
+pub fn domain_of(address: &str) -> &str {
+    address.rsplit_once('@').map_or("", |(_, domain)| domain)
 }
 
 pub struct IdentityPolicy;
