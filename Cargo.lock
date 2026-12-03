@@ -3804,6 +3804,7 @@ dependencies = [
  "async-trait",
  "hex",
  "hickory-resolver",
+ "hmac",
  "laravel-rust",
  "mimalloc",
  "serde",

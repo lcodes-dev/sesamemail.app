@@ -6,7 +6,7 @@ use laravel::routing::resource;
 use crate::http::handlers::{
     admin, api_docs, api_keys, aws_connections, dashboard, direct_sending, email_identities, events, home, identities,
     invitations, password_resets, production_access_requests, regions, sessions, settings, setup,
-    signed_password_resets, suppressions,
+    signed_password_resets, suppressions, webhooks,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
 
@@ -55,6 +55,10 @@ pub fn routes(route: &mut Router) {
                 resource!(api_keys::{index, store, destroy});
                 resource!(suppressions::{index, store, destroy});
                 resource!(events::{index});
+                resource!(webhooks::{index, store, update, destroy});
+                resource!(webhooks::tests::{store});
+                resource!(webhooks::retries::{store});
+                route.post("/webhook-secret-rotations", webhooks::secret_rotations::store);
 
                 route.get("/settings/aws", settings::aws::show);
                 route.get("/direct-sending", direct_sending::show);

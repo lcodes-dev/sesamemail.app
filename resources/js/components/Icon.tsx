@@ -31,6 +31,14 @@ const paths = {
             <path d="M5.6 5.6l12.8 12.8" />
         </>
     ),
+    webhooks: (
+        <>
+            <circle cx="6" cy="17" r="3" />
+            <circle cx="18" cy="17" r="3" />
+            <circle cx="12" cy="6" r="3" />
+            <path d="M9 17h6M10.5 8.6 7.5 14.4M13.5 8.6l3 5.8" />
+        </>
+    ),
     settings: (
         <>
             <circle cx="12" cy="12" r="3" />

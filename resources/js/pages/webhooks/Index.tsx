@@ -1,0 +1,265 @@
+import { router, useForm, usePage } from '@inertiajs/react';
+import { useState } from 'react';
+
+import Button from '@/components/Button';
+import Card from '@/components/Card';
+import CopyField from '@/components/CopyField';
+import Drawer from '@/components/Drawer';
+import Field from '@/components/Field';
+import PageHeader from '@/components/PageHeader';
+import Pill from '@/components/Pill';
+import AppLayout from '@/layouts/AppLayout';
+import { dateTime } from '@/lib/format';
+import { useWorkspace } from '@/lib/hooks';
+
+interface Endpoint {
+    id: string;
+    url: string;
+    event_types: string[];
+    enabled: boolean;
+}
+
+interface Delivery {
+    id: string;
+    endpoint_id: string;
+    event_type: string;
+    status: 'pending' | 'delivered' | 'failed';
+    attempts: number;
+    response_code: number | null;
+    created_at: string;
+}
+
+interface Props {
+    endpoints: Endpoint[];
+    deliveries: Delivery[];
+    success_rates: { endpoint_id: string; delivered: number; total: number }[];
+    has_secret: boolean;
+    rotated_at: string | null;
+    event_types: string[];
+    can_manage: boolean;
+}
+
+export default function Index({
+    endpoints,
+    deliveries,
+    success_rates,
+    has_secret,
+    rotated_at,
+    event_types,
+    can_manage,
+}: Props) {
+    const { base } = useWorkspace();
+    const secret = usePage().flash.signing_secret;
+    const [adding, setAdding] = useState(false);
+    const post = (path: string) => router.post(`${base}${path}`, {}, { preserveScroll: true });
+    const urlOf = (id: string) => endpoints.find((endpoint) => endpoint.id === id)?.url ?? '';
+
+    return (
+        <AppLayout title="Webhooks">
+            <PageHeader
+                title="Webhooks"
+                description="Sesame posts every event to your endpoints, signed so you can check it came from here."
+                actions={can_manage && <Button onClick={() => setAdding(true)}>Add endpoint</Button>}
+            />
+
+            <div className="flex flex-col gap-3">
+                <Card title="Endpoints" flush>
+                    <table className="data-table">
+                        <thead>
+                            <tr>
+                                <th>URL</th>
+                                <th>Status</th>
+                                <th className="max-md:hidden">Events</th>
+                                <th className="max-sm:hidden">Delivered, 7 days</th>
+                                {can_manage && <th />}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {endpoints.map((endpoint) => {
+                                const rate = success_rates.find((rate) => rate.endpoint_id === endpoint.id);
+                                const failing = rate !== undefined && rate.delivered < rate.total;
+
+                                return (
+                                    <tr key={endpoint.id}>
+                                        <td className="font-mono text-[12.5px] break-all">{endpoint.url}</td>
+                                        <td>
+                                            {!endpoint.enabled ? (
+                                                <Pill tone="neutral">Off</Pill>
+                                            ) : failing ? (
+                                                <Pill tone="bad">Failing</Pill>
+                                            ) : (
+                                                <Pill tone="ok">On</Pill>
+                                            )}
+                                        </td>
+                                        <td className="text-ink-muted max-md:hidden">
+                                            {endpoint.event_types.join(', ')}
+                                        </td>
+                                        <td className="tabular-nums max-sm:hidden">
+                                            {rate ? `${rate.delivered} of ${rate.total}` : '—'}
+                                        </td>
+                                        {can_manage && (
+                                            <td className="text-right whitespace-nowrap">
+                                                <span className="inline-flex gap-1.5">
+                                                    {failing && (
+                                                        <Button
+                                                            onClick={() => post(`/webhooks/${endpoint.id}/retries`)}
+                                                        >
+                                                            Retry now
+                                                        </Button>
+                                                    )}
+                                                    <Button
+                                                        variant="secondary"
+                                                        onClick={() => post(`/webhooks/${endpoint.id}/tests`)}
+                                                    >
+                                                        Send test
+                                                    </Button>
+                                                    <Button
+                                                        variant="secondary"
+                                                        onClick={() =>
+                                                            router.put(
+                                                                `${base}/webhooks/${endpoint.id}`,
+                                                                { ...endpoint, enabled: !endpoint.enabled },
+                                                                { preserveScroll: true },
+                                                            )
+                                                        }
+                                                    >
+                                                        {endpoint.enabled ? 'Turn off' : 'Turn on'}
+                                                    </Button>
+                                                    <Button
+                                                        variant="danger"
+                                                        onClick={() => router.delete(`${base}/webhooks/${endpoint.id}`)}
+                                                    >
+                                                        Delete
+                                                    </Button>
+                                                </span>
+                                            </td>
+                                        )}
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                    {endpoints.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">No endpoints yet.</p>}
+                </Card>
+
+                <Card title="Recent deliveries" flush>
+                    <table className="data-table">
+                        <tbody>
+                            {deliveries.map((delivery) => (
+                                <tr key={delivery.id}>
+                                    <td className="whitespace-nowrap text-ink-muted">
+                                        {dateTime(delivery.created_at)}
+                                    </td>
+                                    <td>{delivery.event_type}</td>
+                                    <td className="font-mono text-xs break-all text-ink-muted max-md:hidden">
+                                        {urlOf(delivery.endpoint_id)}
+                                    </td>
+                                    <td>
+                                        <Pill status={delivery.status}>
+                                            {delivery.response_code ?? delivery.status}
+                                            {delivery.attempts > 1 && ` · ${delivery.attempts} tries`}
+                                        </Pill>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    {deliveries.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">Nothing sent yet.</p>}
+                </Card>
+
+                <Card
+                    title="Signing secret"
+                    actions={
+                        can_manage && (
+                            <Button variant="secondary" onClick={() => post('/webhook-secret-rotations')}>
+                                {has_secret ? 'Rotate' : 'Create'} secret
+                            </Button>
+                        )
+                    }
+                >
+                    <div className="flex flex-col gap-2.5 text-[13.5px]">
+                        {secret && (
+                            <>
+                                <p className="m-0 font-semibold">Copy it now. It won’t be shown again.</p>
+                                <CopyField value={secret} />
+                            </>
+                        )}
+                        <p className="m-0 text-ink-muted">
+                            Each request carries{' '}
+                            <code className="font-mono">Sesame-Signature: t=&lt;unix time&gt;,v1=&lt;hex&gt;</code>, an
+                            HMAC-SHA256 of <code className="font-mono">&lt;t&gt;.&lt;body&gt;</code> with your secret.
+                            After a rotation the old secret also signs for 24 hours.
+                            {rotated_at && ` Last rotated ${dateTime(rotated_at)}.`}
+                        </p>
+                    </div>
+                </Card>
+            </div>
+
+            {adding && <AddEndpoint base={base} eventTypes={event_types} onClose={() => setAdding(false)} />}
+        </AppLayout>
+    );
+}
+
+function AddEndpoint({ base, eventTypes, onClose }: { base: string; eventTypes: string[]; onClose: () => void }) {
+    const form = useForm({ url: '', event_types: ['delivery', 'bounce', 'complaint'] });
+    const toggle = (type: string) =>
+        form.setData(
+            'event_types',
+            form.data.event_types.includes(type)
+                ? form.data.event_types.filter((other) => other !== type)
+                : [...form.data.event_types, type],
+        );
+    const submit = () => form.post(`${base}/webhooks`, { onSuccess: onClose });
+
+    return (
+        <Drawer
+            title="Add an endpoint"
+            onClose={onClose}
+            footer={
+                <>
+                    <Button variant="secondary" onClick={onClose}>
+                        Cancel
+                    </Button>
+                    <Button onClick={submit} disabled={form.processing}>
+                        Add endpoint
+                    </Button>
+                </>
+            }
+        >
+            <form
+                className="flex flex-col gap-3.5"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    submit();
+                }}
+            >
+                <Field
+                    label="URL"
+                    placeholder="https://api.acme.io/hooks/sesame"
+                    mono
+                    autoFocus
+                    value={form.data.url}
+                    onChange={(event) => form.setData('url', event.target.value)}
+                    error={form.errors.url}
+                />
+                <div>
+                    <span className="mb-1.5 block text-[12.5px] font-semibold text-ink-muted">Events</span>
+                    <div className="flex flex-wrap gap-1.5">
+                        {eventTypes.map((type) => (
+                            <button
+                                key={type}
+                                type="button"
+                                aria-pressed={form.data.event_types.includes(type)}
+                                onClick={() => toggle(type)}
+                                className="min-h-8 cursor-pointer rounded-full border border-line bg-surface px-3 text-[12.5px] font-semibold text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-page"
+                            >
+                                {type}
+                            </button>
+                        ))}
+                    </div>
+                    {form.errors.event_types && <span className="text-xs text-bad">{form.errors.event_types}</span>}
+                </div>
+            </form>
+        </Drawer>
+    );
+}

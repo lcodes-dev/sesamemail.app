@@ -19,3 +19,4 @@ pub mod settings;
 pub mod setup;
 pub mod signed_password_resets;
 pub mod suppressions;
+pub mod webhooks;

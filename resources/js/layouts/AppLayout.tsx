@@ -73,6 +73,7 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavGroup[] {
             items: [
                 { label: 'Events', href: `${base}/events`, section: 'events' },
                 { label: 'Suppression list', href: `${base}/suppressions`, section: 'suppressions' },
+                { label: 'Webhooks', href: `${base}/webhooks`, section: 'webhooks' },
             ],
         },
         ...(byo && ['owner', 'admin'].includes(workspace.role)

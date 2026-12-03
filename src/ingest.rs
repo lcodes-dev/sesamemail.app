@@ -8,13 +8,14 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::task;
 use laravel::time::Timestamp;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::models::{
     AwsConnection, ConnectionRegion, ConnectionStatus, EmailEvent, EventType, Message, SIMULATOR_DOMAIN, Stream,
     Suppression, SuppressionReason, WiringStatus, WorkspaceRegion, domain_of,
 };
 use crate::services::aws::{AccessDenied, EventQueue, QueueMessage, Target};
+use crate::webhooks;
 
 const WAIT: Duration = Duration::from_secs(10);
 const BATCH: u8 = 10;
@@ -107,8 +108,10 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
         };
         let occurred_at = occurred_at(&event, kind);
 
+        let workspace = workspace_region.workspace().first_or_fail().await?;
+        let sanitised = sanitised(event.clone());
         for recipient in recipients(&event, kind) {
-            create!(EmailEvent {
+            let stored = create!(EmailEvent {
                 workspace_id: workspace_region.workspace_id,
                 region: region.region.clone(),
                 message_id: message.as_ref().map(|message| message.id),
@@ -119,11 +122,20 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
                 ses_message_id: ses_message_id.clone(),
                 detail: detail(&event, kind),
                 client_ref: message.as_ref().and_then(|message| message.client_ref.clone()),
-                payload: sanitised(event.clone()),
+                payload: sanitised.clone(),
                 occurred_at: occurred_at,
                 received_at: laravel::now(),
             })
             .await?;
+            let data = json!({
+                "message_id": stored.message_id,
+                "ses_message_id": stored.ses_message_id,
+                "recipient": stored.recipient,
+                "detail": stored.detail,
+                "client_ref": stored.client_ref,
+                "event": sanitised,
+            });
+            webhooks::notify(&workspace, &kind_name(kind), Some(stored.id), data).await?;
             count(&workspace_region, kind).await?;
             suppress(&workspace_region, &event, kind, &recipient).await?;
         }

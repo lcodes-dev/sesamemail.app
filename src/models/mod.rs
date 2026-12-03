@@ -13,6 +13,7 @@ mod rate_bucket;
 mod sender;
 mod suppression;
 mod user;
+mod webhook;
 mod workspace;
 mod workspace_region;
 
@@ -35,5 +36,6 @@ pub use rate_bucket::RateBucket;
 pub use sender::Sender;
 pub use suppression::{SIMULATOR_DOMAIN, Suppression, SuppressionReason};
 pub use user::{PlatformRole, User, UserFactory};
+pub use webhook::{DeliveryStatus, Webhook, WebhookDelivery, WebhookSecret};
 pub use workspace::{SendingStatus, Workspace, WorkspaceFactory, WorkspaceMode, WorkspacePolicy};
 pub use workspace_region::{WorkspaceRegion, WorkspaceRegionStatus};

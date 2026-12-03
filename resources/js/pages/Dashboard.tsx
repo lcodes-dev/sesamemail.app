@@ -35,6 +35,7 @@ interface Props {
     identities: Identity[];
     stats: Stats;
     latest_events: { id: string; event_type: string; recipient: string; occurred_at: string }[];
+    failing_webhooks: { url: string; failed: number }[];
 }
 
 interface Need {
@@ -50,10 +51,26 @@ const statusPills = {
     failed: { pill: 'failed', label: 'Failed' },
 } as const;
 
-export default function Dashboard({ connection, regions, problems, identities, stats, latest_events }: Props) {
+export default function Dashboard({
+    connection,
+    regions,
+    problems,
+    identities,
+    stats,
+    latest_events,
+    failing_webhooks,
+}: Props) {
     const { user } = usePage().props;
     const workspace = useWorkspace();
-    const needs = needsOf(workspace, connection, regions, problems, identities);
+    const needs = [
+        ...needsOf(workspace, connection, regions, problems, identities),
+        ...failing_webhooks.map((webhook): Need => ({
+            tone: 'bad',
+            title: `Webhook to ${new URL(webhook.url).host} is failing`,
+            detail: `${webhook.failed} ${webhook.failed === 1 ? 'delivery' : 'deliveries'} didn’t go through today`,
+            action: { label: 'Retry', href: `${workspace.base}/webhooks` },
+        })),
+    ];
     const active = regions.filter((region) => region.status === 'active');
 
     return (
