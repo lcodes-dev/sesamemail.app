@@ -34,24 +34,7 @@ pub const EVENT_TYPES: [&str; 12] = [
 pub struct SaveEndpoint {
     #[validate(required, url, max_length(2048))]
     url: String,
-    #[validate(
-        required,
-        distinct,
-        each(one_of(
-            "message.accepted",
-            "message.rejected",
-            "send",
-            "delivery",
-            "bounce",
-            "complaint",
-            "reject",
-            "delivery_delay",
-            "open",
-            "click",
-            "rendering_failure",
-            "subscription"
-        ))
-    )]
+    #[validate(required, distinct)]
     event_types: Vec<String>,
     enabled: Option<bool>,
 }
@@ -81,7 +64,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
 }
 
 pub async fn store(workspace: Workspace, Valid(form): Valid<SaveEndpoint>) -> laravel::Result<Redirect> {
-    check_url(&form.url).await?;
+    check(&form).await?;
 
     create!(Webhook {
         workspace_id: workspace.id,
@@ -100,7 +83,7 @@ pub async fn update(
     mut webhook: Webhook,
     Valid(form): Valid<SaveEndpoint>,
 ) -> laravel::Result<Redirect> {
-    check_url(&form.url).await?;
+    check(&form).await?;
 
     update!(webhook {
         url: form.url,
@@ -126,12 +109,20 @@ pub async fn destroy(
 }
 
 /// Plain http is only for trying webhooks against a local server, where private targets are allowed.
-async fn check_url(url: &str) -> laravel::Result<()> {
+async fn check(form: &SaveEndpoint) -> laravel::Result<()> {
+    if let Some(unknown) = form
+        .event_types
+        .iter()
+        .find(|event_type| !EVENT_TYPES.contains(&event_type.as_str()))
+    {
+        invalid!(event_types => format!("{unknown} isn't an event type."));
+    }
+
     let allow_private: bool = PolicyParameter::current("webhooks.allow_private_targets").await?;
+    let url = &form.url;
     let local = ["http://localhost", "http://127.0.0.1"]
         .iter()
         .any(|prefix| url.starts_with(prefix));
-
     if url.starts_with("https://") || (allow_private && local) {
         Ok(())
     } else {

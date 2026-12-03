@@ -8,7 +8,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::task;
 use laravel::time::{SignedDuration, Timestamp};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::models::{
     AwsConnection, ConnectionRegion, ConnectionStatus, EmailEvent, EventType, InboundReceipt, Message, PolicyParameter,
@@ -80,7 +80,7 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
     if region.topic_arn.as_deref() != Some(topic.as_str()) {
         return drop_one("unregistered_source").await;
     }
-    let Some(kind) = event_type(&event) else {
+    let Some(kind) = event["eventType"].as_str().and_then(EventType::from_ses) else {
         return drop_one("malformed").await;
     };
     let configuration_set = tag(&event, "ses:configuration-set").unwrap_or_default();
@@ -128,22 +128,14 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
                 received_at: laravel::now(),
             })
             .await?;
-            let data = json!({
-                "message_id": stored.message_id,
-                "ses_message_id": stored.ses_message_id,
-                "recipient": stored.recipient,
-                "detail": stored.detail,
-                "client_ref": stored.client_ref,
-                "event": sanitised,
-            });
-            webhooks::notify(&workspace, &kind_name(kind), Some(stored.id), data).await?;
+            webhooks::notify(&workspace, kind.as_str(), Some(stored.id), stored.webhook_data()).await?;
             count(&workspace_region, kind).await?;
             suppress(&workspace_region, &event, kind, &recipient).await?;
         }
 
         if let Some(mut message) = message {
             update!(message {
-                last_event: Some(kind_name(kind)),
+                last_event: Some(kind.as_str().to_owned()),
                 last_event_at: Some(occurred_at)
             })
             .await?;
@@ -208,29 +200,6 @@ async fn attributed(
 
 fn tag(event: &Value, name: &str) -> Option<String> {
     event["mail"]["tags"][name][0].as_str().map(str::to_owned)
-}
-
-fn event_type(event: &Value) -> Option<EventType> {
-    Some(match event["eventType"].as_str()? {
-        "Send" => EventType::Send,
-        "Reject" => EventType::Reject,
-        "Bounce" => EventType::Bounce,
-        "Complaint" => EventType::Complaint,
-        "Delivery" => EventType::Delivery,
-        "DeliveryDelay" => EventType::DeliveryDelay,
-        "Open" => EventType::Open,
-        "Click" => EventType::Click,
-        "Rendering Failure" => EventType::RenderingFailure,
-        "Subscription" => EventType::Subscription,
-        _ => return None,
-    })
-}
-
-fn kind_name(kind: EventType) -> String {
-    serde_json::to_value(kind)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_default()
 }
 
 fn recipients(event: &Value, kind: EventType) -> Vec<String> {

@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::models::{Message, Workspace};
 
@@ -53,6 +53,53 @@ pub enum EventType {
     Click,
     RenderingFailure,
     Subscription,
+}
+
+impl EmailEvent {
+    pub fn webhook_data(&self) -> Value {
+        json!({
+            "message_id": self.message_id,
+            "ses_message_id": self.ses_message_id,
+            "recipient": self.recipient,
+            "detail": self.detail,
+            "client_ref": self.client_ref,
+            "event": self.payload,
+        })
+    }
+}
+
+impl EventType {
+    /// The type SES names in an event's `eventType`.
+    pub fn from_ses(name: &str) -> Option<Self> {
+        Some(match name {
+            "Send" => Self::Send,
+            "Reject" => Self::Reject,
+            "Bounce" => Self::Bounce,
+            "Complaint" => Self::Complaint,
+            "Delivery" => Self::Delivery,
+            "DeliveryDelay" => Self::DeliveryDelay,
+            "Open" => Self::Open,
+            "Click" => Self::Click,
+            "Rendering Failure" => Self::RenderingFailure,
+            "Subscription" => Self::Subscription,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Send => "send",
+            Self::Reject => "reject",
+            Self::Bounce => "bounce",
+            Self::Complaint => "complaint",
+            Self::Delivery => "delivery",
+            Self::DeliveryDelay => "delivery_delay",
+            Self::Open => "open",
+            Self::Click => "click",
+            Self::RenderingFailure => "rendering_failure",
+            Self::Subscription => "subscription",
+        }
+    }
 }
 
 #[model]
