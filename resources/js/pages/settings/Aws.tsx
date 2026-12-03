@@ -1,10 +1,14 @@
-import { router, usePage } from '@inertiajs/react';
+import { router } from '@inertiajs/react';
 
 import Button, { ButtonLink, buttonClass } from '@/components/Button';
 import Card from '@/components/Card';
 import CopyField from '@/components/CopyField';
+import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
+import RegionStatus from '@/components/RegionStatus';
 import AppLayout from '@/layouts/AppLayout';
+import { dateTime } from '@/lib/format';
+import { useWorkspace } from '@/lib/hooks';
 import type { AwsConnection, ConnectionRegion } from '@/types';
 
 interface Props {
@@ -19,6 +23,12 @@ const modes = {
     workload: "This server's credentials",
 };
 
+const wiring = {
+    pending: { status: 'checking', label: 'Setting up' },
+    ready: { status: 'active', label: 'Ready' },
+    failed: { status: 'failed', label: 'Failed' },
+} as const;
+
 const connectionPills = {
     pending: { status: 'checking', label: 'Checking' },
     ready: { status: 'active', label: 'Connected' },
@@ -26,16 +36,8 @@ const connectionPills = {
     failed: { status: 'failed', label: 'Failed' },
 } as const;
 
-const time = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
-
 export default function Aws({ connection, external_id, regions }: Props) {
-    const { workspace } = usePage().props;
-
-    if (!workspace) {
-        return null;
-    }
-
-    const base = `/w/${workspace.slug}`;
+    const { base } = useWorkspace();
 
     if (!connection) {
         return (
@@ -54,25 +56,23 @@ export default function Aws({ connection, external_id, regions }: Props) {
 
     return (
         <AppLayout title="AWS connection">
-            <div className="mb-[22px] flex flex-wrap items-end justify-between gap-4">
-                <div>
-                    <div className="flex items-center gap-2.5">
-                        <h1 className="m-0">AWS connection</h1>
-                        <Pill status={pill.status}>{pill.label}</Pill>
-                    </div>
-                    <p className="mt-1 text-ink-muted">
-                        {connection.last_verified_at
-                            ? `Last verified ${time.format(new Date(connection.last_verified_at))}`
-                            : 'Not verified yet'}
-                    </p>
-                </div>
-                <div className="flex gap-2">
-                    <ButtonLink href={`${base}/aws-connections/create`} variant="secondary">
-                        Change credentials or regions
-                    </ButtonLink>
-                    <Button onClick={retest}>Re-test connection</Button>
-                </div>
-            </div>
+            <PageHeader
+                title="AWS connection"
+                badge={<Pill status={pill.status}>{pill.label}</Pill>}
+                description={
+                    connection.last_verified_at
+                        ? `Last verified ${dateTime(connection.last_verified_at)}`
+                        : 'Not verified yet'
+                }
+                actions={
+                    <>
+                        <ButtonLink href={`${base}/aws-connections/create`} variant="secondary">
+                            Change credentials or regions
+                        </ButtonLink>
+                        <Button onClick={retest}>Re-test connection</Button>
+                    </>
+                }
+            />
 
             {connection.last_error && (
                 <div className="mb-4 rounded-lg bg-bad-bg px-3.5 py-3 text-[13px] text-bad">
@@ -117,15 +117,11 @@ export default function Aws({ connection, external_id, regions }: Props) {
                                             {region.region}
                                         </td>
                                         <td className="border-b border-divider py-2.5 pr-4">
-                                            <Pill status={region.status}>{region.status}</Pill>
+                                            <RegionStatus status={region.status} />
                                         </td>
                                         <td className="border-b border-divider py-2.5 pr-4">
-                                            <Pill
-                                                status={
-                                                    region.wiring_status === 'ready' ? 'active' : region.wiring_status
-                                                }
-                                            >
-                                                {region.wiring_status}
+                                            <Pill status={wiring[region.wiring_status].status}>
+                                                {wiring[region.wiring_status].label}
                                             </Pill>
                                             {region.wiring_error && (
                                                 <p className="mt-1 text-xs text-bad">{region.wiring_error}</p>
@@ -135,9 +131,7 @@ export default function Aws({ connection, external_id, regions }: Props) {
                                             {region.queue_url ?? '—'}
                                         </td>
                                         <td className="border-b border-divider py-2.5 pr-4 text-xs text-ink-muted">
-                                            {region.last_event_at
-                                                ? time.format(new Date(region.last_event_at))
-                                                : 'None yet'}
+                                            {region.last_event_at ? dateTime(region.last_event_at) : 'None yet'}
                                         </td>
                                     </tr>
                                 ))}

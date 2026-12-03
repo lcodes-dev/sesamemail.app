@@ -22,7 +22,7 @@ pub async fn store(
         }
         IdentityStatus::Pending | IdentityStatus::Verifying => {
             if workflow::resume(check_now(identity.id), ()).await? == Resumed::NotFound {
-                actions::identities::verify(&identity).await?;
+                actions::identities::restart(&mut identity).await?;
             }
             "Checking DNS…"
         }

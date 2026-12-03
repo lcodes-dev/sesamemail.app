@@ -29,5 +29,4 @@ fn spf_and_dmarc_accept_the_customers_own_policies() {
     let dmarc = record(RecordPurpose::Dmarc);
     assert!(dmarc.satisfied_by(&["v=DMARC1; p=none".to_owned()]));
     assert!(!dmarc.satisfied_by(&["google-site-verification=abc".to_owned()]));
-    assert!(!dmarc.required());
 }

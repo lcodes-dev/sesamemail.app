@@ -4,8 +4,8 @@ use laravel::model::{create, update};
 use serde_json::json;
 
 use crate::models::{
-    AwsConnection, ConnectionRegion, ConnectionStatus, Identity, IdentityKind, IdentityStatus, PolicyParameter,
-    RegionStatus, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
+    AwsConnection, ConnectionRegion, ConnectionStatus, Identity, IdentityKind, IdentityStatus, Membership,
+    PolicyParameter, RegionStatus, Role, User, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
 };
 use crate::services::aws::ACCOUNT_ID;
 
@@ -38,6 +38,19 @@ pub fn configure() -> ApplicationBuilder {
             ("WORKFLOW_STORE", "memory"),
         ])
         .refresh_database()
+}
+
+pub async fn member(role: Role) -> laravel::Result<(User, Workspace)> {
+    let user = User::factory().create().await?;
+    let workspace = Workspace::factory().create().await?;
+    Membership::factory()
+        .role(role)
+        .for_(Membership::user, &user)
+        .for_(Membership::workspace, &workspace)
+        .create()
+        .await?;
+
+    Ok((user, workspace))
 }
 
 pub async fn fast_control_plane() -> laravel::Result<()> {

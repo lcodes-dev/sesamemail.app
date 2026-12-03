@@ -1,32 +1,23 @@
-import { usePoll } from '@inertiajs/react';
-import { useEffect } from 'react';
-
 import { ButtonLink } from '@/components/Button';
 import LogTerminal, { type LogLine } from '@/components/LogTerminal';
 import Stepper from '@/components/Stepper';
 import AuthLayout from '@/layouts/AuthLayout';
+import { usePollWhile, useWorkspace } from '@/lib/hooks';
+import type { AwsConnection, ConnectionRegion } from '@/types';
 
 interface Props {
-    workspace_slug: string;
-    connection: {
-        account_id: string | null;
-        status: 'pending' | 'ready' | 'degraded' | 'failed';
-        last_error: string | null;
-    };
-    regions: {
-        region: string;
-        status: string;
-        wiring_status: 'pending' | 'ready' | 'failed';
-        wiring_error: string | null;
+    connection: AwsConnection;
+    regions: (Pick<ConnectionRegion, 'region' | 'status' | 'wiring_status' | 'wiring_error'> & {
         provision_status: 'provisioning' | 'active' | 'review' | 'failed' | null;
         provision_error: string | null;
-    }[];
+    })[];
     steps: LogLine[];
 }
 
 const STEPS_PER_REGION = 10;
 
-export default function Show({ workspace_slug, connection, regions, steps }: Props) {
+export default function Show({ connection, regions, steps }: Props) {
+    const { base } = useWorkspace();
     const failed =
         connection.status === 'failed' ||
         regions.some((region) => region.wiring_status === 'failed' || region.provision_status === 'failed');
@@ -36,17 +27,11 @@ export default function Show({ workspace_slug, connection, regions, steps }: Pro
         regions.every((region) => region.wiring_status === 'ready' && region.provision_status === 'active');
     const running = !failed && !done;
 
-    const { stop } = usePoll(1500, { only: ['connection', 'regions', 'steps'] }, { autoStart: running });
-    useEffect(() => {
-        if (!running) {
-            stop();
-        }
-    }, [running, stop]);
+    usePollWhile(running, 1500, ['connection', 'regions', 'steps']);
 
     const expected = 1 + Math.max(regions.length, 1) * STEPS_PER_REGION;
     const finished = steps.filter((step) => step.status !== 'running').length;
     const progress = done ? 100 : Math.min(95, (finished / expected) * 100);
-    const base = `/w/${workspace_slug}`;
     const errors = [
         connection.last_error,
         ...regions.flatMap((region) =>

@@ -4,19 +4,17 @@ import { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
 import Pill from '@/components/Pill';
 import QuotaBar from '@/components/QuotaBar';
+import RegionStatus from '@/components/RegionStatus';
 import AppLayout from '@/layouts/AppLayout';
+import { useWorkspace } from '@/lib/hooks';
+import type { AwsConnection, ConnectionRegion } from '@/types';
 
 interface Props {
-    connection: {
-        id: string;
-        status: 'pending' | 'ready' | 'degraded' | 'failed';
-        account_id: string | null;
-        last_error: string | null;
-    } | null;
+    connection: AwsConnection | null;
     regions: {
         region: string;
         status: 'provisioning' | 'active' | 'review' | 'failed';
-        access: 'enabling' | 'sandbox' | 'review' | 'production' | 'failed';
+        access: ConnectionRegion['status'];
         max_24h: number;
         max_rate: number;
         sent_24h: number;
@@ -25,14 +23,6 @@ interface Props {
     problems: string[];
 }
 
-const accessLabels = {
-    enabling: 'Enabling…',
-    sandbox: 'Sandbox',
-    review: 'Under review',
-    production: 'Production',
-    failed: 'Failed',
-};
-
 const statusPills = {
     provisioning: { pill: 'checking', label: 'Setting up' },
     review: { pill: 'review', label: 'Under review' },
@@ -40,14 +30,9 @@ const statusPills = {
 } as const;
 
 export default function Dashboard({ connection, regions, problems }: Props) {
-    const { user, workspace } = usePage().props;
-
-    if (!workspace) {
-        return null;
-    }
-
-    const base = `/w/${workspace.slug}`;
-    const log = connection && `${base}/aws-connections/${connection.id}`;
+    const { user } = usePage().props;
+    const workspace = useWorkspace();
+    const { base } = workspace;
     const settingUp =
         problems.length === 0 && (regions.length === 0 || regions.some((region) => region.status === 'provisioning'));
 
@@ -78,7 +63,7 @@ export default function Dashboard({ connection, regions, problems }: Props) {
                         description={connection.last_error ?? 'Check the role or keys and try again.'}
                         footer={
                             <>
-                                <ButtonLink href={log ?? base} variant="secondary">
+                                <ButtonLink href={`${base}/aws-connections/${connection.id}`} variant="secondary">
                                     View log
                                 </ButtonLink>
                                 <ButtonLink href={`${base}/aws-connections/create`}>Try again</ButtonLink>
@@ -91,7 +76,7 @@ export default function Dashboard({ connection, regions, problems }: Props) {
                         description={problems.join(' · ')}
                         footer={
                             <>
-                                <ButtonLink href={log ?? base} variant="secondary">
+                                <ButtonLink href={`${base}/aws-connections/${connection.id}`} variant="secondary">
                                     View log
                                 </ButtonLink>
                                 <ButtonLink href={`${base}/aws-connections/create`}>Try again</ButtonLink>
@@ -104,7 +89,7 @@ export default function Dashboard({ connection, regions, problems }: Props) {
                             title="Setting up SES in your account"
                             description="Sesame is creating event delivery and configuration sets in each region."
                             footer={
-                                <ButtonLink href={log ?? base} variant="secondary">
+                                <ButtonLink href={`${base}/aws-connections/${connection.id}`} variant="secondary">
                                     View progress
                                 </ButtonLink>
                             }
@@ -120,7 +105,7 @@ export default function Dashboard({ connection, regions, problems }: Props) {
                                 title={region.region}
                                 actions={
                                     region.status === 'active' ? (
-                                        <Pill status={region.access}>{accessLabels[region.access]}</Pill>
+                                        <RegionStatus status={region.access} />
                                     ) : (
                                         <Pill status={statusPills[region.status].pill}>
                                             {statusPills[region.status].label}

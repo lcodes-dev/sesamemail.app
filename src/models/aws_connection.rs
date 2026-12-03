@@ -65,7 +65,7 @@ impl CredentialMode {
     }
 }
 
-pub fn static_keys_allowed() -> bool {
+fn static_keys_allowed() -> bool {
     laravel::config().section::<Sesame>().allow_static_keys && !saas_enabled()
 }
 

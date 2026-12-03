@@ -1,10 +1,11 @@
 use app::http::handlers::{email_identities, identities};
 use app::models::{
-    DnsRecord, Identity, IdentityKind, IdentityStatus, Membership, RecordPurpose, RecordStatus, RecordType, Role,
-    Sender, User, Workspace, WorkspaceRegionStatus,
+    DnsRecord, Identity, IdentityKind, IdentityStatus, RecordPurpose, RecordStatus, RecordType, Role, Sender, User,
+    Workspace, WorkspaceRegionStatus,
 };
 use app::services::aws::FakeAws;
-use app::workflows::VerifyIdentity;
+use app::testing::fast_control_plane;
+use app::workflows::{VerifyIdentity, check_now};
 use laravel::Application;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -12,14 +13,7 @@ use laravel::workflow;
 use serde_json::json;
 
 async fn member(role: Role) -> laravel::Result<(User, Workspace)> {
-    let user = User::factory().create().await?;
-    let workspace = Workspace::factory().create().await?;
-    Membership::factory()
-        .role(role)
-        .for_(Membership::user, &user)
-        .for_(Membership::workspace, &workspace)
-        .create()
-        .await?;
+    let (user, workspace) = app::testing::member(role).await?;
     app::testing::sending_region(&workspace, "eu-west-1").await?;
 
     Ok((user, workspace))
@@ -323,6 +317,41 @@ async fn internationalized_domains_can_be_added(app: Application) -> laravel::Re
         .json(json!({ "name": "example.xn--p1ai", "region": "eu-west-1" }))
         .await
         .assert_redirect();
+
+    assert_eq!(workspace.identities().first_or_fail().await?.name, "example.xn--p1ai");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn email_addresses_have_no_senders(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::Owner).await?;
+    let region = workspace.regions().first_or_fail().await?;
+    let address = app::testing::identity(&region, IdentityKind::Email, "founder@acme.io").await?;
+
+    app.post(route!(identities::senders::store, &workspace, &address)?)
+        .acting_as(&user)
+        .json(json!({ "local_part": "support" }))
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn checking_a_running_verification_wakes_it_up(app: Application) -> laravel::Result<()> {
+    fast_control_plane().await?;
+    let (user, workspace) = member(Role::Owner).await?;
+    let domain = added(&workspace, "acme.io", IdentityStatus::Pending).await?;
+    let run = app.workflow(VerifyIdentity { identity_id: domain.id }).await;
+    run.assert_waiting_for(check_now(domain.id));
+
+    app.post(route!(identities::dns_checks::store, &workspace, &domain)?)
+        .acting_as(&user)
+        .await
+        .assert_redirect();
+
+    assert_eq!(app.resolve::<FakeAws>().await.calls_to("ses:CreateEmailIdentity"), 1);
 
     Ok(())
 }

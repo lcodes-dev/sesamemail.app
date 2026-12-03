@@ -3,9 +3,15 @@ use std::collections::HashMap;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
-use crate::models::{AwsConnection, AwsConnectionPolicy, ConnectionRegionPolicy, Identity, User, Workspace};
+use crate::models::{
+    AwsConnection, AwsConnectionPolicy, ConnectionRegionPolicy, Identity, User, Workspace, WorkspaceMode,
+};
 
 pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
+    if workspace.mode != WorkspaceMode::Byo {
+        return Err(laravel::abort(404));
+    }
+
     let connection = AwsConnection::of_workspace(&workspace).await?;
     let regions = match &connection {
         Some(connection) => connection.sorted_regions().await?,

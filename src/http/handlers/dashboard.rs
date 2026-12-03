@@ -2,17 +2,8 @@ use laravel::inertia::{self, Page, props};
 use serde::Serialize;
 
 use crate::models::{
-    AwsConnection, ConnectionRegion, ConnectionStatus, RegionStatus, WiringStatus, Workspace, WorkspaceRegion,
-    WorkspaceRegionStatus,
+    AwsConnection, ConnectionRegion, RegionStatus, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
 };
-
-#[derive(Serialize)]
-struct ConnectionSummary {
-    id: String,
-    status: ConnectionStatus,
-    account_id: Option<String>,
-    last_error: Option<String>,
-}
 
 #[derive(Serialize)]
 struct RegionCard {
@@ -41,12 +32,7 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
     Ok(inertia::render(
         "Dashboard",
         props! {
-            connection => connection.map(|connection| ConnectionSummary {
-                id: connection.id.to_string(),
-                status: connection.status,
-                account_id: connection.account_id,
-                last_error: connection.last_error,
-            }),
+            connection,
             regions => regions.into_iter().filter_map(RegionCard::new).collect::<Vec<_>>(),
             problems,
         },

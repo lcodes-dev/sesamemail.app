@@ -11,8 +11,8 @@ use serde::Serialize;
 use crate::config::Sesame;
 use crate::models::{
     ActorType, Audit, AwsConnection, AwsConnectionPolicy, ConnectionRegion, ConnectionStatus, CredentialMode, Identity,
-    ProvisionStep, RegionStatus, StepStatus, Subject, User, WiringStatus, Workspace, WorkspaceRegion,
-    WorkspaceRegionStatus, new_external_id, static_keys_allowed,
+    ProvisionStep, RegionStatus, Subject, User, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
+    new_external_id,
 };
 use crate::services::aws::AwsIdentity;
 use crate::workflows::ConnectAws;
@@ -50,17 +50,6 @@ struct Methods {
 }
 
 #[derive(Serialize)]
-struct ConnectionView {
-    id: String,
-    credential_mode: CredentialMode,
-    role_arn: Option<String>,
-    access_key_id: Option<String>,
-    account_id: Option<String>,
-    status: ConnectionStatus,
-    last_error: Option<String>,
-}
-
-#[derive(Serialize)]
 struct RegionView {
     region: String,
     status: RegionStatus,
@@ -68,15 +57,6 @@ struct RegionView {
     wiring_error: Option<String>,
     provision_status: Option<WorkspaceRegionStatus>,
     provision_error: Option<String>,
-    max_24h: f64,
-}
-
-#[derive(Serialize)]
-struct StepView {
-    id: String,
-    label: String,
-    status: StepStatus,
-    detail: Option<String>,
 }
 
 pub async fn create(
@@ -91,13 +71,7 @@ pub async fn create(
     let workload = identity.workload_identity().await?;
     let existing = AwsConnection::of_workspace(&workspace).await?;
     let selected = match &existing {
-        Some(connection) => connection
-            .regions()
-            .get()
-            .await?
-            .into_iter()
-            .map(|r| r.region)
-            .collect(),
+        Some(connection) => connection.regions().pluck(ConnectionRegion::region).await?,
         None => vec![workspace.home_region.clone()],
     };
 
@@ -108,12 +82,12 @@ pub async fn create(
             workload_account => workload.as_ref().map(|caller| caller.account_id.clone()),
             methods => Methods {
                 assume_role: CredentialMode::AssumeRole.allowed(workload.is_some()),
-                static_keys: static_keys_allowed(),
+                static_keys: CredentialMode::Static.allowed(workload.is_some()),
                 workload: CredentialMode::Workload.allowed(workload.is_some()),
             },
             regions => sesame.offered_regions(),
             selected,
-            connection => existing.map(ConnectionView::from),
+            connection => existing,
         },
     ))
 }
@@ -150,11 +124,14 @@ pub async fn store(
     let external_id = external_id(&session, &workspace, existing.as_ref());
     let connection = db::transaction(async |_| save(&workspace, &form, external_id).await).await?;
 
-    let mut audit = Audit::new((ActorType::User, Some(user.id)), "aws_connection.saved");
-    audit.workspace_id = Some(workspace.id);
-    audit.target = Some(("aws_connection", connection.id.to_string()));
-    audit.summary = serde_json::json!({ "credential_mode": form.method, "regions": form.regions });
-    audit.record().await?;
+    Audit {
+        workspace_id: Some(workspace.id),
+        target: Some(("aws_connection", connection.id.to_string())),
+        summary: serde_json::json!({ "credential_mode": form.method, "regions": form.regions }),
+        ..Audit::new((ActorType::User, Some(user.id)), "aws_connection.saved")
+    }
+    .record()
+    .await?;
 
     session.forget(&external_id_key(&workspace));
     connect(&workspace, &connection, form.regions).await?;
@@ -165,18 +142,17 @@ pub async fn store(
 pub async fn show(workspace: Workspace, connection: AwsConnection) -> laravel::Result<Page> {
     let regions = connection.sorted_regions().await?;
     let provisioning = workspace.regions().get().await?;
-    let steps = ProvisionStep::of(&log_subjects(&workspace, &connection).await?).await?;
+    let steps = ProvisionStep::of(&log_subjects(&connection, &provisioning)).await?;
 
     Ok(inertia::render(
         "aws_connections/Show",
         props! {
-            connection => ConnectionView::from(connection),
             regions => regions
                 .into_iter()
                 .map(|region| RegionView::new(region, &provisioning))
                 .collect::<Vec<_>>(),
-            steps => steps.into_iter().map(StepView::from).collect::<Vec<_>>(),
-            workspace_slug => workspace.slug,
+            connection,
+            steps,
         },
     ))
 }
@@ -186,7 +162,8 @@ pub(super) async fn connect(
     connection: &AwsConnection,
     regions: Vec<String>,
 ) -> laravel::Result<()> {
-    ProvisionStep::clear(&log_subjects(workspace, connection).await?).await?;
+    let provisioning = workspace.regions().get().await?;
+    ProvisionStep::clear(&log_subjects(connection, &provisioning)).await?;
 
     let connect = ConnectAws {
         connection_id: connection.id,
@@ -197,11 +174,10 @@ pub(super) async fn connect(
     connect.start().unique(key).await.map(drop)
 }
 
-async fn log_subjects(workspace: &Workspace, connection: &AwsConnection) -> laravel::Result<Vec<Subject>> {
-    let mut subjects = vec![connection.subject()];
-    subjects.extend(workspace.regions().get().await?.iter().map(WorkspaceRegion::subject));
-
-    Ok(subjects)
+fn log_subjects(connection: &AwsConnection, provisioning: &[WorkspaceRegion]) -> Vec<Subject> {
+    std::iter::once(connection.subject())
+        .chain(provisioning.iter().map(WorkspaceRegion::subject))
+        .collect()
 }
 
 async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String) -> laravel::Result<AwsConnection> {
@@ -219,7 +195,7 @@ async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String)
     let access_key_id = form.access_key_id.clone().filter(|_| static_keys);
     let secret_access_key = form.secret_access_key.clone().filter(|_| static_keys);
 
-    match existing {
+    let connection = match existing {
         Some(mut connection) => {
             let credential_version = connection.credential_version + 1;
             update!(connection {
@@ -234,14 +210,7 @@ async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String)
                 last_error: None::<String>,
             })
             .await?;
-
             connection
-                .regions()
-                .filter(ConnectionRegion::region.is_not_in(&form.regions))
-                .delete()
-                .await?;
-
-            Ok(connection)
         }
         None => {
             create!(AwsConnection {
@@ -253,9 +222,28 @@ async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String)
                 secret_access_key: secret_access_key,
                 status: ConnectionStatus::Pending,
             })
-            .await
+            .await?
         }
+    };
+
+    connection
+        .regions()
+        .filter(ConnectionRegion::region.is_not_in(&form.regions))
+        .delete()
+        .await?;
+    for region in &form.regions {
+        ConnectionRegion::first_or_create(
+            ConnectionRegion::aws_connection_id.eq(connection.id) & ConnectionRegion::region.eq(region),
+            create!(ConnectionRegion {
+                status: RegionStatus::Enabling,
+                wiring_status: WiringStatus::Pending,
+                ..
+            }),
+        )
+        .await?;
     }
+
+    Ok(connection)
 }
 
 /// The external ID is shown before the role exists, so it's fixed in the session until the connection saves
@@ -277,20 +265,6 @@ fn external_id_key(workspace: &Workspace) -> String {
     format!("onboarding.external_id.{}", workspace.id)
 }
 
-impl From<AwsConnection> for ConnectionView {
-    fn from(connection: AwsConnection) -> Self {
-        Self {
-            id: connection.id.to_string(),
-            credential_mode: connection.credential_mode,
-            role_arn: connection.role_arn,
-            access_key_id: connection.access_key_id,
-            account_id: connection.account_id,
-            status: connection.status,
-            last_error: connection.last_error,
-        }
-    }
-}
-
 impl RegionView {
     fn new(region: ConnectionRegion, provisioning: &[WorkspaceRegion]) -> Self {
         let provisioned = provisioning
@@ -304,18 +278,6 @@ impl RegionView {
             wiring_error: region.wiring_error,
             provision_status: provisioned.map(|workspace_region| workspace_region.status),
             provision_error: provisioned.and_then(|workspace_region| workspace_region.provision_error.clone()),
-            max_24h: region.max_24h,
-        }
-    }
-}
-
-impl From<ProvisionStep> for StepView {
-    fn from(step: ProvisionStep) -> Self {
-        Self {
-            id: step.id.to_string(),
-            label: step.label,
-            status: step.status,
-            detail: step.detail,
         }
     }
 }

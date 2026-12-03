@@ -110,11 +110,6 @@ impl ExpectedRecord {
                 RecordPurpose::Dmarc => answer.starts_with("v=dmarc1"),
             })
     }
-
-    /// DKIM decides verification; the rest improve deliverability but SES verifies without them.
-    pub fn required(&self) -> bool {
-        self.purpose == RecordPurpose::Dkim
-    }
 }
 
 impl DnsRecord {

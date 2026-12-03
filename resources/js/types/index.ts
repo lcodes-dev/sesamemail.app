@@ -47,17 +47,12 @@ export interface ConnectionRegion {
     wiring_status: 'pending' | 'ready' | 'failed';
     wiring_error: string | null;
     queue_url: string | null;
-    topic_arn: string | null;
     enforcement_status: string | null;
-    sending_enabled: boolean;
     max_24h: number;
     max_rate: number;
     sent_24h: number;
-    quota_checked_at: string | null;
-    pa_mail_type: 'transactional' | 'marketing' | null;
     pa_case_id: string | null;
     pa_review_status: 'pending' | 'granted' | 'denied' | 'failed' | null;
-    pa_requested_at: string | null;
     last_event_at: string | null;
 }
 
@@ -67,7 +62,6 @@ export interface AwsConnection {
     role_arn: string | null;
     access_key_id: string | null;
     account_id: string | null;
-    credential_version: number;
     status: 'pending' | 'ready' | 'degraded' | 'failed';
     last_error: string | null;
     last_verified_at: string | null;

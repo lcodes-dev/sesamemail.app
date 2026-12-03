@@ -10,14 +10,7 @@ use laravel::workflow;
 use serde_json::json;
 
 async fn member(role: Role) -> laravel::Result<(User, Workspace, ConnectionRegion)> {
-    let user = User::factory().create().await?;
-    let workspace = Workspace::factory().create().await?;
-    Membership::factory()
-        .role(role)
-        .for_(Membership::user, &user)
-        .for_(Membership::workspace, &workspace)
-        .create()
-        .await?;
+    let (user, workspace) = app::testing::member(role).await?;
     let mut region = sending_region(&workspace, "us-east-1")
         .await?
         .connection_region()
@@ -82,6 +75,11 @@ async fn developers_request_production_access(app: Application) -> laravel::Resu
     assert_eq!(region.pa_mail_type, Some(MailType::Transactional));
     assert_eq!(region.pa_review_status, Some(ReviewStatus::Pending));
     assert!(region.pa_requested_at.is_some());
+    app.assert_database_has(
+        "audit_logs",
+        json!({ "action": "production_access.requested", "workspace_id": workspace.id }),
+    )
+    .await;
     workflows.assert_started_where::<RequestProductionAccess>(|run| {
         run.connection_region_id == region.id
             && run
@@ -103,6 +101,13 @@ async fn viewers_cannot_request_production_access(app: Application) -> laravel::
         .await
         .assert_forbidden();
 
+    Ok(())
+}
+
+#[laravel::test]
+async fn members_see_each_region_and_what_they_may_do(app: Application) -> laravel::Result<()> {
+    let (user, workspace, _) = member(Role::Viewer).await?;
+
     app.get(route!(regions::index, &workspace)?)
         .acting_as(&user)
         .await
@@ -114,6 +119,24 @@ async fn viewers_cannot_request_production_access(app: Application) -> laravel::
         .first("regions", |region| {
             region.equals("region", "us-east-1").equals("status", "sandbox").etc()
         });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn tenant_workspaces_have_no_regions_page(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let workspace = Workspace::factory().tenant().create().await?;
+    Membership::factory()
+        .for_(Membership::user, &user)
+        .for_(Membership::workspace, &workspace)
+        .create()
+        .await?;
+
+    app.get(route!(regions::index, &workspace)?)
+        .acting_as(&user)
+        .await
+        .assert_not_found();
 
     Ok(())
 }
@@ -208,7 +231,7 @@ async fn a_denied_request_returns_the_region_to_the_sandbox(app: Application) ->
 }
 
 #[laravel::test]
-async fn a_request_aws_refuses_marks_the_region_failed(app: Application) -> laravel::Result<()> {
+async fn a_request_aws_refuses_returns_the_region_to_the_sandbox(app: Application) -> laravel::Result<()> {
     let (region, request) = requested("https://acme.io").await?;
     app.resolve::<FakeAws>().await.deny("ses:PutAccountDetails");
 
@@ -222,31 +245,24 @@ async fn a_request_aws_refuses_marks_the_region_failed(app: Application) -> lara
 }
 
 #[laravel::test]
-async fn a_new_request_after_a_denial_is_reviewed_again(app: Application) -> laravel::Result<()> {
-    let (region, denied) = requested("https://fail.example").await?;
-    let connection = region.aws_connection().first_or_fail().await?;
-    let run = app.workflow(denied).await;
-    app.travel(61.seconds());
-    run.advance().await.assert_completed();
+async fn a_denied_region_can_be_requested_again(app: Application) -> laravel::Result<()> {
+    let workflows = workflow::fake();
+    let (user, workspace, mut region) = member(Role::Owner).await?;
+    update!(region {
+        pa_review_status: Some(ReviewStatus::Denied),
+    })
+    .await?;
 
-    let retry = RequestProductionAccess {
-        connection_region_id: region.id,
-        credential_version: connection.credential_version,
-        request: Some(ProductionAccessRequest {
-            mail_type: MailType::Transactional,
-            website_url: "https://acme.io".to_owned(),
-            use_case: "Receipts".to_owned(),
-            contacts: Vec::new(),
-        }),
-    };
-    let run = app.workflow(retry).await;
-    app.travel(6.seconds());
-    run.advance().await.assert_sleeping();
-    app.travel(61.seconds());
-    run.advance().await.assert_completed();
+    app.post(route!(production_access_requests::store, &workspace)?)
+        .acting_as(&user)
+        .json(request("https://acme.io"))
+        .await
+        .assert_redirect();
 
     let region = ConnectionRegion::find_or_fail(region.id).await?;
-    assert_eq!(region.status, RegionStatus::Production);
+    assert_eq!(region.status, RegionStatus::Review);
+    assert_eq!(region.pa_review_status, Some(ReviewStatus::Pending));
+    workflows.assert_started_where::<RequestProductionAccess>(|run| run.connection_region_id == region.id);
 
     Ok(())
 }

@@ -62,6 +62,7 @@ async fn ses_is_only_asked_once_dns_looks_right(app: Application) -> laravel::Re
     run.resume(&token, ()).await.assert_waiting_for(&token);
     assert_eq!(fake.calls_to("ses:GetEmailIdentity"), 1);
 
+    // The fake DNS publishes the records once the fake identity is 20 s old...
     app.travel(21.seconds());
     run.resume(&token, ()).await.assert_completed();
     assert_eq!(fake.calls_to("ses:GetEmailIdentity"), 2);
@@ -70,7 +71,8 @@ async fn ses_is_only_asked_once_dns_looks_right(app: Application) -> laravel::Re
 }
 
 #[laravel::test]
-async fn a_domain_ses_gives_up_on_fails_with_the_reason(app: Application) -> laravel::Result<()> {
+async fn a_dkim_failure_in_ses_fails_the_identity_with_the_reason(app: Application) -> laravel::Result<()> {
+    // The fake never publishes records for names containing `fail`...
     let domain = identity(IdentityKind::Domain, "fail.acme.io").await?;
 
     app.workflow(VerifyIdentity { identity_id: domain.id })

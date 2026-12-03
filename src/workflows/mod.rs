@@ -4,7 +4,7 @@ mod request_production_access;
 mod verify_identity;
 mod wire_region;
 
-pub use connect_aws::{AccountChanged, AccountTaken, ConnectAws};
+pub use connect_aws::ConnectAws;
 pub use provision_workspace_region::ProvisionWorkspaceRegion;
 pub use request_production_access::RequestProductionAccess;
 pub use verify_identity::{VerifyIdentity, check_now};

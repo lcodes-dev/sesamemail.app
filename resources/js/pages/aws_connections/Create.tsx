@@ -1,12 +1,14 @@
-import { useForm, usePage } from '@inertiajs/react';
+import { useForm } from '@inertiajs/react';
 
 import Button, { ButtonLink, buttonClass } from '@/components/Button';
 import CopyField from '@/components/CopyField';
 import Field from '@/components/Field';
 import Stepper from '@/components/Stepper';
 import AuthLayout from '@/layouts/AuthLayout';
+import { useWorkspace } from '@/lib/hooks';
+import type { AwsConnection } from '@/types';
 
-type Method = 'assume_role' | 'static' | 'workload';
+type Method = AwsConnection['credential_mode'];
 
 interface Props {
     external_id: string;
@@ -14,11 +16,7 @@ interface Props {
     methods: Record<Method, boolean>;
     regions: string[];
     selected: string[];
-    connection: {
-        credential_mode: Method;
-        role_arn: string | null;
-        access_key_id: string | null;
-    } | null;
+    connection: AwsConnection | null;
 }
 
 const cards: { method: Method; title: string; description: string }[] = [
@@ -36,7 +34,7 @@ const cards: { method: Method; title: string; description: string }[] = [
 ];
 
 export default function Create({ external_id, workload_account, methods, regions, selected, connection }: Props) {
-    const { workspace } = usePage().props;
+    const { base } = useWorkspace();
     const available = cards.filter((card) => methods[card.method]);
     const initial =
         connection && methods[connection.credential_mode]
@@ -51,11 +49,6 @@ export default function Create({ external_id, workload_account, methods, regions
         regions: selected.filter((region) => regions.includes(region)),
     });
 
-    if (!workspace) {
-        return null;
-    }
-
-    const base = `/w/${workspace.slug}`;
     const templateUrl = `/aws/cloudformation.yaml?external_id=${encodeURIComponent(external_id)}`;
     const toggleRegion = (region: string) =>
         form.setData(

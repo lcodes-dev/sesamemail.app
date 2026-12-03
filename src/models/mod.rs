@@ -15,7 +15,6 @@ mod workspace_region;
 pub use audit_log::{ActorType, Audit, AuditLog};
 pub use aws_connection::{
     AwsConnection, AwsConnectionFactory, AwsConnectionPolicy, ConnectionStatus, CredentialMode, new_external_id,
-    static_keys_allowed,
 };
 pub use connection_region::{ConnectionRegion, ConnectionRegionPolicy, RegionStatus, WiringStatus};
 pub use dns_record::{DnsRecord, ExpectedRecord, RecordPurpose, RecordStatus, RecordType};

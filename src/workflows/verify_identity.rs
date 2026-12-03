@@ -8,7 +8,8 @@ use laravel::workflow::{self, Run, Token, workflow};
 use serde::{Deserialize, Serialize};
 
 use crate::models::{
-    AwsConnection, DnsRecord, ExpectedRecord, Identity, IdentityKind, IdentityStatus, PolicyParameter, RecordStatus,
+    AwsConnection, DnsRecord, ExpectedRecord, Identity, IdentityKind, IdentityStatus, PolicyParameter, RecordPurpose,
+    RecordStatus,
 };
 use crate::services::aws::{DkimStatus, SesGateway, THROTTLED_STEP_TRIES, step_error};
 use crate::services::dns::Dns;
@@ -219,9 +220,9 @@ async fn check_records(identity: &Identity, dns: &dyn Dns, now: Timestamp) -> la
     for mut record in identity.dns_records().get().await? {
         // A resolver hiccup on the customer's side is a miss, not a reason to fail verification.
         let answers = dns.lookup(record.record_type, &record.host).await.unwrap_or_default();
-        let expected = record.expected();
-        let satisfied = expected.satisfied_by(&answers);
-        ready &= satisfied || !expected.required();
+        let satisfied = record.expected().satisfied_by(&answers);
+        // DKIM decides verification; the rest improve deliverability but SES verifies without them...
+        ready &= satisfied || record.purpose != RecordPurpose::Dkim;
 
         update!(record {
             status: if satisfied {

@@ -1,3 +1,4 @@
+use laravel::db;
 use laravel::inertia;
 use laravel::model::update;
 use laravel::prelude::*;
@@ -49,35 +50,41 @@ pub async fn store(
         invalid!(region => format!("{} isn't in the sandbox.", region.region));
     }
 
-    update!(region {
-        status: RegionStatus::Review,
-        pa_mail_type: Some(form.mail_type),
-        pa_website_url: Some(form.website_url.clone()),
-        pa_use_case: Some(form.use_case.clone()),
-        pa_review_status: Some(ReviewStatus::Pending),
-        pa_case_id: None::<String>,
-        pa_requested_at: laravel::now(),
-    })
-    .await?;
-
-    let mut audit = Audit::new((ActorType::User, Some(user.id)), "production_access.requested");
-    audit.workspace_id = Some(workspace.id);
-    audit.target = Some(("connection_region", region.id.to_string()));
-    audit.summary = serde_json::json!({ "region": region.region, "mail_type": form.mail_type });
-    audit.record().await?;
-
     let run = RequestProductionAccess {
         connection_region_id: region.id,
         credential_version: connection.credential_version,
         request: Some(ProductionAccessRequest {
             mail_type: form.mail_type,
-            website_url: form.website_url,
-            use_case: form.use_case,
+            website_url: form.website_url.clone(),
+            use_case: form.use_case.clone(),
             contacts: form.contacts,
         }),
     };
-    let key = run.unique_key();
-    run.start().unique(key).await?;
+    db::transaction(async |_| {
+        update!(region {
+            status: RegionStatus::Review,
+            pa_mail_type: Some(form.mail_type),
+            pa_website_url: Some(form.website_url),
+            pa_use_case: Some(form.use_case),
+            pa_review_status: Some(ReviewStatus::Pending),
+            pa_case_id: None::<String>,
+            pa_requested_at: laravel::now(),
+        })
+        .await?;
+
+        Audit {
+            workspace_id: Some(workspace.id),
+            target: Some(("connection_region", region.id.to_string())),
+            summary: serde_json::json!({ "region": region.region, "mail_type": form.mail_type }),
+            ..Audit::new((ActorType::User, Some(user.id)), "production_access.requested")
+        }
+        .record()
+        .await?;
+
+        let key = run.unique_key();
+        run.start().unique(key).await.map(drop)
+    })
+    .await?;
 
     inertia::flash("toast", format!("Production access requested for {}.", region.region))?;
 

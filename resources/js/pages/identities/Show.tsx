@@ -1,12 +1,15 @@
-import { Form, router, usePage, usePoll } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { Form, router } from '@inertiajs/react';
+import { useState } from 'react';
 
 import Button from '@/components/Button';
 import Card from '@/components/Card';
 import IdentityStatus from '@/components/IdentityStatus';
 import Modal from '@/components/Modal';
+import PageHeader from '@/components/PageHeader';
 import RecordTable, { type DnsRecord } from '@/components/RecordTable';
 import AppLayout from '@/layouts/AppLayout';
+import { dateTime } from '@/lib/format';
+import { usePollWhile, useWorkspace } from '@/lib/hooks';
 import type { Identity } from '@/types';
 
 interface Props {
@@ -18,60 +21,55 @@ interface Props {
 }
 
 const purposes = { dkim: 'DKIM', mail_from_mx: 'MAIL FROM', mail_from_spf: 'SPF', dmarc: 'DMARC' };
-const time = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
 
 export default function Show({ identity, records, senders, configuration_set, can_manage }: Props) {
-    const { workspace } = usePage().props;
+    const { base } = useWorkspace();
     const waiting = identity.status === 'pending' || identity.status === 'verifying';
     const isDomain = identity.kind === 'domain';
     const [deleting, setDeleting] = useState(false);
 
-    const { start, stop } = usePoll(5000, { only: ['identity', 'records'] }, { autoStart: waiting });
-    useEffect(() => (waiting ? start() : stop()), [waiting, start, stop]);
+    usePollWhile(waiting, 5000, ['identity', 'records']);
 
-    if (!workspace) {
-        return null;
-    }
-
-    const base = `/w/${workspace.slug}`;
     const domain = `${base}/identities/${identity.id}`;
 
     const check = () => router.post(`${domain}/dns-checks`, {}, { preserveScroll: true });
 
     return (
         <AppLayout title={identity.name} parent={{ label: 'Domains & senders', href: `${base}/identities` }}>
-            <div className="mb-[22px] flex flex-wrap items-end justify-between gap-4">
-                <div>
-                    <div className="flex items-center gap-2.5">
-                        <h1 className="m-0">{identity.name}</h1>
-                        <IdentityStatus status={identity.status} />
-                    </div>
-                    <p className="mt-1 text-ink-muted">
+            <PageHeader
+                title={identity.name}
+                badge={<IdentityStatus status={identity.status} />}
+                description={
+                    <>
                         {isDomain ? 'Domain identity' : 'Email address'} in{' '}
                         <span className="font-mono">{identity.region}</span>
-                        {identity.verified_at && ` · verified ${time.format(new Date(identity.verified_at))}`}
-                    </p>
-                </div>
-                {can_manage && identity.status !== 'verified' && (
-                    <Button onClick={check}>
-                        {identity.status === 'failed' ? 'Check again' : isDomain ? 'Check DNS now' : 'Check status'}
-                    </Button>
-                )}
-            </div>
+                        {identity.verified_at && ` · verified ${dateTime(identity.verified_at)}`}
+                    </>
+                }
+                actions={
+                    can_manage &&
+                    identity.status !== 'verified' && (
+                        <Button onClick={check}>
+                            {identity.status === 'failed' ? 'Check again' : isDomain ? 'Check DNS now' : 'Check status'}
+                        </Button>
+                    )
+                }
+            />
 
             {identity.status === 'failed' && identity.last_error && (
                 <div className="mb-4 rounded-lg bg-bad-bg px-3.5 py-3 text-[13px] text-bad">{identity.last_error}</div>
             )}
             {waiting && (
                 <div className="mb-4 flex flex-wrap gap-x-2 rounded-lg bg-warn-bg px-3.5 py-3 text-[13px] text-warn">
-                    {isDomain ? (
+                    {isDomain && records.length === 0 ? (
+                        <span>Setting up the identity in SES…</span>
+                    ) : isDomain ? (
                         <>
                             <span className="font-semibold">DNS not detected yet.</span>
                             <span>
                                 Add these {records.length} records at your DNS provider. Sesame keeps checking
-                                {identity.next_check_at &&
-                                    ` (next check ${time.format(new Date(identity.next_check_at))})`}
-                                ; propagation usually takes a few minutes.
+                                {identity.next_check_at && ` (next check ${dateTime(identity.next_check_at)})`};
+                                propagation usually takes a few minutes.
                             </span>
                         </>
                     ) : (

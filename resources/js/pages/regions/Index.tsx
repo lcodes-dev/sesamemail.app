@@ -1,13 +1,15 @@
-import { useForm, usePage, usePoll } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useForm } from '@inertiajs/react';
+import { useState } from 'react';
 
 import Button, { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
 import Field from '@/components/Field';
 import Modal from '@/components/Modal';
-import Pill from '@/components/Pill';
+import PageHeader from '@/components/PageHeader';
 import QuotaBar from '@/components/QuotaBar';
+import RegionStatus from '@/components/RegionStatus';
 import AppLayout from '@/layouts/AppLayout';
+import { usePollWhile, useWorkspace } from '@/lib/hooks';
 import type { ConnectionRegion } from '@/types';
 
 interface Props {
@@ -19,14 +21,6 @@ interface Props {
     can_request: boolean;
 }
 
-const statusLabels = {
-    enabling: 'Enabling…',
-    sandbox: 'Sandbox',
-    review: 'Under review',
-    production: 'Production',
-    failed: 'Failed',
-};
-
 const simulator = [
     'success@simulator.amazonses.com',
     'bounce@simulator.amazonses.com',
@@ -34,34 +28,26 @@ const simulator = [
 ];
 
 export default function Index({ connected, account_id, regions, identities, can_manage, can_request }: Props) {
-    const { workspace } = usePage().props;
+    const { base } = useWorkspace();
     const [requesting, setRequesting] = useState<string | null>(null);
     const reviewing = regions.some((region) => region.status === 'review');
 
-    const { start, stop } = usePoll(10000, { only: ['regions'] }, { autoStart: reviewing });
-    useEffect(() => (reviewing ? start() : stop()), [reviewing, start, stop]);
-
-    if (!workspace) {
-        return null;
-    }
-
-    const base = `/w/${workspace.slug}`;
+    usePollWhile(reviewing, 10000, ['regions']);
 
     return (
         <AppLayout title="Regions & access">
-            <div className="mb-[22px] flex flex-wrap items-end justify-between gap-4">
-                <div>
-                    <h1 className="m-0">Regions & access</h1>
-                    <p className="mt-1 text-ink-muted">
-                        Each region is a separate SES account with its own quota, sandbox status and reputation.
-                    </p>
-                </div>
-                {connected && can_manage && (
-                    <ButtonLink href={`${base}/aws-connections/create`} variant="secondary">
-                        Enable a region
-                    </ButtonLink>
-                )}
-            </div>
+            <PageHeader
+                title="Regions & access"
+                description="Each region is a separate SES account with its own quota, sandbox status and reputation."
+                actions={
+                    connected &&
+                    can_manage && (
+                        <ButtonLink href={`${base}/aws-connections/create`} variant="secondary">
+                            Enable a region
+                        </ButtonLink>
+                    )
+                }
+            />
 
             {!connected ? (
                 <Card
@@ -116,7 +102,7 @@ function RegionCard({
     return (
         <Card
             title={region.region}
-            actions={<Pill status={region.status}>{statusLabels[region.status]}</Pill>}
+            actions={<RegionStatus status={region.status} />}
             footer={
                 region.status === 'sandbox' &&
                 onRequest && (
@@ -168,7 +154,7 @@ function Review({ region }: { region: ConnectionRegion }) {
                 </p>
             )}
             {region.pa_review_status === 'failed' && (
-                <p className="text-bad">The request couldn't be sent. Try again.</p>
+                <p className="text-bad">Sesame lost track of the request. Send it again.</p>
             )}
             <p className="text-warn">
                 Sandbox: you can only send to verified addresses and the SES mailbox simulator, such as{' '}

@@ -55,11 +55,15 @@ fn assumed_role_sessions_become_their_role() {
         "arn:aws-us-gov:iam::123456789012:role/sesame"
     );
     assert_eq!(
-        policy("aws-us-gov")["Statement"][1]["Resource"],
-        "arn:aws-us-gov:sns:*:*:sesame-*"
-    );
-    assert_eq!(
         principal_arn("arn:aws:iam::123456789012:user/ci"),
         "arn:aws:iam::123456789012:user/ci"
+    );
+}
+
+#[test]
+fn the_policy_uses_the_callers_partition() {
+    assert_eq!(
+        policy("aws-us-gov")["Statement"][1]["Resource"],
+        "arn:aws-us-gov:sns:*:*:sesame-*"
     );
 }

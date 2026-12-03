@@ -1,12 +1,14 @@
-import { Link, useForm, usePage } from '@inertiajs/react';
+import { Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
 import Button from '@/components/Button';
 import Field from '@/components/Field';
-import Modal from '@/components/Modal';
 import IdentityStatus from '@/components/IdentityStatus';
+import Modal from '@/components/Modal';
+import PageHeader from '@/components/PageHeader';
 import type { DnsRecord } from '@/components/RecordTable';
 import AppLayout from '@/layouts/AppLayout';
+import { useWorkspace } from '@/lib/hooks';
 import type { Identity } from '@/types';
 
 interface Props {
@@ -20,36 +22,31 @@ const columns = 'grid-cols-[minmax(200px,1.6fr)_110px_120px_minmax(190px,1.2fr)_
 const added = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' });
 
 export default function Index({ identities, regions, can_manage }: Props) {
-    const { workspace } = usePage().props;
+    const workspace = useWorkspace();
     const [adding, setAdding] = useState<'domain' | 'email' | null>(null);
-
-    if (!workspace) {
-        return null;
-    }
-
-    const base = `/w/${workspace.slug}`;
     const ready = regions.length > 0;
 
     return (
         <AppLayout title="Domains & senders">
-            <div className="mb-[22px] flex flex-wrap items-end justify-between gap-4">
-                <div>
-                    <h1 className="m-0">Domains &amp; senders</h1>
-                    <p className="mt-1 max-w-[640px] text-ink-muted">
-                        {ready
-                            ? 'Verify the domains you send from. Sesame creates the SES identity, Easy DKIM and a custom MAIL FROM; you publish the DNS records.'
-                            : 'Domains can be added once a region has finished setting up.'}
-                    </p>
-                </div>
-                {can_manage && ready && (
-                    <div className="flex gap-2">
-                        <Button variant="secondary" onClick={() => setAdding('email')}>
-                            Verify an email address
-                        </Button>
-                        <Button onClick={() => setAdding('domain')}>Add domain</Button>
-                    </div>
-                )}
-            </div>
+            <PageHeader
+                title="Domains & senders"
+                description={
+                    ready
+                        ? 'Verify the domains you send from. Sesame creates the SES identity, Easy DKIM and a custom MAIL FROM; you publish the DNS records.'
+                        : 'Domains can be added once a region has finished setting up.'
+                }
+                actions={
+                    can_manage &&
+                    ready && (
+                        <>
+                            <Button variant="secondary" onClick={() => setAdding('email')}>
+                                Verify an email address
+                            </Button>
+                            <Button onClick={() => setAdding('domain')}>Add domain</Button>
+                        </>
+                    )
+                }
+            />
 
             <div className="overflow-x-auto rounded-[10px] border border-line bg-surface">
                 <div className="min-w-[820px]">
@@ -64,12 +61,14 @@ export default function Index({ identities, regions, can_manage }: Props) {
                         <span>Added</span>
                     </div>
                     {identities.length === 0 && (
-                        <p className="m-0 px-4 py-6 text-center text-[13px] text-ink-muted">No domains yet.</p>
+                        <p className="m-0 px-4 py-6 text-center text-[13px] text-ink-muted">
+                            No domains or addresses yet.
+                        </p>
                     )}
                     {identities.map((identity) => (
                         <Link
                             key={identity.id}
-                            href={`${base}/identities/${identity.id}`}
+                            href={`${workspace.base}/identities/${identity.id}`}
                             className={`grid ${columns} items-center gap-3 border-b border-divider px-4 py-3 text-[13px] text-ink no-underline last:border-b-0 hover:bg-subtle hover:no-underline`}
                         >
                             <span className="truncate font-medium">{identity.name}</span>
@@ -107,7 +106,7 @@ export default function Index({ identities, regions, can_manage }: Props) {
                     kind={adding}
                     regions={regions}
                     home={workspace.home_region}
-                    base={base}
+                    base={workspace.base}
                     onClose={() => setAdding(null)}
                 />
             )}

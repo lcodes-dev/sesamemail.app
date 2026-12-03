@@ -30,7 +30,7 @@ pub struct FakeAws {
 
 #[derive(Default)]
 struct State {
-    calls: Vec<Call>,
+    calls: Vec<&'static str>,
     denied: HashSet<&'static str>,
     without_workload: bool,
     identities: HashMap<(String, String), FakeIdentity>,
@@ -92,13 +92,6 @@ impl FakeReview {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Call {
-    pub operation: &'static str,
-    pub region: String,
-    pub at: Timestamp,
-}
-
 impl FakeAws {
     pub fn new(production_region: &str) -> Self {
         Self {
@@ -107,16 +100,8 @@ impl FakeAws {
         }
     }
 
-    pub fn calls(&self) -> Vec<Call> {
-        self.state().calls.clone()
-    }
-
     pub fn calls_to(&self, operation: &str) -> usize {
-        self.state()
-            .calls
-            .iter()
-            .filter(|call| call.operation == operation)
-            .count()
+        self.state().calls.iter().filter(|call| **call == operation).count()
     }
 
     pub fn event_destination(&self, region: &str, configuration_set: &str, name: &str) -> Option<EventDestination> {
@@ -139,13 +124,9 @@ impl FakeAws {
         self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn record(&self, operation: &'static str, target: &Target) -> std::sync::MutexGuard<'_, State> {
+    fn record(&self, operation: &'static str) -> std::sync::MutexGuard<'_, State> {
         let mut state = self.state();
-        state.calls.push(Call {
-            operation,
-            region: target.region.clone(),
-            at: laravel::now().timestamp(),
-        });
+        state.calls.push(operation);
         state
     }
 
@@ -157,7 +138,7 @@ impl FakeAws {
         if operation.starts_with("ses:") && operation != "ses:SendEmail" {
             limiter::control_plane(target).await?;
         }
-        let state = self.record(operation, target);
+        let state = self.record(operation);
 
         if state.denied.contains(operation) {
             return Err(AccessDenied {

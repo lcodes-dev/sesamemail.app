@@ -4,25 +4,13 @@ use app::models::{
     User, WiringStatus, Workspace,
 };
 use app::services::aws::FakeAws;
+use app::testing::member;
 use app::workflows::ConnectAws;
 use laravel::Application;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::workflow;
 use serde_json::{Value, json};
-
-async fn member(role: Role) -> laravel::Result<(User, Workspace)> {
-    let user = User::factory().create().await?;
-    let workspace = Workspace::factory().create().await?;
-    Membership::factory()
-        .role(role)
-        .for_(Membership::user, &user)
-        .for_(Membership::workspace, &workspace)
-        .create()
-        .await?;
-
-    Ok((user, workspace))
-}
 
 fn role_form(regions: &[&str]) -> Value {
     json!({
@@ -158,6 +146,9 @@ async fn saving_a_role_starts_the_access_check(app: Application) -> laravel::Res
     workflows.assert_started_where::<ConnectAws>(|run| {
         run.connection_id == connection.id && run.regions == ["eu-west-1", "us-east-1"]
     });
+    let regions = connection.sorted_regions().await?;
+    assert_eq!(regions.len(), 2);
+    assert!(regions.iter().all(|region| region.status == RegionStatus::Enabling));
 
     Ok(())
 }

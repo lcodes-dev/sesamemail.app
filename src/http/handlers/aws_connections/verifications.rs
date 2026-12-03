@@ -25,10 +25,13 @@ pub async fn store(
         })
         .await?;
 
-        let mut audit = Audit::new((ActorType::User, Some(user.id)), "aws_connection.retested");
-        audit.workspace_id = Some(workspace.id);
-        audit.target = Some(("aws_connection", connection.id.to_string()));
-        audit.record().await?;
+        Audit {
+            workspace_id: Some(workspace.id),
+            target: Some(("aws_connection", connection.id.to_string())),
+            ..Audit::new((ActorType::User, Some(user.id)), "aws_connection.retested")
+        }
+        .record()
+        .await?;
 
         aws_connections::connect(&workspace, &connection, regions).await?;
         inertia::flash("toast", "Testing the connection again…")?;

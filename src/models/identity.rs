@@ -2,10 +2,8 @@ use laravel::auth::{Access, policy};
 use laravel::model::{BelongsTo, HasMany, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
-use laravel::time::Timestamp;
+use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
-
-use laravel::time::SignedDuration;
 
 use crate::models::{DnsRecord, Membership, PolicyParameter, Role, Sender, User, Workspace, WorkspaceRegion};
 use crate::services::aws::{DkimStatus, MailFromStatus, Target};

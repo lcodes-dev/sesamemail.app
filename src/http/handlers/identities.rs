@@ -6,7 +6,7 @@ use laravel::prelude::*;
 
 use crate::actions;
 use crate::models::{
-    ActorType, Audit, Identity, IdentityKind, IdentityPolicy, Sender, User, Workspace, WorkspaceRegion,
+    ActorType, Audit, DnsRecord, Identity, IdentityKind, IdentityPolicy, Sender, User, Workspace, WorkspaceRegion,
     WorkspaceRegionStatus,
 };
 use crate::services::aws::SesGateway;
@@ -63,7 +63,12 @@ pub async fn show(
     workspace: Workspace,
     identity: Identity,
 ) -> laravel::Result<Page> {
-    let records = identity.dns_records().get().await?;
+    let records = identity
+        .dns_records()
+        .order_by(DnsRecord::purpose.asc())
+        .order_by(DnsRecord::host.asc())
+        .get()
+        .await?;
     let senders = identity.senders().order_by(Sender::local_part.asc()).get().await?;
     let region = identity.workspace_region().first_or_fail().await?;
 
@@ -98,15 +103,17 @@ pub async fn destroy(
 ) -> laravel::Result<Redirect> {
     user.authorize(IdentityPolicy::manage, &workspace).await?;
 
-    let mut audit = Audit::new((ActorType::User, Some(user.id)), "identity.deleted");
-    audit.workspace_id = Some(workspace.id);
-    audit.target = Some(("identity", identity.id.to_string()));
-    audit.summary = serde_json::json!({ "name": identity.name, "region": identity.region });
-    audit.record().await?;
+    Audit {
+        workspace_id: Some(workspace.id),
+        target: Some(("identity", identity.id.to_string())),
+        summary: serde_json::json!({ "name": identity.name, "region": identity.region }),
+        ..Audit::new((ActorType::User, Some(user.id)), "identity.deleted")
+    }
+    .record()
+    .await?;
 
     inertia::flash("toast", format!("{} was deleted.", identity.name))?;
     let (target, name) = (identity.target(), identity.name.clone());
-    // The row goes first so a verification run still creating the identity sees it's gone and undoes its create.
     identity.delete().await?;
     ses.delete_email_identity(&target, &name).await?;
 

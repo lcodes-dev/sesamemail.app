@@ -2,9 +2,7 @@ use laravel::model::{create, update};
 use laravel::time::Timestamp;
 use laravel::validation::invalid;
 
-use crate::models::{
-    ActorType, Audit, ConnectionRegion, Identity, IdentityKind, IdentityStatus, User, Workspace, WorkspaceRegion,
-};
+use crate::models::{ActorType, Audit, Identity, IdentityKind, IdentityStatus, User, Workspace, WorkspaceRegion};
 use crate::workflows::{VerifyIdentity, check_now};
 
 pub async fn add(
@@ -19,7 +17,7 @@ pub async fn add(
         .filter(WorkspaceRegion::region.eq(region))
         .first_or_fail()
         .await?;
-    let connection_region = ConnectionRegion::find_or_fail(workspace_region.connection_region_id).await?;
+    let connection_region = workspace_region.connection_region().first_or_fail().await?;
 
     if let Some(existing) = Identity::taken(connection_region.aws_connection_id, region, name).await? {
         let message = if existing.workspace_id == workspace.id {
@@ -45,11 +43,14 @@ pub async fn add(
     })
     .await?;
 
-    let mut audit = Audit::new((ActorType::User, Some(user.id)), "identity.added");
-    audit.workspace_id = Some(workspace.id);
-    audit.target = Some(("identity", identity.id.to_string()));
-    audit.summary = serde_json::json!({ "name": name, "kind": kind, "region": region });
-    audit.record().await?;
+    Audit {
+        workspace_id: Some(workspace.id),
+        target: Some(("identity", identity.id.to_string())),
+        summary: serde_json::json!({ "name": name, "kind": kind, "region": region }),
+        ..Audit::new((ActorType::User, Some(user.id)), "identity.added")
+    }
+    .record()
+    .await?;
 
     verify(&identity).await?;
 

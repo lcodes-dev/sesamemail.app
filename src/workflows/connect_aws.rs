@@ -17,11 +17,11 @@ pub struct ConnectAws {
 
 #[derive(Debug, thiserror::Error)]
 #[error("this AWS account is already connected to Sesame")]
-pub struct AccountTaken;
+struct AccountTaken;
 
 #[derive(Debug, thiserror::Error)]
 #[error("this connection has domains in another AWS account; delete them before switching accounts")]
-pub struct AccountChanged;
+struct AccountChanged;
 
 #[workflow(name = "aws.connect")]
 impl ConnectAws {

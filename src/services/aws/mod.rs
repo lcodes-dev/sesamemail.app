@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::{AwsDriver, Sesame};
 use crate::services::dns::{Dns, SystemDns};
 
-pub use fake::{ACCOUNT_ID, Call, FakeAws};
+pub use fake::{ACCOUNT_ID, FakeAws};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
