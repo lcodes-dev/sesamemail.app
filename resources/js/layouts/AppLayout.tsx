@@ -37,6 +37,7 @@ export default function AppLayout({ title, parent, children }: Props) {
             actions={[
                 { label: 'Add a domain', href: `${base}/identities?add=domain` },
                 { label: 'Add a single email address', href: `${base}/identities?add=email` },
+                { label: 'Create an API key', href: `${base}/api-keys?create=1` },
             ]}
         >
             {children}
@@ -53,6 +54,7 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavGroup[] {
             group: 'Sending',
             items: [
                 { label: 'Senders', href: `${base}/identities`, section: 'senders' },
+                { label: 'API keys', href: `${base}/api-keys`, section: 'keys' },
                 ...(byo ? [{ label: 'Regions', href: `${base}/regions`, section: 'regions' as const }] : []),
             ],
         },

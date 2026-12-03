@@ -1,3 +1,4 @@
+mod api_key;
 mod audit_log;
 mod aws_connection;
 mod connection_region;
@@ -12,6 +13,7 @@ mod user;
 mod workspace;
 mod workspace_region;
 
+pub use api_key::{ApiKey, ApiKeyPolicy, Scope};
 pub use audit_log::{ActorType, Audit, AuditLog};
 pub use aws_connection::{
     AwsConnection, AwsConnectionFactory, AwsConnectionPolicy, ConnectionStatus, CredentialMode, new_external_id,

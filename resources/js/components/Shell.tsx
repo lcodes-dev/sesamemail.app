@@ -7,7 +7,7 @@ import Logo from '@/components/Logo';
 import { ToastProvider } from '@/components/Toast';
 import { toggleMode, useMode } from '@/lib/mode';
 
-export type Section = 'overview' | 'senders' | 'regions' | 'settings';
+export type Section = 'overview' | 'senders' | 'keys' | 'regions' | 'settings';
 
 export interface NavItem {
     label: string;
@@ -179,6 +179,7 @@ function Nav({ groups, current }: { groups: NavGroup[]; current?: NavItem }) {
 const navIcons: Record<Section, IconName> = {
     overview: 'overview',
     senders: 'senders',
+    keys: 'keys',
     regions: 'regions',
     settings: 'settings',
 };

@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod api_keys;
 pub mod aws;
 pub mod aws_connections;
 pub mod dashboard;

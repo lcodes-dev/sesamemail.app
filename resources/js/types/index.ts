@@ -66,3 +66,13 @@ export interface AwsConnection {
     last_error: string | null;
     last_verified_at: string | null;
 }
+
+export interface ApiKey {
+    id: string;
+    name: string;
+    public_id: string;
+    hint: string;
+    scope: 'full' | 'send' | 'read';
+    last_used_at: string | null;
+    created_at: string;
+}
