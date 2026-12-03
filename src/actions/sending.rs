@@ -4,6 +4,7 @@ use laravel::model::create;
 use laravel::time::SignedDuration;
 use serde_json::{Value, json};
 
+use crate::jobs::SendMessage;
 use crate::models::{
     ApiKey, ConnectionRegion, Identity, IdentityKind, IdentityStatus, Message, MessageState, Payload, PolicyParameter,
     RegionStatus, Scope, SendingStatus, Source, Suppression, TransientPayload, WiringStatus, Workspace,
@@ -145,6 +146,7 @@ pub async fn admit(key: &ApiKey, outgoing: Outgoing, idempotency_key: Option<&st
         })
         .await?;
         count_accepted(&message, recipients.len()).await?;
+        SendMessage { message_id: message.id }.dispatch().await?;
 
         Ok(message)
     })

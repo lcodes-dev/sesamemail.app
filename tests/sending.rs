@@ -5,6 +5,7 @@ use app::models::{
 use app::testing::{identity, member, sending_region};
 use laravel::db;
 use laravel::model::{create, update};
+use laravel::queue;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -38,6 +39,7 @@ fn email(to: &str) -> Value {
 
 #[laravel::test]
 async fn a_send_is_queued_with_its_content(app: Application) -> laravel::Result<()> {
+    let _queue = queue::fake();
     let sending = sending(Scope::Send).await?;
 
     let response = app

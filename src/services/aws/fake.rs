@@ -361,6 +361,14 @@ impl SesGateway for FakeAws {
         if first.contains("+throttle") {
             return SendOutcome::Throttled;
         }
+        if first.contains("+error") {
+            return SendOutcome::ServerError {
+                message: "Service unavailable".to_owned(),
+            };
+        }
+        if first.contains("+noid") {
+            return SendOutcome::AcceptedWithoutId;
+        }
         if first.contains("+reject") {
             return SendOutcome::Rejected {
                 code: "MessageRejected".to_owned(),
