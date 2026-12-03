@@ -4,8 +4,11 @@ use laravel::prelude::*;
 
 use crate::http::guards::ApiKeys;
 use crate::http::handlers::api::{domains, messages, sends};
+use crate::http::handlers::api_docs;
 
 pub fn routes(route: &mut Router) {
+    route.get("/openapi.json", api_docs::spec_json);
+
     route
         .middleware(Authenticate::via::<ApiKeys>())
         .middleware(Throttle::per_minute(600))

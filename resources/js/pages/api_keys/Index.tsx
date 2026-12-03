@@ -37,7 +37,12 @@ export default function Index({ keys, send_url, can_manage }: Props) {
         <AppLayout title="API keys">
             <PageHeader
                 title="API keys"
-                description="Your apps send through Sesame’s HTTP API with these. Keys are shown once."
+                description={
+                    <>
+                        Your apps send through Sesame’s HTTP API with these. Keys are shown once.{' '}
+                        <a href="/docs/api">Read the API docs</a>
+                    </>
+                }
                 actions={can_manage && <Button onClick={() => setCreating(true)}>Create key</Button>}
             />
 

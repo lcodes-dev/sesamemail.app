@@ -1,0 +1,162 @@
+import { Head } from '@inertiajs/react';
+
+import Card from '@/components/Card';
+import Logo from '@/components/Logo';
+
+interface Schema {
+    $ref?: string;
+    type?: string | string[];
+    description?: string;
+    enum?: string[];
+    required?: string[];
+    properties?: Record<string, Schema>;
+    items?: Schema;
+}
+
+interface Operation {
+    summary: string;
+    description?: string;
+    parameters?: { name: string; in: string; required?: boolean; description?: string; schema: Schema }[];
+    requestBody?: { content: Record<string, { schema: Schema; example?: unknown }> };
+    responses: Record<string, { description?: string; $ref?: string }>;
+}
+
+interface Spec {
+    info: { title: string; description: string };
+    servers: { url: string }[];
+    paths: Record<string, Record<string, Operation>>;
+    components: { schemas: Record<string, Schema>; responses: Record<string, { description: string }> };
+}
+
+export default function ApiDocs({ spec }: { spec: Spec }) {
+    const resolve = (schema: Schema): Schema =>
+        schema.$ref ? resolve(spec.components.schemas[schema.$ref.split('/').pop() ?? ''] ?? {}) : schema;
+    const errorCodes = resolve({ $ref: '#/components/schemas/Error' }).properties?.error.properties?.code.enum ?? [];
+
+    return (
+        <>
+            <Head title={spec.info.title} />
+            <div className="mx-auto flex max-w-[860px] flex-col gap-3 px-5 py-8">
+                <Logo />
+                <div className="mt-4">
+                    <h1 className="m-0">{spec.info.title}</h1>
+                    <p className="mt-1 text-ink-muted">{spec.info.description}</p>
+                    <p className="mt-1 text-[13px] text-ink-muted">
+                        Base path <code className="font-mono">{spec.servers[0]?.url}</code> · header{' '}
+                        <code className="font-mono">Authorization: Bearer ssm_live_…</code> · OpenAPI at{' '}
+                        <a href="/v1/openapi.json">/v1/openapi.json</a>
+                    </p>
+                </div>
+
+                {Object.entries(spec.paths).flatMap(([path, methods]) =>
+                    Object.entries(methods).map(([method, operation]) => (
+                        <Card
+                            key={`${method} ${path}`}
+                            title={
+                                <>
+                                    <span className="rounded-md bg-honey px-1.5 font-mono text-xs text-bubble-ink uppercase">
+                                        {method}
+                                    </span>
+                                    <code className="font-mono text-[13.5px]">{path}</code>
+                                </>
+                            }
+                            description={operation.summary}
+                        >
+                            <div className="flex flex-col gap-3 text-[13.5px]">
+                                {operation.description && <p className="m-0">{operation.description}</p>}
+                                {operation.parameters && (
+                                    <Fields
+                                        rows={operation.parameters.map((parameter) => ({
+                                            name: parameter.name,
+                                            type: `${parameter.in} · ${typeOf(parameter.schema)}`,
+                                            description: parameter.description,
+                                            required: parameter.required,
+                                        }))}
+                                    />
+                                )}
+                                {Object.values(operation.requestBody?.content ?? {}).map(({ schema, example }) => {
+                                    const body = resolve(schema);
+
+                                    return (
+                                        <div key="body" className="flex flex-col gap-3">
+                                            <Fields
+                                                rows={Object.entries(body.properties ?? {}).map(([name, property]) => ({
+                                                    name,
+                                                    type: typeOf(property),
+                                                    description: property.description,
+                                                    required: body.required?.includes(name),
+                                                }))}
+                                            />
+                                            {example !== undefined && (
+                                                <pre className="m-0 overflow-x-auto rounded-[10px] bg-panel px-3 py-2.5 font-mono text-xs leading-relaxed text-panel-ink">
+                                                    {JSON.stringify(example, null, 2)}
+                                                </pre>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                                <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+                                    {Object.entries(operation.responses).map(([status, response]) => (
+                                        <li key={status}>
+                                            <code className="font-mono font-semibold">{status}</code>{' '}
+                                            <span className="text-ink-muted">
+                                                {response.description ??
+                                                    spec.components.responses[response.$ref?.split('/').pop() ?? '']
+                                                        ?.description}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        </Card>
+                    )),
+                )}
+
+                <Card title="Errors">
+                    <p className="m-0 text-[13.5px]">
+                        Refusals come back as{' '}
+                        <code className="font-mono">{'{"error": {"code", "message", "details"}}'}</code>. The code names
+                        the check that refused the request:{' '}
+                        {errorCodes.map((code, index) => (
+                            <span key={code}>
+                                {index > 0 && ', '}
+                                <code className="font-mono">{code}</code>
+                            </span>
+                        ))}
+                        .
+                    </p>
+                </Card>
+            </div>
+        </>
+    );
+}
+
+function Fields({ rows }: { rows: { name: string; type: string; description?: string; required?: boolean }[] }) {
+    return (
+        <table className="data-table rounded-[10px] border border-line">
+            <tbody>
+                {rows.map((row) => (
+                    <tr key={row.name}>
+                        <td className="w-[30%] align-top">
+                            <code className="font-mono text-[12.5px] font-semibold">{row.name}</code>
+                            {row.required && <span className="ml-1.5 text-[11px] text-warn">required</span>}
+                            <div className="font-mono text-[11.5px] text-ink-muted">{row.type}</div>
+                        </td>
+                        <td className="align-top text-[13px] text-ink-soft">{row.description}</td>
+                    </tr>
+                ))}
+            </tbody>
+        </table>
+    );
+}
+
+function typeOf(schema: Schema): string {
+    if (schema.items) {
+        return `${typeOf(schema.items)}[]`;
+    }
+    if (schema.enum) {
+        return schema.enum.join(' | ');
+    }
+
+    return [schema.type ?? 'object'].flat().join(' | ');
+}

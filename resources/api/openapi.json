@@ -1,0 +1,236 @@
+{
+    "openapi": "3.1.0",
+    "info": {
+        "title": "Sesame API",
+        "version": "1",
+        "description": "Send email through your Sesame workspace and read what happened to it. Authenticate with an API key from the API keys page as a bearer token."
+    },
+    "servers": [{ "url": "/v1" }],
+    "security": [{ "apiKey": [] }],
+    "paths": {
+        "/send": {
+            "post": {
+                "summary": "Send an email",
+                "description": "Checks the request, stores it and queues it for SES. A 202 means Sesame has the message, not that SES accepted it yet. Needs a send or full key.",
+                "parameters": [
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "description": "Up to 255 characters. Repeating a request with the same key and body returns the first message instead of sending again.",
+                        "schema": { "type": "string", "maxLength": 255 }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": { "$ref": "#/components/schemas/SendRequest" },
+                            "example": {
+                                "from": "Acme <hello@acme.io>",
+                                "to": ["giulia@example.com"],
+                                "subject": "Your receipt",
+                                "text": "Thanks for your order.",
+                                "client_ref": "order-4821"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "Queued",
+                        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Queued" } } }
+                    },
+                    "200": {
+                        "description": "Already sent with this idempotency key",
+                        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Queued" } } }
+                    },
+                    "402": { "$ref": "#/components/responses/Error" },
+                    "403": { "$ref": "#/components/responses/Error" },
+                    "409": { "$ref": "#/components/responses/Error" },
+                    "422": { "$ref": "#/components/responses/Error" },
+                    "429": { "$ref": "#/components/responses/Error" }
+                }
+            }
+        },
+        "/messages": {
+            "get": {
+                "summary": "List messages",
+                "description": "Newest first, 50 per page. Follow next_page_url for more. Needs a read or full key.",
+                "parameters": [
+                    {
+                        "name": "state",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": ["queued", "sending", "accepted", "rejected", "uncertain"]
+                        }
+                    },
+                    { "name": "cursor", "in": "query", "schema": { "type": "string" } }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "A page of messages",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": { "$ref": "#/components/schemas/Message" }
+                                        },
+                                        "next_page_url": { "type": ["string", "null"] },
+                                        "next_cursor": { "type": ["string", "null"] }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": { "$ref": "#/components/responses/Error" }
+                }
+            }
+        },
+        "/messages/{id}": {
+            "get": {
+                "summary": "Get a message",
+                "description": "Needs a read or full key.",
+                "parameters": [
+                    { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The message",
+                        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } }
+                    },
+                    "404": { "description": "No such message in this workspace" }
+                }
+            }
+        },
+        "/domains": {
+            "get": {
+                "summary": "List senders",
+                "description": "Domains and single addresses, with their DNS records. Needs a read or full key.",
+                "responses": {
+                    "200": {
+                        "description": "The workspace's senders",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": { "type": "array", "items": { "$ref": "#/components/schemas/Sender" } }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": { "$ref": "#/components/responses/Error" }
+                }
+            }
+        }
+    },
+    "components": {
+        "securitySchemes": {
+            "apiKey": { "type": "http", "scheme": "bearer", "description": "An API key such as ssm_live_4fa9…" }
+        },
+        "schemas": {
+            "SendRequest": {
+                "type": "object",
+                "required": ["from", "to", "subject"],
+                "properties": {
+                    "from": {
+                        "type": "string",
+                        "description": "An address at a verified domain, or a verified single address. May include a name: Acme <hello@acme.io>."
+                    },
+                    "to": { "type": "array", "items": { "type": "string", "format": "email" } },
+                    "cc": { "type": "array", "items": { "type": "string", "format": "email" } },
+                    "bcc": { "type": "array", "items": { "type": "string", "format": "email" } },
+                    "reply_to": { "type": "array", "items": { "type": "string", "format": "email" } },
+                    "subject": { "type": "string", "maxLength": 998 },
+                    "html": { "type": "string", "description": "An html or text body is required." },
+                    "text": { "type": "string" },
+                    "client_ref": {
+                        "type": "string",
+                        "maxLength": 255,
+                        "description": "Your own reference, echoed back on the message."
+                    },
+                    "region": {
+                        "type": "string",
+                        "description": "Send from this region. By default the workspace's home region, or the first region where the sender is verified."
+                    }
+                }
+            },
+            "Queued": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "format": "uuid" },
+                    "state": { "type": "string" }
+                }
+            },
+            "Message": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "format": "uuid" },
+                    "region": { "type": "string" },
+                    "source": { "type": "string", "enum": ["api", "test", "system"] },
+                    "from_address": { "type": "string" },
+                    "recipients_preview": { "type": "string" },
+                    "client_ref": { "type": ["string", "null"] },
+                    "state": {
+                        "type": "string",
+                        "enum": ["queued", "sending", "accepted", "rejected", "uncertain"],
+                        "description": "uncertain means SES may or may not have the email; Sesame never resends it."
+                    },
+                    "state_reason": { "type": ["string", "null"] },
+                    "ses_message_id": { "type": ["string", "null"] },
+                    "created_at": { "type": "string", "format": "date-time" }
+                }
+            },
+            "Sender": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "format": "uuid" },
+                    "name": { "type": "string" },
+                    "kind": { "type": "string", "enum": ["domain", "email"] },
+                    "region": { "type": "string" },
+                    "status": { "type": "string", "enum": ["pending", "verifying", "verified", "failed"] },
+                    "dns_records": { "type": "array", "items": { "type": "object" } }
+                }
+            },
+            "Error": {
+                "type": "object",
+                "properties": {
+                    "error": {
+                        "type": "object",
+                        "properties": {
+                            "code": {
+                                "type": "string",
+                                "enum": [
+                                    "scope",
+                                    "workspace_suspended",
+                                    "validation",
+                                    "sender",
+                                    "region",
+                                    "sandbox",
+                                    "quota",
+                                    "suppression",
+                                    "idempotency_conflict",
+                                    "subscription_inactive",
+                                    "insufficient_credits"
+                                ]
+                            },
+                            "message": { "type": "string" },
+                            "details": { "type": "object" }
+                        }
+                    }
+                }
+            }
+        },
+        "responses": {
+            "Error": {
+                "description": "Refused; error.code names the check that refused it",
+                "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+            }
+        }
+    }
+}
