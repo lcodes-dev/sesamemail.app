@@ -85,17 +85,28 @@ pub enum Admitted {
     Existing(Message),
 }
 
-/// Runs every admission gate and, if all pass, stores the message and its content in one transaction.
-pub async fn admit(key: &ApiKey, outgoing: Outgoing, idempotency_key: Option<&str>) -> laravel::Result<Admitted> {
-    if !key.can(Scope::Send) {
-        return Err(SendError::Scope.into());
-    }
+/// Who asked for a send: an API key, or a member's test send from the app.
+pub enum Origin<'a> {
+    Api(&'a ApiKey),
+    Test,
+}
 
-    let workspace = key.workspace().first_or_fail().await?;
+/// Runs every admission gate and, if all pass, stores the message and its content in one transaction.
+pub async fn admit(
+    workspace: &Workspace,
+    origin: Origin<'_>,
+    outgoing: Outgoing,
+    idempotency_key: Option<&str>,
+) -> laravel::Result<Admitted> {
+    let (source, api_key_id) = match origin {
+        Origin::Api(key) if !key.can(Scope::Send) => return Err(SendError::Scope.into()),
+        Origin::Api(key) => (Source::Api, Some(key.id)),
+        Origin::Test => (Source::Test, None),
+    };
     let request_digest = hash_token(&serde_json::to_string(&(&outgoing.payload, &outgoing.region))?);
     let idempotency_key_digest = idempotency_key.map(hash_token);
 
-    if let Some(existing) = replayed(&workspace, idempotency_key_digest.as_deref(), &request_digest).await? {
+    if let Some(existing) = replayed(workspace, idempotency_key_digest.as_deref(), &request_digest).await? {
         return Ok(Admitted::Existing(existing));
     }
 
@@ -106,12 +117,12 @@ pub async fn admit(key: &ApiKey, outgoing: Outgoing, idempotency_key: Option<&st
     let payload = outgoing.payload;
     validate(&payload).await?;
     let from = address_of(&payload.from)?;
-    let (identity, workspace_region, connection_region) = sender(&workspace, &from, outgoing.region).await?;
+    let (identity, workspace_region, connection_region) = sender(workspace, &from, outgoing.region).await?;
     usable(&workspace_region, &connection_region)?;
     let recipients: Vec<&String> = payload.to.iter().chain(&payload.cc).chain(&payload.bcc).collect();
     sandbox(&connection_region, &recipients).await?;
     quota(&workspace_region, &connection_region, recipients.len()).await?;
-    suppressed(&workspace, &recipients).await?;
+    suppressed(workspace, &recipients).await?;
 
     let message = db::transaction(async |_| {
         let message = create!(Message {
@@ -119,8 +130,8 @@ pub async fn admit(key: &ApiKey, outgoing: Outgoing, idempotency_key: Option<&st
             workspace_region_id: workspace_region.id,
             identity_id: Some(identity.id),
             region: workspace_region.region.clone(),
-            source: Source::Api,
-            api_key_id: Some(key.id),
+            source: source,
+            api_key_id: api_key_id,
             idempotency_key_digest: idempotency_key_digest.clone(),
             request_digest: request_digest.clone(),
             from_address: from.clone(),
@@ -134,7 +145,7 @@ pub async fn admit(key: &ApiKey, outgoing: Outgoing, idempotency_key: Option<&st
         .await?;
 
         let billing = laravel::resolve::<dyn Billing>().await?;
-        if let Admit::Deny { code, message } = billing.admit(&workspace, message.id, recipients.len() as u32).await? {
+        if let Admit::Deny { code, message } = billing.admit(workspace, message.id, recipients.len() as u32).await? {
             return Err(SendError::Billing { code, message }.into());
         }
 
@@ -155,7 +166,7 @@ pub async fn admit(key: &ApiKey, outgoing: Outgoing, idempotency_key: Option<&st
     match message {
         Ok(message) => Ok(Admitted::Created(message)),
         // A concurrent request with the same key won the insert, so answer as it did.
-        Err(error) => match replayed(&workspace, idempotency_key_digest.as_deref(), &request_digest).await? {
+        Err(error) => match replayed(workspace, idempotency_key_digest.as_deref(), &request_digest).await? {
             Some(existing) => Ok(Admitted::Existing(existing)),
             None => Err(error),
         },

@@ -1,5 +1,6 @@
 pub mod dns_checks;
 pub mod senders;
+pub mod test_sends;
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;

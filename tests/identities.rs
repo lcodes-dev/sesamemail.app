@@ -355,3 +355,22 @@ async fn checking_a_running_verification_wakes_it_up(app: Application) -> larave
 
     Ok(())
 }
+
+#[laravel::test]
+async fn members_send_a_test_to_themselves(app: Application) -> laravel::Result<()> {
+    let _queue = laravel::queue::fake();
+    let (user, workspace) = member(Role::Developer).await?;
+    let domain = added(&workspace, "acme.io", IdentityStatus::Verified).await?;
+
+    app.post(route!(identities::test_sends::store, &workspace, &domain)?)
+        .acting_as(&user)
+        .await
+        .assert_redirect();
+
+    let message = workspace.messages().first_or_fail().await?;
+    assert_eq!(message.source, app::models::Source::Test);
+    assert_eq!(message.from_address, "test@acme.io");
+    assert_eq!(message.recipients_preview, user.email);
+
+    Ok(())
+}

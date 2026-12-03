@@ -2,7 +2,7 @@ use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 use serde_json::json;
 
-use crate::actions::sending::{self, Admitted, Outgoing, SendError};
+use crate::actions::sending::{self, Admitted, Origin, Outgoing, SendError};
 use crate::models::{ApiKey, Payload};
 
 #[laravel::input]
@@ -57,10 +57,12 @@ pub async fn store(
         client_ref: form.client_ref,
     };
 
-    let (status, message) = match sending::admit(&key, outgoing, idempotency_key.as_deref()).await? {
-        Admitted::Created(message) => (StatusCode::ACCEPTED, message),
-        Admitted::Existing(message) => (StatusCode::OK, message),
-    };
+    let workspace = key.workspace().first_or_fail().await?;
+    let (status, message) =
+        match sending::admit(&workspace, Origin::Api(&key), outgoing, idempotency_key.as_deref()).await? {
+            Admitted::Created(message) => (StatusCode::ACCEPTED, message),
+            Admitted::Existing(message) => (StatusCode::OK, message),
+        };
     let body = Json(json!({ "id": message.id, "state": message.state }));
 
     Ok((status, body).with_header("location", format!("/v1/messages/{}", message.id)))

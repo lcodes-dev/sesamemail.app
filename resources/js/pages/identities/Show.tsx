@@ -33,6 +33,7 @@ export default function Show({ identity, records, senders, configuration_set, ca
     const domain = `${base}/identities/${identity.id}`;
 
     const check = () => router.post(`${domain}/dns-checks`, {}, { preserveScroll: true });
+    const sendTest = () => router.post(`${domain}/test-sends`, {}, { preserveScroll: true });
 
     return (
         <AppLayout title={identity.name} parent={{ label: 'Senders', href: `${base}/identities` }}>
@@ -48,11 +49,13 @@ export default function Show({ identity, records, senders, configuration_set, ca
                 }
                 actions={
                     can_manage &&
-                    identity.status !== 'verified' && (
+                    (identity.status === 'verified' ? (
+                        <Button onClick={sendTest}>Send a test</Button>
+                    ) : (
                         <Button onClick={check}>
                             {identity.status === 'failed' ? 'Check again' : isDomain ? 'Check DNS now' : 'Check status'}
                         </Button>
-                    )
+                    ))
                 }
             />
 

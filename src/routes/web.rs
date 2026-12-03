@@ -45,6 +45,7 @@ pub fn routes(route: &mut Router) {
                 resource!(identities::{index, show, store, destroy});
                 resource!(identities::dns_checks::{store});
                 resource!(identities::senders::{store, destroy});
+                resource!(identities::test_sends::{store});
                 resource!(email_identities::{store});
                 resource!(regions::{index});
                 resource!(production_access_requests::{store});
