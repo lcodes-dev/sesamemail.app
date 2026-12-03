@@ -7,12 +7,12 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::task;
-use laravel::time::Timestamp;
+use laravel::time::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
 use crate::models::{
-    AwsConnection, ConnectionRegion, ConnectionStatus, EmailEvent, EventType, Message, SIMULATOR_DOMAIN, Stream,
-    Suppression, SuppressionReason, WiringStatus, WorkspaceRegion, domain_of,
+    AwsConnection, ConnectionRegion, ConnectionStatus, EmailEvent, EventType, InboundReceipt, Message, PolicyParameter,
+    SIMULATOR_DOMAIN, Stream, Suppression, SuppressionReason, WiringStatus, WorkspaceRegion, domain_of,
 };
 use crate::services::aws::{AccessDenied, EventQueue, QueueMessage, Target};
 use crate::webhooks;
@@ -20,6 +20,7 @@ use crate::webhooks;
 const WAIT: Duration = Duration::from_secs(10);
 const BATCH: u8 = 10;
 const REGIONS_AT_ONCE: usize = 8;
+const RECEIPTS_KEPT: SignedDuration = SignedDuration::from_hours(14 * 24);
 
 /// The `ses.ingest` tick: reads SES events from every wired region's queue.
 pub async fn poll(queue: Inject<dyn EventQueue>) -> laravel::Result<()> {
@@ -400,4 +401,20 @@ async fn drop_one(reason: &str) -> laravel::Result<()> {
     .statement()
     .await
     .map(drop)
+}
+
+/// Events are kept for `events.retention_days`; SNS ids only as long as SNS might redeliver.
+pub async fn prune() -> laravel::Result<()> {
+    let days: i64 = PolicyParameter::current("events.retention_days").await?;
+    let now = laravel::now().timestamp();
+
+    EmailEvent::query()
+        .filter(EmailEvent::occurred_at.lt(now - SignedDuration::from_hours(days * 24)))
+        .delete()
+        .await?;
+    InboundReceipt::query()
+        .filter(InboundReceipt::received_at.lt(now - RECEIPTS_KEPT))
+        .delete()
+        .await
+        .map(drop)
 }

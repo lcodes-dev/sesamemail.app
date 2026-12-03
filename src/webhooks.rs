@@ -18,6 +18,7 @@ use crate::models::{DeliveryStatus, PolicyParameter, Webhook, WebhookDelivery, W
 pub const SIGNATURE_HEADER: &str = "sesame-signature";
 /// After a rotation the old secret keeps signing too, so receivers have a day to switch.
 pub const ROTATION_OVERLAP: SignedDuration = SignedDuration::from_hours(24);
+const DELIVERIES_KEPT: SignedDuration = SignedDuration::from_hours(7 * 24);
 
 /// Queues a delivery to every enabled endpoint of the workspace that wants this type of event.
 pub async fn notify(
@@ -213,4 +214,12 @@ pub fn is_public(ip: IpAddr) -> bool {
             }
         },
     }
+}
+
+pub async fn prune() -> laravel::Result<()> {
+    WebhookDelivery::query()
+        .filter(WebhookDelivery::created_at.lt(laravel::now().timestamp() - DELIVERIES_KEPT))
+        .delete()
+        .await
+        .map(drop)
 }
