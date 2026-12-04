@@ -301,17 +301,15 @@ async fn pause(campaign: &mut Campaign, reason: &str) -> laravel::Result<()> {
 async fn give_up_stale(campaign_id: Uuid) -> laravel::Result<()> {
     let seconds: i64 = PolicyParameter::current("send.stale_claim_seconds").await?;
     let before = laravel::now().timestamp() - SignedDuration::from_secs(seconds);
-    let (sending, uncertain, now) = (
-        RecipientStatus::Sending,
-        RecipientStatus::Uncertain,
-        laravel::now().timestamp(),
-    );
 
-    db::query!(
-        "UPDATE campaign_recipients SET status = {uncertain}, last_error = 'recovered_stale_claim', updated_at = {now}
-         WHERE campaign_id = {campaign_id} AND status = {sending} AND updated_at < {before}"
-    )
-    .update()
+    update!(CampaignRecipient::query().filter(
+        CampaignRecipient::campaign_id.eq(campaign_id)
+            & CampaignRecipient::status.eq(RecipientStatus::Sending)
+            & CampaignRecipient::updated_at.lt(before)
+    ) {
+        status: RecipientStatus::Uncertain,
+        last_error: Some("recovered_stale_claim".to_owned()),
+    })
     .await
     .map(drop)
 }

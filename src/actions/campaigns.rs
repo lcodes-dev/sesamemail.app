@@ -1,11 +1,10 @@
 use laravel::db;
 use laravel::model::update;
 
-use laravel::str::Uuid;
-
 use crate::actions::pacer;
 use crate::models::{
-    Campaign, CampaignStatus, ContactStatus, Identity, MemberStatus, RecipientStatus, TemplateApproval, User, Workspace,
+    Campaign, CampaignRecipient, CampaignStatus, ContactStatus, Identity, MemberStatus, RecipientStatus,
+    TemplateApproval, User, Workspace,
 };
 
 /// What a campaign needs to start, checked at launch and again when a scheduled one comes due.
@@ -71,22 +70,17 @@ pub async fn start(campaign: &mut Campaign, sender: &Identity) -> laravel::Resul
         campaign.list_id,
         laravel::now().timestamp(),
     );
-    let (draft, scheduled, sending) = (
-        CampaignStatus::Draft,
-        CampaignStatus::Scheduled,
-        CampaignStatus::Sending,
-    );
     let (subscribed, active, queued) = (MemberStatus::Subscribed, ContactStatus::Active, RecipientStatus::Queued);
-    let (identity_id, region) = (sender.id, sender.region.clone());
 
     let total = db::transaction(async |tx| {
-        let claimed = db::query!(
-            tx,
-            "UPDATE campaigns SET status = {sending}, started_at = {now}, identity_id = {identity_id},
-                    region = {region}, updated_at = {now}
-             WHERE id = {id} AND status IN ({draft}, {scheduled})"
-        )
-        .update()
+        let claimed = update!(Campaign::query().filter(
+            Campaign::id.eq(id) & Campaign::status.is_in([CampaignStatus::Draft, CampaignStatus::Scheduled])
+        ) {
+            status: CampaignStatus::Sending,
+            started_at: Some(now),
+            identity_id: Some(sender.id),
+            region: sender.region.clone(),
+        })
         .await?;
         if claimed == 0 {
             return Ok(None);
@@ -106,9 +100,7 @@ pub async fn start(campaign: &mut Campaign, sender: &Identity) -> laravel::Resul
         )
         .update()
         .await? as i32;
-        db::query!(tx, "UPDATE campaigns SET total = {total} WHERE id = {id}")
-            .update()
-            .await?;
+        update!(Campaign::query().filter(Campaign::id.eq(id)) { total: total }).await?;
 
         Ok(Some(total))
     })
@@ -200,22 +192,13 @@ pub async fn cancel(campaign: &mut Campaign) -> laravel::Result<bool> {
     ) {
         return Ok(false);
     }
-    let (id, queued, cancelled, now) = (
-        campaign.id,
-        RecipientStatus::Queued,
-        RecipientStatus::Cancelled,
-        laravel::now().timestamp(),
-    );
-
-    db::query!(
-        "UPDATE campaign_recipients SET status = {cancelled}, updated_at = {now}
-         WHERE campaign_id = {id} AND status = {queued}"
-    )
-    .update()
+    update!(campaign.recipients().filter(CampaignRecipient::status.eq(RecipientStatus::Queued)) {
+        status: RecipientStatus::Cancelled,
+    })
     .await?;
     update!(campaign {
         status: CampaignStatus::Cancelled,
-        completed_at: Some(now),
+        completed_at: Some(laravel::now().timestamp()),
     })
     .await?;
     pacer::finish_if_done(campaign.id).await?;
@@ -231,7 +214,7 @@ pub async fn retry_failed(campaign: &mut Campaign) -> laravel::Result<u64> {
     ) {
         return Ok(0);
     }
-    let retried = move_failed(campaign.id, RecipientStatus::Queued).await?;
+    let retried = move_failed(campaign, RecipientStatus::Queued).await?;
     if retried > 0 && campaign.status == CampaignStatus::Completed {
         update!(campaign {
             status: CampaignStatus::Sending,
@@ -247,20 +230,18 @@ pub async fn retry_failed(campaign: &mut Campaign) -> laravel::Result<u64> {
 
 /// Gives up on every failed recipient for good, emptying the dead-letter list.
 pub async fn discard_failed(campaign: &mut Campaign) -> laravel::Result<u64> {
-    let discarded = move_failed(campaign.id, RecipientStatus::Skipped).await?;
+    let discarded = move_failed(campaign, RecipientStatus::Skipped).await?;
     pacer::finish_if_done(campaign.id).await?;
     *campaign = Campaign::find_or_fail(campaign.id).await?;
 
     Ok(discarded)
 }
 
-async fn move_failed(campaign_id: Uuid, status: RecipientStatus) -> laravel::Result<u64> {
-    let (failed, now) = (RecipientStatus::Failed, laravel::now().timestamp());
-
-    db::query!(
-        "UPDATE campaign_recipients SET status = {status}, attempts = 0, next_attempt_at = {now}, updated_at = {now}
-         WHERE campaign_id = {campaign_id} AND status = {failed}"
-    )
-    .update()
+async fn move_failed(campaign: &Campaign, status: RecipientStatus) -> laravel::Result<u64> {
+    update!(campaign.recipients().filter(CampaignRecipient::status.eq(RecipientStatus::Failed)) {
+        status: status,
+        attempts: 0,
+        next_attempt_at: Some(laravel::now().timestamp()),
+    })
     .await
 }

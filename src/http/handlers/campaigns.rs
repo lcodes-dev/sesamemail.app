@@ -14,8 +14,8 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::models::{
-    Campaign, CampaignStatus, ContactList, EventType, Identity, MarketingPolicy, PolicyParameter, RecipientStatus,
-    TemplateKind, TemplateVersion, User, Workspace, WorkspaceRegion,
+    Campaign, CampaignRecipient, CampaignStatus, ContactList, EventType, Identity, MarketingPolicy, PolicyParameter,
+    RecipientStatus, TemplateKind, TemplateVersion, User, Workspace, WorkspaceRegion,
 };
 
 #[laravel::input]
@@ -97,15 +97,6 @@ pub struct EventCount {
     count: i64,
 }
 
-/// A recipient on the dead-letter list.
-#[derive(Serialize, db::FromRow)]
-pub struct Failure {
-    email: String,
-    attempts: i32,
-    last_error: Option<String>,
-    updated_at: Timestamp,
-}
-
 #[derive(Serialize, db::FromRow)]
 pub struct RecipientCount {
     status: RecipientStatus,
@@ -129,13 +120,13 @@ pub async fn show(
     )
     .select_as::<EventCount>()
     .await?;
-    let failed = RecipientStatus::Failed;
-    let failures = db::query!(
-        "SELECT email, attempts, last_error, updated_at FROM campaign_recipients
-         WHERE campaign_id = {campaign_id} AND status = {failed} ORDER BY updated_at DESC LIMIT 50"
-    )
-    .select_as::<Failure>()
-    .await?;
+    let failures = campaign
+        .recipients()
+        .filter(CampaignRecipient::status.eq(RecipientStatus::Failed))
+        .order_by(CampaignRecipient::updated_at.desc())
+        .limit(50)
+        .get()
+        .await?;
 
     Ok(inertia::render(
         "campaigns/Show",
