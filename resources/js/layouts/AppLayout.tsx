@@ -75,6 +75,7 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavGroup[] {
                 { label: 'Templates', href: `${base}/templates`, section: 'templates' },
                 { label: 'API keys', href: `${base}/api-keys`, section: 'keys' },
                 { label: 'Access tokens', href: `${base}/access-tokens`, section: 'keys' },
+                { label: 'AI apps', href: `${base}/ai-connections`, section: 'keys' },
                 ...(byo
                     ? [
                           { label: 'Send directly', href: `${base}/direct-sending`, section: 'direct' as const },

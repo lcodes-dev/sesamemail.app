@@ -30,7 +30,7 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	user := models.CurrentUser(r)
-	tokens, err := model.Related[models.PersonalAccessToken](user, "personal_access_tokens").WhereNull("revoked_at").Latest("created_at").Get(r)
+	tokens, err := model.Related[models.PersonalAccessToken](user, "personal_access_tokens").WhereNull("revoked_at").WhereNull("oauth_client_id").Latest("created_at").Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}

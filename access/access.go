@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"app/actions"
+	"app/mcp/oauth"
 	"app/models"
 )
 
@@ -135,4 +136,17 @@ func touch[T any](r *web.Request, credential *T, lastUsed *time.Time) error {
 	}
 
 	return model.Update(r, credential, db.Values{"last_used_at": now})
+}
+
+// OAuthChallenge tells an AI app that calls /mcp without a valid token where to find out how to sign in.
+func OAuthChallenge(r *web.Request, next web.Next) *web.Response {
+	res := next(r)
+	if res.Status != http.StatusUnauthorized {
+		return res
+	}
+	if res.Header == nil {
+		res.Header = http.Header{}
+	}
+
+	return res.WithHeader("WWW-Authenticate", `Bearer resource_metadata="`+oauth.Issuer(r)+`/.well-known/oauth-protected-resource/mcp"`)
 }

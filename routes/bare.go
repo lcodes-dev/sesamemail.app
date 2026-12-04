@@ -4,10 +4,15 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/middleware"
+	"go.laravel.com/rate"
 	"go.laravel.com/routing"
+	"go.laravel.com/web"
 
 	"app/access"
 	"app/handlers/awstemplates"
+	"app/handlers/oauth/clients"
+	"app/handlers/oauth/metadata"
+	"app/handlers/oauth/tokens"
 	"app/handlers/unsubscribes"
 	"app/mcp"
 )
@@ -18,5 +23,10 @@ func Bare(route *routing.Router, cfg *config.Config) {
 	route.Get("/aws/iam-policy.json", awstemplates.IAMPolicy)
 	route.Get("/aws/cloudformation.yaml", awstemplates.CloudFormation)
 	route.Middleware(middleware.ValidateSignature{}).Post("/u/{contact}/{contact_list}", unsubscribes.Store)
-	route.Middleware(auth.Via(access.MCPToken)).Handle("/mcp", mcp.Handler())
+	route.Get("/.well-known/oauth-protected-resource", metadata.ProtectedResource)
+	route.Get("/.well-known/oauth-protected-resource/mcp", metadata.ProtectedResource)
+	route.Get("/.well-known/oauth-authorization-server", metadata.AuthorizationServer)
+	route.Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "oauth-register"}).Post("/oauth/register", clients.Store).Name("oauth.register")
+	route.Middleware(middleware.Throttle{Limit: rate.PerMinute(60), Bucket: "oauth-token"}).Post("/oauth/token", tokens.Store).Name("oauth.token")
+	route.Middleware(web.MiddlewareFunc(access.OAuthChallenge), auth.Via(access.MCPToken)).Handle("/mcp", mcp.Handler())
 }

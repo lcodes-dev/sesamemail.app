@@ -23,6 +23,7 @@ import (
 	"app/handlers/admin/tenants/pause"
 	"app/handlers/admin/tenants/quotas"
 	"app/handlers/admin/tenants/suspension"
+	"app/handlers/aiconnections"
 	"app/handlers/apidocs"
 	"app/handlers/apikeys"
 	"app/handlers/awsconnections"
@@ -50,6 +51,7 @@ import (
 	"app/handlers/identities/testsends"
 	"app/handlers/invitations"
 	"app/handlers/limitrequests"
+	"app/handlers/oauth/authorizations"
 	"app/handlers/passwordresets"
 	"app/handlers/preferences"
 	"app/handlers/productionaccessrequests"
@@ -101,6 +103,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
 		route.Get("/", home.Show).Name("home")
 		route.Delete("/logout", sessions.Destroy)
+		route.Get("/oauth/authorize", authorizations.Create).Name("oauth.authorize")
+		route.Post("/oauth/authorize", authorizations.Store)
 
 		route.Prefix("/w/{workspace}").Middleware(web.MiddlewareFunc(access.Member)).Group(func(route *routing.Router) {
 			route.Get("/", dashboard.Show).Name("dashboard.show")
@@ -136,6 +140,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Index:   accesstokens.Index,
 				Store:   accesstokens.Store,
 				Destroy: accesstokens.Destroy,
+			})
+			route.Resource("ai-connections", routing.Resource{
+				Index:   aiconnections.Index,
+				Destroy: aiconnections.Destroy,
 			})
 			route.Get("/direct-sending", directsending.Show)
 			route.Resource("suppressions", routing.Resource{

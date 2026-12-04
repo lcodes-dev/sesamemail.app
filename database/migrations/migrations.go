@@ -26,4 +26,5 @@ var All = []db.Migration{
 	{Name: "2026_12_05_100400_create_campaign_tables", Run: createCampaignTables},
 	{Name: "2026_12_06_100000_create_personal_access_tokens_table", Run: createPersonalAccessTokensTable},
 	{Name: "2026_12_06_100100_create_mcp_calls_table", Run: createMcpCallsTable},
+	{Name: "2026_12_06_100200_create_oauth_clients_table", Run: createOauthClientsTable},
 }

@@ -129,7 +129,7 @@ func deliver(ctx context.Context, delivery *models.WebhookDelivery) error {
 
 	client := httpclient.Timeout(10 * time.Second)
 	if !allowPrivate {
-		client = client.Transport(publicOnly)
+		client = client.Transport(PublicOnly)
 	}
 	body := delivery.Payload.V
 	started := time.Now()
@@ -175,9 +175,9 @@ func Signature(secrets []string, timestamp int64, body []byte) string {
 	return strings.Join(parts, ",")
 }
 
-// publicOnly refuses to connect to anything but public addresses: webhook URLs come from customers, so they must not
+// PublicOnly refuses to connect to anything but public addresses: webhook URLs come from customers, so they must not
 // reach the server's own network. Checking the dialed address, not the resolved name, also stops DNS rebinding.
-var publicOnly = &http.Transport{
+var PublicOnly = &http.Transport{
 	DialContext: (&net.Dialer{
 		Timeout: 10 * time.Second,
 		Control: func(_, address string, _ syscall.RawConn) error {
