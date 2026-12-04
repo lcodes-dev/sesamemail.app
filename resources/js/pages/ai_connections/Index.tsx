@@ -1,7 +1,9 @@
 import { router } from '@inertiajs/react';
+import { useState } from 'react';
 
 import Card from '@/components/Card';
-import CopyField from '@/components/CopyField';
+import { type AiPanel, EditWithAIDrawer } from '@/components/EditWithAI';
+import Button from '@/components/Button';
 import PageHeader from '@/components/PageHeader';
 import AppLayout from '@/layouts/AppLayout';
 import { dateTime } from '@/lib/format';
@@ -15,14 +17,16 @@ interface Connection {
     last_used_at: string;
 }
 
-export default function Index({ connections, mcp_url }: { connections: Connection[]; mcp_url: string }) {
+export default function Index({ connections, ai }: { connections: Connection[]; ai: AiPanel }) {
     const { base } = useWorkspace();
+    const [connecting, setConnecting] = useState(false);
 
     return (
         <AppLayout title="AI apps">
             <PageHeader
                 title="AI apps"
                 description="Apps like Claude and Codex that you signed in to Sesame. They can edit templates, never approve or send."
+                actions={<Button onClick={() => setConnecting(true)}>Connect Claude or Codex</Button>}
             />
 
             <Card flush>
@@ -63,15 +67,12 @@ export default function Index({ connections, mcp_url }: { connections: Connectio
                 </table>
                 {connections.length === 0 && (
                     <p className="m-0 px-3.5 py-4 text-ink-muted">
-                        No apps yet. In the Claude app, add a custom connector with this address and sign in.
+                        No apps yet. Connect Claude or Codex to edit templates by asking in plain words.
                     </p>
                 )}
             </Card>
 
-            <div className="mt-4 grid max-w-[560px] gap-2">
-                <p className="m-0 text-[12.5px] font-semibold text-ink-muted">Sesame’s address for AI apps</p>
-                <CopyField value={mcp_url} />
-            </div>
+            {connecting && <EditWithAIDrawer ai={ai} onClose={() => setConnecting(false)} />}
         </AppLayout>
     );
 }

@@ -4,11 +4,11 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::mcp::oauth;
+use crate::mcp;
 use crate::models::{ActorType, Audit, OauthClient, PersonalAccessToken, User, Workspace};
 
 /// The AI apps the user signed in to Sesame, one row per app.
-pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
+pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
     let tokens = user
         .personal_access_tokens()
         .filter(PersonalAccessToken::oauth_client_id.is_not_null() & PersonalAccessToken::revoked_at.is_null())
@@ -35,7 +35,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
 
     Ok(inertia::render(
         "ai_connections/Index",
-        props! { connections, mcp_url => oauth::resource() },
+        props! { connections, ai => mcp::panel(&user, &workspace).await? },
     ))
 }
 

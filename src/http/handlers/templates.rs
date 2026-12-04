@@ -11,6 +11,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::templates::{self, Author, Draft};
+use crate::mcp;
 use crate::models::{MarketingPolicy, Template, TemplateAsset, TemplateKind, TemplateVersion, User, Workspace};
 
 #[laravel::input]
@@ -79,6 +80,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
         props! {
             templates,
             can_edit => user.can(MarketingPolicy::edit, &workspace).await?,
+            ai => mcp::panel(&user, &workspace).await?,
         },
     ))
 }
@@ -133,6 +135,7 @@ pub async fn show(
             template,
             can_edit => user.can(MarketingPolicy::edit, &workspace).await?,
             can_approve => user.can(MarketingPolicy::launch, &workspace).await?,
+            ai => mcp::panel(&user, &workspace).await?,
         },
     ))
 }

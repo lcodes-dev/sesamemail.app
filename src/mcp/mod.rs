@@ -1,4 +1,5 @@
 pub mod oauth;
+mod panel;
 mod tools;
 
 use laravel::axum::body::Body;
@@ -10,6 +11,7 @@ use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 
 use crate::models::PersonalAccessToken;
 
+pub use panel::panel;
 pub use tools::Tools;
 
 /// Stateless: every request carries its token, so any server process can answer it.
