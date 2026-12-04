@@ -85,3 +85,19 @@ type TemplateApproval struct {
 	ApprovedBy        *uuid.UUID `json:"approved_by"`
 	CreatedAt         time.Time  `json:"created_at"`
 }
+
+// TemplateAssetDisk is where template images live: emails link to them, so the internet must be able to read it.
+const TemplateAssetDisk = "public"
+
+// TemplateAsset is an image uploaded for templates, stored once per workspace however many times it's uploaded.
+type TemplateAsset struct {
+	ID          uuid.UUID  `json:"id"`
+	WorkspaceID uuid.UUID  `json:"workspace_id"`
+	Path        string     `json:"path"`
+	Filename    string     `json:"filename"`
+	ContentType string     `json:"content_type"`
+	Bytes       int64      `json:"bytes"`
+	SHA256      string     `json:"-" db:"sha256"`
+	CreatedBy   *uuid.UUID `json:"created_by"`
+	CreatedAt   time.Time  `json:"created_at"`
+}

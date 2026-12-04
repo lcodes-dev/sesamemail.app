@@ -52,6 +52,7 @@ import (
 	"app/handlers/setup"
 	"app/handlers/signedpasswordresets"
 	"app/handlers/suppressions"
+	"app/handlers/templateassets"
 	"app/handlers/templates"
 	"app/handlers/templates/approvals"
 	"app/handlers/unsubscribes"
@@ -163,6 +164,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 			})
 			route.Prefix("/templates/{template}").Name("templates.").Resource("approvals", routing.Resource{
 				Store: approvals.Store,
+			})
+			route.Resource("template-assets", routing.Resource{
+				Store:   templateassets.Store,
+				Destroy: templateassets.Destroy,
 			})
 			route.Get("/sending-limits", sendinglimits.Show).Name("sending-limits.show")
 			route.Resource("limit-requests", routing.Resource{Store: limitrequests.Store})

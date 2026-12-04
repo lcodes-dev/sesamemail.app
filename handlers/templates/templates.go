@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
+	"go.laravel.com/storage"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -116,7 +117,21 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	stored, err := model.Related[models.TemplateAsset](&workspace, "template_assets").Latest("created_at").Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	assets := make([]map[string]any, 0, len(stored))
+	for _, asset := range stored {
+		url, err := storage.Use(models.TemplateAssetDisk).URL(r, asset.Path)
+		if err != nil {
+			return web.Fail(err)
+		}
+		assets = append(assets, map[string]any{"id": asset.ID, "filename": asset.Filename, "url": url, "bytes": asset.Bytes})
+	}
+
 	return inertia.Render("templates/Show", inertia.Props{
+		"assets":      assets,
 		"template":    template,
 		"draft":       draft,
 		"versions":    versions,

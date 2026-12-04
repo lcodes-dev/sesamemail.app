@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
+	"go.laravel.com/webtest"
 
 	"app/actions"
 	"app/models"
@@ -183,4 +185,61 @@ func TestTheSendAPIRendersTheApprovedVersionWithItsData(t *testing.T) {
 
 	api.PostJSON("/v1/send", map[string]any{"from": "hi@acme.io", "to": []string{"ana@example.com"}, "template": "welcome", "subject": "Hi"}).AssertStatus(422)
 	api.PostJSON("/v1/send", map[string]any{"from": "hi@acme.io", "to": []string{"ana@example.com"}, "template": "nope"}).AssertStatus(422)
+}
+
+func TestImagesOnAddressesEmailClientsCannotReachAreFlagged(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	html := `<img src="http://cdn.acme.io/a.png"><img alt="x" src='https://localhost:8000/b.png'>
+        <img src="https://cdn.acme.io/c.png"><img src="{{ logo }}"><IMG SRC=https://app.test/d.png>
+        <img src="http://cdn.acme.io/a.png">`
+	_, version := newTemplate(client, &workspace, models.TemplateTransactional, html)
+
+	var messages []string
+	for _, issue := range version.Lint.V {
+		messages = append(messages, issue.Message)
+	}
+	want := []string{
+		"Email clients can't load http://cdn.acme.io/a.png; images need a public https address.",
+		"Email clients can't load https://localhost:8000/b.png; images need a public https address.",
+		"Email clients can't load https://app.test/d.png; images need a public https address.",
+	}
+	if !slices.Equal(messages, want) {
+		t.Errorf("lint = %q", messages)
+	}
+}
+
+func TestImagesUploadOnceToThePublicDisk(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk("public"))
+	user, workspace := tests.Member(client, models.Developer)
+	template, _ := newTemplate(client, &workspace, models.TemplateTransactional, "<p>Hi</p>")
+	as := client.ActingAs(&user).WithHeader("Referer", templatePath(&workspace, &template))
+	image := webtest.FakeImage("image", "logo.png", 120, 40)
+
+	for range 2 {
+		as.Upload("/w/"+workspace.Slug+"/template-assets", nil, image).AssertRedirectContains(templatePath(&workspace, &template))
+	}
+
+	client.AssertDatabaseCount("template_assets", 1)
+	asset := must(model.Related[models.TemplateAsset](&workspace, "template_assets").First(client.Context()))
+	if asset.Filename != "logo.png" || asset.ContentType != "image/png" || !strings.HasPrefix(asset.Path, "template-assets/"+workspace.ID.String()+"/") {
+		t.Errorf("asset = %s %s %s", asset.Filename, asset.ContentType, asset.Path)
+	}
+	client.Disk("public").AssertExists(asset.Path)
+
+	page := as.Get(templatePath(&workspace, &template)).AssertInertia("templates/Show")
+	if url := page.Prop[string]("assets.0.url"); !strings.HasSuffix(url, "/storage/"+asset.Path) {
+		t.Errorf("url = %s", url)
+	}
+
+	as.Delete("/w/" + workspace.Slug + "/template-assets/" + asset.ID.String()).AssertRedirectContains(templatePath(&workspace, &template))
+	client.Disk("public").AssertMissing(asset.Path)
+}
+
+func TestViewersCannotUploadImages(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk("public"))
+	user, workspace := tests.Member(client, models.Viewer)
+
+	client.ActingAs(&user).Upload("/w/"+workspace.Slug+"/template-assets", nil, webtest.FakeImage("image", "logo.png", 120, 40)).
+		AssertForbidden()
 }

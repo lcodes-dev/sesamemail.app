@@ -2,6 +2,7 @@ import { router, useForm } from '@inertiajs/react';
 
 import Button from '@/components/Button';
 import Card from '@/components/Card';
+import CopyField from '@/components/CopyField';
 import Field from '@/components/Field';
 import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
@@ -12,8 +13,16 @@ import type { Template, TemplateVersion } from '@/types';
 
 type Preview = { subject: string; html: string; text: string | null } | { error: string };
 
+interface Asset {
+    id: string;
+    filename: string;
+    url: string;
+    bytes: number;
+}
+
 interface Props {
     template: Template;
+    assets: Asset[];
     draft: TemplateVersion | null;
     versions: TemplateVersion[];
     preview: Preview | null;
@@ -23,7 +32,7 @@ interface Props {
 
 const sources = { ui: 'Sesame editor', mcp: 'MCP', api: 'API' };
 
-export default function Show({ template, draft, versions, preview, can_edit, can_approve }: Props) {
+export default function Show({ template, assets, draft, versions, preview, can_edit, can_approve }: Props) {
     const { base } = useWorkspace();
     const path = `${base}/templates/${template.id}`;
     const approved = versions.find((version) => version.id === template.approved_version_id);
@@ -100,6 +109,7 @@ export default function Show({ template, draft, versions, preview, can_edit, can
                             ))}
                         </ul>
                     </Card>
+                    <Images assets={assets} can_edit={can_edit} />
                     {can_edit && (
                         <div>
                             <Button variant="danger" onClick={() => router.delete(path)}>
@@ -163,6 +173,47 @@ function Editor({ path, draft }: { path: string; draft: TemplateVersion }) {
                     Use {'{{ first_name }}'}, {'{{ email }}'}, any contact attribute, and {'{{ unsubscribe_url }}'}.
                     Missing values render empty; add a fallback with {'{{ first_name | default("there") }}'}.
                 </p>
+            </div>
+        </Card>
+    );
+}
+
+function Images({ assets, can_edit }: { assets: Asset[]; can_edit: boolean }) {
+    const { base } = useWorkspace();
+    const upload = (image: File | undefined) =>
+        image && router.post(`${base}/template-assets`, { image }, { forceFormData: true, preserveScroll: true });
+
+    return (
+        <Card title="Images" description="Upload an image, then copy its address into an <img> tag.">
+            <div className="flex flex-col gap-2.5">
+                {assets.map((asset) => (
+                    <div key={asset.id} className="flex flex-col gap-1">
+                        <span className="flex items-center gap-2 text-[12.5px]">
+                            <b className="min-w-0 truncate font-semibold">{asset.filename}</b>
+                            {can_edit && (
+                                <button
+                                    type="button"
+                                    className="ml-auto cursor-pointer text-[12px] text-ink-muted hover:text-bad"
+                                    onClick={() =>
+                                        router.delete(`${base}/template-assets/${asset.id}`, { preserveScroll: true })
+                                    }
+                                >
+                                    Delete
+                                </button>
+                            )}
+                        </span>
+                        <CopyField value={asset.url} />
+                    </div>
+                ))}
+                {assets.length === 0 && <p className="m-0 text-[13px] text-ink-muted">No images yet.</p>}
+                {can_edit && (
+                    <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/gif,image/webp"
+                        className="text-[12.5px]"
+                        onChange={(event) => upload(event.target.files?.[0])}
+                    />
+                )}
             </div>
         </Card>
     );

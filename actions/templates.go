@@ -267,6 +267,11 @@ func Lint(ctx context.Context, template *models.Template, subject, html string, 
 		}
 	}
 
+	for _, source := range ImageSources(html) {
+		if !publicHTTPS(source) {
+			flag(models.LintWarning, "Email clients can't load "+source+"; images need a public https address.")
+		}
+	}
 	if strings.Contains(strings.ToLower(html), "<style") {
 		flag(models.LintWarning, "Some email clients drop <style> blocks; put the styles that matter inline.")
 	}
@@ -275,6 +280,59 @@ func Lint(ctx context.Context, template *models.Template, subject, html string, 
 	}
 
 	return issues, nil
+}
+
+// ImageSources lists the src of every <img>, except ones a variable fills in.
+func ImageSources(html string) []string {
+	lower := strings.ToLower(html)
+	var sources []string
+	for offset := 0; ; {
+		at := strings.Index(lower[offset:], "<img")
+		if at < 0 {
+			return sources
+		}
+		start := offset + at
+		end := strings.IndexByte(lower[start:], '>')
+		if end < 0 {
+			end = len(lower) - start
+		}
+		offset = start + end
+		tag := html[start:offset]
+
+		src := strings.Index(strings.ToLower(tag), "src=")
+		if src < 0 {
+			continue
+		}
+		value := tag[src+4:]
+		var source string
+		if value != "" && (value[0] == '"' || value[0] == '\'') {
+			source, _, _ = strings.Cut(value[1:], value[:1])
+		} else if fields := strings.Fields(value); len(fields) > 0 {
+			source = fields[0]
+		}
+		if source != "" && !strings.Contains(source, "{{") && !slices.Contains(sources, source) {
+			sources = append(sources, source)
+		}
+	}
+}
+
+func publicHTTPS(url string) bool {
+	rest, ok := strings.CutPrefix(url, "https://")
+	if !ok {
+		return false
+	}
+	host := rest
+	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+		host = rest[:end]
+	}
+	if at := strings.LastIndexByte(host, ':'); at > 0 && strings.Trim(host[at+1:], "0123456789") == "" {
+		host = host[:at]
+	}
+	host = strings.ToLower(host)
+
+	return !(host == "" || host == "localhost" || strings.HasPrefix(host, "127.") || host == "[::1]" ||
+		strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".test") ||
+		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal"))
 }
 
 func attributeKeys(ctx context.Context, workspaceID uuid.UUID) ([]string, error) {
