@@ -1,0 +1,17 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>Confirm your subscription</h1>
+    <p>Someone, hopefully you, asked to join {{ list }}. Confirm below to start getting these emails. The link works for 7 days.</p>
+
+    {{ mail.button("Yes, subscribe me", url) }}
+
+    <p>If you didn't ask for this, ignore this email and you won't hear from us.</p>
+{% endblock %}
+
+{% block subcopy %}
+    {% call mail.subcopy() %}
+        If the button doesn't work, open this link: {{ url }}
+    {% endcall %}
+{% endblock %}

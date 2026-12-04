@@ -15,3 +15,10 @@ pub struct ResetPassword {
     pub name: String,
     pub url: String,
 }
+
+#[derive(Mailable, Serialize)]
+#[mail(subject = "Confirm your subscription to {list}")]
+pub struct ConfirmSubscription {
+    pub list: String,
+    pub url: String,
+}

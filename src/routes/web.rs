@@ -4,9 +4,10 @@ use laravel::prelude::*;
 use laravel::routing::resource;
 
 use crate::http::handlers::{
-    admin, api_docs, api_keys, aws_connections, contact_lists, dashboard, direct_sending, email_identities, events,
-    home, identities, invitations, limit_requests, password_resets, production_access_requests, regions,
-    sending_limits, sessions, settings, setup, signed_password_resets, suppressions, webhooks,
+    admin, api_docs, api_keys, aws_connections, confirmations, contact_lists, dashboard, direct_sending,
+    email_identities, events, home, identities, invitations, limit_requests, password_resets, preferences,
+    production_access_requests, regions, sending_limits, sessions, settings, setup, signed_password_resets,
+    suppressions, unsubscribes, webhooks,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
 
@@ -28,6 +29,11 @@ pub fn routes(route: &mut Router) {
     route.middleware(ValidateSignature).group(|route| {
         route.get("/password-resets/{user}", signed_password_resets::edit);
         route.post("/password-resets/{user}", signed_password_resets::update);
+        route.get("/c/{contact}/{contact_list}", confirmations::show);
+        route.post("/c/{contact}/{contact_list}", confirmations::store);
+        route.get("/u/{contact}/{contact_list}", unsubscribes::show);
+        route.get("/p/{contact}", preferences::show);
+        route.put("/p/{contact}", preferences::update);
     });
 
     route.get("/docs/api", api_docs::show);
