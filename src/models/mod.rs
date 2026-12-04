@@ -13,6 +13,7 @@ mod limit_request;
 mod membership;
 mod message;
 mod operator_acceptance;
+mod personal_access_token;
 mod policy_parameter;
 mod provision_step;
 mod rate_bucket;
@@ -44,6 +45,7 @@ pub use membership::{
 };
 pub use message::{AttemptOutcome, Message, MessageState, Payload, SendAttempt, Source, TransientPayload};
 pub use operator_acceptance::{OPERATOR_STATEMENT, OPERATOR_STATEMENT_VERSION, OperatorAcceptance};
+pub use personal_access_token::{Ability, PersonalAccessToken};
 pub use policy_parameter::PolicyParameter;
 pub use provision_step::{ProvisionStep, StepStatus, Subject};
 pub use rate_bucket::RateBucket;

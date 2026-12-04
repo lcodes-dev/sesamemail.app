@@ -79,6 +79,17 @@ export interface ApiKey {
     created_at: string;
 }
 
+export interface AccessToken {
+    id: string;
+    name: string;
+    public_id: string;
+    hint: string;
+    workspace_id: string | null;
+    abilities: ('templates:read' | 'templates:write')[];
+    last_used_at: string | null;
+    created_at: string;
+}
+
 export interface SenderOption {
     kind: 'domain' | 'email';
     name: string;

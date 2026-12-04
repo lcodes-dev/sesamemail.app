@@ -4,10 +4,10 @@ use laravel::prelude::*;
 use laravel::routing::resource;
 
 use crate::http::handlers::{
-    admin, api_docs, api_keys, aws_connections, campaigns, confirmations, contact_lists, dashboard, direct_sending,
-    email_identities, events, home, identities, invitations, limit_requests, password_resets, preferences,
-    production_access_requests, regions, sending_limits, sessions, settings, setup, signed_password_resets,
-    suppressions, template_assets, templates, unsubscribes, webhooks,
+    access_tokens, admin, api_docs, api_keys, aws_connections, campaigns, confirmations, contact_lists, dashboard,
+    direct_sending, email_identities, events, home, identities, invitations, limit_requests, password_resets,
+    preferences, production_access_requests, regions, sending_limits, sessions, settings, setup,
+    signed_password_resets, suppressions, template_assets, templates, unsubscribes, webhooks,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
 
@@ -61,6 +61,10 @@ pub fn routes(route: &mut Router) {
                 resource!(sending_limits::{show}).single();
                 resource!(limit_requests::{store});
                 resource!(api_keys::{index, store, destroy});
+                resource!(access_tokens::{index, store});
+                route
+                    .delete("/access-tokens/{personal_access_token}", access_tokens::destroy)
+                    .without_scoped_bindings();
                 resource!(suppressions::{index, store, destroy});
                 resource!(events::{index});
                 resource!(webhooks::{index, store, update, destroy});
