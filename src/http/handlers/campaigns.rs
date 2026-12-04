@@ -14,8 +14,8 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::models::{
-    Campaign, CampaignStatus, ContactList, Identity, MarketingPolicy, PolicyParameter, RecipientStatus, TemplateKind,
-    TemplateVersion, User, Workspace, WorkspaceRegion,
+    Campaign, CampaignStatus, ContactList, EventType, Identity, MarketingPolicy, PolicyParameter, RecipientStatus,
+    TemplateKind, TemplateVersion, User, Workspace, WorkspaceRegion,
 };
 
 #[laravel::input]
@@ -91,6 +91,12 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
     ))
 }
 
+#[derive(Serialize, db::FromRow)]
+pub struct EventCount {
+    event_type: EventType,
+    count: i64,
+}
+
 /// A recipient on the dead-letter list.
 #[derive(Serialize, db::FromRow)]
 pub struct Failure {
@@ -118,6 +124,11 @@ pub async fn show(
     .select_as::<RecipientCount>()
     .await?;
 
+    let events = db::query!(
+        "SELECT event_type, COUNT(*) AS count FROM email_events WHERE campaign_id = {campaign_id} GROUP BY event_type"
+    )
+    .select_as::<EventCount>()
+    .await?;
     let failed = RecipientStatus::Failed;
     let failures = db::query!(
         "SELECT email, attempts, last_error, updated_at FROM campaign_recipients
@@ -129,6 +140,7 @@ pub async fn show(
     Ok(inertia::render(
         "campaigns/Show",
         props! {
+            events,
             failures,
             send_rate => send_rate(&workspace, &campaign.region).await?,
             list => ContactList::find_or_fail(campaign.list_id).await?,

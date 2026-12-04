@@ -650,3 +650,26 @@ async fn the_pace_can_be_changed_while_sending(app: Application) -> laravel::Res
 
     Ok(())
 }
+
+#[laravel::test]
+async fn an_event_from_ses_settles_an_uncertain_send(app: Application) -> laravel::Result<()> {
+    let setup = setup().await?;
+    let campaign = sending(&setup, &[]).await?;
+    pacer::pace().await?;
+    let mut ana = recipient(&campaign, "ana@example.com").await?;
+    update!(ana {
+        status: RecipientStatus::Uncertain
+    })
+    .await?;
+    pacer::finish_if_done(campaign.id).await?;
+    assert_eq!(Campaign::find_or_fail(campaign.id).await?.uncertain, 1);
+
+    app.tick("ses.ingest").await?;
+
+    let ana = recipient(&campaign, "ana@example.com").await?;
+    assert_eq!(ana.status, RecipientStatus::Sent);
+    let campaign = Campaign::find_or_fail(campaign.id).await?;
+    assert_eq!((campaign.sent, campaign.uncertain), (2, 0));
+
+    Ok(())
+}

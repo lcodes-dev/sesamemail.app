@@ -62,6 +62,7 @@ impl EmailEvent {
             "ses_message_id": self.ses_message_id,
             "recipient": self.recipient,
             "detail": self.detail,
+            "campaign_id": self.campaign_id,
             "client_ref": self.client_ref,
             "event": self.payload,
         })

@@ -10,9 +10,11 @@ use laravel::task;
 use laravel::time::{SignedDuration, Timestamp};
 use serde_json::Value;
 
+use crate::actions::pacer;
 use crate::models::{
-    AwsConnection, ConnectionRegion, ConnectionStatus, EmailEvent, EventType, InboundReceipt, Message, PolicyParameter,
-    SIMULATOR_DOMAIN, Stream, Suppression, SuppressionReason, WiringStatus, WorkspaceRegion, domain_of,
+    AwsConnection, CampaignRecipient, ConnectionRegion, ConnectionStatus, Contact, ContactStatus, EmailEvent,
+    EventType, InboundReceipt, Message, PolicyParameter, RecipientStatus, SIMULATOR_DOMAIN, Stream, Suppression,
+    SuppressionReason, WiringStatus, WorkspaceRegion, domain_of,
 };
 use crate::services::aws::{AccessDenied, EventQueue, QueueMessage, Target};
 use crate::webhooks;
@@ -103,6 +105,7 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
 
         let ses_message_id = event["mail"]["messageId"].as_str().unwrap_or_default().to_owned();
         let message = attributed(&workspace_region, &event, &ses_message_id).await?;
+        let recipient = campaign_recipient(&workspace_region, &event).await?;
         // A transactional config set event with no Sesame message was sent straight through SES.
         let stream = match (stream, &message) {
             (Stream::Transactional, None) => Stream::External,
@@ -112,15 +115,17 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
 
         let workspace = workspace_region.workspace().first_or_fail().await?;
         let sanitised = sanitised(event.clone());
-        for recipient in recipients(&event, kind) {
+        for address in recipients(&event, kind) {
             let stored = create!(EmailEvent {
                 workspace_id: workspace_region.workspace_id,
                 region: region.region.clone(),
                 message_id: message.as_ref().map(|message| message.id),
+                campaign_id: recipient.as_ref().map(|recipient| recipient.campaign_id),
+                campaign_recipient_id: recipient.as_ref().map(|recipient| recipient.id),
                 stream: stream,
                 event_type: kind,
                 subtype: subtype(&event, kind),
-                recipient: recipient.clone(),
+                recipient: address.clone(),
                 ses_message_id: ses_message_id.clone(),
                 detail: detail(&event, kind),
                 client_ref: message.as_ref().and_then(|message| message.client_ref.clone()),
@@ -131,7 +136,10 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
             .await?;
             webhooks::notify(&workspace, kind.as_str(), Some(stored.id), stored.webhook_data()).await?;
             count(&workspace_region, kind).await?;
-            suppress(workspace.id, &event, kind, &recipient).await?;
+            suppress(workspace.id, &event, kind, &address).await?;
+        }
+        if let Some(recipient) = recipient {
+            settle_recipient(recipient, &ses_message_id).await?;
         }
 
         if let Some(mut message) = message {
@@ -197,6 +205,36 @@ async fn attributed(
         Some(id) => query.filter(Message::id.eq(id)).first().await,
         None => query.filter(Message::ses_message_id.eq(ses_message_id)).first().await,
     }
+}
+
+async fn campaign_recipient(
+    workspace_region: &WorkspaceRegion,
+    event: &Value,
+) -> laravel::Result<Option<CampaignRecipient>> {
+    let Some(id) = tag(event, "sesame_recipient").and_then(|id| id.parse::<Uuid>().ok()) else {
+        return Ok(None);
+    };
+
+    CampaignRecipient::query()
+        .filter(CampaignRecipient::id.eq(id) & CampaignRecipient::workspace_id.eq(workspace_region.workspace_id))
+        .first()
+        .await
+}
+
+/// Any event proves SES took the email, which settles a send the pacer couldn't be sure about.
+async fn settle_recipient(mut recipient: CampaignRecipient, ses_message_id: &str) -> laravel::Result<()> {
+    if !matches!(recipient.status, RecipientStatus::Uncertain | RecipientStatus::Sending) {
+        return Ok(());
+    }
+    let campaign_id = recipient.campaign_id;
+    update!(recipient {
+        status: RecipientStatus::Sent,
+        ses_message_id: Some(ses_message_id.to_owned()),
+        sent_at: Some(laravel::now().timestamp()),
+    })
+    .await?;
+
+    pacer::finish_if_done(campaign_id).await
 }
 
 fn tag(event: &Value, name: &str) -> Option<String> {
@@ -311,17 +349,26 @@ fn strip_ip_addresses(value: &mut Value) {
     }
 }
 
+/// A permanent bounce or a complaint stops all further mail to the address, and marks the contact.
 async fn suppress(workspace_id: Uuid, event: &Value, kind: EventType, recipient: &str) -> laravel::Result<()> {
-    let reason = match kind {
-        EventType::Bounce if event["bounce"]["bounceType"] == "Permanent" => SuppressionReason::Bounce,
-        EventType::Complaint => SuppressionReason::Complaint,
+    let (reason, status) = match kind {
+        EventType::Bounce if event["bounce"]["bounceType"] == "Permanent" => {
+            (SuppressionReason::Bounce, ContactStatus::Bounced)
+        }
+        EventType::Complaint => (SuppressionReason::Complaint, ContactStatus::Complained),
         _ => return Ok(()),
     };
     if domain_of(recipient) == SIMULATOR_DOMAIN {
         return Ok(());
     }
 
-    Suppression::add(workspace_id, recipient, reason, "ses", None).await
+    Suppression::add(workspace_id, recipient, reason, "ses", None).await?;
+    Contact::query()
+        .filter(Contact::workspace_id.eq(workspace_id) & Contact::email.eq(recipient))
+        .update()
+        .status(status)
+        .await
+        .map(drop)
 }
 
 async fn count(workspace_region: &WorkspaceRegion, kind: EventType) -> laravel::Result<()> {
