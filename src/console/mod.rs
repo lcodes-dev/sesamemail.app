@@ -4,6 +4,7 @@ mod user_reset_link;
 use laravel::schedule::{self, Schedule};
 
 use crate::actions::{campaigns, pacer};
+use crate::models::McpCall;
 use crate::{guardrails, ingest, jobs, webhooks};
 
 #[schedule::tasks]
@@ -46,6 +47,11 @@ fn schedule(schedule: &mut Schedule) {
     schedule
         .call(webhooks::prune)
         .name("webhooks.prune")
+        .daily()
+        .on_one_runner();
+    schedule
+        .call(McpCall::prune)
+        .name("mcp_calls.prune")
         .daily()
         .on_one_runner();
     schedule

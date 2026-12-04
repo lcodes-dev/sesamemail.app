@@ -22,6 +22,11 @@ sha2 = "0.11"
 hmac = "0.13"
 hex = "0.4"
 hickory-resolver = "0.26.4"
+rmcp = { version = "=3.12.1", default-features = false, features = [
+    "server",
+    "macros",
+    "transport-streamable-http-server",
+] }
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

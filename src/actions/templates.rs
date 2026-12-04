@@ -303,7 +303,7 @@ fn public_https(url: &str) -> bool {
             .any(|suffix| host.ends_with(suffix)))
 }
 
-async fn attribute_keys(workspace_id: Uuid) -> laravel::Result<Vec<String>> {
+pub async fn attribute_keys(workspace_id: Uuid) -> laravel::Result<Vec<String>> {
     db::query!("SELECT DISTINCT jsonb_object_keys(attributes) FROM contacts WHERE workspace_id = {workspace_id}")
         .select_as::<String>()
         .await

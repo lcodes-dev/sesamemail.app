@@ -11,7 +11,7 @@ use crate::actions::sending::SendError;
 use crate::http::middleware::{HandleInertiaRequests, open_impersonation};
 use crate::models::User;
 use crate::routes;
-use crate::{actions, ingest, services};
+use crate::{actions, ingest, mcp, services};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -27,6 +27,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_services(|app| {
             services::aws::register(app);
             services::system_mail::register(app);
+            app.singleton(async |app| Ok(mcp::Mcp::new(&app.config().app.url)));
         })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))

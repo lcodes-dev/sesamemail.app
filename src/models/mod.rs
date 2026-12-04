@@ -45,7 +45,7 @@ pub use membership::{
 };
 pub use message::{AttemptOutcome, Message, MessageState, Payload, SendAttempt, Source, TransientPayload};
 pub use operator_acceptance::{OPERATOR_STATEMENT, OPERATOR_STATEMENT_VERSION, OperatorAcceptance};
-pub use personal_access_token::{Ability, PersonalAccessToken};
+pub use personal_access_token::{Ability, McpCall, PersonalAccessToken};
 pub use policy_parameter::PolicyParameter;
 pub use provision_step::{ProvisionStep, StepStatus, Subject};
 pub use rate_bucket::RateBucket;

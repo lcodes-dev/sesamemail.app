@@ -3,7 +3,7 @@ use laravel::db;
 use laravel::hash::PasswordHash;
 use laravel::model::{BelongsTo, create, model};
 use laravel::str::{self, Uuid};
-use laravel::time::Timestamp;
+use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::models::{User, Workspace, hash_token};
@@ -102,5 +102,42 @@ impl Authenticatable for PersonalAccessToken {
 
     fn remember_token(&self) -> Option<&str> {
         None
+    }
+}
+
+/// One tool call an AI harness made, for the activity feed next to the template.
+#[model]
+pub struct McpCall {
+    pub id: Uuid,
+    pub workspace_id: Option<Uuid>,
+    pub personal_access_token_id: Uuid,
+    pub tool: String,
+    pub summary: String,
+    pub created_at: Timestamp,
+}
+
+impl McpCall {
+    pub async fn record(
+        token: &PersonalAccessToken,
+        workspace: Option<&Workspace>,
+        tool: &str,
+        summary: impl Into<String>,
+    ) -> laravel::Result<()> {
+        create!(McpCall {
+            workspace_id: workspace.map(|workspace| workspace.id),
+            personal_access_token_id: token.id,
+            tool: tool,
+            summary: summary.into(),
+        })
+        .await
+        .map(drop)
+    }
+
+    pub async fn prune() -> laravel::Result<()> {
+        McpCall::query()
+            .filter(McpCall::created_at.lt(laravel::now().timestamp() - SignedDuration::from_hours(30 * 24)))
+            .delete()
+            .await
+            .map(drop)
     }
 }
