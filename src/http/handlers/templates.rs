@@ -1,4 +1,6 @@
 pub mod approvals;
+pub mod preview_shares;
+pub mod test_sends;
 
 use laravel::db;
 use laravel::inertia::{self, Page, props};
@@ -6,7 +8,7 @@ use laravel::model::create;
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::actions::templates::{self, Author, Draft};
 use crate::models::{MarketingPolicy, Template, TemplateAsset, TemplateKind, TemplateVersion, User, Workspace};
@@ -30,6 +32,21 @@ pub struct SaveVersion {
     text: Option<String>,
     #[validate(max_length(1000))]
     note: Option<String>,
+}
+
+/// Whose data the preview shows: a typical contact, or one with every field empty.
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Sample {
+    #[default]
+    Typical,
+    Missing,
+}
+
+#[laravel::query]
+pub struct PreviewOptions {
+    #[default]
+    sample: Sample,
 }
 
 #[derive(Serialize, db::FromRow)]
@@ -70,11 +87,19 @@ pub async fn show(
     Authenticated(user): Authenticated<User>,
     workspace: Workspace,
     template: Template,
+    Query(options): Query<PreviewOptions>,
 ) -> laravel::Result<Page> {
     let draft = templates::current_draft(&template).await?;
-    let preview = match &draft {
-        Some(draft) => Some(templates::render(draft, &templates::sample_vars(&workspace).await?)),
-        None => None,
+    let (preview, missing) = match &draft {
+        Some(draft) if options.sample == Sample::Missing => (
+            Some(templates::render(draft, &templates::blank_vars())),
+            templates::missing_fields(&workspace, draft).await?,
+        ),
+        Some(draft) => (
+            Some(templates::render(draft, &templates::sample_vars(&workspace).await?)),
+            Vec::new(),
+        ),
+        None => (None, Vec::new()),
     };
     let versions = template
         .versions()
@@ -101,6 +126,8 @@ pub async fn show(
                 Ok(rendered) => serde_json::json!({ "subject": rendered.subject, "html": rendered.html, "text": rendered.text }),
                 Err(error) => serde_json::json!({ "error": error }),
             }),
+            sample => options.sample,
+            missing,
             draft,
             versions,
             template,

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>{{ subject }}</title>
+    <style>
+        body { margin: 0; font: 14px/1.5 system-ui, sans-serif; background: #f4f1ea; color: #23201a; }
+        header { max-width: 760px; margin: 0 auto; padding: 24px 20px 12px; }
+        h1 { margin: 0; font-size: 18px; }
+        p { margin: 4px 0 0; color: #6b6558; font-size: 12.5px; }
+        iframe { display: block; width: calc(100% - 40px); max-width: 720px; height: 80vh; margin: 0 auto 32px;
+                 border: 1px solid #e2ddd2; border-radius: 12px; background: #fff; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>{{ subject }}</h1>
+        <p>Preview of version {{ version }}, shown with sample data.</p>
+    </header>
+    <iframe sandbox title="Email preview" srcdoc="{{ html }}"></iframe>
+</body>
+</html>

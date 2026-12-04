@@ -5,6 +5,7 @@ use laravel::prelude::*;
 use crate::http::guards::McpTokens;
 use crate::http::handlers::aws::{cloudformation_template, iam_policy};
 use crate::http::handlers::oauth::{authorization_server, clients, protected_resource, tokens};
+use crate::http::handlers::templates::preview_shares;
 use crate::http::handlers::unsubscribes;
 use crate::http::middleware::oauth_challenge;
 use crate::mcp;
@@ -29,6 +30,7 @@ pub fn routes(route: &mut Router) {
             route.any("/mcp", mcp::handle);
         });
     route.middleware(ValidateSignature).group(|route| {
+        route.get("/preview/s/{template_version}", preview_shares::show);
         route.post("/u/{contact}/{contact_list}", unsubscribes::store);
     });
 }

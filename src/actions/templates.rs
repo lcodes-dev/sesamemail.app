@@ -4,6 +4,7 @@ use laravel::prelude::*;
 use laravel::storage;
 use laravel::str::{self, Uuid};
 use laravel::view::minijinja::{AutoEscape, Environment};
+use serde::Serialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -104,6 +105,46 @@ pub async fn sample_vars(workspace: &Workspace) -> laravel::Result<Map<String, V
     };
 
     Ok(contact_vars(email, name, attributes, "#", "#"))
+}
+
+/// A made-up contact with nothing but an address, to show how the email reads for contacts missing fields.
+pub fn blank_vars() -> Map<String, Value> {
+    contact_vars("ana@example.com".into(), None, Map::new(), "#", "#")
+}
+
+#[derive(Serialize, db::FromRow)]
+pub struct MissingField {
+    pub variable: String,
+    pub contacts: i64,
+}
+
+/// How many subscribed contacts have nothing for each variable the version reads.
+pub async fn missing_fields(workspace: &Workspace, version: &TemplateVersion) -> laravel::Result<Vec<MissingField>> {
+    let source = format!(
+        "{} {} {}",
+        version.subject,
+        version.html,
+        version.text.as_deref().unwrap_or_default()
+    );
+    let variables: Vec<String> = variables(&source)
+        .into_iter()
+        .filter(|name| !matches!(name.as_str(), "email" | "unsubscribe_url" | "preferences_url"))
+        .collect();
+    let workspace_id = workspace.id;
+
+    db::query!(
+        "SELECT variable, count(*) AS contacts
+         FROM jsonb_array_elements_text({variables}) AS variable
+         JOIN contacts ON contacts.workspace_id = {workspace_id}
+         WHERE coalesce(CASE WHEN variable IN ('name', 'first_name') THEN trim(contacts.name)
+                             ELSE contacts.attributes ->> variable END, '') = ''
+           AND EXISTS (SELECT 1 FROM list_members
+                       WHERE list_members.contact_id = contacts.id AND list_members.status = 'subscribed')
+         GROUP BY variable
+         ORDER BY contacts DESC, variable"
+    )
+    .select_as::<MissingField>()
+    .await
 }
 
 /// A contact's attributes plus the built-in names; the built-ins win over attributes that share a name.

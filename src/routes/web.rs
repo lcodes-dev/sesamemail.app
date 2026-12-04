@@ -81,6 +81,8 @@ pub fn routes(route: &mut Router) {
                 resource!(contact_lists::contact_imports::{store});
                 resource!(templates::{index, show, store, update, destroy});
                 resource!(templates::approvals::{store});
+                resource!(templates::test_sends::{store});
+                resource!(templates::preview_shares::{store});
                 resource!(template_assets::{store, destroy});
                 resource!(campaigns::{index, show, store, update, destroy});
                 resource!(campaigns::launches::{store});
