@@ -52,14 +52,6 @@ type eventCount struct {
 	Count     int64            `json:"count"`
 }
 
-// failure is a recipient on the dead-letter list.
-type failure struct {
-	Email     string    `json:"email"`
-	Attempts  int       `json:"attempts"`
-	LastError *string   `json:"last_error"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
 // ApprovedEmail is an approved version of a marketing template, as the wizard offers it.
 type ApprovedEmail struct {
 	VersionID uuid.UUID `json:"version_id"`
@@ -144,9 +136,12 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	failures, err := db.Select[failure](r, `
-		select email, attempts, last_error, updated_at from campaign_recipients
-		where campaign_id = ? and status = ? order by updated_at desc limit 50`, campaign.ID, models.RecipientFailed)
+	failures, err := model.Query[models.CampaignRecipient]().
+		WhereEq("campaign_id", campaign.ID).
+		WhereEq("status", models.RecipientFailed).
+		Latest("updated_at").
+		Limit(50).
+		Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}

@@ -142,8 +142,12 @@ func send(ctx context.Context, r *pacing, recipient *models.CampaignRecipient) (
 	} else if err != nil {
 		return false, err
 	}
-	if reason, err := skipReason(ctx, r, &contact); err != nil || reason != "" {
-		return true, firstErr(err, func() error { return settle(ctx, recipient, models.RecipientSkipped, reason) })
+	reason, err := skipReason(ctx, r, &contact)
+	if err != nil {
+		return false, err
+	}
+	if reason != "" {
+		return true, settle(ctx, recipient, models.RecipientSkipped, reason)
 	}
 	allowed, err := jobs.RateAllows(ctx, &r.region, r.region.ConnectionRegion)
 	if err != nil {
@@ -179,16 +183,19 @@ func send(ctx context.Context, r *pacing, recipient *models.CampaignRecipient) (
 	outcome := driver.SendEmail(ctx, r.target, email)
 	switch outcome.Kind {
 	case aws.Accepted:
-		err := model.Update(ctx, recipient, db.Values{"ses_message_id": outcome.MessageID, "sent_at": date.Now(ctx)})
-		return true, firstErr(err, func() error { return settle(ctx, recipient, models.RecipientSent, "") })
-	case aws.Throttled:
-		err := billing.Release(ctx, r.workspace.ID, recipient.ID, 1)
-		return false, firstErr(err, func() error { return retryLater(ctx, recipient) })
-	case aws.Rejected:
-		err := billing.Release(ctx, r.workspace.ID, recipient.ID, 1)
-		return true, firstErr(err, func() error {
-			return settle(ctx, recipient, models.RecipientFailed, outcome.Code+": "+outcome.Message)
+		return true, model.Update(ctx, recipient, db.Values{
+			"status": models.RecipientSent, "ses_message_id": outcome.MessageID, "sent_at": date.Now(ctx),
 		})
+	case aws.Throttled:
+		if err := billing.Release(ctx, r.workspace.ID, recipient.ID, 1); err != nil {
+			return false, err
+		}
+		return false, retryLater(ctx, recipient)
+	case aws.Rejected:
+		if err := billing.Release(ctx, r.workspace.ID, recipient.ID, 1); err != nil {
+			return false, err
+		}
+		return true, settle(ctx, recipient, models.RecipientFailed, outcome.Code+": "+outcome.Message)
 	default:
 		// SES may have the email, so sending again could deliver it twice.
 		return true, settle(ctx, recipient, models.RecipientUncertain, "transport_ambiguous")
@@ -233,6 +240,10 @@ func compose(ctx context.Context, r *pacing, contact *models.Contact, recipient 
 	if err != nil {
 		return aws.OutgoingEmail{}, err
 	}
+	var tenant string
+	if r.region.SesTenantName != nil {
+		tenant = *r.region.SesTenantName
+	}
 
 	return aws.OutgoingEmail{
 		From:             r.campaign.FromAddress,
@@ -241,7 +252,7 @@ func compose(ctx context.Context, r *pacing, contact *models.Contact, recipient 
 		HTML:             &rendered.HTML,
 		Text:             rendered.Text,
 		ConfigurationSet: *r.region.MktgConfigSet,
-		Tenant:           deref(r.region.SesTenantName),
+		Tenant:           tenant,
 		Tags: [][2]string{
 			{"sesame_campaign", r.campaign.ID.String()},
 			{"sesame_recipient", recipient.ID.String()},
@@ -295,28 +306,11 @@ func giveUpStale(ctx context.Context, campaignID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	now := date.Now(ctx)
-	_, err = db.Exec(ctx, `
-		update campaign_recipients set status = ?, last_error = 'recovered_stale_claim', updated_at = ?
-		where campaign_id = ? and status = ? and updated_at < ?`,
-		models.RecipientUncertain, now, campaignID, models.RecipientSending, now.Add(-time.Duration(seconds)*time.Second))
+	_, err = model.Query[models.CampaignRecipient]().
+		WhereEq("campaign_id", campaignID).
+		WhereEq("status", models.RecipientSending).
+		Where("updated_at", "<", date.Now(ctx).Add(-time.Duration(seconds)*time.Second)).
+		Update(ctx, db.Values{"status": models.RecipientUncertain, "last_error": "recovered_stale_claim"})
 
 	return err
-}
-
-func firstErr(err error, next func() error) error {
-	if err != nil {
-		return err
-	}
-
-	return next()
-}
-
-func deref[T any](p *T) T {
-	if p == nil {
-		var zero T
-		return zero
-	}
-
-	return *p
 }

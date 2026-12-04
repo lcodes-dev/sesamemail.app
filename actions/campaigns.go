@@ -67,15 +67,11 @@ func LaunchCampaign(ctx context.Context, campaign *models.Campaign, sender *mode
 func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *models.Identity) error {
 	now := date.Now(ctx)
 	total, err := db.TransactionValue(ctx, func(ctx context.Context) (int64, error) {
-		claimed, err := db.Exec(ctx, `
-			update campaigns set status = ?, started_at = ?, identity_id = ?, region = ?, updated_at = ?
-			where id = ? and status in (?, ?)`,
-			models.CampaignSending, now, sender.ID, sender.Region, now,
-			campaign.ID, models.CampaignDraft, models.CampaignScheduled)
-		if err != nil {
-			return 0, err
-		}
-		if n, err := claimed.RowsAffected(); err != nil || n == 0 {
+		claimed, err := model.Query[models.Campaign]().
+			WhereEq("id", campaign.ID).
+			WhereIn("status", []models.CampaignStatus{models.CampaignDraft, models.CampaignScheduled}).
+			Update(ctx, db.Values{"status": models.CampaignSending, "started_at": now, "identity_id": sender.ID, "region": sender.Region})
+		if err != nil || claimed == 0 {
 			return -1, err
 		}
 
@@ -98,7 +94,7 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 		if err != nil {
 			return 0, err
 		}
-		_, err = db.Exec(ctx, `update campaigns set total = ? where id = ?`, total, campaign.ID)
+		_, err = model.Query[models.Campaign]().WhereEq("id", campaign.ID).Update(ctx, db.Values{"total": total})
 
 		return total, err
 	})
@@ -213,8 +209,7 @@ func CancelCampaign(ctx context.Context, campaign *models.Campaign) (bool, error
 	now := date.Now(ctx)
 
 	return true, db.Transaction(ctx, func(ctx context.Context) error {
-		_, err := db.Exec(ctx, `update campaign_recipients set status = ?, updated_at = ? where campaign_id = ? and status = ?`,
-			models.RecipientCancelled, now, campaign.ID, models.RecipientQueued)
+		_, err := recipientsOf(campaign.ID, models.RecipientQueued).Update(ctx, db.Values{"status": models.RecipientCancelled})
 		if err != nil {
 			return err
 		}
@@ -258,16 +253,12 @@ func DiscardFailedRecipients(ctx context.Context, campaign *models.Campaign) (in
 }
 
 func moveFailed(ctx context.Context, campaignID uuid.UUID, status models.RecipientStatus) (int64, error) {
-	now := date.Now(ctx)
-	result, err := db.Exec(ctx, `
-		update campaign_recipients set status = ?, attempts = 0, next_attempt_at = ?, updated_at = ?
-		where campaign_id = ? and status = ?`,
-		status, now, now, campaignID, models.RecipientFailed)
-	if err != nil {
-		return 0, err
-	}
+	return recipientsOf(campaignID, models.RecipientFailed).
+		Update(ctx, db.Values{"status": status, "attempts": 0, "next_attempt_at": date.Now(ctx)})
+}
 
-	return result.RowsAffected()
+func recipientsOf(campaignID uuid.UUID, status models.RecipientStatus) *model.Builder[models.CampaignRecipient] {
+	return model.Query[models.CampaignRecipient]().WhereEq("campaign_id", campaignID).WhereEq("status", status)
 }
 
 func reloadAfterFinish(ctx context.Context, campaign *models.Campaign) error {
