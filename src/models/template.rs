@@ -1,6 +1,7 @@
 use laravel::db;
 use laravel::model::{BelongsTo, HasMany, model};
 use laravel::prelude::*;
+use laravel::storage;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -88,4 +89,28 @@ pub struct TemplateApproval {
     pub template_version_id: Uuid,
     pub approved_by: Option<Uuid>,
     pub created_at: Timestamp,
+}
+
+/// An image uploaded for templates. Stored once per workspace however many times it's uploaded.
+#[model]
+pub struct TemplateAsset {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub path: String,
+    pub filename: String,
+    pub content_type: String,
+    pub bytes: i64,
+    #[serde(skip)]
+    pub sha256: String,
+    pub created_by: Option<Uuid>,
+    pub created_at: Timestamp,
+}
+
+impl TemplateAsset {
+    /// Assets are linked from emails, so they live on a disk the internet can read.
+    pub const DISK: &str = "public";
+
+    pub async fn url(&self) -> laravel::Result<String> {
+        storage::disk(Self::DISK)?.url(&self.path).await
+    }
 }

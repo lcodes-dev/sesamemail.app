@@ -9,7 +9,9 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::actions::templates::{self, Draft};
-use crate::models::{MarketingPolicy, Template, TemplateKind, TemplateVersion, User, VersionSource, Workspace};
+use crate::models::{
+    MarketingPolicy, Template, TemplateAsset, TemplateKind, TemplateVersion, User, VersionSource, Workspace,
+};
 
 #[laravel::input]
 #[validate(authorize(MarketingPolicy::edit, route("workspace")))]
@@ -83,9 +85,20 @@ pub async fn show(
         .get()
         .await?;
 
+    let mut assets = Vec::new();
+    for asset in workspace
+        .template_assets()
+        .order_by(TemplateAsset::created_at.desc())
+        .get()
+        .await?
+    {
+        assets.push(serde_json::json!({ "id": asset.id, "filename": asset.filename, "url": asset.url().await?, "bytes": asset.bytes }));
+    }
+
     Ok(inertia::render(
         "templates/Show",
         props! {
+            assets,
             preview => preview.map(|rendered| match rendered {
                 Ok(rendered) => serde_json::json!({ "subject": rendered.subject, "html": rendered.html, "text": rendered.text }),
                 Err(error) => serde_json::json!({ "error": error }),

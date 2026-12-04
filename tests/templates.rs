@@ -1,12 +1,13 @@
 use app::actions::templates::{self, Draft};
-use app::http::handlers::{templates as template_pages, templates::approvals};
+use app::http::handlers::{template_assets, templates as template_pages, templates::approvals};
 use app::models::{
     ApiKey, LintLevel, Role, Scope, Template, TemplateKind, TemplateVersion, TransientPayload, VersionSource, Workspace,
 };
 use app::testing::{member, verified_domain};
+use laravel::http::client::Attachment;
 use laravel::model::create;
-use laravel::queue;
 use laravel::testing::prelude::*;
+use laravel::{queue, storage};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -239,6 +240,80 @@ async fn the_send_api_renders_the_approved_version_with_its_data(app: Applicatio
         .json(json!({ "from": "hi@acme.io", "to": ["ana@example.com"], "template": "nope" }))
         .await
         .assert_status(422);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn images_on_addresses_email_clients_cannot_reach_are_flagged(_app: Application) -> laravel::Result<()> {
+    let (_, workspace) = member(Role::Owner).await?;
+    let html = r#"<img src="http://cdn.acme.io/a.png"><img alt="x" src='https://localhost:8000/b.png'>
+        <img src="https://cdn.acme.io/c.png"><img src="{{ logo }}"><IMG SRC=https://app.test/d.png>
+        <img src="http://cdn.acme.io/a.png">"#;
+    let (_, version) = template(&workspace, TemplateKind::Transactional, html).await?;
+
+    let messages: Vec<&str> = version.lint.0.iter().map(|issue| issue.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "Email clients can't load http://cdn.acme.io/a.png; images need a public https address.",
+            "Email clients can't load https://localhost:8000/b.png; images need a public https address.",
+            "Email clients can't load https://app.test/d.png; images need a public https address.",
+        ]
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn images_upload_once_to_the_public_disk(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("public")?;
+    let (user, workspace) = member(Role::Developer).await?;
+    let (template, _) = template(&workspace, TemplateKind::Transactional, "<p>Hi</p>").await?;
+    let image = Attachment::fake_image("logo.png", 120, 40);
+
+    for _ in 0..2 {
+        app.post(route!(template_assets::store, &workspace)?)
+            .acting_as(&user)
+            .attach("image", image.clone())
+            .await
+            .assert_redirect();
+    }
+
+    let asset = workspace.template_assets().first_or_fail().await?;
+    assert_eq!(workspace.template_assets().count().await?, 1);
+    assert_eq!(
+        (asset.filename.as_str(), asset.content_type.as_str()),
+        ("logo.png", "image/png")
+    );
+    assert!(asset.path.starts_with(&format!("template-assets/{}/", workspace.id)));
+    disk.assert_exists(&asset.path).await;
+
+    app.get(route!(template_pages::show, &workspace, &template)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("assets.0.url", asset.url().await?);
+
+    app.delete(route!(template_assets::destroy, &workspace, &asset)?)
+        .acting_as(&user)
+        .await
+        .assert_redirect();
+    disk.assert_missing(&asset.path).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn viewers_cannot_upload_images(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+    let (user, workspace) = member(Role::Viewer).await?;
+
+    app.post(route!(template_assets::store, &workspace)?)
+        .acting_as(&user)
+        .attach("image", Attachment::fake_image("logo.png", 120, 40))
+        .await
+        .assert_forbidden();
 
     Ok(())
 }

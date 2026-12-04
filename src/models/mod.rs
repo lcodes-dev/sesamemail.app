@@ -47,7 +47,9 @@ pub use provision_step::{ProvisionStep, StepStatus, Subject};
 pub use rate_bucket::RateBucket;
 pub use sender::Sender;
 pub use suppression::{SIMULATOR_DOMAIN, Suppression, SuppressionReason};
-pub use template::{LintIssue, LintLevel, Template, TemplateApproval, TemplateKind, TemplateVersion, VersionSource};
+pub use template::{
+    LintIssue, LintLevel, Template, TemplateApproval, TemplateAsset, TemplateKind, TemplateVersion, VersionSource,
+};
 pub use user::{PlatformPolicy, PlatformRole, User, UserFactory};
 pub use webhook::{DeliveryStatus, Webhook, WebhookDelivery, WebhookSecret};
 pub use workspace::{SendingStatus, Workspace, WorkspaceFactory, WorkspaceMode, WorkspacePolicy};

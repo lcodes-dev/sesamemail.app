@@ -237,6 +237,14 @@ pub async fn lint(
         }
     }
 
+    for source in image_sources(html) {
+        if !public_https(&source) {
+            flag(
+                LintLevel::Warning,
+                format!("Email clients can't load {source}; images need a public https address."),
+            );
+        }
+    }
     if html.to_lowercase().contains("<style") {
         flag(
             LintLevel::Warning,
@@ -251,6 +259,48 @@ pub async fn lint(
     }
 
     Ok(issues)
+}
+
+/// The `src` of every `<img>`, except ones a variable fills in.
+pub fn image_sources(html: &str) -> Vec<String> {
+    let lower = html.to_lowercase();
+    let mut sources: Vec<String> = Vec::new();
+    for (at, _) in lower.match_indices("<img") {
+        let tag = &html[at..at + lower[at..].find('>').unwrap_or(lower.len() - at)];
+        let Some(src) = tag.to_lowercase().find("src=").map(|src| &tag[src + 4..]) else {
+            continue;
+        };
+        let source = match src.chars().next() {
+            Some(quote @ ('"' | '\'')) => src[1..].split(quote).next(),
+            _ => src.split_whitespace().next(),
+        }
+        .unwrap_or_default();
+        if !source.is_empty() && !source.contains("{{") && !sources.iter().any(|seen| seen == source) {
+            sources.push(source.to_owned());
+        }
+    }
+
+    sources
+}
+
+fn public_https(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = match host.rsplit_once(':') {
+        Some((name, port)) if !name.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => name,
+        _ => host,
+    }
+    .to_lowercase();
+
+    !(host.is_empty()
+        || host == "localhost"
+        || host.starts_with("127.")
+        || host == "[::1]"
+        || [".localhost", ".test", ".local", ".internal"]
+            .iter()
+            .any(|suffix| host.ends_with(suffix)))
 }
 
 async fn attribute_keys(workspace_id: Uuid) -> laravel::Result<Vec<String>> {

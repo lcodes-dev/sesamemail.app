@@ -7,7 +7,7 @@ use crate::http::handlers::{
     admin, api_docs, api_keys, aws_connections, confirmations, contact_lists, dashboard, direct_sending,
     email_identities, events, home, identities, invitations, limit_requests, password_resets, preferences,
     production_access_requests, regions, sending_limits, sessions, settings, setup, signed_password_resets,
-    suppressions, templates, unsubscribes, webhooks,
+    suppressions, template_assets, templates, unsubscribes, webhooks,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
 
@@ -71,6 +71,7 @@ pub fn routes(route: &mut Router) {
                 resource!(contact_lists::contact_imports::{store});
                 resource!(templates::{index, show, store, update, destroy});
                 resource!(templates::approvals::{store});
+                resource!(template_assets::{store, destroy});
                 route.post("/webhook-secret-rotations", webhooks::secret_rotations::store);
 
                 route.get("/settings/aws", settings::aws::show);

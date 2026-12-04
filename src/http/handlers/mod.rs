@@ -24,6 +24,7 @@ pub mod settings;
 pub mod setup;
 pub mod signed_password_resets;
 pub mod suppressions;
+pub mod template_assets;
 pub mod templates;
 pub mod unsubscribes;
 pub mod webhooks;
