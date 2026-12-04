@@ -62,7 +62,7 @@ func deref(s *string) string {
 func newTemplate(client *laraveltest.Client, workspace *models.Workspace, kind models.TemplateKind, html string) (models.Template, models.TemplateVersion) {
 	template := models.Template{WorkspaceID: workspace.ID, Name: "Welcome", Slug: "welcome", Kind: kind}
 	check(model.Create(client.Context(), &template))
-	version := must(actions.SaveVersion(client.Context(), &template, actions.Draft{Subject: "Hi {{ first_name }}", HTML: html}, models.SourceUI, nil))
+	version := must(actions.SaveVersion(client.Context(), &template, actions.Draft{Subject: "Hi {{ first_name }}", HTML: html}, actions.Author{}))
 
 	return template, version
 }
@@ -134,7 +134,7 @@ func TestLintBlocksApprovalUntilTheErrorsAreFixed(t *testing.T) {
 	fixed := must(actions.SaveVersion(client.Context(), &template, actions.Draft{
 		Subject: "Hi",
 		HTML:    `<p>{{ first_name }}</p><a href="{{ unsubscribe_url }}">Leave</a>`,
-	}, models.SourceUI, nil))
+	}, actions.Author{}))
 	if fixed.HasErrors() {
 		t.Errorf("fixed lint = %v", fixed.Lint.V)
 	}

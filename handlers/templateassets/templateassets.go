@@ -1,8 +1,6 @@
 package templateassets
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"io"
 
 	"go.laravel.com/auth"
@@ -13,6 +11,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/models"
 )
 
@@ -37,51 +36,27 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	digest, err := checksum(form.Image)
+	content, err := read(form.Image)
 	if err != nil {
 		return web.Fail(err)
 	}
-	exists, err := model.Related[models.TemplateAsset](&workspace, "template_assets").WhereEq("sha256", digest).Exists(r)
-	if err != nil {
+	user := auth.User[models.User](r)
+	if _, err := actions.StoreAsset(r, &workspace, form.Image.Name, form.Image.ContentType(), content, user.ID); err != nil {
 		return web.Fail(err)
-	}
-	if !exists {
-		path, err := form.Image.StoreAs(r, storage.Use(models.TemplateAssetDisk), "template-assets/"+workspace.ID.String(), digest+"."+form.Image.Extension())
-		if err != nil {
-			return web.Fail(err)
-		}
-		filename := []rune(form.Image.Name)
-		user := auth.User[models.User](r)
-		asset := models.TemplateAsset{
-			WorkspaceID: workspace.ID,
-			Path:        path,
-			Filename:    string(filename[:min(len(filename), 255)]),
-			ContentType: form.Image.ContentType(),
-			Bytes:       form.Image.Size,
-			SHA256:      digest,
-			CreatedBy:   &user.ID,
-		}
-		if err := model.Create(r, &asset); err != nil {
-			return web.Fail(err)
-		}
 	}
 	inertia.Flash(r, "toast", "Image uploaded. Copy its address into the HTML.")
 
 	return web.Back()
 }
 
-func checksum(upload *web.Upload) (string, error) {
+func read(upload *web.Upload) ([]byte, error) {
 	file, err := upload.Open()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer file.Close()
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return "", err
-	}
 
-	return hex.EncodeToString(hash.Sum(nil)), nil
+	return io.ReadAll(file)
 }
 
 func Destroy(r *web.Request) *web.Response {

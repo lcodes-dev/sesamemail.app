@@ -162,7 +162,7 @@ func Store(r *web.Request) *web.Response {
 	if err := model.Create(r, &template); err != nil {
 		return web.Fail(err)
 	}
-	if _, err := actions.SaveVersion(r, &template, starter(form.Kind), models.SourceUI, auth.User[models.User](r)); err != nil {
+	if _, err := actions.SaveVersion(r, &template, starter(form.Kind), actions.Author{User: auth.User[models.User](r)}); err != nil {
 		return web.Fail(err)
 	}
 
@@ -186,7 +186,7 @@ func Update(r *web.Request) *web.Response {
 	if form.Text != nil && strings.TrimSpace(*form.Text) != "" {
 		draft.Text = form.Text
 	}
-	version, err := actions.SaveVersion(r, &template, draft, models.SourceUI, auth.User[models.User](r))
+	version, err := actions.SaveVersion(r, &template, draft, actions.Author{User: auth.User[models.User](r)})
 	if err != nil {
 		return web.Fail(err)
 	}

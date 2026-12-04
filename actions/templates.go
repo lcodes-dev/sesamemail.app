@@ -2,6 +2,8 @@ package actions
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"math"
@@ -15,6 +17,7 @@ import (
 	"github.com/nikolalohinski/gonja/v2/loaders"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/storage"
 	"go.laravel.com/str"
 	"uuid"
 
@@ -161,8 +164,14 @@ func ContactVars(email string, name *string, attributes map[string]any, unsubscr
 	return vars
 }
 
+// Author is who saved a version: a person in Sesame, or an AI harness by its token. Zero for seeds and tests.
+type Author struct {
+	User  *models.User
+	Token *models.PersonalAccessToken
+}
+
 // SaveVersion saves the draft as the template's next version, unless nothing changed.
-func SaveVersion(ctx context.Context, template *models.Template, draft Draft, source models.VersionSource, author *models.User) (models.TemplateVersion, error) {
+func SaveVersion(ctx context.Context, template *models.Template, draft Draft, author Author) (models.TemplateVersion, error) {
 	current, err := CurrentDraft(ctx, template)
 	if err != nil {
 		return current, err
@@ -186,12 +195,15 @@ func SaveVersion(ctx context.Context, template *models.Template, draft Draft, so
 		Subject:     draft.Subject,
 		HTML:        draft.HTML,
 		Text:        draft.Text,
-		Source:      source,
+		Source:      models.SourceUI,
 		Note:        draft.Note,
 		Lint:        db.JSON[[]models.LintIssue]{V: lint},
 	}
-	if author != nil {
-		version.CreatedByUser = &author.ID
+	switch {
+	case author.Token != nil:
+		version.Source, version.CreatedByUser, version.CreatedByToken = models.SourceMCP, &author.Token.UserID, &author.Token.ID
+	case author.User != nil:
+		version.CreatedByUser = &author.User.ID
 	}
 	if err := model.Create(ctx, &version); err != nil {
 		return version, err
@@ -219,6 +231,34 @@ func Approve(ctx context.Context, template *models.Template, version *models.Tem
 	}
 
 	return model.Update(ctx, template, db.Values{"approved_version_id": version.ID})
+}
+
+// StoreAsset keeps an image for templates, once per workspace however often it's uploaded.
+func StoreAsset(ctx context.Context, workspace *models.Workspace, filename, contentType string, content []byte, uploader uuid.UUID) (models.TemplateAsset, error) {
+	sum := sha256.Sum256(content)
+	digest := hex.EncodeToString(sum[:])
+	asset, err := model.Related[models.TemplateAsset](workspace, "template_assets").WhereEq("sha256", digest).First(ctx)
+	if !db.IsNotFound(err) {
+		return asset, err
+	}
+
+	extension, _ := strings.CutPrefix(contentType, "image/")
+	path := fmt.Sprintf("template-assets/%s/%s.%s", workspace.ID, digest, extension)
+	if err := storage.Use(models.TemplateAssetDisk).Put(ctx, path, content); err != nil {
+		return asset, err
+	}
+	name := []rune(filename)
+	asset = models.TemplateAsset{
+		WorkspaceID: workspace.ID,
+		Path:        path,
+		Filename:    string(name[:min(len(name), 255)]),
+		ContentType: contentType,
+		Bytes:       int64(len(content)),
+		SHA256:      digest,
+		CreatedBy:   &uploader,
+	}
+
+	return asset, model.Create(ctx, &asset)
 }
 
 // UniqueTemplateSlug is the name /v1/send uses for the template: its name, numbered when another template has it.

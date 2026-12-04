@@ -62,7 +62,7 @@ func setupCampaign(client *laraveltest.Client) campaignSetup {
 	version := must(actions.SaveVersion(ctx, &template, actions.Draft{
 		Subject: "Spring is here",
 		HTML:    `<p>Hi {{ first_name }}</p><a href="{{ unsubscribe_url }}">Leave</a>`,
-	}, models.SourceUI, nil))
+	}, actions.Author{}))
 	check(actions.Approve(ctx, &template, &version, &owner))
 
 	return campaignSetup{owner: owner, workspace: workspace, sender: sender, list: list, version: version}
@@ -157,7 +157,7 @@ func TestTheWizardOnlyTakesVerifiedSendersAndApprovedEmails(t *testing.T) {
 	theirs := models.ContactList{WorkspaceID: other.ID, Name: "Theirs"}
 	check(model.Create(ctx, &theirs))
 	template := must(model.Query[models.Template]().First(ctx))
-	unapproved := must(actions.SaveVersion(ctx, &template, actions.Draft{Subject: "New", HTML: `<a href="{{ unsubscribe_url }}">Leave</a>`}, models.SourceUI, nil))
+	unapproved := must(actions.SaveVersion(ctx, &template, actions.Draft{Subject: "New", HTML: `<a href="{{ unsubscribe_url }}">Leave</a>`}, actions.Author{}))
 
 	for field, value := range map[string]any{
 		"from_address":        "news@elsewhere.io",
