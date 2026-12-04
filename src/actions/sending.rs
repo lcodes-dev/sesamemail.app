@@ -10,6 +10,7 @@ use crate::models::{
     RegionStatus, SIMULATOR_DOMAIN, Scope, SendingStatus, Source, Suppression, TransientPayload, WiringStatus,
     Workspace, WorkspaceRegion, WorkspaceRegionStatus, domain_of, hash_token,
 };
+use crate::services::aws::TenantSending;
 use crate::services::billing::{Admit, Billing};
 
 /// A send that Sesame refuses, named after the gate that refused it.
@@ -250,7 +251,9 @@ fn usable(workspace_region: &WorkspaceRegion, connection_region: &ConnectionRegi
     ) || connection_region.wiring_status != WiringStatus::Ready
     {
         "isn't ready to send yet"
-    } else if connection_region.enforcement_status.as_deref() == Some("SHUTDOWN") || !connection_region.sending_enabled
+    } else if connection_region.enforcement_status.as_deref() == Some("SHUTDOWN")
+        || !connection_region.sending_enabled
+        || workspace_region.ses_tenant_aws_status == Some(TenantSending::Disabled)
     {
         "has sending turned off by AWS"
     } else {

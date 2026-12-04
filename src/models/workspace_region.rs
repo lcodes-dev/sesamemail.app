@@ -5,6 +5,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{ConnectionRegion, Subject, Workspace};
+use crate::services::aws::TenantSending;
 
 #[model]
 pub struct WorkspaceRegion {
@@ -17,7 +18,7 @@ pub struct WorkspaceRegion {
     pub mktg_config_set: Option<String>,
     pub ses_tenant_name: Option<String>,
     pub ses_tenant_arn: Option<String>,
-    pub ses_tenant_aws_status: Option<String>,
+    pub ses_tenant_aws_status: Option<TenantSending>,
     pub daily_quota: Option<i32>,
     pub max_rate: Option<f64>,
     pub provision_error: Option<String>,
