@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/access"
+	"app/handlers/accesstokens"
 	adminimpersonation "app/handlers/admin/impersonation"
 	"app/handlers/admin/ingest"
 	adminlimitrequests "app/handlers/admin/limitrequests"
@@ -130,6 +131,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Index:   apikeys.Index,
 				Store:   apikeys.Store,
 				Destroy: apikeys.Destroy,
+			})
+			route.Resource("access-tokens", routing.Resource{
+				Index:   accesstokens.Index,
+				Store:   accesstokens.Store,
+				Destroy: accesstokens.Destroy,
 			})
 			route.Get("/direct-sending", directsending.Show)
 			route.Resource("suppressions", routing.Resource{

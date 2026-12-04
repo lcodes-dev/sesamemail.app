@@ -20,6 +20,8 @@ type User struct {
 	LastSeenAt      *time.Time    `json:"last_seen_at"`
 	CreatedAt       time.Time     `json:"created_at"`
 	UpdatedAt       time.Time     `json:"updated_at"`
+
+	PersonalAccessTokens []PersonalAccessToken `json:"personal_access_tokens,omitzero" model:"has_many"`
 }
 
 type PlatformRole string
