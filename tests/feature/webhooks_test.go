@@ -56,7 +56,7 @@ func TestAFailedDeliveryIsRetriedByTheJob(t *testing.T) {
 	client := tests.New(t)
 	queuetest.New(client)
 	httpclienttest.New(client).Respond("hooks.acme.io/*", httpclienttest.Status(502))
-	_, workspace := tests.Member(client, models.Owner)
+	user, workspace := tests.Member(client, models.Owner)
 	target := endpoint(client, &workspace, "https://hooks.acme.io/events", "delivery")
 	delivery := must(webhooks.Queue(client.Context(), &workspace, &target, "delivery", nil, map[string]any{}))
 
@@ -66,6 +66,7 @@ func TestAFailedDeliveryIsRetriedByTheJob(t *testing.T) {
 	if delivery.Attempts != 1 || delivery.ResponseCode == nil || *delivery.ResponseCode != 502 {
 		t.Errorf("delivery = %d %v", delivery.Attempts, delivery.ResponseCode)
 	}
+	client.ActingAs(&user).Get("/w/"+workspace.Slug).AssertProp("failing_webhooks.0.failed", 1)
 }
 
 func TestAfterARotationBothSecretsSignForADay(t *testing.T) {
