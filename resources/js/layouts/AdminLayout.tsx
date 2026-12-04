@@ -14,6 +14,7 @@ const nav: NavGroup[] = [
         items: [
             { label: 'Overview', href: '/admin', section: 'overview' },
             { label: 'Tenants', href: '/admin/tenants', section: 'senders' },
+            { label: 'Limit requests', href: '/admin/limit-requests', section: 'regions' },
             { label: 'Shared AWS', href: '/admin/platform-connection', section: 'settings' },
             { label: 'Event ingest', href: '/admin/ingest', section: 'events' },
         ],

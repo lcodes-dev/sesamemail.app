@@ -309,19 +309,10 @@ async fn quota(
         return Err(SendError::Quota.into());
     }
 
-    if let Some(daily_quota) = workspace_region.daily_quota {
-        let region_id = workspace_region.id;
-        let since = laravel::now().timestamp() - SignedDuration::from_hours(24);
-        let sent = db::query!(
-            "SELECT COALESCE(SUM(to_count + cc_count + bcc_count), 0)::bigint FROM messages
-             WHERE workspace_region_id = {region_id} AND created_at >= {since}"
-        )
-        .scalar::<i64>()
-        .await?
-        .unwrap_or(0);
-        if sent + sends as i64 > i64::from(daily_quota) {
-            return Err(SendError::Quota.into());
-        }
+    if let Some(daily_quota) = workspace_region.daily_quota
+        && workspace_region.sent_24h().await? + sends as i64 > i64::from(daily_quota)
+    {
+        return Err(SendError::Quota.into());
     }
 
     Ok(())

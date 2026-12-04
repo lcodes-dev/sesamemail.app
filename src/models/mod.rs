@@ -5,6 +5,7 @@ mod connection_region;
 mod dns_record;
 mod email_event;
 mod identity;
+mod limit_request;
 mod membership;
 mod message;
 mod operator_acceptance;
@@ -27,6 +28,7 @@ pub use connection_region::{ConnectionRegion, ConnectionRegionPolicy, RegionStat
 pub use dns_record::{DnsRecord, ExpectedRecord, RecordPurpose, RecordStatus, RecordType};
 pub use email_event::{EmailEvent, EventType, InboundReceipt, Stream};
 pub use identity::{Identity, IdentityKind, IdentityStatus, domain_of};
+pub use limit_request::{LimitRequest, LimitRequestKind, LimitRequestPolicy, LimitRequestStatus};
 pub use membership::{
     INVITATION_LIFETIME, Membership, MembershipFactory, MembershipStatus, Role, SendingPolicy, hash_token,
 };

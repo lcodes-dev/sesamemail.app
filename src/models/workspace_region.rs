@@ -1,7 +1,8 @@
+use laravel::db;
 use laravel::model::{BelongsTo, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
-use laravel::time::Timestamp;
+use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::models::{ConnectionRegion, Subject, Workspace};
@@ -41,6 +42,20 @@ pub enum WorkspaceRegionStatus {
 }
 
 impl WorkspaceRegion {
+    /// Recipients admitted in the last 24 hours: quotas are a true rolling window, not a calendar day.
+    pub async fn sent_24h(&self) -> laravel::Result<i64> {
+        let region_id = self.id;
+        let since = laravel::now().timestamp() - SignedDuration::from_hours(24);
+
+        Ok(db::query!(
+            "SELECT COALESCE(SUM(to_count + cc_count + bcc_count), 0)::bigint FROM messages
+             WHERE workspace_region_id = {region_id} AND created_at >= {since}"
+        )
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0))
+    }
+
     pub fn subject(&self) -> Subject {
         Subject {
             kind: "workspace_region",

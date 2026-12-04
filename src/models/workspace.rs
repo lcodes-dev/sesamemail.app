@@ -7,7 +7,8 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{
-    ApiKey, AwsConnection, EmailEvent, Identity, Membership, Message, Suppression, User, Webhook, WorkspaceRegion,
+    ApiKey, AwsConnection, EmailEvent, Identity, LimitRequest, Membership, Message, Suppression, User, Webhook,
+    WorkspaceRegion,
 };
 
 #[model(route_key = "slug")]
@@ -40,6 +41,8 @@ pub struct Workspace {
     pub email_events: HasMany<EmailEvent>,
     #[has_many]
     pub webhooks: HasMany<Webhook>,
+    #[has_many]
+    pub limit_requests: HasMany<LimitRequest>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]

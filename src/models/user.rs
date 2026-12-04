@@ -42,6 +42,13 @@ pub struct PlatformPolicy;
 
 #[policy]
 impl PlatformPolicy {
+    pub fn handle_tenants(user: &User) -> Access {
+        match user.platform_role {
+            Some(_) => Access::allow(),
+            None => Access::deny_as_not_found(),
+        }
+    }
+
     pub fn operate(user: &User) -> Access {
         match user.platform_role {
             Some(PlatformRole::Owner) => Access::allow(),

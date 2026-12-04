@@ -65,7 +65,7 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavGroup[] {
                           { label: 'Send directly', href: `${base}/direct-sending`, section: 'direct' as const },
                           { label: 'Regions', href: `${base}/regions`, section: 'regions' as const },
                       ]
-                    : []),
+                    : [{ label: 'Sending limits', href: `${base}/sending-limits`, section: 'regions' as const }]),
             ],
         },
         {

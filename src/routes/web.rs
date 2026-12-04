@@ -5,8 +5,8 @@ use laravel::routing::resource;
 
 use crate::http::handlers::{
     admin, api_docs, api_keys, aws_connections, dashboard, direct_sending, email_identities, events, home, identities,
-    invitations, password_resets, production_access_requests, regions, sessions, settings, setup,
-    signed_password_resets, suppressions, webhooks,
+    invitations, limit_requests, password_resets, production_access_requests, regions, sending_limits, sessions,
+    settings, setup, signed_password_resets, suppressions, webhooks,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
 
@@ -52,6 +52,8 @@ pub fn routes(route: &mut Router) {
                 resource!(email_identities::{store});
                 resource!(regions::{index});
                 resource!(production_access_requests::{store});
+                resource!(sending_limits::{show}).single();
+                resource!(limit_requests::{store});
                 resource!(api_keys::{index, store, destroy});
                 resource!(suppressions::{index, store, destroy});
                 resource!(events::{index});
@@ -66,13 +68,15 @@ pub fn routes(route: &mut Router) {
         });
 
         route.middleware(require_platform_role).prefix("/admin").group(|route| {
-            use admin::{ingest, operator_acceptances, overview, platform_connection, tenants};
+            use admin::{ingest, limit_requests, operator_acceptances, overview, platform_connection, tenants};
 
             route.get("/", overview::show);
             route.get("/ingest", ingest::show);
             resource!(platform_connection::{show}).single();
             resource!(operator_acceptances::{store});
             resource!(tenants::{index, store});
+            resource!(limit_requests::{index});
+            resource!(limit_requests::decisions::{store});
         });
     });
 
