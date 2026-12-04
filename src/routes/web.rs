@@ -68,7 +68,9 @@ pub fn routes(route: &mut Router) {
         });
 
         route.middleware(require_platform_role).prefix("/admin").group(|route| {
-            use admin::{ingest, limit_requests, operator_acceptances, overview, platform_connection, tenants};
+            use admin::{
+                impersonation, ingest, limit_requests, operator_acceptances, overview, platform_connection, tenants,
+            };
 
             route.get("/", overview::show);
             route.get("/ingest", ingest::show);
@@ -82,7 +84,9 @@ pub fn routes(route: &mut Router) {
                 route.post("/suspension", tenants::suspension::store);
                 route.delete("/suspension", tenants::suspension::destroy);
                 route.post("/quotas", tenants::quotas::store);
+                route.post("/impersonation", tenants::impersonation::store);
             });
+            route.delete("/impersonation", impersonation::destroy);
             resource!(limit_requests::{index});
             resource!(limit_requests::decisions::{store});
         });

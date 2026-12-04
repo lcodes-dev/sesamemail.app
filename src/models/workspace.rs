@@ -103,7 +103,7 @@ pub struct WorkspacePolicy;
 #[policy]
 impl WorkspacePolicy {
     pub async fn view(user: &User, workspace: &Workspace) -> laravel::Result<Access> {
-        Ok(match Membership::active(workspace.id, user.id).await? {
+        Ok(match Membership::role_of(workspace.id, user.id).await? {
             Some(_) => Access::allow(),
             None => Access::deny_as_not_found(),
         })

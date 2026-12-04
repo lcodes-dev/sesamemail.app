@@ -44,8 +44,7 @@ async fn new_people_finish_their_account_when_accepting(app: Application) -> lar
         .unwrap();
     assert_eq!(user.name, "New Person");
     assert!(user.email_verified_at.is_some());
-    let membership = Membership::active(workspace.id, user.id).await?.unwrap();
-    assert_eq!(membership.role, Role::Developer);
+    assert_eq!(Membership::role_of(workspace.id, user.id).await?, Some(Role::Developer));
 
     app.get(&url).await.assert_not_found();
 
@@ -70,7 +69,7 @@ async fn existing_users_accept_with_their_password(app: Application) -> laravel:
         .assert_redirect_to(format!("/w/{}", workspace.slug))
         .assert_authenticated_as(&user);
 
-    assert!(Membership::active(workspace.id, user.id).await?.is_some());
+    assert!(Membership::role_of(workspace.id, user.id).await?.is_some());
 
     Ok(())
 }

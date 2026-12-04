@@ -60,6 +60,9 @@ export default function Show({ tenant, regions, members, can_operate }: Props) {
                 description={tenant.status_note ?? undefined}
                 actions={
                     <>
+                        <Button variant="secondary" onClick={() => router.post(`${base}/impersonation`)}>
+                            Open as tenant
+                        </Button>
                         {tenant.sending_status === 'paused' && (
                             <Button onClick={() => router.delete(`${base}/pause`)}>Resume</Button>
                         )}

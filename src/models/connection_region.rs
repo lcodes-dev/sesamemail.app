@@ -88,10 +88,8 @@ impl ConnectionRegionPolicy {
             return Ok(Access::deny_as_not_found());
         }
 
-        Ok(match Membership::active(workspace.id, user.id).await? {
-            Some(membership) if matches!(membership.role, Role::Owner | Role::Admin | Role::Developer) => {
-                Access::allow()
-            }
+        Ok(match Membership::role_of(workspace.id, user.id).await? {
+            Some(Role::Owner | Role::Admin | Role::Developer) => Access::allow(),
             Some(_) => Access::deny("Only owners, admins and developers can request production access."),
             None => Access::deny_as_not_found(),
         })

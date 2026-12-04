@@ -60,8 +60,8 @@ impl LimitRequestPolicy {
             return Ok(Access::deny_as_not_found());
         }
 
-        Ok(match Membership::active(workspace.id, user.id).await? {
-            Some(membership) if matches!(membership.role, Role::Owner | Role::Admin) => Access::allow(),
+        Ok(match Membership::role_of(workspace.id, user.id).await? {
+            Some(Role::Owner | Role::Admin) => Access::allow(),
             Some(_) => Access::deny("Only workspace owners and admins can ask for higher limits."),
             None => Access::deny_as_not_found(),
         })

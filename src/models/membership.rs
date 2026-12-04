@@ -8,7 +8,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::models::{User, Workspace};
+use crate::models::{PlatformRole, User, Workspace};
 
 #[model]
 pub struct Membership {
@@ -52,14 +52,25 @@ impl Membership {
         Membership::user_id.eq(user.id) & Membership::status.eq(MembershipStatus::Active)
     }
 
+    /// The user's role in the workspace: their own active membership, or the one a platform admin acts with
+    /// while opened as the tenant.
     #[laravel::once]
-    pub async fn active(workspace_id: Uuid, user_id: Uuid) -> laravel::Result<Option<Membership>> {
-        Membership::first_where(
+    pub async fn role_of(workspace_id: Uuid, user_id: Uuid) -> laravel::Result<Option<Role>> {
+        if let Some(impersonation) = Impersonation::current()
+            && impersonation.workspace_id == workspace_id
+            && impersonation.admin_id == user_id
+        {
+            return Ok(Some(impersonation.role));
+        }
+
+        let membership = Membership::first_where(
             Membership::workspace_id.eq(workspace_id)
                 & Membership::user_id.eq(user_id)
                 & Membership::status.eq(MembershipStatus::Active),
         )
-        .await
+        .await?;
+
+        Ok(membership.map(|membership| membership.role))
     }
 
     pub async fn invited_by_token(token: &str) -> laravel::Result<Option<Membership>> {
@@ -114,12 +125,44 @@ pub struct SendingPolicy;
 #[policy]
 impl SendingPolicy {
     pub async fn manage(user: &User, workspace: &Workspace) -> laravel::Result<Access> {
-        Ok(match Membership::active(workspace.id, user.id).await? {
-            Some(membership) if matches!(membership.role, Role::Owner | Role::Admin | Role::Developer) => {
-                Access::allow()
-            }
+        Ok(match Membership::role_of(workspace.id, user.id).await? {
+            Some(Role::Owner | Role::Admin | Role::Developer) => Access::allow(),
             Some(_) => Access::deny("Only owners, admins and developers can change the sending setup."),
             None => Access::deny_as_not_found(),
         })
+    }
+}
+
+/// A platform admin who opened a tenant workspace from the admin area, acting in it with a role of their own.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Impersonation {
+    pub workspace_id: Uuid,
+    pub admin_id: Uuid,
+    pub role: Role,
+}
+
+impl Impersonation {
+    pub const SESSION_KEY: &str = "impersonating";
+
+    /// Owners can fix things for a tenant, support staff can only look.
+    pub fn new(workspace_id: Uuid, admin: &User) -> Option<Self> {
+        let role = match admin.platform_role? {
+            PlatformRole::Owner => Role::Admin,
+            PlatformRole::Support => Role::Viewer,
+        };
+
+        Some(Self {
+            workspace_id,
+            admin_id: admin.id,
+            role,
+        })
+    }
+
+    pub fn current() -> Option<Self> {
+        laravel::context::get_hidden("impersonation")
+    }
+
+    pub fn begin(self) {
+        laravel::context::add_hidden("impersonation", self);
     }
 }

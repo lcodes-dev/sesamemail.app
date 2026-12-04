@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::actions::sending::SendError;
 
-use crate::http::middleware::HandleInertiaRequests;
+use crate::http::middleware::{HandleInertiaRequests, open_impersonation};
 use crate::models::User;
 use crate::routes;
 use crate::{actions, ingest, services};
@@ -60,6 +60,7 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
+                web.append(open_impersonation);
                 web.append(inertia::middleware(HandleInertiaRequests));
             });
         })

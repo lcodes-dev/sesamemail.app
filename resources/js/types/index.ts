@@ -16,6 +16,7 @@ export interface SharedWorkspace {
     home_region: string;
     role: WorkspaceRole;
     unverified_senders: number;
+    impersonating: boolean;
 }
 
 export interface SharedProps {

@@ -1,4 +1,6 @@
-import { usePage } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
+
+import Button from '@/components/Button';
 
 import Shell, { type Crumb, type NavGroup, initials } from '@/components/Shell';
 import type { SharedWorkspace } from '@/types';
@@ -40,6 +42,17 @@ export default function AppLayout({ title, parent, children }: Props) {
                 { label: 'Create an API key', href: `${base}/api-keys?create=1` },
             ]}
         >
+            {workspace.impersonating && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warn-bg px-3.5 py-3 text-[13px] text-warn">
+                    <span>
+                        You opened {workspace.name} from the admin area, as {workspace.role}. Everything you change is
+                        logged.
+                    </span>
+                    <Button variant="secondary" onClick={() => router.delete('/admin/impersonation')}>
+                        Leave
+                    </Button>
+                </div>
+            )}
             {children}
         </Shell>
     );

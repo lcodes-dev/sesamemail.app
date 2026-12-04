@@ -30,7 +30,8 @@ pub use email_event::{EmailEvent, EventType, InboundReceipt, Stream};
 pub use identity::{Identity, IdentityKind, IdentityStatus, domain_of};
 pub use limit_request::{LimitRequest, LimitRequestKind, LimitRequestPolicy, LimitRequestStatus};
 pub use membership::{
-    INVITATION_LIFETIME, Membership, MembershipFactory, MembershipStatus, Role, SendingPolicy, hash_token,
+    INVITATION_LIFETIME, Impersonation, Membership, MembershipFactory, MembershipStatus, Role, SendingPolicy,
+    hash_token,
 };
 pub use message::{AttemptOutcome, Message, MessageState, Payload, SendAttempt, Source, TransientPayload};
 pub use operator_acceptance::{OPERATOR_STATEMENT, OPERATOR_STATEMENT_VERSION, OperatorAcceptance};

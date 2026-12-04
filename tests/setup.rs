@@ -40,8 +40,7 @@ async fn setup_creates_the_owner_and_their_workspace(app: Application) -> larave
     assert_eq!(workspace.mode, WorkspaceMode::Byo);
     assert_eq!(workspace.home_region, "eu-west-1");
 
-    let membership = Membership::active(workspace.id, user.id).await?.unwrap();
-    assert_eq!(membership.role, Role::Owner);
+    assert_eq!(Membership::role_of(workspace.id, user.id).await?, Some(Role::Owner));
 
     let audit = AuditLog::first_where(AuditLog::action.eq("setup.completed"))
         .await?

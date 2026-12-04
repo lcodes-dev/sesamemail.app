@@ -12,7 +12,7 @@ async fn the_test_user_can_open_every_workspace(app: Application) -> laravel::Re
         .filter(User::email.eq("test@example.com"))
         .first_or_fail()
         .await?;
-    assert!(Membership::active(existing.id, user.id).await?.is_some());
+    assert!(Membership::role_of(existing.id, user.id).await?.is_some());
 
     Ok(())
 }
