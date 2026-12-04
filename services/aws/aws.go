@@ -3,9 +3,11 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"go.laravel.com/workflow"
 	"uuid"
 )
 
@@ -87,6 +89,34 @@ type AccessDenied struct {
 
 func (e *AccessDenied) Error() string {
 	return fmt.Sprintf("access denied — add %s to the IAM policy", e.Action)
+}
+
+// ThrottledError means no SES control-plane token became free within the wait.
+type ThrottledError struct {
+	Key string
+}
+
+func (e *ThrottledError) Error() string {
+	return fmt.Sprintf("no SES control-plane token for %s became free in time", e.Key)
+}
+
+// ThrottledStepTries is the retry budget of a workflow step that calls the SES control plane: each throttled
+// try counts against it.
+const ThrottledStepTries = 60
+
+// StepError fails a workflow step at once on a missing permission, which won't fix itself, and retries a
+// throttled one later rather than holding a worker.
+func StepError(err error) error {
+	var denied *AccessDenied
+	var throttled *ThrottledError
+	switch {
+	case errors.As(err, &denied):
+		return workflow.Fatal(err)
+	case errors.As(err, &throttled):
+		return workflow.RetryAfter(5*time.Second, err)
+	}
+
+	return err
 }
 
 type CallerIdentity struct {

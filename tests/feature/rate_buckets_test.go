@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/model"
 
 	"app/models"
+	"app/services/aws"
 	"app/services/aws/limiter"
 	"app/tests"
 )
@@ -36,11 +37,13 @@ func TestABucketRefillsAtItsRate(t *testing.T) {
 }
 
 func TestTheSESLimiterGivesUpAfterItsWait(t *testing.T) {
-	ctx := tests.New(t).Context()
+	client := tests.New(t)
+	ctx := client.Context()
+	client.Freeze()
 
 	check(limiter.Acquire(ctx, "123456789012", "eu-west-1", 0))
 
-	var throttled *limiter.Throttled
+	var throttled *aws.ThrottledError
 	if err := limiter.Acquire(ctx, "123456789012", "eu-west-1", 0); !errors.As(err, &throttled) {
 		t.Errorf("second acquire = %v; want Throttled", err)
 	}
@@ -61,7 +64,7 @@ func TestAZeroRateRefusesInsteadOfWaitingForever(t *testing.T) {
 		WhereEq("key", "aws.control_plane_rps").
 		Update(ctx, db.Values{"value": db.NewJSON(0)}))
 
-	var throttled *limiter.Throttled
+	var throttled *aws.ThrottledError
 	if err := limiter.Acquire(ctx, "123456789012", "eu-west-1", 5*time.Second); !errors.As(err, &throttled) {
 		t.Errorf("acquire = %v; want Throttled", err)
 	}

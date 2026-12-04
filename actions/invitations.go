@@ -38,7 +38,7 @@ func Invite(ctx context.Context, workspace *models.Workspace, email string, role
 		case err != nil:
 			return membership, err
 		case membership.Status == models.MembershipActive:
-			return membership, invalid("email", "This person is already a member of the workspace.")
+			return membership, Invalid("email", "This person is already a member of the workspace.")
 		}
 
 		membership.Role = role

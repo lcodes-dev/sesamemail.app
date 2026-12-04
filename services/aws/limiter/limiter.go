@@ -3,22 +3,12 @@ package limiter
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"time"
 
 	"app/models"
 	"app/services/aws"
 )
-
-// Throttled means no token became free within the wait.
-type Throttled struct {
-	Key string
-}
-
-func (e *Throttled) Error() string {
-	return fmt.Sprintf("no SES control-plane token for %s became free in time", e.Key)
-}
 
 const wait = 1500 * time.Millisecond
 
@@ -36,7 +26,7 @@ func Acquire(ctx context.Context, scope, region string, wait time.Duration) erro
 
 	key := "ses_api:" + scope + ":" + region
 	if math.IsInf(rate, 0) || math.IsNaN(rate) || rate <= 0 {
-		return &Throttled{Key: key}
+		return &aws.ThrottledError{Key: key}
 	}
 
 	bucket := models.RateBucket{Key: key, Rate: rate, Burst: 1}
@@ -50,7 +40,7 @@ func Acquire(ctx context.Context, scope, region string, wait time.Duration) erro
 
 		left := wait - time.Since(started)
 		if left <= 0 {
-			return &Throttled{Key: key}
+			return &aws.ThrottledError{Key: key}
 		}
 
 		select {

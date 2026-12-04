@@ -1,0 +1,227 @@
+package workflows
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+	"go.laravel.com/workflow"
+	"uuid"
+
+	"app/models"
+	"app/services"
+	"app/services/aws"
+)
+
+var (
+	errAccountTaken   = errors.New("this AWS account is already connected to Sesame")
+	errAccountChanged = errors.New("this connection has domains in another AWS account; delete them before switching accounts")
+)
+
+// ConnectAws checks a connection's credentials, reads the SES account in each region, then wires the regions.
+type ConnectAws struct {
+	ConnectionID      uuid.UUID `json:"connection_id"`
+	CredentialVersion int32     `json:"credential_version"`
+	Regions           []string  `json:"regions"`
+}
+
+func (ConnectAws) WorkflowName() string { return "aws.connect" }
+
+func (c ConnectAws) Key() string {
+	return fmt.Sprintf("aws.connect.%s.v%d", c.ConnectionID, c.CredentialVersion)
+}
+
+func (c ConnectAws) Handle(run *workflow.Run) error {
+	if err := run.Do("verify identity", c.verifyIdentity); err != nil {
+		return err
+	}
+	for _, region := range c.Regions {
+		if err := run.Do("read account "+region, c.readAccount(region), workflow.Tries(aws.ThrottledStepTries)); err != nil {
+			return err
+		}
+	}
+
+	regions, err := run.Step("mark ready", c.markReady)
+	if err != nil {
+		return err
+	}
+	for _, id := range regions {
+		wire := WireRegion{ConnectionRegionID: id, CredentialVersion: c.CredentialVersion}
+		if err := run.Do("wire "+id.String(), func(ctx context.Context) error { return startOnce(ctx, wire) }); err != nil {
+			return err
+		}
+	}
+
+	return run.Do("watch reviews", c.watchReviews(regions))
+}
+
+func (c ConnectAws) Failed(ctx context.Context, err error) error {
+	connection, findErr := model.Find[models.AwsConnection](ctx, c.ConnectionID)
+	if findErr != nil || connection.CredentialVersion != c.CredentialVersion {
+		return ignoreNotFound(findErr)
+	}
+
+	return model.Update(ctx, &connection, db.Values{"status": models.ConnectionFailed, "last_error": failureMessage(err)})
+}
+
+func (c ConnectAws) verifyIdentity(ctx context.Context) error {
+	connection, driver, err := c.load(ctx)
+	if err != nil {
+		return err
+	}
+	target := connection.Target("")
+	if len(c.Regions) > 0 {
+		target = connection.Target(c.Regions[0])
+	}
+
+	caller, err := models.Track(ctx, connection.Subject(), "sts:GetCallerIdentity",
+		func() (aws.CallerIdentity, error) {
+			caller, err := driver.CallerIdentity(ctx, target)
+			if err != nil {
+				return caller, err
+			}
+			return caller, c.checkAccount(ctx, &connection, caller.AccountID)
+		},
+		func(caller aws.CallerIdentity) *string { return detail("account " + caller.AccountID) },
+	)
+	if err != nil {
+		return err
+	}
+
+	return model.Update(ctx, &connection, db.Values{"account_id": caller.AccountID})
+}
+
+func (c ConnectAws) checkAccount(ctx context.Context, connection *models.AwsConnection, accountID string) error {
+	taken, err := connection.AccountTaken(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return workflow.Fatal(errAccountTaken)
+	}
+
+	changed, err := connection.HasIdentitiesOutside(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if changed {
+		return workflow.Fatal(errAccountChanged)
+	}
+
+	return nil
+}
+
+func (c ConnectAws) readAccount(region string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		connection, driver, err := c.load(ctx)
+		if err != nil {
+			return err
+		}
+
+		account, err := models.Track(ctx, connection.Subject(), "ses:GetAccount "+region,
+			func() (aws.SesAccount, error) { return driver.Account(ctx, connection.Target(region)) },
+			func(account aws.SesAccount) *string { return detail(accountSummary(account)) },
+		)
+		if err != nil {
+			return err
+		}
+
+		values := db.Values{
+			"status":             models.RegionStatusOf(account),
+			"pa_case_id":         nil,
+			"pa_review_status":   nil,
+			"wiring_status":      models.WiringPending,
+			"wiring_error":       nil,
+			"enforcement_status": account.EnforcementStatus,
+			"sending_enabled":    account.SendingEnabled,
+			"max_24h":            account.Max24h,
+			"max_rate":           account.MaxRate,
+			"sent_24h":           account.Sent24h,
+			"quota_checked_at":   date.Now(ctx),
+		}
+		if review := account.Review; review != nil {
+			values["pa_case_id"], values["pa_review_status"] = review.CaseID, review.Status
+		}
+		_, _, err = model.UpdateOrCreate[models.ConnectionRegion](ctx,
+			db.Values{"aws_connection_id": connection.ID, "region": region}, values)
+
+		return err
+	}
+}
+
+func (c ConnectAws) markReady(ctx context.Context) ([]uuid.UUID, error) {
+	connection, err := models.CurrentConnection(ctx, c.ConnectionID, c.CredentialVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	err = model.Update(ctx, &connection, db.Values{
+		"status":           models.ConnectionReady,
+		"last_error":       nil,
+		"last_verified_at": date.Now(ctx),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return model.Related[models.ConnectionRegion](&connection, "regions").
+		WhereIn("region", c.Regions).
+		Pluck[uuid.UUID](ctx, "id")
+}
+
+func (c ConnectAws) watchReviews(regions []uuid.UUID) func(context.Context) error {
+	return func(ctx context.Context) error {
+		reviewing, err := model.Query[models.ConnectionRegion]().
+			WhereIn("id", regions).
+			WhereEq("status", models.RegionReview).
+			Pluck[uuid.UUID](ctx, "id")
+		if err != nil {
+			return err
+		}
+
+		for _, id := range reviewing {
+			watch := RequestProductionAccess{ConnectionRegionID: id, CredentialVersion: c.CredentialVersion}
+			if err := startOnce(ctx, watch); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+}
+
+func (c ConnectAws) load(ctx context.Context) (models.AwsConnection, aws.Driver, error) {
+	connection, err := models.CurrentConnection(ctx, c.ConnectionID, c.CredentialVersion)
+	if err != nil {
+		return connection, nil, err
+	}
+	driver, err := services.From(ctx).AWS()
+
+	return connection, driver, err
+}
+
+func accountSummary(account aws.SesAccount) string {
+	access := "sandbox"
+	if account.ProductionAccess {
+		access = "production"
+	}
+
+	return fmt.Sprintf("%s · %s / day", access, thousands(account.Max24h))
+}
+
+func thousands(value float64) string {
+	digits := strconv.FormatFloat(max(value, 0), 'f', 0, 64)
+	grouped := []byte{}
+	for i := range len(digits) {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			grouped = append(grouped, ',')
+		}
+		grouped = append(grouped, digits[i])
+	}
+
+	return string(grouped)
+}

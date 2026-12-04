@@ -11,10 +11,15 @@ import (
 
 	"app/access"
 	"app/handlers/admin/overview"
+	"app/handlers/awsconnections"
+	"app/handlers/awsconnections/verifications"
+	"app/handlers/awssettings"
 	"app/handlers/dashboard"
 	"app/handlers/home"
 	"app/handlers/invitations"
 	"app/handlers/passwordresets"
+	"app/handlers/productionaccessrequests"
+	"app/handlers/regions"
 	"app/handlers/sessions"
 	"app/handlers/setup"
 	"app/handlers/signedpasswordresets"
@@ -49,6 +54,15 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		route.Prefix("/w/{workspace}").Middleware(web.MiddlewareFunc(access.Member)).Group(func(route *routing.Router) {
 			route.Get("/", dashboard.Show).Name("dashboard.show")
+			route.Resource("aws-connections", routing.Resource{
+				Create: awsconnections.Create,
+				Store:  awsconnections.Store,
+				Show:   awsconnections.Show,
+			})
+			route.Post("/aws-connections/{aws_connection}/verifications", verifications.Store)
+			route.Resource("regions", routing.Resource{Index: regions.Index})
+			route.Resource("production-access-requests", routing.Resource{Store: productionaccessrequests.Store})
+			route.Get("/settings/aws", awssettings.Show)
 		})
 
 		route.Prefix("/admin").Name("admin.").Middleware(web.MiddlewareFunc(access.PlatformStaff)).Group(func(route *routing.Router) {

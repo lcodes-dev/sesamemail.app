@@ -2,10 +2,15 @@ package models
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"uuid"
+
+	"app/services/aws"
 )
 
 // ProvisionStep is one line of the setup log a page shows while AWS resources are created.
@@ -61,3 +66,55 @@ func stepsOf(subjects []Subject) *model.Builder[ProvisionStep] {
 		return q
 	})
 }
+
+// Track runs a workflow step's AWS call as a line of the setup log. A retried step reuses its line, so the log
+// shows each call once with its latest outcome, and a throttled try leaves it running rather than failed.
+func Track[T any](ctx context.Context, subject Subject, label string, work func() (T, error), detail func(T) *string) (T, error) {
+	line, err := startStep(ctx, subject, label)
+	if err != nil {
+		return *new(T), err
+	}
+
+	value, workErr := work()
+	var throttled *aws.ThrottledError
+	switch {
+	case workErr == nil:
+		err = model.Update(ctx, &line, db.Values{"status": StepOK, "detail": detail(value)})
+	case errors.As(workErr, &throttled):
+		err = model.Update(ctx, &line, db.Values{"detail": "waiting for the SES rate limit"})
+	default:
+		err = model.Update(ctx, &line, db.Values{"status": StepFailed, "detail": workErr.Error()})
+	}
+	if err != nil {
+		return value, err
+	}
+
+	return value, aws.StepError(workErr)
+}
+
+func startStep(ctx context.Context, subject Subject, label string) (ProvisionStep, error) {
+	line, err := model.Query[ProvisionStep]().
+		WhereEq("subject_type", subject.Kind).
+		WhereEq("subject_id", subject.ID).
+		WhereEq("label", label).
+		First(ctx)
+	if err == nil {
+		return line, model.Update(ctx, &line, db.Values{"status": StepRunning, "detail": nil})
+	}
+	if !db.IsNotFound(err) {
+		return line, err
+	}
+
+	line = ProvisionStep{
+		SubjectType: subject.Kind,
+		SubjectID:   subject.ID,
+		Label:       label,
+		Status:      StepRunning,
+		CreatedAt:   date.Now(ctx),
+	}
+
+	return line, model.Create(ctx, &line)
+}
+
+// NoDetail is for a tracked call whose result says nothing worth logging.
+func NoDetail[T any](T) *string { return nil }

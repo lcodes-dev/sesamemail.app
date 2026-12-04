@@ -22,6 +22,15 @@ func Member(client *laraveltest.Client, role models.Role) (models.User, models.W
 	return *membership.User, *membership.Workspace
 }
 
+// TenantMember is a user with role in a new tenant workspace.
+func TenantMember(client *laraveltest.Client, role models.Role) (models.User, models.Workspace) {
+	membership := client.Create(factories.Membership.
+		For("workspace", factories.Workspace.State(factories.TenantWorkspace)).
+		State(factories.WithRole(role)))
+
+	return *membership.User, *membership.Workspace
+}
+
 // FastControlPlane lifts the SES control-plane rate, for tests that make many calls on one connection.
 func FastControlPlane(client *laraveltest.Client) {
 	must(model.Query[models.PolicyParameter]().
@@ -33,17 +42,15 @@ func FastControlPlane(client *laraveltest.Client) {
 func SendingRegion(client *laraveltest.Client, workspace *models.Workspace, region string) models.WorkspaceRegion {
 	ctx := client.Context()
 
-	connection, err := models.ConnectionOf(ctx, workspace)
-	if db.IsNotFound(err) {
-		connection = client.Create(factories.AwsConnection, func(c *models.AwsConnection) {
+	connection := must(models.ConnectionOf(ctx, workspace))
+	if connection == nil {
+		connection = new(client.Create(factories.AwsConnection, func(c *models.AwsConnection) {
 			c.WorkspaceID = &workspace.ID
 			c.Status = models.ConnectionReady
-		})
-	} else {
-		check(err)
+		}))
 	}
 
-	return activeRegion(ctx, workspace, wiredRegion(ctx, &connection, region))
+	return activeRegion(ctx, workspace, wiredRegion(ctx, connection, region))
 }
 
 // TenantRegion is a tenant workspace region on the platform's serving connection, with its SES tenant created

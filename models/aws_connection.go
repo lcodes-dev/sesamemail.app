@@ -2,13 +2,16 @@ package models
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
+	"go.laravel.com/workflow"
 	"uuid"
 
 	"app/services"
@@ -73,14 +76,32 @@ func NewExternalID() string {
 	return "sesame-" + strings.ToLower(str.Random(24))
 }
 
-// ConnectionOf is the workspace's own connection.
-func ConnectionOf(ctx context.Context, workspace *Workspace) (AwsConnection, error) {
-	return model.Query[AwsConnection]().WhereEq("workspace_id", workspace.ID).First(ctx)
+// ConnectionOf is the workspace's own connection, or nil before it has one.
+func ConnectionOf(ctx context.Context, workspace *Workspace) (*AwsConnection, error) {
+	connection, err := model.Query[AwsConnection]().WhereEq("workspace_id", workspace.ID).First(ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+
+	return &connection, err
 }
 
 // ServingConnection is the one connection tenant workspaces send through, once an admin has turned it on.
 func ServingConnection(ctx context.Context) (AwsConnection, error) {
 	return model.Query[AwsConnection]().WhereEq("serves_tenants", true).First(ctx)
+}
+
+// ErrSuperseded stops a workflow run once newer credentials are saved: a later run owns the connection now.
+var ErrSuperseded = errors.New("superseded by newer credentials")
+
+// CurrentConnection is the connection, as long as its credentials are still the version a run started with.
+func CurrentConnection(ctx context.Context, id uuid.UUID, credentialVersion int32) (AwsConnection, error) {
+	connection, err := model.Find[AwsConnection](ctx, id)
+	if err == nil && connection.CredentialVersion != credentialVersion {
+		err = workflow.Fatal(ErrSuperseded)
+	}
+
+	return connection, err
 }
 
 func (c *AwsConnection) SortedRegions(ctx context.Context) ([]ConnectionRegion, error) {
