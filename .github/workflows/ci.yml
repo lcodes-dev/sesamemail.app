@@ -13,8 +13,8 @@ concurrency:
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-    rust:
-        name: Rust
+    go:
+        name: Go
         runs-on: ubuntu-latest
         services:
             postgres:
@@ -30,30 +30,22 @@ jobs:
                     --health-timeout 5s
                     --health-retries 10
         env:
-            CARGO_TERM_COLOR: always
-            CARGO_INCREMENTAL: 0
-            # Override .cargo/config.toml's shared local build-dir for rust-cache...
-            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
             DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
         steps:
             - uses: actions/checkout@v7
 
-            - uses: dtolnay/rust-toolchain@stable
+            - uses: actions/setup-go@v6
               with:
-                  components: rustfmt, clippy
+                  go-version-file: go.mod
 
             - name: Check formatting
-              run: cargo fmt --all --check
+              run: test -z "$(gofmt -l .)"
 
-            - uses: Swatinem/rust-cache@v2
-              with:
-                  cache-on-failure: true
-
-            - name: Lint
-              run: cargo clippy --all-targets -- -D warnings
+            - name: Vet
+              run: go vet ./...
 
             - name: Test
-              run: cargo test
+              run: go test ./...
 
     frontend:
         name: Frontend

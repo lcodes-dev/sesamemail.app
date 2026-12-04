@@ -8,11 +8,11 @@
                 localStorage.getItem('mode') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
         </script>
 
-        {{ vite_react_refresh() }}
-        {{ vite("resources/js/app.tsx", "resources/js/pages/" ~ page.component ~ ".tsx") }}
-        {{ inertia_head }}
+        {{viteReactRefresh}}
+        {{vite "resources/js/app.tsx" (print "resources/js/pages/" .Component ".tsx")}}
+        {{.Head}}
     </head>
     <body class="antialiased">
-        {{ inertia }}
+        {{.Body}}
     </body>
 </html>
