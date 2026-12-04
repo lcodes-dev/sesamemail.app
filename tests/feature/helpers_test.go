@@ -8,3 +8,9 @@ func must[T any](value T, err error) T {
 
 	return value
 }
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}

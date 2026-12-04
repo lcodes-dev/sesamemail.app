@@ -6,13 +6,26 @@ import (
 	"go.laravel.com/laraveltest"
 
 	"app/bootstrap"
+	"app/services"
+	"app/services/aws/fake"
 )
 
+// New builds the app for one test. Each test has its own app and database transaction, so tests run in parallel.
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
+	if t, ok := t.(*testing.T); ok {
+		t.Parallel()
+	}
+
 	with = append([]laraveltest.Option{
 		laraveltest.Env(map[string]string{
 			"APP_ENV":              "testing",
 			"APP_DEBUG":            "true",
+			"AWS_DRIVER":           "fake",
+			"AWS_REGION":           "eu-west-1",
+			"SES_REGIONS":          "",
+			"SAAS_ENABLED":         "false",
+			"SYSTEM_MAIL_FROM":     "",
+			"ADMIN_EMAIL":          "",
 			"BCRYPT_ROUNDS":        "4",
 			"BROADCAST_CONNECTION": "discard",
 			"CACHE_STORE":          "memory",
@@ -30,4 +43,14 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 	}, with...)
 
 	return laraveltest.New(t, bootstrap.Options(), with...)
+}
+
+// FakeAWS is the in-process AWS the test's application talks to.
+func FakeAWS(client *laraveltest.Client) *fake.AWS {
+	driver, err := services.From(client.Context()).AWS()
+	if err != nil {
+		panic(err)
+	}
+
+	return driver.(*fake.AWS)
 }

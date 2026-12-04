@@ -2,14 +2,23 @@ package services
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+
+	"app/services/aws"
+	"app/services/aws/fake"
+	"app/services/dns"
 )
 
 type Services struct {
 	Sesame Sesame
+	DNS    dns.Resolver
+
+	aws    aws.Driver
+	awsErr error
 }
 
 // Sesame holds the settings that shape how this installation runs.
@@ -26,8 +35,10 @@ type Sesame struct {
 	AdminWorkspace string
 }
 
-func New(env *config.Env, app *laravel.App) Services {
-	return Services{
+// New builds the services. throttle guards SES control-plane calls; it comes from the caller because it reads
+// policy parameters, which live in models.
+func New(env *config.Env, app *laravel.App, throttle func(ctx context.Context, target aws.Target) error) Services {
+	s := Services{
 		Sesame: Sesame{
 			SaasEnabled:     env.Bool("SAAS_ENABLED", false),
 			AwsRegion:       env.String("AWS_REGION", "eu-west-1"),
@@ -39,7 +50,25 @@ func New(env *config.Env, app *laravel.App) Services {
 			AdminPassword:   env.String("ADMIN_PASSWORD", ""),
 			AdminWorkspace:  env.String("ADMIN_WORKSPACE", ""),
 		},
+		DNS: dns.System{},
 	}
+
+	switch environment := app.Config().App.Env; {
+	case s.Sesame.AwsDriver != "fake":
+		s.awsErr = errors.New("the real AWS driver isn't available yet; set AWS_DRIVER=fake")
+	case !s.Sesame.AllowFakeAws && environment != "local" && environment != "testing":
+		s.awsErr = errors.New("AWS_DRIVER=fake only runs in the local and testing environments; set ALLOW_FAKE_AWS=true to use it anyway")
+	default:
+		driver := fake.New(s.Sesame.AwsRegion, throttle)
+		s.aws, s.DNS = driver, driver
+	}
+
+	return s
+}
+
+// AWS is the driver AWS_DRIVER picks. It fails rather than the app refusing to boot, so migrate still runs.
+func (s *Services) AWS() (aws.Driver, error) {
+	return s.aws, s.awsErr
 }
 
 func From(ctx context.Context) *Services {

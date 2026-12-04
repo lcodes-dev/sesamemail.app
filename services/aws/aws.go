@@ -243,3 +243,10 @@ type QueueMessage struct {
 	ReceiptHandle string
 	Body          string
 }
+
+// Driver is everything Sesame asks of AWS.
+type Driver interface {
+	Identity
+	SES
+	EventQueue
+}

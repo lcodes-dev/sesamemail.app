@@ -2,7 +2,6 @@ package models
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"go.laravel.com/date"
@@ -10,6 +9,7 @@ import (
 	"uuid"
 
 	"app/services/aws"
+	"app/services/dns"
 )
 
 type Identity struct {
@@ -66,7 +66,7 @@ func SendsAs(address string) func(*model.Builder[Identity]) *model.Builder[Ident
 					return q.WhereEq("kind", EmailIdentity).WhereEq("name", address)
 				}).
 				OrWhereGroup(func(q *model.Builder[Identity]) *model.Builder[Identity] {
-					return q.WhereEq("kind", DomainIdentity).WhereEq("name", DomainOf(address))
+					return q.WhereEq("kind", DomainIdentity).WhereEq("name", dns.DomainOf(address))
 				})
 		})
 	}
@@ -86,10 +86,6 @@ func VerifyDeadline(ctx context.Context) (time.Time, error) {
 	return date.Now(ctx).Add(time.Duration(hours) * time.Hour), err
 }
 
-func MailFromFor(domain string) string {
-	return "mail." + domain
-}
-
 // TakenIdentity finds the identity by that name: SES identities are account-wide, so a name is taken per
 // connection and region, whichever workspace added it.
 func TakenIdentity(ctx context.Context, awsConnectionID uuid.UUID, region, name string) (Identity, error) {
@@ -98,13 +94,4 @@ func TakenIdentity(ctx context.Context, awsConnectionID uuid.UUID, region, name 
 		WhereEq("region", region).
 		WhereEq("name", name).
 		First(ctx)
-}
-
-func DomainOf(address string) string {
-	at := strings.LastIndex(address, "@")
-	if at < 0 {
-		return ""
-	}
-
-	return address[at+1:]
 }

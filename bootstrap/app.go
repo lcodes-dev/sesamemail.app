@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/inertia"
+	"go.laravel.com/mail"
 	"go.laravel.com/web"
 
 	"app/access"
@@ -16,17 +17,27 @@ import (
 	"app/database/seeders"
 	"app/jobs"
 	"app/listeners"
+	"app/mails"
 	"app/models"
 	"app/resources"
 	"app/routes"
 	"app/services"
+	"app/services/aws/limiter"
 )
 
 func Options() laravel.Options {
 	return laravel.Options{
+		Configure: func(cfg *config.Config, env *config.Env) {
+			if from := env.String("SYSTEM_MAIL_FROM", ""); from != "" {
+				cfg.Mail.Mailer = "sesame"
+				cfg.Mail.FromAddress = from
+			}
+		},
+		Mailers: map[string]mail.Transport{"sesame": mails.SystemMail{}},
 		Routes: laravel.Routes{
 			Web:      routes.Web,
 			API:      routes.API,
+			Bare:     routes.Bare,
 			Channels: routes.Channels,
 			Health:   "/up",
 		},
@@ -51,6 +62,8 @@ func Options() laravel.Options {
 		Listeners: listeners.All,
 		Jobs:      jobs.All,
 
-		Services: laravel.BuildServices(services.New),
+		Services: laravel.BuildServices(func(env *config.Env, app *laravel.App) services.Services {
+			return services.New(env, app, limiter.ControlPlane)
+		}),
 	}
 }
