@@ -13,16 +13,20 @@ import (
 	"app/handlers/oauth/clients"
 	"app/handlers/oauth/metadata"
 	"app/handlers/oauth/tokens"
+	"app/handlers/templates/previewshares"
 	"app/handlers/unsubscribes"
 	"app/mcp"
 )
 
-// Bare routes skip sessions and CSRF: the templates are plain public downloads, and one-click unsubscribes come from
-// mailbox providers.
+// Bare routes skip sessions and CSRF: the templates are plain public downloads, one-click unsubscribes come from
+// mailbox providers, and shared previews are for people without an account.
 func Bare(route *routing.Router, cfg *config.Config) {
 	route.Get("/aws/iam-policy.json", awstemplates.IAMPolicy)
 	route.Get("/aws/cloudformation.yaml", awstemplates.CloudFormation)
-	route.Middleware(middleware.ValidateSignature{}).Post("/u/{contact}/{contact_list}", unsubscribes.Store)
+	route.Middleware(middleware.ValidateSignature{}).Group(func(route *routing.Router) {
+		route.Post("/u/{contact}/{contact_list}", unsubscribes.Store)
+		route.Get("/preview/s/{template_version}", previewshares.Show).Name("preview-shares.show")
+	})
 	route.Get("/.well-known/oauth-protected-resource", metadata.ProtectedResource)
 	route.Get("/.well-known/oauth-protected-resource/mcp", metadata.ProtectedResource)
 	route.Get("/.well-known/oauth-authorization-server", metadata.AuthorizationServer)

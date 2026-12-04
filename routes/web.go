@@ -64,6 +64,8 @@ import (
 	"app/handlers/templateassets"
 	"app/handlers/templates"
 	"app/handlers/templates/approvals"
+	"app/handlers/templates/previewshares"
+	templatetestsends "app/handlers/templates/testsends"
 	"app/handlers/unsubscribes"
 	"app/handlers/webhooks"
 	"app/handlers/webhooks/retries"
@@ -182,8 +184,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Update:  templates.Update,
 				Destroy: templates.Destroy,
 			})
-			route.Prefix("/templates/{template}").Name("templates.").Resource("approvals", routing.Resource{
-				Store: approvals.Store,
+			route.Prefix("/templates/{template}").Name("templates.").Group(func(route *routing.Router) {
+				route.Resource("approvals", routing.Resource{Store: approvals.Store})
+				route.Resource("test-sends", routing.Resource{Store: templatetestsends.Store})
+				route.Resource("preview-shares", routing.Resource{Store: previewshares.Store})
 			})
 			route.Resource("template-assets", routing.Resource{
 				Store:   templateassets.Store,

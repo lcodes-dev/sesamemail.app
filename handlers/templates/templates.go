@@ -47,6 +47,15 @@ func (f *SaveVersion) Rules() validation.Rules {
 	)
 }
 
+// PreviewOptions picks whose data the preview shows: a typical contact, or ("missing") one with every field empty.
+type PreviewOptions struct {
+	Sample string `json:"sample"`
+}
+
+func (f *PreviewOptions) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Sample, rule.In("typical", "missing")))
+}
+
 type row struct {
 	ID             uuid.UUID           `json:"id"`
 	Name           string              `json:"name"`
@@ -86,15 +95,28 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	options, err := r.Query[PreviewOptions]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if options.Sample == "" {
+		options.Sample = "typical"
+	}
 	var draft *models.TemplateVersion
 	var preview map[string]any
+	missing := []actions.MissingField{}
 	if template.DraftVersionID != nil {
 		version, err := actions.CurrentDraft(r, &template)
 		if err != nil {
 			return web.Fail(err)
 		}
 		draft = &version
-		vars, err := actions.SampleVars(r, &workspace)
+		vars := actions.BlankVars()
+		if options.Sample == "missing" {
+			missing, err = actions.MissingFields(r, &workspace, draft)
+		} else {
+			vars, err = actions.SampleVars(r, &workspace)
+		}
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -136,6 +158,8 @@ func Show(r *web.Request) *web.Response {
 		"draft":       draft,
 		"versions":    versions,
 		"preview":     preview,
+		"sample":      options.Sample,
+		"missing":     missing,
 		"can_edit":    canEdit,
 		"can_approve": canApprove,
 	})

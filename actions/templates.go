@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
@@ -140,6 +141,46 @@ func SampleVars(ctx context.Context, workspace *models.Workspace) (map[string]an
 	}
 
 	return ContactVars(contact.Email, contact.Name, contact.Attributes.V, "#", "#"), nil
+}
+
+// BlankVars is a made-up contact with nothing but an address, to show how the email reads for contacts missing
+// fields.
+func BlankVars() map[string]any {
+	return ContactVars("ana@example.com", nil, nil, "#", "#")
+}
+
+type MissingField struct {
+	Variable string `json:"variable"`
+	Contacts int64  `json:"contacts"`
+}
+
+// MissingFields counts the subscribed contacts that have nothing for each variable the version reads.
+func MissingFields(ctx context.Context, workspace *models.Workspace, version *models.TemplateVersion) ([]MissingField, error) {
+	source := version.Subject + " " + version.HTML
+	if version.Text != nil {
+		source += " " + *version.Text
+	}
+	variables := []string{}
+	for _, name := range TemplateVariables(source) {
+		if name != "email" && name != "unsubscribe_url" && name != "preferences_url" {
+			variables = append(variables, name)
+		}
+	}
+	encoded, err := json.Marshal(variables)
+	if err != nil {
+		return nil, err
+	}
+
+	return db.Select[MissingField](ctx,
+		`select variable, count(*) as contacts
+		 from jsonb_array_elements_text(?::jsonb) as variable
+		 join contacts on contacts.workspace_id = ?
+		 where coalesce(case when variable in ('name', 'first_name') then trim(contacts.name)
+		                     else contacts.attributes ->> variable end, '') = ''
+		   and exists (select 1 from list_members
+		               where list_members.contact_id = contacts.id and list_members.status = 'subscribed')
+		 group by variable
+		 order by contacts desc, variable`, string(encoded), workspace.ID)
 }
 
 // ContactVars is a contact's attributes plus the built-in names; the built-ins win over attributes that share a
