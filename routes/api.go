@@ -1,8 +1,25 @@
 package routes
 
 import (
+	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
+
+	"app/access"
+	"app/handlers/api/domains"
+	"app/handlers/api/messages"
+	"app/handlers/api/sends"
+	"app/handlers/apidocs"
 )
 
-func API(route *routing.Router, cfg *config.Config) {}
+func API(route *routing.Router, cfg *config.Config) {
+	route.Get("/openapi.json", apidocs.Spec)
+
+	route.Middleware(auth.Via(access.APIKey), middleware.ThrottlePerMinute(600)).Group(func(route *routing.Router) {
+		route.Post("/send", sends.Store)
+		route.Get("/messages", messages.Index)
+		route.Get("/messages/{message}", messages.Show)
+		route.Get("/domains", domains.Index)
+	})
+}

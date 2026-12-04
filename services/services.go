@@ -10,12 +10,14 @@ import (
 
 	"app/services/aws"
 	"app/services/aws/fake"
+	"app/services/billing"
 	"app/services/dns"
 )
 
 type Services struct {
-	Sesame Sesame
-	DNS    dns.Resolver
+	Sesame  Sesame
+	DNS     dns.Resolver
+	Billing billing.Billing
 
 	aws    aws.Driver
 	awsErr error
@@ -50,7 +52,8 @@ func New(env *config.Env, app *laravel.App, throttle func(ctx context.Context, t
 			AdminPassword:   env.String("ADMIN_PASSWORD", ""),
 			AdminWorkspace:  env.String("ADMIN_WORKSPACE", ""),
 		},
-		DNS: dns.System{},
+		DNS:     dns.System{},
+		Billing: billing.Free{},
 	}
 
 	switch environment := app.Config().App.Env; {

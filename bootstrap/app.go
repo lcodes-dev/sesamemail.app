@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/inertia"
 	"go.laravel.com/mail"
+	"go.laravel.com/middleware"
 	"go.laravel.com/web"
 
 	"app/access"
@@ -36,13 +37,16 @@ func Options() laravel.Options {
 		},
 		Mailers: map[string]mail.Transport{"sesame": mails.SystemMail{}},
 		Routes: laravel.Routes{
-			Web:      routes.Web,
-			API:      routes.API,
-			Bare:     routes.Bare,
-			Channels: routes.Channels,
-			Health:   "/up",
+			Web:       routes.Web,
+			API:       routes.API,
+			APIPrefix: "/v1",
+			Bare:      routes.Bare,
+			Channels:  routes.Channels,
+			Health:    "/up",
 		},
+		Errors: web.Errors{Render: renderError},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			m.Replace(middleware.HandleCORS{Paths: []string{"v1/*"}})
 			m.Web.Append(auth.Session[models.User]{})
 			m.Web.Append(web.MiddlewareFunc(access.OpenImpersonation))
 

@@ -6,6 +6,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
+	"go.laravel.com/queuetest"
 	"go.laravel.com/webtest"
 	"go.laravel.com/workflowtest"
 
@@ -270,4 +271,19 @@ func TestAPendingAddressGetsAFreshVerificationEmail(t *testing.T) {
 		t.Errorf("DeleteEmailIdentity calls = %d; want 1", calls)
 	}
 	started.AssertStarted(func(w workflows.VerifyIdentity) bool { return w.IdentityID == address.ID })
+}
+
+func TestMembersSendATestToThemselves(t *testing.T) {
+	client := tests.New(t)
+	queuetest.New(client)
+	user, workspace, region := sendingMember(client, models.Developer)
+	domain := addedDomain(client, &region, "acme.io", models.IdentityVerified)
+
+	client.ActingAs(&user).Post(identityPath(&workspace, &domain)+"/test-sends", nil).
+		AssertRedirect(identityPath(&workspace, &domain))
+
+	message := firstMessage(client, &workspace)
+	if message.Source != models.FromTest || message.FromAddress != "test@acme.io" || message.RecipientsPreview != user.Email {
+		t.Errorf("message = %s %s %s", message.Source, message.FromAddress, message.RecipientsPreview)
+	}
 }

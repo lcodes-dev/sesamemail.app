@@ -3,8 +3,11 @@ package access
 
 import (
 	"net/http"
+	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 	"uuid"
@@ -88,4 +91,28 @@ func OpenImpersonation(r *web.Request, next web.Next) *web.Response {
 
 func safe(r *web.Request) bool {
 	return r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
+}
+
+// Recording every request would add a write to each send; a minute is close enough for "last used".
+const recordUseEvery = time.Minute
+
+// APIKey finds the unrevoked key in the request's bearer token.
+func APIKey(r *web.Request) (*models.ApiKey, error) {
+	token := r.BearerToken()
+	if token == "" {
+		return nil, nil
+	}
+	key, err := models.ActiveApiKey(r, token)
+	if db.IsNotFound(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+
+	now := date.Now(r)
+	if key.LastUsedAt == nil || now.Sub(*key.LastUsedAt) >= recordUseEvery {
+		err = model.Update(r, &key, db.Values{"last_used_at": now})
+	}
+
+	return &key, err
 }

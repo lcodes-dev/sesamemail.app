@@ -11,16 +11,20 @@ import (
 
 	"app/access"
 	"app/handlers/admin/overview"
+	"app/handlers/apidocs"
+	"app/handlers/apikeys"
 	"app/handlers/awsconnections"
 	"app/handlers/awsconnections/verifications"
 	"app/handlers/awssettings"
 	"app/handlers/dashboard"
+	"app/handlers/directsending"
 	"app/handlers/emailidentities"
 	"app/handlers/home"
 	"app/handlers/identities"
 	"app/handlers/identities/dnschecks"
 	"app/handlers/identities/resends"
 	"app/handlers/identities/senders"
+	"app/handlers/identities/testsends"
 	"app/handlers/invitations"
 	"app/handlers/passwordresets"
 	"app/handlers/productionaccessrequests"
@@ -50,6 +54,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/password-resets/{user}", signedpasswordresets.Update)
 	})
 
+	route.Get("/docs/api", apidocs.Show)
 	route.Get("/invitations/{token}", invitations.Show).Name("invitations.show")
 	route.Post("/invitations/{token}", invitations.Store)
 
@@ -79,8 +84,15 @@ func Web(route *routing.Router, cfg *config.Config) {
 				route.Post("/resends", resends.Store)
 				route.Post("/senders", senders.Store)
 				route.Delete("/senders/{sender}", senders.Destroy)
+				route.Post("/test-sends", testsends.Store)
 			})
 			route.Post("/email-identities", emailidentities.Store)
+			route.Resource("api-keys", routing.Resource{
+				Index:   apikeys.Index,
+				Store:   apikeys.Store,
+				Destroy: apikeys.Destroy,
+			})
+			route.Get("/direct-sending", directsending.Show)
 		})
 
 		route.Prefix("/admin").Name("admin.").Middleware(web.MiddlewareFunc(access.PlatformStaff)).Group(func(route *routing.Router) {

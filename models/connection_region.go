@@ -72,3 +72,7 @@ func RegionStatusOf(account aws.SesAccount) RegionStatus {
 func RequestProductionAccess(workspace *Workspace) auth.Ability[User] {
 	return byoOnly(workspace, roleAbility(workspace, "Only owners, admins and developers can request production access.", Owner, Admin, Developer))
 }
+
+func (r *ConnectionRegion) Target() aws.Target {
+	return aws.Target{Connection: r.AwsConnectionID, Region: r.Region}
+}
