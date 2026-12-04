@@ -4,11 +4,9 @@ use laravel::str::Uuid;
 use laravel::time::SignedDuration;
 
 use crate::actions::tenants;
-use crate::models::{
-    ActorType, AwsConnection, PolicyParameter, SendingStatus, Workspace, WorkspaceMode, WorkspaceRegion,
-};
-use crate::services::aws::SesGateway;
+use crate::models::{ActorType, PolicyParameter, SendingStatus, Workspace, WorkspaceMode, WorkspaceRegion};
 use crate::services::aws::limiter::Throttled;
+use crate::services::aws::{SesGateway, Target};
 
 #[derive(db::FromRow)]
 struct Week {
@@ -89,9 +87,10 @@ pub async fn sync_tenant_statuses() -> laravel::Result<()> {
 
     for mut region in regions {
         let connection_region = region.connection_region().first_or_fail().await?;
-        let target = AwsConnection::find_or_fail(connection_region.aws_connection_id)
-            .await?
-            .target(&region.region);
+        let target = Target {
+            connection: connection_region.aws_connection_id,
+            region: region.region.clone(),
+        };
         let tenant_arn = region.ses_tenant_arn.clone().unwrap_or_default();
 
         let status = match ses.tenant_status(&target, &tenant_arn).await {

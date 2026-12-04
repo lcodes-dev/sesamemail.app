@@ -79,27 +79,8 @@ pub async fn sending_region(workspace: &Workspace, region: &str) -> laravel::Res
 
 /// A tenant workspace region on the platform's serving connection, with its SES tenant created in the fake.
 pub async fn tenant_region(workspace: &Workspace, region: &str) -> laravel::Result<WorkspaceRegion> {
-    fast_control_plane().await?;
-    let connection = match AwsConnection::serving().await? {
-        Some(connection) => connection,
-        None => {
-            create!(AwsConnection::factory() {
-                workspace_id: None::<Uuid>,
-                serves_tenants: true,
-                status: ConnectionStatus::Ready,
-            })
-            .await?
-        }
-    };
-    let connection_region = match connection
-        .regions()
-        .filter(ConnectionRegion::region.eq(region))
-        .first()
-        .await?
-    {
-        Some(connection_region) => connection_region,
-        None => wired_region(&connection, region).await?,
-    };
+    let connection_region = serving_region(region).await?;
+    let connection = connection_region.aws_connection().first_or_fail().await?;
     let mut workspace_region = active_region(workspace, &connection_region).await?;
 
     let ses = laravel::resolve::<dyn SesGateway>().await?;
@@ -117,6 +98,32 @@ pub async fn tenant_region(workspace: &Workspace, region: &str) -> laravel::Resu
     .await?;
 
     Ok(workspace_region)
+}
+
+/// A production region of the platform's serving connection, ready to take tenants.
+pub async fn serving_region(region: &str) -> laravel::Result<ConnectionRegion> {
+    fast_control_plane().await?;
+    let connection = match AwsConnection::serving().await? {
+        Some(connection) => connection,
+        None => {
+            create!(AwsConnection::factory() {
+                workspace_id: None::<Uuid>,
+                serves_tenants: true,
+                status: ConnectionStatus::Ready,
+            })
+            .await?
+        }
+    };
+
+    match connection
+        .regions()
+        .filter(ConnectionRegion::region.eq(region))
+        .first()
+        .await?
+    {
+        Some(connection_region) => Ok(connection_region),
+        None => wired_region(&connection, region).await,
+    }
 }
 
 async fn wired_region(connection: &AwsConnection, region: &str) -> laravel::Result<ConnectionRegion> {
