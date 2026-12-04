@@ -218,6 +218,7 @@ pub async fn cancel(campaign: &mut Campaign) -> laravel::Result<bool> {
         completed_at: Some(now),
     })
     .await?;
+    pacer::finish_if_done(campaign.id).await?;
 
     Ok(true)
 }

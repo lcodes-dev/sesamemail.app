@@ -6,8 +6,9 @@ use laravel::time::SignedDuration;
 use crate::actions::{audience, templates};
 use crate::jobs::rate_allows;
 use crate::models::{
-    Campaign, CampaignRecipient, CampaignStatus, Contact, ContactList, ContactStatus, MemberStatus, PolicyParameter,
-    RateBucket, RecipientStatus, SendingStatus, Suppression, TemplateVersion, Workspace, WorkspaceRegion,
+    Campaign, CampaignRecipient, CampaignStatus, ConnectionRegion, Contact, ContactList, ContactStatus, MemberStatus,
+    PolicyParameter, RateBucket, RecipientStatus, SendingStatus, Suppression, TemplateVersion, Workspace,
+    WorkspaceRegion,
 };
 use crate::services::aws::{OutgoingEmail, SendOutcome, SesGateway, Target};
 use crate::services::billing::{Admit, Billing};
@@ -26,6 +27,7 @@ struct Run {
     list: ContactList,
     version: TemplateVersion,
     region: WorkspaceRegion,
+    connection_region: ConnectionRegion,
     target: Target,
 }
 
@@ -79,8 +81,9 @@ async fn prepare(mut campaign: Campaign) -> laravel::Result<Option<Run>> {
         version: TemplateVersion::find_or_fail(campaign.template_version_id).await?,
         target: Target {
             connection: connection_region.aws_connection_id,
-            region: connection_region.region,
+            region: connection_region.region.clone(),
         },
+        connection_region,
         campaign,
         workspace,
         region,
@@ -141,15 +144,15 @@ async fn send(run: &Run, mut recipient: CampaignRecipient) -> laravel::Result<Ne
     if let Some(reason) = skip_reason(run, &contact).await? {
         return settle(&mut recipient, RecipientStatus::Skipped, Some(reason)).await;
     }
-    let connection_region = run.region.connection_region().first_or_fail().await?;
-    if !rate_allows(&run.region, &connection_region).await? {
+    if !rate_allows(&run.region, &run.connection_region).await? {
         requeue(&mut recipient, laravel::now().timestamp()).await?;
         return Ok(Next::Stop);
     }
     let billing = laravel::resolve::<dyn Billing>().await?;
     if let Admit::Deny { message, .. } = billing.admit(&run.workspace, recipient.id, 1).await? {
         requeue(&mut recipient, laravel::now().timestamp()).await?;
-        pause(&mut run.campaign.clone(), &message).await?;
+        let mut campaign = run.campaign.clone();
+        pause(&mut campaign, &message).await?;
         return Ok(Next::Stop);
     }
 
