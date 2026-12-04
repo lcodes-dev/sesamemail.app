@@ -1,0 +1,12 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>Join {{.Workspace}}</h1>
+<p>{{.Inviter}} invited you to the {{.Workspace}} workspace on Sesame. The invitation works for 7 days.</p>
+
+{{template "mail::button" (dict "Label" "Accept invitation" "URL" .URL)}}
+{{end}}
+
+{{define "subcopy"}}{{template "mail::subcopy" (render "link" .)}}{{end}}
+
+{{define "link"}}If the button doesn't work, open this link: {{.URL}}{{end}}

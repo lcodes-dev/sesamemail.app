@@ -43,7 +43,7 @@ type Audit struct {
 	WorkspaceID *uuid.UUID
 	TargetType  string
 	TargetID    string
-	IP          *netip.Addr
+	IP          string
 	Summary     map[string]any
 }
 
@@ -60,7 +60,7 @@ func (a Audit) Record(ctx context.Context) (AuditLog, error) {
 		Action:      a.Action,
 		TargetType:  optional(a.TargetType),
 		TargetID:    optional(a.TargetID),
-		IP:          a.IP,
+		IP:          parseIP(a.IP),
 		Summary:     db.NewJSON(redact(a.Summary)),
 		CreatedAt:   date.Now(ctx),
 	}
@@ -98,6 +98,15 @@ func redactValue(key string, value any) any {
 	}
 
 	return value
+}
+
+func parseIP(ip string) *netip.Addr {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return nil
+	}
+
+	return &addr
 }
 
 func optional(value string) *string {

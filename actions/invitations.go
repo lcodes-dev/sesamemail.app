@@ -1,0 +1,96 @@
+package actions
+
+import (
+	"context"
+	"strings"
+
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/mail"
+	"go.laravel.com/model"
+	"go.laravel.com/str"
+	"go.laravel.com/urls"
+
+	"app/mails"
+	"app/models"
+)
+
+// Invite emails a link to join the workspace, creating an account for people who don't have one yet.
+func Invite(ctx context.Context, workspace *models.Workspace, email string, role models.Role, inviter *models.User) (models.Membership, error) {
+	email = strings.ToLower(email)
+	token := str.Random(40)
+
+	var user models.User
+	membership, err := db.TransactionValue(ctx, func(ctx context.Context) (models.Membership, error) {
+		var err error
+		if user, err = invitee(ctx, email); err != nil {
+			return models.Membership{}, err
+		}
+
+		membership, err := model.Query[models.Membership]().
+			WhereEq("workspace_id", workspace.ID).
+			WhereEq("user_id", user.ID).
+			First(ctx)
+		found := err == nil
+		switch {
+		case db.IsNotFound(err):
+			membership = models.Membership{WorkspaceID: workspace.ID, UserID: user.ID, Status: models.MembershipInvited}
+		case err != nil:
+			return membership, err
+		case membership.Status == models.MembershipActive:
+			return membership, invalid("email", "This person is already a member of the workspace.")
+		}
+
+		membership.Role = role
+		membership.InviteTokenHash = new(models.HashToken(token))
+		membership.InvitedBy = &inviter.ID
+		membership.InvitedAt = new(date.Now(ctx))
+
+		if found {
+			return membership, model.Save(ctx, &membership)
+		}
+
+		return membership, model.Create(ctx, &membership)
+	})
+	if err != nil {
+		return membership, err
+	}
+
+	url, err := urls.Route(ctx, "invitations.show", "token", token)
+	if err != nil {
+		return membership, err
+	}
+
+	return membership, mail.To(user).Queue(ctx, mails.Invitation{Workspace: workspace.Name, Inviter: inviter.Name, URL: url})
+}
+
+func AcceptInvitation(ctx context.Context, membership *models.Membership, ip string) error {
+	err := model.Update(ctx, membership, db.Values{"status": models.MembershipActive, "invite_token_hash": nil})
+	if err != nil {
+		return err
+	}
+
+	_, err = models.Audit{
+		ActorType:   models.ActorUser,
+		ActorID:     &membership.UserID,
+		Action:      "invitation.accepted",
+		WorkspaceID: &membership.WorkspaceID,
+		TargetType:  "membership",
+		TargetID:    membership.ID.String(),
+		IP:          ip,
+	}.Record(ctx)
+
+	return err
+}
+
+func invitee(ctx context.Context, email string) (models.User, error) {
+	user, err := model.Query[models.User]().WhereEq("email", email).First(ctx)
+	if !db.IsNotFound(err) {
+		return user, err
+	}
+
+	name, _, _ := strings.Cut(email, "@")
+	user = models.User{Name: name, Email: email, Password: str.Random(40)}
+
+	return user, model.Create(ctx, &user)
+}

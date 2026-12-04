@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/mail"
 	"uuid"
 )
 
@@ -55,4 +56,8 @@ func OperatePlatform() auth.Ability[User] {
 
 		return nil
 	}
+}
+
+func (u User) MailAddress() mail.Address {
+	return mail.Address{Name: u.Name, Email: u.Email}
 }
