@@ -156,3 +156,32 @@ export interface TemplateVersion {
     created_at: string;
     author?: { name: string } | null;
 }
+
+export type CampaignStatus = 'draft' | 'scheduled' | 'sending' | 'paused' | 'completed' | 'cancelled';
+
+export interface Campaign {
+    id: string;
+    name: string;
+    status: CampaignStatus;
+    list_id: string;
+    template_version_id: string;
+    from_address: string;
+    region: string | null;
+    subject_override: string | null;
+    scheduled_at: string | null;
+    rate: number;
+    total: number;
+    sent: number;
+    failed: number;
+    uncertain: number;
+    started_at: string | null;
+    completed_at: string | null;
+    created_at: string;
+}
+
+export interface ApprovedEmail {
+    version_id: string;
+    template: string;
+    number: number;
+    subject: string;
+}

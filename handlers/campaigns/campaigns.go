@@ -1,0 +1,251 @@
+package campaigns
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"go.laravel.com/auth"
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/inertia"
+	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
+	"uuid"
+
+	"app/actions"
+	"app/models"
+)
+
+type NewCampaign struct {
+	Name              string     `json:"name"`
+	ListID            uuid.UUID  `json:"list_id"`
+	FromAddress       string     `json:"from_address" transform:"lowercase"`
+	TemplateVersionID uuid.UUID  `json:"template_version_id"`
+	SubjectOverride   *string    `json:"subject_override"`
+	ScheduledAt       *time.Time `json:"scheduled_at"`
+}
+
+func (f *NewCampaign) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Name, rule.Required, rule.Max(255)),
+		rule.Field(&f.ListID, rule.Required),
+		rule.Field(&f.FromAddress, rule.Required, rule.Email, rule.Max(254)),
+		rule.Field(&f.TemplateVersionID, rule.Required),
+		rule.Field(&f.SubjectOverride, rule.Max(998)),
+	)
+}
+
+// ApprovedEmail is an approved version of a marketing template, as the wizard offers it.
+type ApprovedEmail struct {
+	VersionID uuid.UUID `json:"version_id"`
+	Template  string    `json:"template"`
+	Number    int       `json:"number"`
+	Subject   string    `json:"subject"`
+}
+
+type row struct {
+	ID          uuid.UUID             `json:"id"`
+	Name        string                `json:"name"`
+	Status      models.CampaignStatus `json:"status"`
+	Total       int                   `json:"total"`
+	Sent        int                   `json:"sent"`
+	Failed      int                   `json:"failed"`
+	List        string                `json:"list"`
+	Template    string                `json:"template"`
+	Number      int                   `json:"number"`
+	ScheduledAt *time.Time            `json:"scheduled_at"`
+}
+
+type recipientCount struct {
+	Status models.RecipientStatus `json:"status"`
+	Count  int64                  `json:"count"`
+}
+
+func Index(r *web.Request) *web.Response {
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+	campaigns, err := db.Select[row](r, `
+		select campaigns.id, campaigns.name, campaigns.status, campaigns.total, campaigns.sent, campaigns.failed,
+		       campaigns.scheduled_at, contact_lists.name as list, templates.name as template, template_versions.number
+		from campaigns
+		join contact_lists on contact_lists.id = campaigns.list_id
+		join template_versions on template_versions.id = campaigns.template_version_id
+		join templates on templates.id = template_versions.template_id
+		where campaigns.workspace_id = ?
+		order by campaigns.created_at desc`, workspace.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	lists, err := model.Related[models.ContactList](&workspace, "contact_lists").OrderBy("name").Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	senders, err := models.SenderOptions(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+	emails, err := approvedEmails(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+	canEdit, err := auth.Can(r, models.EditMarketing(&workspace))
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return inertia.Render("campaigns/Index", inertia.Props{
+		"campaigns": campaigns,
+		"lists":     lists,
+		"senders":   senders,
+		"emails":    emails,
+		"can_edit":  canEdit,
+	})
+}
+
+func Show(r *web.Request) *web.Response {
+	workspace, campaign, err := Find(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	recipients, err := db.Select[recipientCount](r,
+		`select status, count(*) as count from campaign_recipients where campaign_id = ? group by status`, campaign.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	list, err := model.Find[models.ContactList](r, campaign.ListID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	version, err := model.Find[models.TemplateVersion](r, campaign.TemplateVersionID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	canLaunch, err := auth.Can(r, models.LaunchMarketing(&workspace))
+	if err != nil {
+		return web.Fail(err)
+	}
+	canEdit, err := auth.Can(r, models.EditMarketing(&workspace))
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return inertia.Render("campaigns/Show", inertia.Props{
+		"list":       list,
+		"version":    version,
+		"recipients": recipients,
+		"campaign":   campaign,
+		"can_launch": canLaunch,
+		"can_edit":   canEdit,
+	})
+}
+
+func Store(r *web.Request) *web.Response {
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+		return web.Fail(err)
+	}
+	form, err := r.Validate[NewCampaign]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	ours, err := model.Related[models.ContactList](&workspace, "contact_lists").WhereEq("id", form.ListID).Exists(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !ours {
+		return web.Fail(actions.Invalid("list_id", "Pick one of this workspace's lists."))
+	}
+	emails, err := approvedEmails(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !slices.ContainsFunc(emails, func(email ApprovedEmail) bool { return email.VersionID == form.TemplateVersionID }) {
+		return web.Fail(actions.Invalid("template_version_id", "Pick an approved marketing email."))
+	}
+	sender, err := model.Related[models.Identity](&workspace, "identities").Scope(models.SendsAs(form.FromAddress)).First(r)
+	if db.IsNotFound(err) {
+		return web.Fail(actions.Invalid("from_address", form.FromAddress+" isn't a verified sender of this workspace."))
+	} else if err != nil {
+		return web.Fail(err)
+	}
+	if form.ScheduledAt != nil && !form.ScheduledAt.After(date.Now(r)) {
+		return web.Fail(actions.Invalid("scheduled_at", "Pick a time in the future, or send it now."))
+	}
+	if form.SubjectOverride != nil && strings.TrimSpace(*form.SubjectOverride) == "" {
+		form.SubjectOverride = nil
+	}
+
+	campaign := models.Campaign{
+		WorkspaceID:       workspace.ID,
+		Name:              form.Name,
+		Status:            models.CampaignDraft,
+		ListID:            form.ListID,
+		TemplateVersionID: form.TemplateVersionID,
+		FromAddress:       form.FromAddress,
+		IdentityID:        &sender.ID,
+		Region:            sender.Region,
+		SubjectOverride:   form.SubjectOverride,
+		ScheduledAt:       form.ScheduledAt,
+		Rate:              10,
+		CreatedBy:         &auth.User[models.User](r).ID,
+	}
+	if err := model.Create(r, &campaign); err != nil {
+		return web.Fail(err)
+	}
+
+	return RedirectToShow(&workspace, &campaign)
+}
+
+func Destroy(r *web.Request) *web.Response {
+	workspace, campaign, err := Find(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+		return web.Fail(err)
+	}
+	if campaign.Status != models.CampaignDraft && campaign.Status != models.CampaignScheduled {
+		return web.Fail(actions.Invalid("campaign", "A campaign that started stays for the record; cancel it instead."))
+	}
+
+	if err := model.Delete(r, &campaign); err != nil {
+		return web.Fail(err)
+	}
+	inertia.Flash(r, "toast", "Campaign deleted.")
+
+	return web.RedirectRoute("campaigns.index", "workspace", workspace.Slug)
+}
+
+// Find is the workspace and the campaign of it that the route names.
+func Find(r *web.Request) (models.Workspace, models.Campaign, error) {
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return workspace, models.Campaign{}, err
+	}
+	campaign, err := model.Related[models.Campaign](&workspace, "campaigns").FromRoute(r, "campaign")
+
+	return workspace, campaign, err
+}
+
+func RedirectToShow(workspace *models.Workspace, campaign *models.Campaign) *web.Response {
+	return web.RedirectRoute("campaigns.show", "workspace", workspace.Slug, "campaign", campaign.ID.String())
+}
+
+func approvedEmails(ctx context.Context, workspace *models.Workspace) ([]ApprovedEmail, error) {
+	return db.Select[ApprovedEmail](ctx, `
+		select template_versions.id as version_id, templates.name as template, template_versions.number,
+		       template_versions.subject
+		from templates join template_versions on template_versions.id = templates.approved_version_id
+		where templates.workspace_id = ? and templates.kind = ?
+		order by templates.name`, workspace.ID, models.TemplateMarketing)
+}

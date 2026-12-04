@@ -27,6 +27,8 @@ import (
 	"app/handlers/awsconnections"
 	"app/handlers/awsconnections/verifications"
 	"app/handlers/awssettings"
+	"app/handlers/campaigns"
+	"app/handlers/campaigns/launches"
 	"app/handlers/confirmations"
 	"app/handlers/contactlists"
 	"app/handlers/contactlists/contactimports"
@@ -168,6 +170,15 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Resource("template-assets", routing.Resource{
 				Store:   templateassets.Store,
 				Destroy: templateassets.Destroy,
+			})
+			route.Resource("campaigns", routing.Resource{
+				Index:   campaigns.Index,
+				Show:    campaigns.Show,
+				Store:   campaigns.Store,
+				Destroy: campaigns.Destroy,
+			})
+			route.Prefix("/campaigns/{campaign}").Name("campaigns.").Resource("launches", routing.Resource{
+				Store: launches.Store,
 			})
 			route.Get("/sending-limits", sendinglimits.Show).Name("sending-limits.show")
 			route.Resource("limit-requests", routing.Resource{Store: limitrequests.Store})

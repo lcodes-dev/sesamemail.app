@@ -36,6 +36,7 @@ type Workspace struct {
 	Contacts       []Contact         `json:"contacts,omitzero" model:"has_many"`
 	Templates      []Template        `json:"templates,omitzero" model:"has_many"`
 	TemplateAssets []TemplateAsset   `json:"template_assets,omitzero" model:"has_many"`
+	Campaigns      []Campaign        `json:"campaigns,omitzero" model:"has_many"`
 }
 
 type WorkspaceMode string
