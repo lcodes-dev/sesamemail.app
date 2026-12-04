@@ -75,7 +75,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	allowed, err := rateAllows(ctx, &workspaceRegion, &connectionRegion)
+	allowed, err := RateAllows(ctx, &workspaceRegion, &connectionRegion)
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,8 @@ func claim(ctx context.Context, id uuid.UUID) (message *models.Message, claimed 
 	return message, claimed, err
 }
 
-func rateAllows(ctx context.Context, workspaceRegion *models.WorkspaceRegion, connectionRegion *models.ConnectionRegion) (bool, error) {
+// RateAllows takes a token from both the connection region and the workspace region buckets.
+func RateAllows(ctx context.Context, workspaceRegion *models.WorkspaceRegion, connectionRegion *models.ConnectionRegion) (bool, error) {
 	fraction, err := models.Policy[float64](ctx, "send.account_rate_fraction")
 	if err != nil {
 		return false, err

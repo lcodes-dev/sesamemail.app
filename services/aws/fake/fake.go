@@ -44,6 +44,7 @@ type AWS struct {
 	reviews             map[string]review
 	accountSuppressions map[string][]aws.AccountSuppression
 	tenants             map[string]*tenant
+	sent                []aws.OutgoingEmail
 }
 
 type key struct{ region, name string }
@@ -101,6 +102,14 @@ func New(productionRegion string, throttle func(ctx context.Context, target aws.
 		accountSuppressions: map[string][]aws.AccountSuppression{},
 		tenants:             map[string]*tenant{},
 	}
+}
+
+// Sent is every email SES accepted, in order.
+func (f *AWS) Sent() []aws.OutgoingEmail {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.sent)
 }
 
 func (f *AWS) CallsTo(operation string) int {
@@ -539,6 +548,7 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 		}
 	}
 	f.queues[target.Region] = queue
+	f.sent = append(f.sent, email)
 
 	return aws.SendOutcome{Kind: aws.Accepted, MessageID: messageID}
 }

@@ -238,6 +238,7 @@ type OutgoingEmail struct {
 	ConfigurationSet string
 	Tenant           string
 	Tags             [][2]string
+	Headers          [][2]string
 }
 
 func (e OutgoingEmail) Recipients() []string {

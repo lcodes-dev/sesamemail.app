@@ -196,7 +196,6 @@ func Store(r *web.Request) *web.Response {
 		Region:            sender.Region,
 		SubjectOverride:   form.SubjectOverride,
 		ScheduledAt:       form.ScheduledAt,
-		Rate:              10,
 		CreatedBy:         &auth.User[models.User](r).ID,
 	}
 	if err := model.Create(r, &campaign); err != nil {

@@ -10,7 +10,7 @@ type Campaign struct {
 	ID                uuid.UUID      `json:"id"`
 	WorkspaceID       uuid.UUID      `json:"workspace_id"`
 	Name              string         `json:"name"`
-	Status            CampaignStatus `json:"status"`
+	Status            CampaignStatus `json:"status" db:",default"`
 	ListID            uuid.UUID      `json:"list_id"`
 	TemplateVersionID uuid.UUID      `json:"template_version_id"`
 	FromAddress       string         `json:"from_address"`
@@ -18,7 +18,7 @@ type Campaign struct {
 	Region            string         `json:"region"`
 	SubjectOverride   *string        `json:"subject_override"`
 	ScheduledAt       *time.Time     `json:"scheduled_at"`
-	Rate              float64        `json:"rate"`
+	Rate              float64        `json:"rate" db:",default"`
 	Total             int            `json:"total"`
 	Sent              int            `json:"sent"`
 	Failed            int            `json:"failed"`
