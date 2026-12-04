@@ -3,7 +3,7 @@ mod user_reset_link;
 
 use laravel::schedule::{self, Schedule};
 
-use crate::{ingest, jobs, webhooks};
+use crate::{guardrails, ingest, jobs, webhooks};
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
@@ -16,6 +16,16 @@ fn schedule(schedule: &mut Schedule) {
         .call(jobs::give_up_stale_claims)
         .name("sends.give_up_stale_claims")
         .every_minute()
+        .on_one_runner();
+    schedule
+        .call(guardrails::pause_unhealthy)
+        .name("guardrails.pause_unhealthy")
+        .every_fifteen_minutes()
+        .on_one_runner();
+    schedule
+        .call(guardrails::sync_tenant_statuses)
+        .name("tenants.sync_statuses")
+        .every_fifteen_minutes()
         .on_one_runner();
     schedule
         .call(ingest::prune)
