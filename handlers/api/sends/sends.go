@@ -73,7 +73,7 @@ func Store(r *web.Request) *web.Response {
 		Region:    form.Region,
 		ClientRef: form.ClientRef,
 	}
-	message, created, err := actions.Admit(r, &workspace, key, outgoing, idempotencyKey)
+	message, created, err := actions.Admit(r, &workspace, actions.KeySend(key), outgoing, idempotencyKey)
 	if err != nil {
 		return web.Fail(err)
 	}

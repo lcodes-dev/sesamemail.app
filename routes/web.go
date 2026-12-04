@@ -27,6 +27,7 @@ import (
 	"app/handlers/awsconnections"
 	"app/handlers/awsconnections/verifications"
 	"app/handlers/awssettings"
+	"app/handlers/confirmations"
 	"app/handlers/contactlists"
 	listcontacts "app/handlers/contactlists/contacts"
 	"app/handlers/dashboard"
@@ -42,6 +43,7 @@ import (
 	"app/handlers/invitations"
 	"app/handlers/limitrequests"
 	"app/handlers/passwordresets"
+	"app/handlers/preferences"
 	"app/handlers/productionaccessrequests"
 	"app/handlers/regions"
 	"app/handlers/sendinglimits"
@@ -49,6 +51,7 @@ import (
 	"app/handlers/setup"
 	"app/handlers/signedpasswordresets"
 	"app/handlers/suppressions"
+	"app/handlers/unsubscribes"
 	"app/handlers/webhooks"
 	"app/handlers/webhooks/retries"
 	"app/handlers/webhooks/secretrotations"
@@ -73,6 +76,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Middleware(middleware.ValidateSignature{}).Group(func(route *routing.Router) {
 		route.Get("/password-resets/{user}", signedpasswordresets.Edit).Name("password-resets.edit")
 		route.Post("/password-resets/{user}", signedpasswordresets.Update)
+		route.Get("/c/{contact}/{contact_list}", confirmations.Show).Name("confirmations.show")
+		route.Post("/c/{contact}/{contact_list}", confirmations.Store)
+		route.Get("/u/{contact}/{contact_list}", unsubscribes.Show).Name("unsubscribes.show")
+		route.Get("/p/{contact}", preferences.Show).Name("preferences.show")
+		route.Put("/p/{contact}", preferences.Update)
 	})
 
 	route.Get("/docs/api", apidocs.Show)

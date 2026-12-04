@@ -1,0 +1,51 @@
+import { useState } from 'react';
+
+import Button from '@/components/Button';
+import Card from '@/components/Card';
+import PublicLayout from '@/layouts/PublicLayout';
+import type { MemberStatus } from '@/types';
+
+interface Props {
+    list: string;
+    email: string;
+    status: MemberStatus;
+    preferences_url: string;
+}
+
+export default function Unsubscribe({ list, email, status, preferences_url }: Props) {
+    const [done, setDone] = useState(status === 'unsubscribed');
+    const [processing, setProcessing] = useState(false);
+    const unsubscribe = async () => {
+        setProcessing(true);
+        const response = await fetch(window.location.href, { method: 'POST' });
+        setProcessing(false);
+        setDone(response.ok);
+    };
+
+    return (
+        <PublicLayout title={`Unsubscribe from ${list}`}>
+            <Card>
+                <div className="flex flex-col gap-3">
+                    <h1 className="m-0 text-2xl">{list}</h1>
+                    {done ? (
+                        <p className="m-0 text-ink-muted">{email} won’t get these emails any more.</p>
+                    ) : (
+                        <>
+                            <p className="m-0 text-ink-muted">
+                                Stop sending {list} to {email}?
+                            </p>
+                            <div>
+                                <Button onClick={unsubscribe} disabled={processing}>
+                                    Unsubscribe
+                                </Button>
+                            </div>
+                        </>
+                    )}
+                    <a href={preferences_url} className="text-[13px]">
+                        Choose which emails you get
+                    </a>
+                </div>
+            </Card>
+        </PublicLayout>
+    );
+}

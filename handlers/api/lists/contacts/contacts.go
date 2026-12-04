@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/audience"
 	"app/models"
 )
 
@@ -38,15 +39,15 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	consent := actions.Consent{Kind: models.ConsentAPI}
+	consent := audience.Consent{Kind: models.ConsentAPI}
 	if form.Consent != nil {
 		consent.Attested = form.Consent["attested"] == true
 		consent.IP = text(form.Consent, "ip")
 		consent.UserAgent = text(form.Consent, "user_agent")
 		consent.Detail = form.Consent
 	}
-	member := actions.NewMember{Email: form.Email, Name: form.Name, Attributes: form.Attributes}
-	contact, status, err := actions.Subscribe(r, &list, member, consent)
+	member := audience.NewMember{Email: form.Email, Name: form.Name, Attributes: form.Attributes}
+	contact, status, err := audience.Subscribe(r, &list, member, consent)
 	if err != nil {
 		return web.Fail(err)
 	}

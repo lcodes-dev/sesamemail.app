@@ -14,6 +14,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/access"
+	"app/audience"
 	"app/commands"
 	"app/database/migrations"
 	"app/database/schema"
@@ -68,7 +69,7 @@ func Options() laravel.Options {
 		Commands:  commands.All,
 		Schedule:  commands.Schedule,
 		Listeners: listeners.All,
-		Jobs:      jobs.All,
+		Jobs:      append(jobs.All, audience.SendConfirmation{}),
 		Workflows: workflows.All,
 		Ticks: []laravel.Tick{{
 			Name:  "ses.ingest",

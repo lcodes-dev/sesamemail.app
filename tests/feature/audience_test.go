@@ -7,7 +7,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
-	"app/actions"
+	"app/audience"
 	"app/models"
 	"app/tests"
 )
@@ -26,7 +26,7 @@ func statusOn(client *laraveltest.Client, list *models.ContactList, email string
 	}
 	check(err)
 
-	return must(actions.MemberStatusOf(client.Context(), list, contact.ID))
+	return must(audience.MemberStatusOf(client.Context(), list, contact.ID))
 }
 
 func listsPath(workspace *models.Workspace) string {

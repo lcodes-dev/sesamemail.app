@@ -38,7 +38,7 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	toast := "Test sent to " + user.Email + "."
-	if _, _, err := actions.Admit(r, &workspace, nil, outgoing, ""); err != nil {
+	if _, _, err := actions.Admit(r, &workspace, actions.TestSend, outgoing, ""); err != nil {
 		refused, ok := errors.AsType[*actions.SendError](err)
 		if !ok {
 			return web.Fail(err)

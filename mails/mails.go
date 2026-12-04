@@ -32,3 +32,16 @@ func (m ResetPassword) Build() mail.Message {
 		Data:    m,
 	}
 }
+
+type ConfirmSubscription struct {
+	List string
+	URL  string
+}
+
+func (m ConfirmSubscription) Build() mail.Message {
+	return mail.Message{
+		Subject: "Confirm your subscription to " + m.List,
+		View:    "mails.confirm-subscription",
+		Data:    m,
+	}
+}

@@ -17,7 +17,14 @@ type Contact struct {
 	CreatedAt   time.Time               `json:"created_at"`
 	UpdatedAt   time.Time               `json:"updated_at"`
 
-	Workspace *Workspace `json:"workspace,omitzero" model:"belongs_to"`
+	Workspace *Workspace   `json:"workspace,omitzero" model:"belongs_to"`
+	Lists     []ListedList `json:"lists,omitzero" model:"belongs_to_many,table=list_members,parent_column=contact_id,related_column=list_id"`
+}
+
+// ListedList is a list with one contact's place on it.
+type ListedList struct {
+	ContactList
+	Join ListMember `json:"join" model:"join"`
 }
 
 type ContactStatus string

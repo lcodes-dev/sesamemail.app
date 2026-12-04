@@ -8,7 +8,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/actions"
+	"app/audience"
 	"app/handlers/contactlists"
 	"app/models"
 )
@@ -39,8 +39,8 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	member := actions.NewMember{Email: form.Email, Name: form.Name}
-	contact, status, err := actions.Subscribe(r, &list, member, actions.Consent{Kind: models.ConsentAdmin, Attested: form.Attested})
+	member := audience.NewMember{Email: form.Email, Name: form.Name}
+	contact, status, err := audience.Subscribe(r, &list, member, audience.Consent{Kind: models.ConsentAdmin, Attested: form.Attested})
 	if err != nil {
 		return web.Fail(err)
 	}

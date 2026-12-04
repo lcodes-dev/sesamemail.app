@@ -49,15 +49,30 @@ type Outgoing struct {
 	ClientRef *string
 }
 
-// Admit runs every admission gate and, if all pass, stores the message and its content in one transaction. A nil key
-// is a member's test send from the app. created is false when an idempotency key replayed an earlier send.
-func Admit(ctx context.Context, workspace *models.Workspace, key *models.ApiKey, outgoing Outgoing, idempotencyKey string) (message models.Message, created bool, err error) {
-	source, keyID := models.FromTest, (*uuid.UUID)(nil)
-	if key != nil {
+// Origin is who asked for a send: an API key, a member's test send from the app, or Sesame itself.
+type Origin struct {
+	Source models.Source
+	Key    *models.ApiKey
+}
+
+var (
+	TestSend   = Origin{Source: models.FromTest}
+	SystemSend = Origin{Source: models.FromSystem}
+)
+
+func KeySend(key *models.ApiKey) Origin {
+	return Origin{Source: models.FromAPI, Key: key}
+}
+
+// Admit runs every admission gate and, if all pass, stores the message and its content in one transaction. created is
+// false when an idempotency key replayed an earlier send.
+func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outgoing Outgoing, idempotencyKey string) (message models.Message, created bool, err error) {
+	source, keyID := origin.Source, (*uuid.UUID)(nil)
+	if key := origin.Key; key != nil {
 		if err := Require(key, models.SendScope); err != nil {
 			return message, false, err
 		}
-		source, keyID = models.FromAPI, &key.ID
+		keyID = &key.ID
 	}
 	request, err := json.Marshal([]any{outgoing.Payload, outgoing.Region})
 	if err != nil {

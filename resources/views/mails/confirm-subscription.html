@@ -1,0 +1,14 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>Confirm your subscription</h1>
+<p>Someone, hopefully you, asked to join {{.List}}. Confirm below to start getting these emails. The link works for 7 days.</p>
+
+{{template "mail::button" (dict "Label" "Yes, subscribe me" "URL" .URL)}}
+
+<p>If you didn't ask for this, ignore this email and you won't hear from us.</p>
+{{end}}
+
+{{define "subcopy"}}{{template "mail::subcopy" (render "link" .)}}{{end}}
+
+{{define "link"}}If the button doesn't work, open this link: {{.URL}}{{end}}
