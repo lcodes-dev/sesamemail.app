@@ -6,7 +6,7 @@ use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::models::{DnsRecord, PolicyParameter, Sender, Workspace, WorkspaceRegion};
-use crate::services::aws::{DkimStatus, MailFromStatus, Target};
+use crate::services::aws::{DkimStatus, MailFromStatus, Target, TenantResource};
 
 #[model]
 pub struct Identity {
@@ -72,6 +72,10 @@ impl Identity {
             connection: self.aws_connection_id,
             region: self.region.clone(),
         }
+    }
+
+    pub fn tenant_resource(&self) -> TenantResource {
+        TenantResource::Identity(self.name.clone())
     }
 
     pub async fn verify_deadline() -> laravel::Result<Timestamp> {

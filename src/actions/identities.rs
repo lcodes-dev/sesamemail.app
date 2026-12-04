@@ -74,6 +74,10 @@ pub async fn restart(identity: &mut Identity) -> laravel::Result<()> {
 
 /// SES can't resend a verification email, but creating the identity again sends a fresh link.
 pub async fn resend(identity: &mut Identity, ses: &dyn SesGateway) -> laravel::Result<()> {
+    if let Some(tenant) = identity.workspace_region().first_or_fail().await?.ses_tenant_name {
+        ses.dissociate_from_tenant(&identity.target(), &tenant, &identity.tenant_resource())
+            .await?;
+    }
     ses.delete_email_identity(&identity.target(), &identity.name).await?;
 
     let run = VerifyIdentity {

@@ -428,6 +428,17 @@ impl SesGateway for FakeAws {
 
     async fn delete_email_identity(&self, target: &Target, identity: &str) -> laravel::Result<()> {
         let mut state = self.call("ses:DeleteEmailIdentity", target).await?;
+        let resource = TenantResource::Identity(identity.to_lowercase());
+        let region_tenants = format!("arn:aws:ses:{}:", target.region);
+        if state
+            .tenants
+            .iter()
+            .any(|(arn, tenant)| arn.starts_with(&region_tenants) && tenant.associations.contains(&resource))
+        {
+            return Err(laravel::Error::msg(format!(
+                "ConflictException: {identity} is still associated with a tenant"
+            )));
+        }
         state
             .identities
             .remove(&(target.region.clone(), identity.to_lowercase()));

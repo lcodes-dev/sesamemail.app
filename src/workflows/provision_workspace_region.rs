@@ -5,9 +5,10 @@ use laravel::str::Uuid;
 use laravel::workflow::{self, Run, workflow};
 
 use crate::models::{
-    AwsConnection, ConnectionRegion, ProvisionStep, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
+    AwsConnection, ConnectionRegion, PolicyParameter, ProvisionStep, Workspace, WorkspaceMode, WorkspaceRegion,
+    WorkspaceRegionStatus,
 };
-use crate::services::aws::{EventDestination, SesGateway, THROTTLED_STEP_TRIES, Target};
+use crate::services::aws::{EventDestination, SesGateway, THROTTLED_STEP_TRIES, Target, TenantResource};
 use crate::workflows::failure_message;
 
 const DESTINATION: &str = "sesame-events";
@@ -50,6 +51,23 @@ impl ProvisionWorkspaceRegion {
             )
             .tries(THROTTLED_STEP_TRIES)
             .await?;
+        }
+        let tenant = run.step("read workspace mode", self.serves_tenant()).await?;
+        if tenant {
+            run.step("create tenant", self.create_tenant(&*ses))
+                .tries(THROTTLED_STEP_TRIES)
+                .await?;
+            for stream in [Stream::Transactional, Stream::Marketing] {
+                run.step(
+                    format!("associate {} configuration set", stream.label()),
+                    self.associate_configuration_set(&*ses, stream),
+                )
+                .tries(THROTTLED_STEP_TRIES)
+                .await?;
+            }
+            run.step("set reputation policy", self.set_reputation_policy(&*ses))
+                .tries(THROTTLED_STEP_TRIES)
+                .await?;
         }
         run.step("mark active", self.mark_active()).await?;
 
@@ -161,6 +179,75 @@ impl ProvisionWorkspaceRegion {
         .await
     }
 
+    async fn serves_tenant(&self) -> laravel::Result<bool> {
+        Ok(self.load().await?.workspace.mode == WorkspaceMode::Tenant)
+    }
+
+    async fn create_tenant(&self, ses: &dyn SesGateway) -> laravel::Result<()> {
+        let Loaded {
+            mut region,
+            workspace,
+            target,
+            ..
+        } = self.load().await?;
+        let name = format!("sesame-{}", workspace.slug);
+
+        let arn = ProvisionStep::track(
+            region.subject(),
+            format!("ses:CreateTenant {name} · {}", region.region),
+            async { ses.create_tenant(&target, &name).await },
+            |_| Some("with its own suppression list".to_owned()),
+        )
+        .await?;
+
+        update!(region {
+            ses_tenant_name: Some(name),
+            ses_tenant_arn: Some(arn),
+        })
+        .await
+        .map(drop)
+    }
+
+    async fn associate_configuration_set(&self, ses: &dyn SesGateway, stream: Stream) -> laravel::Result<()> {
+        let Loaded {
+            region,
+            workspace,
+            target,
+            ..
+        } = self.load().await?;
+        let tenant = tenant_name(&region)?;
+        let resource = TenantResource::ConfigurationSet(stream.configuration_set(&workspace));
+
+        ProvisionStep::track(
+            region.subject(),
+            format!(
+                "ses:CreateTenantResourceAssociation {} · {}",
+                resource.name(),
+                region.region
+            ),
+            async { ses.associate_with_tenant(&target, tenant, &resource).await },
+            |_| Some(format!("→ {tenant}")),
+        )
+        .await
+    }
+
+    async fn set_reputation_policy(&self, ses: &dyn SesGateway) -> laravel::Result<()> {
+        let Loaded { region, target, .. } = self.load().await?;
+        let Some(tenant_arn) = region.ses_tenant_arn.as_deref() else {
+            return Err(workflow::fatal(laravel::Error::msg("the SES tenant wasn't created")));
+        };
+        let policy: String = PolicyParameter::current("tenant.reputation_policy").await?;
+        let policy_arn = format!("arn:aws:ses:{}:aws:reputation-policy/{policy}", region.region);
+
+        ProvisionStep::track(
+            region.subject(),
+            format!("ses:UpdateReputationEntityPolicy · {}", region.region),
+            async { ses.put_tenant_reputation_policy(&target, tenant_arn, &policy_arn).await },
+            |_| Some(policy.clone()),
+        )
+        .await
+    }
+
     async fn mark_active(&self) -> laravel::Result<()> {
         let Loaded { mut region, .. } = self.load().await?;
 
@@ -171,6 +258,13 @@ impl ProvisionWorkspaceRegion {
         .await
         .map(drop)
     }
+}
+
+fn tenant_name(region: &WorkspaceRegion) -> laravel::Result<&str> {
+    region
+        .ses_tenant_name
+        .as_deref()
+        .ok_or_else(|| workflow::fatal(laravel::Error::msg("the SES tenant wasn't created")))
 }
 
 struct Loaded {

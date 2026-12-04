@@ -114,8 +114,13 @@ pub async fn destroy(
     .await?;
 
     inertia::flash("toast", format!("{} was deleted.", identity.name))?;
-    let (target, name) = (identity.target(), identity.name.clone());
+    let (target, name, resource) = (identity.target(), identity.name.clone(), identity.tenant_resource());
+    let tenant = identity.workspace_region().first_or_fail().await?.ses_tenant_name;
     identity.delete().await?;
+    // SES won't delete an identity that's still associated with a tenant...
+    if let Some(tenant) = tenant {
+        ses.dissociate_from_tenant(&target, &tenant, &resource).await?;
+    }
     ses.delete_email_identity(&target, &name).await?;
 
     Ok(redirect!(index, &workspace))
