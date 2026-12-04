@@ -84,7 +84,10 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavGroup[] {
         },
         {
             group: 'Marketing',
-            items: [{ label: 'Audience', href: `${base}/contact-lists`, section: 'audience' }],
+            items: [
+                { label: 'Audience', href: `${base}/contact-lists`, section: 'audience' },
+                { label: 'Campaigns', href: `${base}/campaigns`, section: 'campaigns' },
+            ],
         },
         {
             group: 'Monitoring',

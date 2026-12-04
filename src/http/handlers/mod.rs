@@ -4,6 +4,7 @@ pub mod api_docs;
 pub mod api_keys;
 pub mod aws;
 pub mod aws_connections;
+pub mod campaigns;
 pub mod confirmations;
 pub mod contact_lists;
 pub mod dashboard;

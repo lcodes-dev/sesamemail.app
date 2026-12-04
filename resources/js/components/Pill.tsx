@@ -15,6 +15,8 @@ const statusTones: Record<string, Tone> = {
     delivered: 'ok',
     healthy: 'ok',
     subscribed: 'ok',
+    completed: 'ok',
+    sent: 'ok',
     pending: 'warn',
     sandbox: 'warn',
     paused: 'warn',
@@ -26,11 +28,14 @@ const statusTones: Record<string, Tone> = {
     open: 'info',
     click: 'info',
     draft: 'info',
+    scheduled: 'info',
+    queued: 'info',
     bounced: 'bad',
     complaint: 'bad',
     failed: 'bad',
     suspended: 'bad',
     cancelled: 'bad',
+    uncertain: 'warn',
 };
 
 export function toneFor(status: string): Tone {

@@ -1,4 +1,5 @@
 pub mod audience;
+pub mod campaigns;
 pub mod identities;
 pub mod invitations;
 pub mod login;
