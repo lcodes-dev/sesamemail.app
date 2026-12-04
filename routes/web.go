@@ -52,6 +52,8 @@ import (
 	"app/handlers/setup"
 	"app/handlers/signedpasswordresets"
 	"app/handlers/suppressions"
+	"app/handlers/templates"
+	"app/handlers/templates/approvals"
 	"app/handlers/unsubscribes"
 	"app/handlers/webhooks"
 	"app/handlers/webhooks/retries"
@@ -151,6 +153,16 @@ func Web(route *routing.Router, cfg *config.Config) {
 			})
 			route.Prefix("/contact-lists/{contact_list}").Name("contact-lists.").Resource("contact-imports", routing.Resource{
 				Store: contactimports.Store,
+			})
+			route.Resource("templates", routing.Resource{
+				Index:   templates.Index,
+				Show:    templates.Show,
+				Store:   templates.Store,
+				Update:  templates.Update,
+				Destroy: templates.Destroy,
+			})
+			route.Prefix("/templates/{template}").Name("templates.").Resource("approvals", routing.Resource{
+				Store: approvals.Store,
 			})
 			route.Get("/sending-limits", sendinglimits.Show).Name("sending-limits.show")
 			route.Resource("limit-requests", routing.Resource{Store: limitrequests.Store})

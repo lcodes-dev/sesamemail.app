@@ -127,3 +127,32 @@ export interface Contact {
     status: 'active' | 'bounced' | 'complained';
     created_at: string;
 }
+
+export type TemplateKind = 'marketing' | 'transactional';
+
+export interface LintIssue {
+    level: 'error' | 'warning';
+    message: string;
+}
+
+export interface Template {
+    id: string;
+    name: string;
+    slug: string;
+    kind: TemplateKind;
+    draft_version_id: string | null;
+    approved_version_id: string | null;
+}
+
+export interface TemplateVersion {
+    id: string;
+    number: number;
+    subject: string;
+    html: string;
+    text: string | null;
+    source: 'ui' | 'mcp' | 'api';
+    note: string | null;
+    lint: LintIssue[];
+    created_at: string;
+    author?: { name: string } | null;
+}

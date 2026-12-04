@@ -34,6 +34,7 @@ type Workspace struct {
 	LimitRequests  []LimitRequest    `json:"limit_requests,omitzero" model:"has_many"`
 	ContactLists   []ContactList     `json:"contact_lists,omitzero" model:"has_many"`
 	Contacts       []Contact         `json:"contacts,omitzero" model:"has_many"`
+	Templates      []Template        `json:"templates,omitzero" model:"has_many"`
 }
 
 type WorkspaceMode string

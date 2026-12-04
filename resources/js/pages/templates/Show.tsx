@@ -1,0 +1,169 @@
+import { router, useForm } from '@inertiajs/react';
+
+import Button from '@/components/Button';
+import Card from '@/components/Card';
+import Field from '@/components/Field';
+import PageHeader from '@/components/PageHeader';
+import Pill from '@/components/Pill';
+import AppLayout from '@/layouts/AppLayout';
+import { dateTime } from '@/lib/format';
+import { useWorkspace } from '@/lib/hooks';
+import type { Template, TemplateVersion } from '@/types';
+
+type Preview = { subject: string; html: string; text: string | null } | { error: string };
+
+interface Props {
+    template: Template;
+    draft: TemplateVersion | null;
+    versions: TemplateVersion[];
+    preview: Preview | null;
+    can_edit: boolean;
+    can_approve: boolean;
+}
+
+const sources = { ui: 'Sesame editor', mcp: 'MCP', api: 'API' };
+
+export default function Show({ template, draft, versions, preview, can_edit, can_approve }: Props) {
+    const { base } = useWorkspace();
+    const path = `${base}/templates/${template.id}`;
+    const approved = versions.find((version) => version.id === template.approved_version_id);
+    const blocked = draft?.lint.some((issue) => issue.level === 'error');
+    const approve = () => router.post(`${path}/approvals`, { version_id: draft?.id }, { preserveScroll: true });
+
+    return (
+        <AppLayout title={template.name} parent={{ label: 'Templates', href: `${base}/templates` }}>
+            <PageHeader
+                title={template.name}
+                description={`${template.kind === 'marketing' ? 'Marketing' : 'Transactional'} · send it as "${template.slug}"${approved ? ` · v${approved.number} approved` : ''}`}
+                actions={
+                    can_approve &&
+                    draft &&
+                    draft.id !== template.approved_version_id && (
+                        <div className="flex flex-col items-end gap-1">
+                            <Button onClick={approve} disabled={blocked}>
+                                Approve v{draft.number}
+                            </Button>
+                            {blocked && <span className="text-[12px] text-ink-muted">Fix the errors to approve</span>}
+                        </div>
+                    )
+                }
+            />
+
+            <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
+                <div className="flex flex-col gap-3">
+                    <Card title={draft ? `Preview · v${draft.number}` : 'Preview'}>
+                        {preview && 'error' in preview && <p className="m-0 text-bad">{preview.error}</p>}
+                        {preview && 'html' in preview && (
+                            <div className="flex flex-col gap-2">
+                                <p className="m-0 font-semibold">{preview.subject}</p>
+                                <iframe
+                                    title="Preview"
+                                    sandbox=""
+                                    srcDoc={preview.html}
+                                    className="h-[460px] w-full rounded-lg border border-line bg-white"
+                                />
+                            </div>
+                        )}
+                    </Card>
+                    {can_edit && draft && <Editor key={draft.id} path={path} draft={draft} />}
+                </div>
+
+                <div className="flex flex-col gap-3">
+                    {draft && draft.lint.length > 0 && (
+                        <Card title="Checks">
+                            <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[13.5px]">
+                                {draft.lint.map((issue) => (
+                                    <li key={issue.message} className="flex items-start gap-2">
+                                        <Pill tone={issue.level === 'error' ? 'bad' : 'warn'}>{issue.level}</Pill>
+                                        <span>{issue.message}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </Card>
+                    )}
+                    <Card title="Versions" flush>
+                        <ul className="m-0 list-none p-0">
+                            {versions.map((version) => (
+                                <li key={version.id} className="border-b border-line px-3.5 py-2.5 last:border-0">
+                                    <div className="flex items-center gap-2">
+                                        <b>v{version.number}</b>
+                                        {version.id === template.approved_version_id && <Pill tone="ok">Approved</Pill>}
+                                        <span className="ml-auto text-[12px] text-ink-muted">
+                                            {dateTime(version.created_at)}
+                                        </span>
+                                    </div>
+                                    <span className="block text-[12.5px] text-ink-muted">
+                                        {version.author?.name ?? sources[version.source]}
+                                        {version.note && ` · ${version.note}`}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    </Card>
+                    {can_edit && (
+                        <div>
+                            <Button variant="danger" onClick={() => router.delete(path)}>
+                                Delete template
+                            </Button>
+                        </div>
+                    )}
+                </div>
+            </div>
+        </AppLayout>
+    );
+}
+
+function Editor({ path, draft }: { path: string; draft: TemplateVersion }) {
+    const form = useForm({ subject: draft.subject, html: draft.html, text: draft.text ?? '', note: '' });
+    const submit = () => form.put(path, { preserveScroll: true, onSuccess: () => form.setData('note', '') });
+    const area = 'w-full rounded-lg border border-line bg-surface p-2.5 font-mono text-[12.5px] text-ink';
+
+    return (
+        <Card
+            title="Edit"
+            footer={
+                <Button onClick={submit} disabled={form.processing || !form.isDirty}>
+                    Save as a new version
+                </Button>
+            }
+        >
+            <div className="flex flex-col gap-3.5">
+                <Field
+                    label="Subject"
+                    value={form.data.subject}
+                    onChange={(event) => form.setData('subject', event.target.value)}
+                    error={form.errors.subject}
+                />
+                <label className="flex flex-col gap-1.5">
+                    <span className="text-[12.5px] font-semibold text-ink-muted">HTML</span>
+                    <textarea
+                        rows={14}
+                        className={area}
+                        value={form.data.html}
+                        onChange={(event) => form.setData('html', event.target.value)}
+                    />
+                    {form.errors.html && <span className="text-[12.5px] text-bad">{form.errors.html}</span>}
+                </label>
+                <label className="flex flex-col gap-1.5">
+                    <span className="text-[12.5px] font-semibold text-ink-muted">Plain text (optional)</span>
+                    <textarea
+                        rows={5}
+                        className={area}
+                        value={form.data.text}
+                        onChange={(event) => form.setData('text', event.target.value)}
+                    />
+                </label>
+                <Field
+                    label="What changed (optional)"
+                    value={form.data.note}
+                    onChange={(event) => form.setData('note', event.target.value)}
+                    hint="Shown next to the version."
+                />
+                <p className="m-0 text-[12.5px] text-ink-muted">
+                    Use {'{{ first_name }}'}, {'{{ email }}'}, any contact attribute, and {'{{ unsubscribe_url }}'}.
+                    Missing values render empty; add a fallback with {'{{ first_name | default("there") }}'}.
+                </p>
+            </div>
+        </Card>
+    );
+}

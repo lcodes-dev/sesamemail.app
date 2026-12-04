@@ -1,0 +1,87 @@
+package models
+
+import (
+	"time"
+
+	"go.laravel.com/db"
+	"uuid"
+)
+
+type Template struct {
+	ID                uuid.UUID    `json:"id"`
+	WorkspaceID       uuid.UUID    `json:"workspace_id"`
+	Name              string       `json:"name"`
+	Slug              string       `json:"slug"`
+	Kind              TemplateKind `json:"kind"`
+	DraftVersionID    *uuid.UUID   `json:"draft_version_id"`
+	ApprovedVersionID *uuid.UUID   `json:"approved_version_id"`
+	CreatedAt         time.Time    `json:"created_at"`
+	UpdatedAt         time.Time    `json:"updated_at"`
+
+	Workspace *Workspace        `json:"workspace,omitzero" model:"belongs_to"`
+	Versions  []TemplateVersion `json:"versions,omitzero" model:"has_many"`
+}
+
+type TemplateKind string
+
+const (
+	TemplateMarketing     TemplateKind = "marketing"
+	TemplateTransactional TemplateKind = "transactional"
+)
+
+// TemplateVersion is one save of a template; a version never changes once written.
+type TemplateVersion struct {
+	ID             uuid.UUID            `json:"id"`
+	TemplateID     uuid.UUID            `json:"template_id"`
+	WorkspaceID    uuid.UUID            `json:"workspace_id"`
+	Number         int                  `json:"number"`
+	Subject        string               `json:"subject"`
+	HTML           string               `json:"html" db:"html"`
+	Text           *string              `json:"text"`
+	CreatedByUser  *uuid.UUID           `json:"created_by_user"`
+	CreatedByToken *uuid.UUID           `json:"created_by_token"`
+	Source         VersionSource        `json:"source"`
+	Note           *string              `json:"note"`
+	Lint           db.JSON[[]LintIssue] `json:"lint"`
+	CreatedAt      time.Time            `json:"created_at"`
+
+	Author *User `json:"author,omitzero" model:"belongs_to,foreign_key=created_by_user"`
+}
+
+type VersionSource string
+
+const (
+	SourceUI  VersionSource = "ui"
+	SourceMCP VersionSource = "mcp"
+	SourceAPI VersionSource = "api"
+)
+
+type LintIssue struct {
+	Level   LintLevel `json:"level"`
+	Message string    `json:"message"`
+}
+
+type LintLevel string
+
+const (
+	LintError   LintLevel = "error"
+	LintWarning LintLevel = "warning"
+)
+
+func (v *TemplateVersion) HasErrors() bool {
+	for _, issue := range v.Lint.V {
+		if issue.Level == LintError {
+			return true
+		}
+	}
+
+	return false
+}
+
+type TemplateApproval struct {
+	ID                uuid.UUID  `json:"id"`
+	TemplateID        uuid.UUID  `json:"template_id"`
+	TemplateVersionID uuid.UUID  `json:"template_version_id"`
+	ApprovedBy        *uuid.UUID `json:"approved_by"`
+	CreatedAt         time.Time  `json:"created_at"`
+}
