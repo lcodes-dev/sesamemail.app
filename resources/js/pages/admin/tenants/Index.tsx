@@ -29,7 +29,7 @@ interface Props {
     can_operate: boolean;
 }
 
-export const statusLabels: Record<Tenant['sending_status'], string> = {
+const statusLabels: Record<Tenant['sending_status'], string> = {
     sandbox: 'Sandbox',
     active: 'Active',
     paused: 'Paused',
@@ -71,7 +71,9 @@ export default function Index({ tenants, serving, regions, can_operate }: Props)
                         {tenants.map((tenant) => (
                             <tr key={tenant.slug}>
                                 <td>
-                                    <b className="font-semibold">{tenant.name}</b>
+                                    <Link href={`/admin/tenants/${tenant.slug}`} className="font-semibold">
+                                        {tenant.name}
+                                    </Link>
                                     <div className="font-mono text-xs text-ink-muted">{tenant.slug}</div>
                                 </td>
                                 <td>

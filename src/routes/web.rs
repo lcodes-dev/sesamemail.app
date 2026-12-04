@@ -75,6 +75,14 @@ pub fn routes(route: &mut Router) {
             resource!(platform_connection::{show}).single();
             resource!(operator_acceptances::{store});
             resource!(tenants::{index, store});
+            route.prefix("/tenants/{workspace}").group(|route| {
+                route.get("/", tenants::show);
+                route.post("/pause", tenants::pause::store);
+                route.delete("/pause", tenants::pause::destroy);
+                route.post("/suspension", tenants::suspension::store);
+                route.delete("/suspension", tenants::suspension::destroy);
+                route.post("/quotas", tenants::quotas::store);
+            });
             resource!(limit_requests::{index});
             resource!(limit_requests::decisions::{store});
         });

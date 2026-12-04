@@ -1,5 +1,6 @@
 use laravel::db;
 use laravel::model::{create, update};
+use laravel::str::Uuid;
 use laravel::validation::invalid;
 
 use crate::actions::invitations;
@@ -7,6 +8,7 @@ use crate::models::{
     ActorType, Audit, AwsConnection, ConnectionRegion, LimitRequest, LimitRequestKind, LimitRequestStatus,
     PolicyParameter, Role, SendingStatus, User, Workspace, WorkspaceMode, WorkspaceRegion, WorkspaceRegionStatus,
 };
+use crate::services::aws::{SesGateway, Target, TenantSending};
 use crate::workflows::ProvisionWorkspaceRegion;
 
 pub struct NewTenant<'a> {
@@ -201,4 +203,47 @@ pub async fn decide(
         .map(drop)
     })
     .await
+}
+
+/// Pausing or suspending also stops the SES tenant; resuming reinstates it even while AWS findings are open,
+/// because a person decided to.
+pub async fn change_status(
+    workspace: &mut Workspace,
+    status: SendingStatus,
+    note: Option<String>,
+    actor: (ActorType, Option<Uuid>),
+) -> laravel::Result<()> {
+    let sending = match status {
+        SendingStatus::Paused | SendingStatus::Suspended => TenantSending::Disabled,
+        SendingStatus::Sandbox | SendingStatus::Active => TenantSending::Reinstated,
+    };
+    let ses = laravel::resolve::<dyn SesGateway>().await?;
+    for region in workspace.regions().get().await? {
+        let Some(tenant_arn) = &region.ses_tenant_arn else {
+            continue;
+        };
+        let connection_region = region.connection_region().first_or_fail().await?;
+        let target = Target {
+            connection: connection_region.aws_connection_id,
+            region: region.region.clone(),
+        };
+        ses.set_tenant_sending(&target, tenant_arn, sending).await?;
+    }
+
+    let from = workspace.sending_status;
+    update!(workspace {
+        sending_status: status,
+        status_note: note.clone(),
+    })
+    .await?;
+
+    Audit {
+        workspace_id: Some(workspace.id),
+        target: Some(("workspace", workspace.id.to_string())),
+        summary: serde_json::json!({ "from": from, "to": status, "note": note }),
+        ..Audit::new(actor, "tenant.status_changed")
+    }
+    .record()
+    .await
+    .map(drop)
 }

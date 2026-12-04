@@ -1,3 +1,7 @@
+pub mod pause;
+pub mod quotas;
+pub mod suspension;
+
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::validation::invalid;
@@ -5,7 +9,8 @@ use serde_json::{Value, json};
 
 use crate::actions::tenants::{self, NewTenant};
 use crate::models::{
-    AwsConnection, ConnectionRegion, PlatformPolicy, RegionStatus, User, Workspace, WorkspaceMode, WorkspaceRegion,
+    AwsConnection, ConnectionRegion, Membership, PlatformPolicy, RegionStatus, User, Workspace, WorkspaceMode,
+    WorkspaceRegion,
 };
 
 #[laravel::input]
@@ -75,6 +80,55 @@ pub async fn store(Authenticated(user): Authenticated<User>, Valid(form): Valid<
     )?;
 
     Ok(redirect!(index))
+}
+
+pub async fn show(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
+    let mut regions = Vec::new();
+    for region in workspace.regions().get().await? {
+        let connection_region = region.connection_region().first_or_fail().await?;
+        regions.push(json!({
+            "region": region.region,
+            "status": region.status,
+            "provision_error": region.provision_error,
+            "ses_tenant_name": region.ses_tenant_name,
+            "ses_tenant_aws_status": region.ses_tenant_aws_status,
+            "daily_quota": region.daily_quota,
+            "sent_24h": region.sent_24h().await?,
+            "max_24h": connection_region.max_24h,
+        }));
+    }
+    let members: Vec<Value> = workspace
+        .memberships()
+        .with(Membership::user)
+        .get()
+        .await?
+        .into_iter()
+        .map(|membership| {
+            json!({
+                "name": membership.user.name.clone(),
+                "email": membership.user.email.clone(),
+                "role": membership.role,
+                "status": membership.status,
+            })
+        })
+        .collect();
+
+    Ok(inertia::render(
+        "admin/tenants/Show",
+        props! {
+            tenant => json!({
+                "slug": workspace.slug,
+                "name": workspace.name,
+                "mode": workspace.mode,
+                "sending_status": workspace.sending_status,
+                "status_note": workspace.status_note,
+                "created_at": workspace.created_at,
+            }),
+            regions,
+            members,
+            can_operate => user.can(PlatformPolicy::operate, ()).await?,
+        },
+    ))
 }
 
 async fn production_regions(connection: &AwsConnection) -> laravel::Result<Vec<ConnectionRegion>> {
