@@ -38,6 +38,11 @@ func TenantMember(client *laraveltest.Client, role models.Role) (models.User, mo
 	return *membership.User, *membership.Workspace
 }
 
+// PlatformAdmin is a user with role on the platform, in no workspace.
+func PlatformAdmin(client *laraveltest.Client, role models.PlatformRole) models.User {
+	return client.Create(factories.User.State(factories.Platform(role)))
+}
+
 // FastControlPlane lifts the SES control-plane rate, for tests that make many calls on one connection.
 func FastControlPlane(client *laraveltest.Client) {
 	must(model.Query[models.PolicyParameter]().

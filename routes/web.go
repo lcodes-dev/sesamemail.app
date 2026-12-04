@@ -10,8 +10,18 @@ import (
 	"go.laravel.com/web"
 
 	"app/access"
+	adminimpersonation "app/handlers/admin/impersonation"
 	"app/handlers/admin/ingest"
+	adminlimitrequests "app/handlers/admin/limitrequests"
+	"app/handlers/admin/limitrequests/decisions"
+	"app/handlers/admin/operatoracceptances"
 	"app/handlers/admin/overview"
+	"app/handlers/admin/platformconnection"
+	"app/handlers/admin/tenants"
+	"app/handlers/admin/tenants/impersonation"
+	"app/handlers/admin/tenants/pause"
+	"app/handlers/admin/tenants/quotas"
+	"app/handlers/admin/tenants/suspension"
 	"app/handlers/apidocs"
 	"app/handlers/apikeys"
 	"app/handlers/awsconnections"
@@ -28,9 +38,11 @@ import (
 	"app/handlers/identities/senders"
 	"app/handlers/identities/testsends"
 	"app/handlers/invitations"
+	"app/handlers/limitrequests"
 	"app/handlers/passwordresets"
 	"app/handlers/productionaccessrequests"
 	"app/handlers/regions"
+	"app/handlers/sendinglimits"
 	"app/handlers/sessions"
 	"app/handlers/setup"
 	"app/handlers/signedpasswordresets"
@@ -115,11 +127,28 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Post("/webhooks/{webhook}/tests", webhooktests.Store)
 			route.Post("/webhooks/{webhook}/retries", retries.Store)
 			route.Post("/webhook-secret-rotations", secretrotations.Store)
+			route.Get("/sending-limits", sendinglimits.Show).Name("sending-limits.show")
+			route.Resource("limit-requests", routing.Resource{Store: limitrequests.Store})
 		})
 
 		route.Prefix("/admin").Name("admin.").Middleware(web.MiddlewareFunc(access.PlatformStaff)).Group(func(route *routing.Router) {
 			route.Get("/", overview.Show).Name("overview")
 			route.Get("/ingest", ingest.Show)
+			route.Get("/platform-connection", platformconnection.Show).Name("platform-connection.show")
+			route.Resource("operator-acceptances", routing.Resource{Store: operatoracceptances.Store})
+			route.Resource("tenants", routing.Resource{Index: tenants.Index, Store: tenants.Store})
+			route.Prefix("/tenants/{workspace}").Group(func(route *routing.Router) {
+				route.Get("/", tenants.Show).Name("tenants.show")
+				route.Post("/pause", pause.Store)
+				route.Delete("/pause", pause.Destroy)
+				route.Post("/suspension", suspension.Store)
+				route.Delete("/suspension", suspension.Destroy)
+				route.Post("/quotas", quotas.Store)
+				route.Post("/impersonation", impersonation.Store)
+			})
+			route.Delete("/impersonation", adminimpersonation.Destroy)
+			route.Resource("limit-requests", routing.Resource{Index: adminlimitrequests.Index})
+			route.Post("/limit-requests/{limit_request}/decisions", decisions.Store)
 		})
 	})
 

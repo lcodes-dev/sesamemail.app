@@ -60,7 +60,7 @@ func (a Audit) Record(ctx context.Context) (AuditLog, error) {
 		Action:      a.Action,
 		TargetType:  optional(a.TargetType),
 		TargetID:    optional(a.TargetID),
-		IP:          parseIP(a.IP),
+		IP:          ParseIP(a.IP),
 		Summary:     db.NewJSON(redact(a.Summary)),
 		CreatedAt:   date.Now(ctx),
 	}
@@ -100,7 +100,7 @@ func redactValue(key string, value any) any {
 	return value
 }
 
-func parseIP(ip string) *netip.Addr {
+func ParseIP(ip string) *netip.Addr {
 	addr, err := netip.ParseAddr(ip)
 	if err != nil {
 		return nil
