@@ -1,0 +1,11 @@
+﻿Email,First_Name,Last_Name,Company,Plan
+ana@example.com,Ana,Lima,"Acme, Inc.",pro
+BOB@example.com,Bob,,,
+ana@example.com,Ana,Again,,
+not-an-email,,,,
+blocked@example.com,,,,
+"carla@example.com","Carla ""CJ""",Jones,"Multi
+line",
+gone@example.com,,,,
+,,,,
+dave@example.com

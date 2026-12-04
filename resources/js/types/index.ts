@@ -97,6 +97,21 @@ export interface ContactList {
 
 export type MemberStatus = 'pending' | 'subscribed' | 'unsubscribed';
 
+export interface ContactImport {
+    id: string;
+    filename: string;
+    attested: boolean;
+    status: 'queued' | 'running' | 'done' | 'failed';
+    total: number;
+    imported: number;
+    updated: number;
+    invalid: number;
+    duplicates: number;
+    suppressed: number;
+    error: string | null;
+    finished_at: string | null;
+}
+
 export interface MemberCounts {
     list_id: string;
     subscribed: number;

@@ -110,6 +110,12 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	var latest *models.ContactImport
+	if imp, err := model.Query[models.ContactImport]().WhereEq("list_id", list.ID).Latest("created_at").First(r); err == nil {
+		latest = &imp
+	} else if !db.IsNotFound(err) {
+		return web.Fail(err)
+	}
 
 	return inertia.Render("contact_lists/Show", inertia.Props{
 		"members": inertia.Scroll(func(ctx context.Context) (any, error) {
@@ -128,6 +134,7 @@ func Show(r *web.Request) *web.Response {
 		}),
 		"list":     list,
 		"counts":   listCounts,
+		"import":   latest,
 		"senders":  senders,
 		"can_edit": canEdit,
 	})

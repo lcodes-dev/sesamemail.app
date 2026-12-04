@@ -29,6 +29,7 @@ import (
 	"app/handlers/awssettings"
 	"app/handlers/confirmations"
 	"app/handlers/contactlists"
+	"app/handlers/contactlists/contactimports"
 	listcontacts "app/handlers/contactlists/contacts"
 	"app/handlers/dashboard"
 	"app/handlers/directsending"
@@ -147,6 +148,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Prefix("/contact-lists/{contact_list}").Name("contact-lists.").Resource("contacts", routing.Resource{
 				Store:   listcontacts.Store,
 				Destroy: listcontacts.Destroy,
+			})
+			route.Prefix("/contact-lists/{contact_list}").Name("contact-lists.").Resource("contact-imports", routing.Resource{
+				Store: contactimports.Store,
 			})
 			route.Get("/sending-limits", sendinglimits.Show).Name("sending-limits.show")
 			route.Resource("limit-requests", routing.Resource{Store: limitrequests.Store})
