@@ -66,12 +66,13 @@ pub fn routes(route: &mut Router) {
         });
 
         route.middleware(require_platform_role).prefix("/admin").group(|route| {
-            use admin::{ingest, operator_acceptances, overview, platform_connection};
+            use admin::{ingest, operator_acceptances, overview, platform_connection, tenants};
 
             route.get("/", overview::show);
             route.get("/ingest", ingest::show);
             resource!(platform_connection::{show}).single();
             resource!(operator_acceptances::{store});
+            resource!(tenants::{index, store});
         });
     });
 
