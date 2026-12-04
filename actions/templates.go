@@ -252,7 +252,7 @@ func Lint(ctx context.Context, template *models.Template, subject, html string, 
 			flag(models.LintError, "Add a {{ unsubscribe_url }} link so people can leave the list.")
 		}
 
-		known, err := attributeKeys(ctx, template.WorkspaceID)
+		known, err := AttributeKeys(ctx, template.WorkspaceID)
 		if err != nil {
 			return nil, err
 		}
@@ -335,7 +335,7 @@ func publicHTTPS(url string) bool {
 		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal"))
 }
 
-func attributeKeys(ctx context.Context, workspaceID uuid.UUID) ([]string, error) {
+func AttributeKeys(ctx context.Context, workspaceID uuid.UUID) ([]string, error) {
 	type key struct{ Key string }
 	rows, err := db.Select[key](ctx, `select distinct jsonb_object_keys(attributes) as key from contacts where workspace_id = ?`, workspaceID)
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 	"app/guardrails"
 	"app/ingest"
 	"app/jobs"
+	"app/models"
 	"app/webhooks"
 )
 
@@ -23,4 +24,5 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("tenants.sync_statuses", guardrails.SyncTenantStatuses).EveryFifteenMinutes().OnOneRunner()
 	s.Call("events.prune", ingest.Prune).Daily().OnOneRunner()
 	s.Call("webhooks.prune", webhooks.Prune).Daily().OnOneRunner()
+	s.Call("mcp_calls.prune", models.PruneMcpCalls).Daily().OnOneRunner()
 }

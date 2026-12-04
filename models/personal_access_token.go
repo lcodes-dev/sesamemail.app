@@ -82,3 +82,28 @@ func ActiveAccessToken(ctx context.Context, plaintext string) (PersonalAccessTok
 func (t *PersonalAccessToken) Can(ability Ability) bool {
 	return slices.Contains(t.Abilities.V, ability)
 }
+
+// McpCall is one tool call an AI harness made, for the activity feed next to the template.
+type McpCall struct {
+	ID                    uuid.UUID  `json:"id"`
+	WorkspaceID           *uuid.UUID `json:"workspace_id"`
+	PersonalAccessTokenID uuid.UUID  `json:"personal_access_token_id"`
+	Tool                  string     `json:"tool"`
+	Summary               string     `json:"summary"`
+	CreatedAt             time.Time  `json:"created_at"`
+}
+
+func RecordMcpCall(ctx context.Context, token *PersonalAccessToken, workspace *Workspace, tool, summary string) error {
+	call := McpCall{PersonalAccessTokenID: token.ID, Tool: tool, Summary: summary}
+	if workspace != nil {
+		call.WorkspaceID = &workspace.ID
+	}
+
+	return model.Create(ctx, &call)
+}
+
+func PruneMcpCalls(ctx context.Context) error {
+	_, err := model.Query[McpCall]().Where("created_at", "<", date.Now(ctx).Add(-30*24*time.Hour)).Delete(ctx)
+
+	return err
+}

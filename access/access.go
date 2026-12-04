@@ -109,10 +109,30 @@ func APIKey(r *web.Request) (*models.ApiKey, error) {
 		return nil, err
 	}
 
-	now := date.Now(r)
-	if key.LastUsedAt == nil || now.Sub(*key.LastUsedAt) >= recordUseEvery {
-		err = model.Update(r, &key, db.Values{"last_used_at": now})
+	return &key, touch(r, &key, key.LastUsedAt)
+}
+
+// MCPToken finds the unrevoked, unexpired personal access token in the request's bearer token.
+func MCPToken(r *web.Request) (*models.PersonalAccessToken, error) {
+	plaintext := r.BearerToken()
+	if plaintext == "" {
+		return nil, nil
+	}
+	token, err := models.ActiveAccessToken(r, plaintext)
+	if db.IsNotFound(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
 	}
 
-	return &key, err
+	return &token, touch(r, &token, token.LastUsedAt)
+}
+
+func touch[T any](r *web.Request, credential *T, lastUsed *time.Time) error {
+	now := date.Now(r)
+	if lastUsed != nil && now.Sub(*lastUsed) < recordUseEvery {
+		return nil
+	}
+
+	return model.Update(r, credential, db.Values{"last_used_at": now})
 }
