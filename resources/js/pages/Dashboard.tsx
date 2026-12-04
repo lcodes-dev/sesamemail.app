@@ -1,6 +1,6 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 
-import { ButtonLink } from '@/components/Button';
+import Button, { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
 import PageHeader from '@/components/PageHeader';
 import EventPill from '@/components/EventPill';
@@ -37,6 +37,18 @@ interface Props {
     stats: Stats;
     latest_events: { id: string; event_type: string; recipient: string; occurred_at: string }[];
     failing_webhooks: { url: string; failed: number }[];
+    sending: SendingNow[];
+}
+
+interface SendingNow {
+    id: string;
+    name: string;
+    status: 'sending' | 'paused';
+    total: number;
+    sent: number;
+    failed: number;
+    rate: number;
+    remaining: number;
 }
 
 interface Need {
@@ -60,6 +72,7 @@ export default function Dashboard({
     stats,
     latest_events,
     failing_webhooks,
+    sending,
 }: Props) {
     const { user } = usePage().props;
     const workspace = useWorkspace();
@@ -78,7 +91,7 @@ export default function Dashboard({
         <AppLayout title="Overview">
             <PageHeader
                 title={`${greeting()}, ${user?.name.split(' ')[0]}`}
-                description={`${needs.length ? `${needs.length} thing${needs.length > 1 ? 's need' : ' needs'} you` : 'Nothing needs you'} · ${regions.length} region${regions.length === 1 ? '' : 's'}`}
+                description={`${needs.length ? `${needs.length} thing${needs.length > 1 ? 's need' : ' needs'} you` : 'Nothing needs you'}${sending.length ? ` · ${sending.length} campaign${sending.length > 1 ? 's' : ''} sending` : ''} · ${regions.length} region${regions.length === 1 ? '' : 's'}`}
                 actions={
                     active.length > 0 && (
                         <ButtonLink href={`${workspace.base}/identities?add=domain`}>Add sender</ButtonLink>
@@ -116,6 +129,8 @@ export default function Dashboard({
                             <p className="m-0 px-3.5 py-4 text-ink-muted">Nothing needs you. Nice.</p>
                         )}
                     </Card>
+
+                    {sending.length > 0 && <SendingNowCard campaigns={sending} />}
 
                     <Card
                         title="Latest events"
@@ -404,4 +419,55 @@ function greeting() {
     }
 
     return hour < 18 ? 'Good afternoon' : 'Good evening';
+}
+
+function SendingNowCard({ campaigns }: { campaigns: SendingNow[] }) {
+    const { base } = useWorkspace();
+
+    return (
+        <Card title="Sending now" flush>
+            {campaigns.map((campaign) => {
+                const path = `${base}/campaigns/${campaign.id}`;
+                const done = campaign.total - campaign.remaining;
+                const minutes = Math.ceil(campaign.remaining / campaign.rate / 60);
+
+                return (
+                    <div
+                        key={campaign.id}
+                        className="flex flex-col gap-2 border-b border-line px-3.5 py-3 last:border-0"
+                    >
+                        <div className="flex items-center gap-2">
+                            <Link href={path} className="font-semibold">
+                                {campaign.name}
+                            </Link>
+                            <Pill status={campaign.status}>{campaign.status}</Pill>
+                            <span className="ml-auto">
+                                {campaign.status === 'paused' ? (
+                                    <Button
+                                        variant="secondary"
+                                        onClick={() => router.delete(`${path}/pause`, { preserveScroll: true })}
+                                    >
+                                        Resume
+                                    </Button>
+                                ) : (
+                                    <Button
+                                        variant="secondary"
+                                        onClick={() => router.post(`${path}/pause`, {}, { preserveScroll: true })}
+                                    >
+                                        Pause
+                                    </Button>
+                                )}
+                            </span>
+                        </div>
+                        <Meter used={done} max={campaign.total} />
+                        <span className="text-[12.5px] text-ink-muted tabular-nums">
+                            {number(campaign.sent)} of {number(campaign.total)} sent
+                            {campaign.failed > 0 && ` · ${number(campaign.failed)} failed`} · {campaign.rate}/s
+                            {campaign.status === 'sending' && campaign.remaining > 0 && ` · about ${minutes} min left`}
+                        </span>
+                    </div>
+                );
+            })}
+        </Card>
+    );
 }

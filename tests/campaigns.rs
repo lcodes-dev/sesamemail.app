@@ -1,6 +1,7 @@
 use app::actions::audience::{self, Consent, NewMember};
 use app::actions::{campaigns, pacer, templates};
-use app::http::handlers::campaigns::{self as campaign_pages, launches};
+use app::http::handlers::campaigns::{self as campaign_pages, cancellations, discards, launches, pause, retries};
+use app::http::handlers::dashboard;
 use app::models::{
     Campaign, CampaignRecipient, CampaignStatus, ConsentKind, Contact, ContactList, ContactStatus, Identity,
     IdentityStatus, Membership, RecipientStatus, Role, SendingStatus, Suppression, SuppressionReason, Template,
@@ -510,6 +511,142 @@ async fn a_send_that_never_settled_becomes_uncertain(app: Application) -> larave
         RecipientStatus::Uncertain
     );
     assert_eq!(app.resolve::<FakeAws>().await.sent().len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn campaign_managers_pause_resume_and_cancel_campaigns(app: Application) -> laravel::Result<()> {
+    let setup = setup().await?;
+    let developer = User::factory().create().await?;
+    Membership::factory()
+        .role(Role::Developer)
+        .for_(Membership::user, &developer)
+        .for_(Membership::workspace, &setup.workspace)
+        .create()
+        .await?;
+    let campaign = sending(&setup, &[]).await?;
+
+    app.post(route!(pause::store, &setup.workspace, &campaign)?)
+        .acting_as(&developer)
+        .await
+        .assert_forbidden();
+    app.post(route!(pause::store, &setup.workspace, &campaign)?)
+        .acting_as(&setup.owner)
+        .await
+        .assert_redirect();
+    let paused = Campaign::find_or_fail(campaign.id).await?;
+    assert_eq!(
+        (paused.status, paused.paused_by),
+        (CampaignStatus::Paused, Some(setup.owner.id))
+    );
+    app.get(route!(dashboard::show, &setup.workspace)?)
+        .acting_as(&developer)
+        .await
+        .assert_inertia()
+        .equals("sending.0.status", "paused")
+        .equals("sending.0.remaining", 2);
+    pacer::pace().await?;
+    assert_eq!(app.resolve::<FakeAws>().await.calls_to("ses:SendEmail"), 0);
+
+    app.delete(route!(pause::destroy, &setup.workspace, &campaign)?)
+        .acting_as(&setup.owner)
+        .await
+        .assert_redirect();
+    assert_eq!(
+        Campaign::find_or_fail(campaign.id).await?.status,
+        CampaignStatus::Sending
+    );
+
+    app.post(route!(cancellations::store, &setup.workspace, &campaign)?)
+        .acting_as(&setup.owner)
+        .await
+        .assert_redirect();
+    let cancelled = Campaign::find_or_fail(campaign.id).await?;
+    assert_eq!(cancelled.status, CampaignStatus::Cancelled);
+    assert_eq!(
+        recipient(&campaign, "ana@example.com").await?.status,
+        RecipientStatus::Cancelled
+    );
+    pacer::pace().await?;
+    assert_eq!(app.resolve::<FakeAws>().await.calls_to("ses:SendEmail"), 0);
+    app.delete(route!(pause::destroy, &setup.workspace, &campaign)?)
+        .acting_as(&setup.owner)
+        .json(json!({}))
+        .await
+        .assert_invalid(&["campaign"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn failed_recipients_can_be_retried_or_discarded(app: Application) -> laravel::Result<()> {
+    let setup = setup().await?;
+    let campaign = sending(&setup, &["gil+reject@example.com"]).await?;
+    pacer::pace().await?;
+    assert_eq!(
+        Campaign::find_or_fail(campaign.id).await?.status,
+        CampaignStatus::Completed
+    );
+    app.get(route!(campaign_pages::show, &setup.workspace, &campaign)?)
+        .acting_as(&setup.owner)
+        .await
+        .assert_inertia()
+        .has_count("failures", 1)
+        .equals("failures.0.email", "gil+reject@example.com");
+
+    app.post(route!(retries::store, &setup.workspace, &campaign)?)
+        .acting_as(&setup.owner)
+        .await
+        .assert_redirect();
+    let retried = Campaign::find_or_fail(campaign.id).await?;
+    assert_eq!((retried.status, retried.failed), (CampaignStatus::Sending, 0));
+    assert_eq!(
+        recipient(&campaign, "gil+reject@example.com").await?.status,
+        RecipientStatus::Queued
+    );
+    pacer::pace().await?;
+    assert_eq!(Campaign::find_or_fail(campaign.id).await?.failed, 1);
+
+    app.post(route!(discards::store, &setup.workspace, &campaign)?)
+        .acting_as(&setup.owner)
+        .await
+        .assert_redirect();
+    let discarded = Campaign::find_or_fail(campaign.id).await?;
+    assert_eq!(
+        (discarded.status, discarded.sent, discarded.failed),
+        (CampaignStatus::Completed, 2, 0)
+    );
+    assert_eq!(
+        recipient(&campaign, "gil+reject@example.com").await?.status,
+        RecipientStatus::Skipped
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_pace_can_be_changed_while_sending(app: Application) -> laravel::Result<()> {
+    let setup = setup().await?;
+    let campaign = sending(&setup, &[]).await?;
+    let update = route!(campaign_pages::update, &setup.workspace, &campaign)?;
+
+    app.put(&update)
+        .acting_as(&setup.owner)
+        .json(json!({ "rate": 0 }))
+        .await
+        .assert_invalid(&["rate"]);
+    app.put(&update)
+        .acting_as(&setup.owner)
+        .json(json!({ "rate": 2.5 }))
+        .await
+        .assert_redirect();
+    assert_eq!(Campaign::find_or_fail(campaign.id).await?.rate, 2.5);
+    app.get(route!(campaign_pages::show, &setup.workspace, &campaign)?)
+        .acting_as(&setup.owner)
+        .await
+        .assert_inertia()
+        .equals("send_rate", 14.0 * 0.9);
 
     Ok(())
 }

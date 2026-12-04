@@ -1,8 +1,11 @@
 use laravel::db;
 use laravel::model::update;
 
+use laravel::str::Uuid;
+
+use crate::actions::pacer;
 use crate::models::{
-    Campaign, CampaignStatus, ContactStatus, Identity, MemberStatus, RecipientStatus, TemplateApproval, Workspace,
+    Campaign, CampaignStatus, ContactStatus, Identity, MemberStatus, RecipientStatus, TemplateApproval, User, Workspace,
 };
 
 /// What a campaign needs to start, checked at launch and again when a scheduled one comes due.
@@ -144,4 +147,119 @@ pub async fn launch_due() -> laravel::Result<()> {
     }
 
     Ok(())
+}
+
+/// Stops sending until someone resumes it; queued recipients stay queued.
+pub async fn pause(campaign: &mut Campaign, user: &User) -> laravel::Result<bool> {
+    if !matches!(campaign.status, CampaignStatus::Sending | CampaignStatus::Scheduled) {
+        return Ok(false);
+    }
+
+    update!(campaign {
+        status: CampaignStatus::Paused,
+        paused_by: Some(user.id),
+    })
+    .await?;
+
+    Ok(true)
+}
+
+/// Picks up where it stopped, after checking it can still send. One paused before it started launches afresh.
+pub async fn resume(campaign: &mut Campaign) -> laravel::Result<Result<(), String>> {
+    if campaign.status != CampaignStatus::Paused {
+        return Ok(Err("This campaign isn't paused.".into()));
+    }
+    let sender = match ready(campaign).await? {
+        Ok(sender) => sender,
+        Err(reason) => return Ok(Err(reason)),
+    };
+
+    if campaign.started_at.is_none() {
+        update!(campaign {
+            status: CampaignStatus::Draft
+        })
+        .await?;
+        launch(campaign, &sender).await?;
+    } else {
+        update!(campaign {
+            status: CampaignStatus::Sending,
+            paused_by: None,
+        })
+        .await?;
+        pacer::finish_if_done(campaign.id).await?;
+    }
+
+    Ok(Ok(()))
+}
+
+/// Ends the campaign; nobody still waiting gets the email.
+pub async fn cancel(campaign: &mut Campaign) -> laravel::Result<bool> {
+    if !matches!(
+        campaign.status,
+        CampaignStatus::Scheduled | CampaignStatus::Sending | CampaignStatus::Paused
+    ) {
+        return Ok(false);
+    }
+    let (id, queued, cancelled, now) = (
+        campaign.id,
+        RecipientStatus::Queued,
+        RecipientStatus::Cancelled,
+        laravel::now().timestamp(),
+    );
+
+    db::query!(
+        "UPDATE campaign_recipients SET status = {cancelled}, updated_at = {now}
+         WHERE campaign_id = {id} AND status = {queued}"
+    )
+    .update()
+    .await?;
+    update!(campaign {
+        status: CampaignStatus::Cancelled,
+        completed_at: Some(now),
+    })
+    .await?;
+
+    Ok(true)
+}
+
+/// Puts every failed recipient back in the queue for a fresh set of tries.
+pub async fn retry_failed(campaign: &mut Campaign) -> laravel::Result<u64> {
+    if !matches!(
+        campaign.status,
+        CampaignStatus::Sending | CampaignStatus::Paused | CampaignStatus::Completed
+    ) {
+        return Ok(0);
+    }
+    let retried = move_failed(campaign.id, RecipientStatus::Queued).await?;
+    if retried > 0 && campaign.status == CampaignStatus::Completed {
+        update!(campaign {
+            status: CampaignStatus::Sending,
+            completed_at: None,
+        })
+        .await?;
+    }
+    pacer::finish_if_done(campaign.id).await?;
+    *campaign = Campaign::find_or_fail(campaign.id).await?;
+
+    Ok(retried)
+}
+
+/// Gives up on every failed recipient for good, emptying the dead-letter list.
+pub async fn discard_failed(campaign: &mut Campaign) -> laravel::Result<u64> {
+    let discarded = move_failed(campaign.id, RecipientStatus::Skipped).await?;
+    pacer::finish_if_done(campaign.id).await?;
+    *campaign = Campaign::find_or_fail(campaign.id).await?;
+
+    Ok(discarded)
+}
+
+async fn move_failed(campaign_id: Uuid, status: RecipientStatus) -> laravel::Result<u64> {
+    let (failed, now) = (RecipientStatus::Failed, laravel::now().timestamp());
+
+    db::query!(
+        "UPDATE campaign_recipients SET status = {status}, attempts = 0, next_attempt_at = {now}, updated_at = {now}
+         WHERE campaign_id = {campaign_id} AND status = {failed}"
+    )
+    .update()
+    .await
 }

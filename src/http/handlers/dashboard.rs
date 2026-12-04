@@ -1,11 +1,12 @@
 use laravel::db;
 use laravel::inertia::{self, Page, props};
+use laravel::str::Uuid;
 use laravel::time::SignedDuration;
 use serde::Serialize;
 
 use crate::models::{
-    AwsConnection, ConnectionRegion, DeliveryStatus, EmailEvent, Identity, RegionStatus, WiringStatus, Workspace,
-    WorkspaceRegion, WorkspaceRegionStatus,
+    AwsConnection, CampaignStatus, ConnectionRegion, DeliveryStatus, EmailEvent, Identity, RecipientStatus,
+    RegionStatus, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
 };
 
 /// Event counts for the last 24 hours, and sends for the 24 hours before for the trend.
@@ -16,6 +17,19 @@ struct Stats {
     delivered: i64,
     bounced: i64,
     complained: i64,
+}
+
+/// A campaign under way, for "Sending now".
+#[derive(Serialize, db::FromRow)]
+struct SendingNow {
+    id: Uuid,
+    name: String,
+    status: CampaignStatus,
+    total: i32,
+    sent: i32,
+    failed: i32,
+    rate: f64,
+    remaining: i64,
 }
 
 #[derive(Serialize)]
@@ -62,9 +76,27 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
             identities,
             stats => stats(&workspace).await?,
             failing_webhooks => failing_webhooks(&workspace).await?,
+            sending => sending_now(&workspace).await?,
             latest_events,
         },
     ))
+}
+
+async fn sending_now(workspace: &Workspace) -> laravel::Result<Vec<SendingNow>> {
+    let (workspace_id, sending, paused) = (workspace.id, CampaignStatus::Sending, CampaignStatus::Paused);
+    let (queued, in_flight) = (RecipientStatus::Queued, RecipientStatus::Sending);
+
+    db::query!(
+        "SELECT campaigns.id, campaigns.name, campaigns.status, campaigns.total, campaigns.sent, campaigns.failed,
+                campaigns.rate,
+                (SELECT COUNT(*) FROM campaign_recipients
+                 WHERE campaign_id = campaigns.id AND status IN ({queued}, {in_flight})) AS remaining
+         FROM campaigns
+         WHERE workspace_id = {workspace_id} AND status IN ({sending}, {paused}) AND started_at IS NOT NULL
+         ORDER BY started_at"
+    )
+    .select_as::<SendingNow>()
+    .await
 }
 
 async fn stats(workspace: &Workspace) -> laravel::Result<Stats> {

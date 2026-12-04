@@ -1,8 +1,12 @@
+pub mod cancellations;
+pub mod discards;
 pub mod launches;
+pub mod pause;
+pub mod retries;
 
 use laravel::db;
 use laravel::inertia::{self, Page, props};
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
@@ -10,8 +14,8 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::models::{
-    Campaign, CampaignStatus, ContactList, Identity, MarketingPolicy, RecipientStatus, TemplateKind, TemplateVersion,
-    User, Workspace,
+    Campaign, CampaignStatus, ContactList, Identity, MarketingPolicy, PolicyParameter, RecipientStatus, TemplateKind,
+    TemplateVersion, User, Workspace, WorkspaceRegion,
 };
 
 #[laravel::input]
@@ -27,6 +31,13 @@ pub struct NewCampaign {
     #[validate(max_length(998))]
     subject_override: Option<String>,
     scheduled_at: Option<Timestamp>,
+}
+
+#[laravel::input]
+#[validate(authorize(MarketingPolicy::launch, route("workspace")))]
+pub struct Throttle {
+    #[validate(required, between(0.1, 500.0))]
+    rate: f64,
 }
 
 /// An approved version of a marketing template, as the wizard offers it.
@@ -80,6 +91,15 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
     ))
 }
 
+/// A recipient on the dead-letter list.
+#[derive(Serialize, db::FromRow)]
+pub struct Failure {
+    email: String,
+    attempts: i32,
+    last_error: Option<String>,
+    updated_at: Timestamp,
+}
+
 #[derive(Serialize, db::FromRow)]
 pub struct RecipientCount {
     status: RecipientStatus,
@@ -98,9 +118,19 @@ pub async fn show(
     .select_as::<RecipientCount>()
     .await?;
 
+    let failed = RecipientStatus::Failed;
+    let failures = db::query!(
+        "SELECT email, attempts, last_error, updated_at FROM campaign_recipients
+         WHERE campaign_id = {campaign_id} AND status = {failed} ORDER BY updated_at DESC LIMIT 50"
+    )
+    .select_as::<Failure>()
+    .await?;
+
     Ok(inertia::render(
         "campaigns/Show",
         props! {
+            failures,
+            send_rate => send_rate(&workspace, &campaign.region).await?,
             list => ContactList::find_or_fail(campaign.list_id).await?,
             version => TemplateVersion::find_or_fail(campaign.template_version_id).await?,
             recipients,
@@ -161,6 +191,17 @@ pub async fn store(
     Ok(redirect!(show, &workspace, &campaign))
 }
 
+/// Sets how many emails a second the campaign sends.
+pub async fn update(
+    workspace: Workspace,
+    mut campaign: Campaign,
+    Valid(form): Valid<Throttle>,
+) -> laravel::Result<Redirect> {
+    update!(campaign { rate: form.rate }).await?;
+
+    Ok(redirect!(show, &workspace, &campaign))
+}
+
 pub async fn destroy(
     Authenticated(user): Authenticated<User>,
     workspace: Workspace,
@@ -189,4 +230,21 @@ async fn approved_emails(workspace: &Workspace) -> laravel::Result<Vec<ApprovedE
     )
     .select_as::<ApprovedEmail>()
     .await
+}
+
+/// How many emails a second the campaign's region sends in all, shared with transactional mail.
+async fn send_rate(workspace: &Workspace, region: &str) -> laravel::Result<Option<f64>> {
+    let Some(region) = workspace
+        .regions()
+        .filter(WorkspaceRegion::region.eq(region))
+        .first()
+        .await?
+    else {
+        return Ok(None);
+    };
+    let connection_region = region.connection_region().first_or_fail().await?;
+    let fraction: f64 = PolicyParameter::current("send.account_rate_fraction").await?;
+    let account = connection_region.max_rate * fraction;
+
+    Ok(Some(region.max_rate.unwrap_or(account).min(account)))
 }

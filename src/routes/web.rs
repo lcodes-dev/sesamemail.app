@@ -72,8 +72,12 @@ pub fn routes(route: &mut Router) {
                 resource!(templates::{index, show, store, update, destroy});
                 resource!(templates::approvals::{store});
                 resource!(template_assets::{store, destroy});
-                resource!(campaigns::{index, show, store, destroy});
+                resource!(campaigns::{index, show, store, update, destroy});
                 resource!(campaigns::launches::{store});
+                resource!(campaigns::pause::{store, destroy}).single();
+                resource!(campaigns::cancellations::{store});
+                resource!(campaigns::retries::{store});
+                resource!(campaigns::discards::{store});
                 route.post("/webhook-secret-rotations", webhooks::secret_rotations::store);
 
                 route.get("/settings/aws", settings::aws::show);
