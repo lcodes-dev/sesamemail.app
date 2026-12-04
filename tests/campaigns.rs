@@ -5,7 +5,7 @@ use app::http::handlers::dashboard;
 use app::models::{
     Campaign, CampaignRecipient, CampaignStatus, ConsentKind, Contact, ContactList, ContactStatus, Identity,
     IdentityStatus, Membership, RecipientStatus, Role, SendingStatus, Suppression, SuppressionReason, Template,
-    TemplateKind, TemplateVersion, User, VersionSource, Workspace,
+    TemplateKind, TemplateVersion, User, Workspace,
 };
 use app::services::aws::FakeAws;
 use app::testing::{member, verified_domain};
@@ -76,7 +76,7 @@ async fn setup() -> laravel::Result<Setup> {
         text: None,
         note: None,
     };
-    let version = templates::save(&mut template, draft, VersionSource::Ui, None).await?;
+    let version = templates::save(&mut template, draft, None).await?;
     templates::approve(&mut template, &version, &owner).await?;
 
     Ok(Setup {
@@ -203,7 +203,6 @@ async fn the_wizard_only_takes_verified_senders_and_approved_emails(app: Applica
             text: None,
             note: None,
         },
-        VersionSource::Ui,
         None,
     )
     .await?;

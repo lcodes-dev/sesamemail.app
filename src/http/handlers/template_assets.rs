@@ -1,10 +1,9 @@
 use laravel::http::UploadedFile;
 use laravel::inertia;
-use laravel::model::create;
 use laravel::prelude::*;
 use laravel::storage;
-use sha2::{Digest, Sha256};
 
+use crate::actions::templates;
 use crate::models::{MarketingPolicy, TemplateAsset, User, Workspace};
 
 #[laravel::input]
@@ -19,35 +18,15 @@ pub async fn store(
     workspace: Workspace,
     Valid(form): Valid<UploadImage>,
 ) -> laravel::Result<Redirect> {
-    let bytes = form.image.bytes().await?;
-    let sha256 = hex::encode(Sha256::digest(&bytes));
-
-    if !workspace
-        .template_assets()
-        .filter(TemplateAsset::sha256.eq(&sha256))
-        .exists()
-        .await?
-    {
-        let extension = form.image.extension().unwrap_or("png");
-        let path = form
-            .image
-            .store_as(
-                format!("template-assets/{}", workspace.id),
-                format!("{sha256}.{extension}"),
-            )
-            .disk(TemplateAsset::DISK)
-            .await?;
-        create!(TemplateAsset {
-            workspace_id: workspace.id,
-            path,
-            filename: form.image.client_name().chars().take(255).collect::<String>(),
-            content_type: form.image.content_type().unwrap_or("application/octet-stream"),
-            bytes: bytes.len() as i64,
-            sha256,
-            created_by: Some(user.id),
-        })
-        .await?;
-    }
+    let content_type = form.image.content_type().unwrap_or("image/png").to_owned();
+    templates::store_asset(
+        &workspace,
+        form.image.client_name(),
+        &content_type,
+        form.image.bytes().await?.to_vec(),
+        user.id,
+    )
+    .await?;
     inertia::flash("toast", "Image uploaded. Copy its address into the HTML.")?;
 
     Ok(Redirect::back())

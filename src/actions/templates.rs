@@ -1,13 +1,15 @@
 use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::storage;
 use laravel::str::{self, Uuid};
 use laravel::view::minijinja::{AutoEscape, Environment};
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 
 use crate::models::{
-    Contact, LintIssue, LintLevel, Template, TemplateApproval, TemplateKind, TemplateVersion, User, VersionSource,
-    Workspace,
+    Contact, LintIssue, LintLevel, PersonalAccessToken, Template, TemplateApproval, TemplateAsset, TemplateKind,
+    TemplateVersion, User, VersionSource, Workspace,
 };
 
 /// Names every contact renders with, whatever attributes the workspace has collected.
@@ -130,12 +132,18 @@ pub fn contact_vars(
     vars
 }
 
+/// Who saved a version: someone in Sesame, or an AI harness acting for its token's owner.
+#[derive(Clone, Copy)]
+pub enum Author<'a> {
+    Person(&'a User),
+    Harness(&'a PersonalAccessToken),
+}
+
 /// Saves the draft as the template's next version, unless nothing changed.
 pub async fn save(
     template: &mut Template,
     draft: Draft,
-    source: VersionSource,
-    author: Option<&User>,
+    author: Option<Author<'_>>,
 ) -> laravel::Result<TemplateVersion> {
     if let Some(current) = current_draft(template).await?
         && (current.subject.as_str(), current.html.as_str(), current.text.as_deref())
@@ -153,8 +161,19 @@ pub async fn save(
         subject: draft.subject,
         html: draft.html,
         text: draft.text,
-        created_by_user: author.map(|user| user.id),
-        source,
+        created_by_user: match author {
+            Some(Author::Person(user)) => Some(user.id),
+            Some(Author::Harness(token)) => Some(token.user_id),
+            None => None,
+        },
+        created_by_token: match author {
+            Some(Author::Harness(token)) => Some(token.id),
+            _ => None,
+        },
+        source: match author {
+            Some(Author::Harness(_)) => VersionSource::Mcp,
+            _ => VersionSource::Ui,
+        },
         note: draft.note,
         lint: db::Json(lint),
     })
@@ -187,6 +206,41 @@ pub async fn approve(template: &mut Template, version: &TemplateVersion, user: &
     })
     .await
     .map(drop)
+}
+
+/// Stores an image for templates once per workspace, however many times it's uploaded.
+pub async fn store_asset(
+    workspace: &Workspace,
+    filename: &str,
+    content_type: &str,
+    bytes: Vec<u8>,
+    uploader: Uuid,
+) -> laravel::Result<TemplateAsset> {
+    let sha256 = hex::encode(Sha256::digest(&bytes));
+    if let Some(asset) = workspace
+        .template_assets()
+        .filter(TemplateAsset::sha256.eq(&sha256))
+        .first()
+        .await?
+    {
+        return Ok(asset);
+    }
+
+    let extension = content_type.strip_prefix("image/").unwrap_or("bin");
+    let path = format!("template-assets/{}/{sha256}.{extension}", workspace.id);
+    let size = bytes.len() as i64;
+    storage::disk(TemplateAsset::DISK)?.put(&path, bytes).await?;
+
+    create!(TemplateAsset {
+        workspace_id: workspace.id,
+        path,
+        filename: filename.chars().take(255).collect::<String>(),
+        content_type,
+        bytes: size,
+        sha256,
+        created_by: Some(uploader),
+    })
+    .await
 }
 
 /// The slug `/v1/send` names the template by: its name, numbered when another template has it.

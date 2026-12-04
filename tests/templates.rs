@@ -1,7 +1,7 @@
 use app::actions::templates::{self, Draft};
 use app::http::handlers::{template_assets, templates as template_pages, templates::approvals};
 use app::models::{
-    ApiKey, LintLevel, Role, Scope, Template, TemplateKind, TemplateVersion, TransientPayload, VersionSource, Workspace,
+    ApiKey, LintLevel, Role, Scope, Template, TemplateKind, TemplateVersion, TransientPayload, Workspace,
 };
 use app::testing::{member, verified_domain};
 use laravel::http::client::Attachment;
@@ -48,7 +48,7 @@ async fn template(
         text: None,
         note: None,
     };
-    let version = templates::save(&mut template, draft, VersionSource::Ui, None).await?;
+    let version = templates::save(&mut template, draft, None).await?;
 
     Ok((template, version))
 }
@@ -167,7 +167,7 @@ async fn lint_blocks_approval_until_the_errors_are_fixed(app: Application) -> la
         text: None,
         note: None,
     };
-    let fixed = templates::save(&mut template, draft, VersionSource::Ui, None).await?;
+    let fixed = templates::save(&mut template, draft, None).await?;
     assert!(!fixed.has_errors());
 
     app.post(route!(approvals::store, &workspace, &template)?)

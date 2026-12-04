@@ -8,10 +8,8 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::actions::templates::{self, Draft};
-use crate::models::{
-    MarketingPolicy, Template, TemplateAsset, TemplateKind, TemplateVersion, User, VersionSource, Workspace,
-};
+use crate::actions::templates::{self, Author, Draft};
+use crate::models::{MarketingPolicy, Template, TemplateAsset, TemplateKind, TemplateVersion, User, Workspace};
 
 #[laravel::input]
 #[validate(authorize(MarketingPolicy::edit, route("workspace")))]
@@ -124,7 +122,7 @@ pub async fn store(
         kind: form.kind,
     })
     .await?;
-    templates::save(&mut template, starter(form.kind), VersionSource::Ui, Some(&user)).await?;
+    templates::save(&mut template, starter(form.kind), Some(Author::Person(&user))).await?;
 
     Ok(redirect!(show, &workspace, &template))
 }
@@ -141,7 +139,7 @@ pub async fn update(
         text: form.text.filter(|text| !text.trim().is_empty()),
         note: form.note,
     };
-    let version = templates::save(&mut template, draft, VersionSource::Ui, Some(&user)).await?;
+    let version = templates::save(&mut template, draft, Some(Author::Person(&user))).await?;
     inertia::flash("toast", format!("Saved as v{}.", version.number))?;
 
     Ok(redirect!(show, &workspace, &template))
