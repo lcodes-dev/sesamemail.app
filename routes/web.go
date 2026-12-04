@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/access"
+	"app/handlers/admin/ingest"
 	"app/handlers/admin/overview"
 	"app/handlers/apidocs"
 	"app/handlers/apikeys"
@@ -19,6 +20,7 @@ import (
 	"app/handlers/dashboard"
 	"app/handlers/directsending"
 	"app/handlers/emailidentities"
+	"app/handlers/events"
 	"app/handlers/home"
 	"app/handlers/identities"
 	"app/handlers/identities/dnschecks"
@@ -32,6 +34,11 @@ import (
 	"app/handlers/sessions"
 	"app/handlers/setup"
 	"app/handlers/signedpasswordresets"
+	"app/handlers/suppressions"
+	"app/handlers/webhooks"
+	"app/handlers/webhooks/retries"
+	"app/handlers/webhooks/secretrotations"
+	webhooktests "app/handlers/webhooks/tests"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
@@ -93,10 +100,26 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Destroy: apikeys.Destroy,
 			})
 			route.Get("/direct-sending", directsending.Show)
+			route.Resource("suppressions", routing.Resource{
+				Index:   suppressions.Index,
+				Store:   suppressions.Store,
+				Destroy: suppressions.Destroy,
+			})
+			route.Resource("events", routing.Resource{Index: events.Index})
+			route.Resource("webhooks", routing.Resource{
+				Index:   webhooks.Index,
+				Store:   webhooks.Store,
+				Update:  webhooks.Update,
+				Destroy: webhooks.Destroy,
+			})
+			route.Post("/webhooks/{webhook}/tests", webhooktests.Store)
+			route.Post("/webhooks/{webhook}/retries", retries.Store)
+			route.Post("/webhook-secret-rotations", secretrotations.Store)
 		})
 
 		route.Prefix("/admin").Name("admin.").Middleware(web.MiddlewareFunc(access.PlatformStaff)).Group(func(route *routing.Router) {
 			route.Get("/", overview.Show).Name("overview")
+			route.Get("/ingest", ingest.Show)
 		})
 	})
 

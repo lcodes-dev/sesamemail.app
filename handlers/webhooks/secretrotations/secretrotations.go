@@ -1,0 +1,40 @@
+package secretrotations
+
+import (
+	"go.laravel.com/auth"
+	"go.laravel.com/inertia"
+	"go.laravel.com/model"
+	"go.laravel.com/web"
+
+	"app/handlers/webhooks"
+	"app/models"
+)
+
+// Store makes a new signing secret. The old one keeps signing for a day so receivers can switch without dropping
+// events.
+func Store(r *web.Request) *web.Response {
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := auth.Authorize(r, models.ManageSending(&workspace)); err != nil {
+		return web.Fail(err)
+	}
+
+	fresh, err := models.RotateSecret(r, workspace.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	_, err = models.Audit{
+		ActorType:   models.ActorUser,
+		ActorID:     &models.CurrentUser(r).ID,
+		Action:      "webhook_secret.rotated",
+		WorkspaceID: &workspace.ID,
+	}.Record(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	inertia.Flash(r, "signing_secret", fresh)
+
+	return webhooks.RedirectToIndex(&workspace)
+}

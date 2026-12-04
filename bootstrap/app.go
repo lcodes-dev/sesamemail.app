@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"time"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -16,6 +18,7 @@ import (
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
+	"app/ingest"
 	"app/jobs"
 	"app/listeners"
 	"app/mails"
@@ -67,6 +70,12 @@ func Options() laravel.Options {
 		Listeners: listeners.All,
 		Jobs:      jobs.All,
 		Workflows: workflows.All,
+		Ticks: []laravel.Tick{{
+			Name:  "ses.ingest",
+			Every: time.Second,
+			When:  func(host laravel.Host) bool { return host.IsWorker() },
+			Run:   ingest.Poll,
+		}},
 
 		Services: laravel.BuildServices(func(env *config.Env, app *laravel.App) services.Services {
 			return services.New(env, app, limiter.ControlPlane)

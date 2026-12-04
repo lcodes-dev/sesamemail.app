@@ -8,8 +8,10 @@ import (
 
 	"app/access"
 	"app/handlers/api/domains"
+	"app/handlers/api/events"
 	"app/handlers/api/messages"
 	"app/handlers/api/sends"
+	"app/handlers/api/suppressions"
 	"app/handlers/apidocs"
 )
 
@@ -21,5 +23,9 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Get("/messages", messages.Index)
 		route.Get("/messages/{message}", messages.Show)
 		route.Get("/domains", domains.Index)
+		route.Get("/events", events.Index)
+		route.Get("/suppressions", suppressions.Index)
+		route.Post("/suppressions", suppressions.Store)
+		route.Delete("/suppressions/{email}", suppressions.Destroy)
 	})
 }

@@ -22,6 +22,13 @@ func Member(client *laraveltest.Client, role models.Role) (models.User, models.W
 	return *membership.User, *membership.Workspace
 }
 
+// MemberOf is a new user with role in workspace.
+func MemberOf(client *laraveltest.Client, workspace *models.Workspace, role models.Role) models.User {
+	membership := client.Create(factories.Membership.For("workspace", workspace).State(factories.WithRole(role)))
+
+	return *membership.User
+}
+
 // TenantMember is a user with role in a new tenant workspace.
 func TenantMember(client *laraveltest.Client, role models.Role) (models.User, models.Workspace) {
 	membership := client.Create(factories.Membership.
