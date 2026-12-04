@@ -3,6 +3,7 @@ mod audit_log;
 mod aws_connection;
 mod connection_region;
 mod contact;
+mod contact_import;
 mod contact_list;
 mod dns_record;
 mod email_event;
@@ -28,6 +29,7 @@ pub use aws_connection::{
 };
 pub use connection_region::{ConnectionRegion, ConnectionRegionPolicy, RegionStatus, WiringStatus};
 pub use contact::{ConsentKind, ConsentRecord, Contact, ContactStatus};
+pub use contact_import::{ContactImport, ImportStatus};
 pub use contact_list::{ContactList, ListMember, MemberStatus};
 pub use dns_record::{DnsRecord, ExpectedRecord, RecordPurpose, RecordStatus, RecordType};
 pub use email_event::{EmailEvent, EventType, InboundReceipt, Stream};

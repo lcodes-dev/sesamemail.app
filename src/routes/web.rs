@@ -68,6 +68,7 @@ pub fn routes(route: &mut Router) {
                 resource!(webhooks::retries::{store});
                 resource!(contact_lists::{index, show, store, update, destroy});
                 resource!(contact_lists::contacts::{store, destroy});
+                resource!(contact_lists::contact_imports::{store});
                 route.post("/webhook-secret-rotations", webhooks::secret_rotations::store);
 
                 route.get("/settings/aws", settings::aws::show);

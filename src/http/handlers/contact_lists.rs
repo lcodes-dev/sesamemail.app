@@ -1,3 +1,4 @@
+pub mod contact_imports;
 pub mod contacts;
 
 use laravel::db;
@@ -9,7 +10,8 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::models::{
-    Contact, ContactList, Identity, ListMember, MarketingPolicy, MemberStatus, User, Workspace, WorkspaceMode,
+    Contact, ContactImport, ContactList, Identity, ListMember, MarketingPolicy, MemberStatus, User, Workspace,
+    WorkspaceMode,
 };
 
 #[laravel::input]
@@ -79,6 +81,11 @@ pub async fn show(
                     .await
                     .map(|page| page.appends(&filters))
             }),
+            import => ContactImport::query()
+                .filter(ContactImport::list_id.eq(list.id))
+                .order_by(ContactImport::created_at.desc())
+                .first()
+                .await?,
             list,
             counts,
             senders => Identity::sender_options(&workspace).await?,
