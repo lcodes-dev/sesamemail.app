@@ -2,7 +2,6 @@ package accesstokens
 
 import (
 	"go.laravel.com/auth"
-	"go.laravel.com/config"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -11,6 +10,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/mcp/oauth"
 	"app/models"
 )
 
@@ -41,7 +41,7 @@ func Index(r *web.Request) *web.Response {
 
 	return inertia.Render("access_tokens/Index", inertia.Props{
 		"tokens":   tokens,
-		"mcp_url":  config.From(r).App.URL + "/mcp",
+		"mcp_url":  oauth.Resource(r),
 		"can_edit": canEdit,
 	})
 }

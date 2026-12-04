@@ -39,7 +39,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	rendered, err := actions.RenderVersion(&version, actions.ContactVars("ana@example.com", new("Ana Lima"), nil, "#", "#"))
+	rendered, err := actions.RenderVersion(&version, actions.ExampleVars())
 	if err != nil {
 		return web.Fail(err)
 	}

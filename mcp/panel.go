@@ -28,9 +28,13 @@ func Panel(ctx context.Context, user *models.User, workspace *models.Workspace) 
 	} else if err != nil && !db.IsNotFound(err) {
 		return nil, err
 	}
-	activity, err := model.Related[models.McpCall](workspace, "mcp_calls").Latest("created_at").Limit(8).Get(ctx)
+	calls, err := model.Related[models.McpCall](workspace, "mcp_calls").Latest("created_at").Limit(8).Get(ctx)
 	if err != nil {
 		return nil, err
+	}
+	activity := make([]map[string]any, len(calls))
+	for i, call := range calls {
+		activity[i] = map[string]any{"id": call.ID, "tool": call.Tool, "summary": call.Summary, "created_at": call.CreatedAt}
 	}
 
 	return map[string]any{

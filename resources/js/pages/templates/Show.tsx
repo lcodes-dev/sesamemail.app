@@ -8,6 +8,7 @@ import EditWithAI, { type AiPanel } from '@/components/EditWithAI';
 import Field from '@/components/Field';
 import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
+import Tabs from '@/components/Tabs';
 import AppLayout from '@/layouts/AppLayout';
 import { ago, number } from '@/lib/format';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
@@ -94,18 +95,11 @@ export default function Show(props: Props) {
                     <Card
                         flush
                         title={
-                            <span className="flex rounded-lg bg-fill p-0.5">
-                                <button
-                                    type="button"
-                                    className={on(panel === 'versions')}
-                                    onClick={() => setPanel('versions')}
-                                >
-                                    Versions
-                                </button>
-                                <button type="button" className={on(panel === 'ai')} onClick={() => setPanel('ai')}>
-                                    Edit with AI
-                                </button>
-                            </span>
+                            <Tabs
+                                options={{ versions: 'Versions', ai: 'Edit with AI' }}
+                                value={panel}
+                                onChange={setPanel}
+                            />
                         }
                     >
                         {panel === 'ai' ? (
@@ -151,9 +145,6 @@ export default function Show(props: Props) {
 
 const tabs = ['Desktop', 'Mobile', 'Text'] as const;
 
-const on = (active: boolean) =>
-    `cursor-pointer rounded-md border-0 px-2.5 py-1 text-[12.5px] font-semibold ${active ? 'bg-surface text-ink shadow-card' : 'bg-transparent text-ink-muted'}`;
-
 function PreviewCard({ path, draft, preview, sample, missing, can_edit }: Props & { path: string }) {
     const [tab, setTab] = useState<(typeof tabs)[number]>('Desktop');
     const shareUrl = usePage().flash.share_url;
@@ -196,21 +187,14 @@ function PreviewCard({ path, draft, preview, sample, missing, can_edit }: Props 
         >
             <div className="flex flex-col gap-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex rounded-lg bg-fill p-0.5">
-                        {tabs.map((name) => (
-                            <button key={name} type="button" className={on(tab === name)} onClick={() => setTab(name)}>
-                                {name}
-                            </button>
-                        ))}
-                    </div>
-                    <div className="ml-auto flex rounded-lg bg-fill p-0.5">
-                        <button type="button" className={on(sample === 'typical')} onClick={() => choose('typical')}>
-                            Typical contact
-                        </button>
-                        <button type="button" className={on(sample === 'missing')} onClick={() => choose('missing')}>
-                            Missing fields
-                        </button>
-                    </div>
+                    <Tabs options={tabs} value={tab} onChange={setTab} />
+                    <span className="ml-auto">
+                        <Tabs
+                            options={{ typical: 'Typical contact', missing: 'Missing fields' }}
+                            value={sample}
+                            onChange={choose}
+                        />
+                    </span>
                 </div>
                 {sample === 'missing' &&
                     (missing.length > 0 ? (

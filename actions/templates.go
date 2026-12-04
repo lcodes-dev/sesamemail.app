@@ -135,12 +135,17 @@ func compiles(subject, html string, text *string) error {
 func SampleVars(ctx context.Context, workspace *models.Workspace) (map[string]any, error) {
 	contact, err := model.Related[models.Contact](workspace, "contacts").Latest("created_at").First(ctx)
 	if db.IsNotFound(err) {
-		return ContactVars("ana@example.com", new("Ana Lima"), nil, "#", "#"), nil
+		return ExampleVars(), nil
 	} else if err != nil {
 		return nil, err
 	}
 
 	return ContactVars(contact.Email, contact.Name, contact.Attributes.V, "#", "#"), nil
+}
+
+// ExampleVars is a made-up contact, for previews before there are contacts and for links shared outside Sesame.
+func ExampleVars() map[string]any {
+	return ContactVars("ana@example.com", new("Ana Lima"), nil, "#", "#")
 }
 
 // BlankVars is a made-up contact with nothing but an address, to show how the email reads for contacts missing
