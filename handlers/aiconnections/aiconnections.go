@@ -9,12 +9,16 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/mcp/oauth"
+	"app/mcp"
 	"app/models"
 )
 
 // Index shows one row per app, from its newest token.
 func Index(r *web.Request) *web.Response {
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
 	user := models.CurrentUser(r)
 	tokens, err := model.Related[models.PersonalAccessToken](user, "personal_access_tokens").
 		WhereNotNull("oauth_client_id").
@@ -50,7 +54,12 @@ func Index(r *web.Request) *web.Response {
 		})
 	}
 
-	return inertia.Render("ai_connections/Index", inertia.Props{"connections": connections, "mcp_url": oauth.Resource(r)})
+	ai, err := mcp.Panel(r, user, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return inertia.Render("ai_connections/Index", inertia.Props{"connections": connections, "ai": ai})
 }
 
 func Destroy(r *web.Request) *web.Response {

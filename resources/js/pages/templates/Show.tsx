@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Button from '@/components/Button';
 import Card from '@/components/Card';
 import CopyField from '@/components/CopyField';
+import EditWithAI, { type AiPanel } from '@/components/EditWithAI';
 import Field from '@/components/Field';
 import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
@@ -33,16 +34,18 @@ interface Props {
     missing: { variable: string; contacts: number }[];
     can_edit: boolean;
     can_approve: boolean;
+    ai: AiPanel;
 }
 
 const sources = { ui: 'Sesame editor', mcp: 'MCP', api: 'API' };
-const live = ['draft', 'preview', 'versions', 'missing'];
+const live = ['draft', 'preview', 'versions', 'missing', 'ai'];
 
 export default function Show(props: Props) {
-    const { template, assets, draft, versions, can_edit, can_approve } = props;
+    const { template, assets, draft, versions, can_edit, can_approve, ai } = props;
     const { base } = useWorkspace();
     const path = `${base}/templates/${template.id}`;
     const [editing, setEditing] = useState(false);
+    const [panel, setPanel] = useState<'versions' | 'ai'>(ai.connected ? 'versions' : 'ai');
     usePollWhile(!editing, 1500, live);
     const approved = versions.find((version) => version.id === template.approved_version_id);
     const blocked = draft?.lint.some((issue) => issue.level === 'error');
@@ -88,25 +91,49 @@ export default function Show(props: Props) {
                             </ul>
                         </Card>
                     )}
-                    <Card title="Versions" flush>
-                        <ul className="m-0 list-none p-0">
-                            {versions.map((version) => (
-                                <li key={version.id} className="border-b border-line px-3.5 py-2.5 last:border-0">
-                                    <div className="flex items-center gap-2">
-                                        <b>v{version.number}</b>
-                                        {version.id === template.approved_version_id && <Pill tone="ok">Approved</Pill>}
-                                        <span className="ml-auto text-[12px] text-ink-muted">
-                                            {sources[version.source]} · {ago(version.created_at)}
+                    <Card
+                        flush
+                        title={
+                            <span className="flex rounded-lg bg-fill p-0.5">
+                                <button
+                                    type="button"
+                                    className={on(panel === 'versions')}
+                                    onClick={() => setPanel('versions')}
+                                >
+                                    Versions
+                                </button>
+                                <button type="button" className={on(panel === 'ai')} onClick={() => setPanel('ai')}>
+                                    Edit with AI
+                                </button>
+                            </span>
+                        }
+                    >
+                        {panel === 'ai' ? (
+                            <div className="px-3.5 py-3.5">
+                                <EditWithAI ai={ai} />
+                            </div>
+                        ) : (
+                            <ul className="m-0 list-none p-0">
+                                {versions.map((version) => (
+                                    <li key={version.id} className="border-b border-line px-3.5 py-2.5 last:border-0">
+                                        <div className="flex items-center gap-2">
+                                            <b>v{version.number}</b>
+                                            {version.id === template.approved_version_id && (
+                                                <Pill tone="ok">Approved</Pill>
+                                            )}
+                                            <span className="ml-auto text-[12px] text-ink-muted">
+                                                {sources[version.source]} · {ago(version.created_at)}
+                                            </span>
+                                        </div>
+                                        <span className="block text-[12.5px] text-ink-muted">
+                                            {version.author?.name}
+                                            {version.author && version.note && ' · '}
+                                            {version.note}
                                         </span>
-                                    </div>
-                                    <span className="block text-[12.5px] text-ink-muted">
-                                        {version.author?.name}
-                                        {version.author && version.note && ' · '}
-                                        {version.note}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
                     </Card>
                     <Images assets={assets} can_edit={can_edit} />
                     {can_edit && (
@@ -124,6 +151,9 @@ export default function Show(props: Props) {
 
 const tabs = ['Desktop', 'Mobile', 'Text'] as const;
 
+const on = (active: boolean) =>
+    `cursor-pointer rounded-md border-0 px-2.5 py-1 text-[12.5px] font-semibold ${active ? 'bg-surface text-ink shadow-card' : 'bg-transparent text-ink-muted'}`;
+
 function PreviewCard({ path, draft, preview, sample, missing, can_edit }: Props & { path: string }) {
     const [tab, setTab] = useState<(typeof tabs)[number]>('Desktop');
     const shareUrl = usePage().flash.share_url;
@@ -134,9 +164,6 @@ function PreviewCard({ path, draft, preview, sample, missing, can_edit }: Props 
             preserveScroll: true,
             replace: true,
         });
-    const toggle = 'cursor-pointer rounded-md border-0 px-2.5 py-1 text-[12.5px] font-semibold';
-    const on = (active: boolean) =>
-        `${toggle} ${active ? 'bg-surface text-ink shadow-card' : 'bg-transparent text-ink-muted'}`;
 
     return (
         <Card

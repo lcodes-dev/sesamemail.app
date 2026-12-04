@@ -16,6 +16,7 @@ import (
 	"uuid"
 
 	"app/actions"
+	"app/mcp"
 	"app/models"
 )
 
@@ -87,7 +88,12 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return inertia.Render("templates/Index", inertia.Props{"templates": templates, "can_edit": canEdit})
+	ai, err := mcp.Panel(r, models.CurrentUser(r), &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return inertia.Render("templates/Index", inertia.Props{"templates": templates, "can_edit": canEdit, "ai": ai})
 }
 
 func Show(r *web.Request) *web.Response {
@@ -139,6 +145,11 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	ai, err := mcp.Panel(r, models.CurrentUser(r), &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	stored, err := model.Related[models.TemplateAsset](&workspace, "template_assets").Latest("created_at").Get(r)
 	if err != nil {
 		return web.Fail(err)
@@ -162,6 +173,7 @@ func Show(r *web.Request) *web.Response {
 		"missing":     missing,
 		"can_edit":    canEdit,
 		"can_approve": canApprove,
+		"ai":          ai,
 	})
 }
 

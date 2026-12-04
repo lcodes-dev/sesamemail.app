@@ -5,6 +5,7 @@ import Button from '@/components/Button';
 import Card from '@/components/Card';
 import { Choice } from '@/components/Choice';
 import Drawer from '@/components/Drawer';
+import { type AiPanel, EditWithAIDrawer } from '@/components/EditWithAI';
 import Field from '@/components/Field';
 import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
@@ -21,16 +22,24 @@ interface Row {
     approved_number: number | null;
 }
 
-export default function Index({ templates, can_edit }: { templates: Row[]; can_edit: boolean }) {
+export default function Index({ templates, can_edit, ai }: { templates: Row[]; can_edit: boolean; ai: AiPanel }) {
     const { base } = useWorkspace();
     const [creating, setCreating] = useState(false);
+    const [connecting, setConnecting] = useState(false);
 
     return (
         <AppLayout title="Templates">
             <PageHeader
                 title="Templates"
                 description="Every save is a new version. Campaigns and the API only send approved versions."
-                actions={can_edit && <Button onClick={() => setCreating(true)}>New template</Button>}
+                actions={
+                    <>
+                        <Button variant="secondary" onClick={() => setConnecting(true)}>
+                            {ai.connected ? 'Edit with AI' : 'Connect Claude or Codex'}
+                        </Button>
+                        {can_edit && <Button onClick={() => setCreating(true)}>New template</Button>}
+                    </>
+                }
             />
 
             <Card flush>
@@ -75,6 +84,7 @@ export default function Index({ templates, can_edit }: { templates: Row[]; can_e
             </Card>
 
             {creating && <NewTemplate onClose={() => setCreating(false)} />}
+            {connecting && <EditWithAIDrawer ai={ai} onClose={() => setConnecting(false)} />}
         </AppLayout>
     );
 }
