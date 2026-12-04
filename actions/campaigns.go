@@ -219,7 +219,11 @@ func CancelCampaign(ctx context.Context, campaign *models.Campaign) (bool, error
 			return err
 		}
 
-		return model.Update(ctx, campaign, db.Values{"status": models.CampaignCancelled, "completed_at": now})
+		if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignCancelled, "completed_at": now}); err != nil {
+			return err
+		}
+
+		return FinishCampaignIfDone(ctx, campaign.ID)
 	})
 }
 
