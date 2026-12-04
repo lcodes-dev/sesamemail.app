@@ -16,6 +16,7 @@ var All = []any{
 	WireRegion{},
 	ProvisionWorkspaceRegion{},
 	RequestProductionAccess{},
+	VerifyIdentity{},
 }
 
 // keyed is a workflow that runs at most once at a time per key.

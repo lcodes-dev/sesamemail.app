@@ -39,6 +39,7 @@ type Identity struct {
 	WorkspaceRegion *WorkspaceRegion `json:"workspace_region,omitzero" model:"belongs_to"`
 	DnsRecords      []DnsRecord      `json:"dns_records,omitzero" model:"has_many"`
 	Senders         []Sender         `json:"senders,omitzero" model:"has_many"`
+	SendersCount    *int             `json:"senders_count,omitzero" model:"count"`
 }
 
 type IdentityKind string

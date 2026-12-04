@@ -15,7 +15,12 @@ import (
 	"app/handlers/awsconnections/verifications"
 	"app/handlers/awssettings"
 	"app/handlers/dashboard"
+	"app/handlers/emailidentities"
 	"app/handlers/home"
+	"app/handlers/identities"
+	"app/handlers/identities/dnschecks"
+	"app/handlers/identities/resends"
+	"app/handlers/identities/senders"
 	"app/handlers/invitations"
 	"app/handlers/passwordresets"
 	"app/handlers/productionaccessrequests"
@@ -63,6 +68,19 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Resource("regions", routing.Resource{Index: regions.Index})
 			route.Resource("production-access-requests", routing.Resource{Store: productionaccessrequests.Store})
 			route.Get("/settings/aws", awssettings.Show)
+			route.Resource("identities", routing.Resource{
+				Index:   identities.Index,
+				Show:    identities.Show,
+				Store:   identities.Store,
+				Destroy: identities.Destroy,
+			})
+			route.Prefix("/identities/{identity}").Group(func(route *routing.Router) {
+				route.Post("/dns-checks", dnschecks.Store)
+				route.Post("/resends", resends.Store)
+				route.Post("/senders", senders.Store)
+				route.Delete("/senders/{sender}", senders.Destroy)
+			})
+			route.Post("/email-identities", emailidentities.Store)
 		})
 
 		route.Prefix("/admin").Name("admin.").Middleware(web.MiddlewareFunc(access.PlatformStaff)).Group(func(route *routing.Router) {

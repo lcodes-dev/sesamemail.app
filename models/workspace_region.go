@@ -6,6 +6,7 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"uuid"
 
 	"app/services/aws"
@@ -51,4 +52,11 @@ func (r *WorkspaceRegion) Sent24h(ctx context.Context) (int64, error) {
 
 func (r *WorkspaceRegion) Subject() Subject {
 	return Subject{Kind: "workspace_region", ID: r.ID}
+}
+
+// ActiveRegion accepts only the regions where the workspace has finished setting up.
+func ActiveRegion(workspace *Workspace) model.ExistsRule[WorkspaceRegion] {
+	return model.Exists[WorkspaceRegion]("region").
+		Where("workspace_id", workspace.ID).
+		Where("status", WorkspaceRegionActive)
 }

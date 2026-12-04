@@ -1,0 +1,295 @@
+package workflows
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+	"go.laravel.com/workflow"
+	"uuid"
+
+	"app/models"
+	"app/services"
+	"app/services/aws"
+	"app/services/dns"
+)
+
+var (
+	errDeletedInSES = errors.New("the identity was deleted in SES; delete it here and add it again")
+	errDkimFailed   = errors.New("SES couldn't find the DNS records; check them at your DNS provider and run the check again")
+	errTooLate      = errors.New("the DNS records weren't found in time; check them at your DNS provider and run the check again")
+)
+
+// VerifyIdentity creates an identity in SES, then checks DNS and SES with a growing backoff until SES verifies
+// it or its deadline passes.
+type VerifyIdentity struct {
+	IdentityID uuid.UUID `json:"identity_id"`
+}
+
+// CheckNow is "Check DNS now": a value sent to it makes the run check at once instead of finishing its wait.
+func CheckNow(identityID uuid.UUID) workflow.Token[struct{}] {
+	return workflow.Token[struct{}]("identity." + identityID.String() + ".checks")
+}
+
+func (VerifyIdentity) WorkflowName() string { return "identity.verify" }
+
+func (v VerifyIdentity) Key() string { return "identity.verify." + v.IdentityID.String() }
+
+func (v VerifyIdentity) Handle(run *workflow.Run) error {
+	throttled := workflow.Tries(aws.ThrottledStepTries)
+
+	if err := run.Do("create identity", v.createIdentity, throttled); err != nil {
+		return err
+	}
+	if err := run.Do("associate with tenant", v.associateWithTenant, throttled); err != nil {
+		return err
+	}
+	if err := run.Do("set mail from", v.setMailFrom, throttled); err != nil {
+		return err
+	}
+
+	checks := run.Inbox(CheckNow(v.IdentityID))
+	for attempt := 0; ; attempt++ {
+		done, err := run.Step(fmt.Sprintf("check %d", attempt), v.check(attempt), throttled)
+		if err != nil || done {
+			return err
+		}
+		if _, _, err := checks.NextWithin(backoff(attempt)); err != nil {
+			return err
+		}
+	}
+}
+
+func (v VerifyIdentity) Failed(ctx context.Context, err error) error {
+	identity, findErr := model.Find[models.Identity](ctx, v.IdentityID)
+	if findErr != nil {
+		return ignoreNotFound(findErr)
+	}
+
+	return model.Update(ctx, &identity, db.Values{
+		"status":        models.IdentityFailed,
+		"last_error":    failureMessage(err),
+		"next_check_at": nil,
+	})
+}
+
+func (v VerifyIdentity) createIdentity(ctx context.Context) error {
+	identity, ses, err := v.load(ctx)
+	if err != nil || identity == nil {
+		return err
+	}
+	region, err := model.Find[models.WorkspaceRegion](ctx, identity.WorkspaceRegionID)
+	if err != nil {
+		return err
+	}
+	if region.ConfigSet == nil {
+		return workflow.Fatal(fmt.Errorf("%s isn't set up for this workspace yet", identity.Region))
+	}
+	configurationSet := *region.ConfigSet
+	target := identity.Target()
+
+	created, err := ses.CreateEmailIdentity(ctx, target, identity.Name, configurationSet)
+	if err != nil {
+		return aws.StepError(err)
+	}
+	// Deleted while SES was creating it: the delete may have landed first, so undo the create.
+	if _, err := model.Find[models.Identity](ctx, identity.ID); db.IsNotFound(err) {
+		return aws.StepError(ses.DeleteEmailIdentity(ctx, target, identity.Name))
+	}
+	if created.ConfigurationSet != configurationSet {
+		if err := ses.PutIdentityConfigurationSet(ctx, target, identity.Name, configurationSet); err != nil {
+			return aws.StepError(err)
+		}
+	}
+
+	if identity.Kind == models.DomainIdentity {
+		expected := dns.Expected(identity.Name, identity.Region, created.DkimTokens, created.DkimZone)
+		if err := replaceRecords(ctx, identity, expected); err != nil {
+			return err
+		}
+	}
+
+	connection, err := model.Find[models.AwsConnection](ctx, identity.AwsConnectionID)
+	if err != nil {
+		return err
+	}
+
+	return model.Update(ctx, identity, db.Values{
+		"status":      models.IdentityVerifying,
+		"account_id":  connection.AccountID,
+		"dkim_status": created.DkimStatus,
+	})
+}
+
+func replaceRecords(ctx context.Context, identity *models.Identity, expected []dns.Record) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if _, err := model.Related[models.DnsRecord](identity, "dns_records").Delete(ctx); err != nil {
+			return err
+		}
+		for _, record := range expected {
+			err := model.Create(ctx, &models.DnsRecord{
+				IdentityID: identity.ID,
+				Purpose:    record.Purpose,
+				RecordType: record.Type,
+				Host:       record.Host,
+				Value:      record.Value,
+				Priority:   record.Priority,
+				Status:     models.RecordPending,
+			})
+			if err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+}
+
+func (v VerifyIdentity) associateWithTenant(ctx context.Context) error {
+	identity, ses, err := v.load(ctx)
+	if err != nil || identity == nil {
+		return err
+	}
+	region, err := model.Find[models.WorkspaceRegion](ctx, identity.WorkspaceRegionID)
+	if err != nil || region.SesTenantName == nil {
+		return err
+	}
+
+	return aws.StepError(ses.AssociateWithTenant(ctx, identity.Target(), *region.SesTenantName, identity.TenantResource()))
+}
+
+func (v VerifyIdentity) setMailFrom(ctx context.Context) error {
+	identity, ses, err := v.load(ctx)
+	if err != nil || identity == nil || identity.Kind != models.DomainIdentity {
+		return err
+	}
+	mailFrom := dns.MailFrom(identity.Name)
+
+	if err := ses.PutMailFrom(ctx, identity.Target(), identity.Name, mailFrom); err != nil {
+		return aws.StepError(err)
+	}
+
+	return model.Update(ctx, identity, db.Values{"mail_from_domain": mailFrom})
+}
+
+// check reports whether the run is done: SES verified the identity, or it was deleted.
+func (v VerifyIdentity) check(attempt int) func(context.Context) (bool, error) {
+	return func(ctx context.Context) (bool, error) {
+		identity, ses, err := v.load(ctx)
+		if err != nil || identity == nil {
+			return true, err
+		}
+		now := date.Now(ctx)
+
+		dnsReady := true
+		if identity.Kind == models.DomainIdentity {
+			if dnsReady, err = checkRecords(ctx, identity, now); err != nil {
+				return false, err
+			}
+		}
+		if !dnsReady {
+			due, err := sesPollDue(ctx, identity, now)
+			if err != nil {
+				return false, err
+			}
+			if !due {
+				return false, wait(ctx, identity, attempt, now)
+			}
+		}
+
+		found, err := ses.EmailIdentity(ctx, identity.Target(), identity.Name)
+		switch {
+		case err != nil:
+			return false, aws.StepError(err)
+		case found == nil:
+			return false, workflow.Fatal(errDeletedInSES)
+		case found.DkimStatus == aws.DkimFailed:
+			return false, workflow.Fatal(errDkimFailed)
+		}
+
+		values := db.Values{
+			"dkim_status":      found.DkimStatus,
+			"mail_from_status": nil,
+			"ses_checked_at":   now,
+			"next_check_at":    nil,
+		}
+		if found.MailFromStatus != "" {
+			values["mail_from_status"] = found.MailFromStatus
+		}
+		if found.Verified {
+			values["status"], values["verified_at"] = models.IdentityVerified, now
+		}
+		if err := model.Update(ctx, identity, values); err != nil || found.Verified {
+			return found.Verified, err
+		}
+
+		return false, wait(ctx, identity, attempt, now)
+	}
+}
+
+// checkRecords looks each record up and reports whether DNS is ready for SES to verify the identity.
+func checkRecords(ctx context.Context, identity *models.Identity, now time.Time) (bool, error) {
+	records, err := model.Related[models.DnsRecord](identity, "dns_records").Get(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	ready := true
+	for _, record := range records {
+		// A resolver hiccup on the customer's side is a miss, not a reason to fail verification.
+		answers, _ := services.From(ctx).DNS.Lookup(ctx, record.RecordType, record.Host)
+		satisfied := record.Expected().SatisfiedBy(answers)
+		// DKIM decides verification; the rest improve deliverability but SES verifies without them.
+		ready = ready && (satisfied || record.Purpose != dns.Dkim)
+
+		status := models.RecordPending
+		if satisfied {
+			status = models.RecordVerified
+		}
+		if err := model.Update(ctx, &record, db.Values{"status": status, "checked_at": now}); err != nil {
+			return false, err
+		}
+	}
+
+	return ready, nil
+}
+
+// sesPollDue says whether to ask SES even though DNS doesn't look right yet: the customer's resolver may lag.
+func sesPollDue(ctx context.Context, identity *models.Identity, now time.Time) (bool, error) {
+	if identity.SesCheckedAt == nil {
+		return true, nil
+	}
+	hours, err := models.Policy[int](ctx, "identity.ses_poll_hours")
+
+	return now.Sub(*identity.SesCheckedAt) >= time.Duration(hours)*time.Hour, err
+}
+
+// wait records the next check, or fails the run once the deadline has passed.
+func wait(ctx context.Context, identity *models.Identity, attempt int, now time.Time) error {
+	if !now.Before(identity.VerifyDeadlineAt) {
+		return workflow.Fatal(errTooLate)
+	}
+
+	return model.Update(ctx, identity, db.Values{
+		"check_attempts": attempt + 1,
+		"next_check_at":  now.Add(backoff(attempt)),
+	})
+}
+
+// load is the identity, or nil once it's been deleted: deleting an identity ends its run.
+func (v VerifyIdentity) load(ctx context.Context) (*models.Identity, aws.Driver, error) {
+	identity, err := model.Find[models.Identity](ctx, v.IdentityID)
+	if db.IsNotFound(err) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	driver, err := services.From(ctx).AWS()
+
+	return &identity, driver, err
+}
