@@ -27,6 +27,8 @@ import (
 	"app/handlers/awsconnections"
 	"app/handlers/awsconnections/verifications"
 	"app/handlers/awssettings"
+	"app/handlers/contactlists"
+	listcontacts "app/handlers/contactlists/contacts"
 	"app/handlers/dashboard"
 	"app/handlers/directsending"
 	"app/handlers/emailidentities"
@@ -127,6 +129,17 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Post("/webhooks/{webhook}/tests", webhooktests.Store)
 			route.Post("/webhooks/{webhook}/retries", retries.Store)
 			route.Post("/webhook-secret-rotations", secretrotations.Store)
+			route.Resource("contact-lists", routing.Resource{
+				Index:   contactlists.Index,
+				Show:    contactlists.Show,
+				Store:   contactlists.Store,
+				Update:  contactlists.Update,
+				Destroy: contactlists.Destroy,
+			})
+			route.Prefix("/contact-lists/{contact_list}").Name("contact-lists.").Resource("contacts", routing.Resource{
+				Store:   listcontacts.Store,
+				Destroy: listcontacts.Destroy,
+			})
 			route.Get("/sending-limits", sendinglimits.Show).Name("sending-limits.show")
 			route.Resource("limit-requests", routing.Resource{Store: limitrequests.Store})
 		})

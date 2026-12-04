@@ -102,6 +102,16 @@ func ManageSending(workspace *Workspace) auth.Ability[User] {
 	return roleAbility(workspace, "Only owners, admins and developers can change the sending setup.", Owner, Admin, Developer)
 }
 
+// EditMarketing covers lists, contacts, templates and campaigns.
+func EditMarketing(workspace *Workspace) auth.Ability[User] {
+	return roleAbility(workspace, "Viewers can't change marketing.", Owner, Admin, Developer, CampaignManager)
+}
+
+// LaunchMarketing covers approving template versions and launching campaigns, which put mail in front of contacts.
+func LaunchMarketing(workspace *Workspace) auth.Ability[User] {
+	return roleAbility(workspace, "Only owners, admins and campaign managers can approve and launch.", Owner, Admin, CampaignManager)
+}
+
 // roleAbility allows the given roles, denies other members with message, and hides the workspace from everyone else.
 func roleAbility(workspace *Workspace, message string, allowed ...Role) auth.Ability[User] {
 	return func(ctx context.Context, user *User) error {

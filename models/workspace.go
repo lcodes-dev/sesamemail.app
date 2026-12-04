@@ -32,6 +32,8 @@ type Workspace struct {
 	EmailEvents    []EmailEvent      `json:"email_events,omitzero" model:"has_many"`
 	Webhooks       []Webhook         `json:"webhooks,omitzero" model:"has_many"`
 	LimitRequests  []LimitRequest    `json:"limit_requests,omitzero" model:"has_many"`
+	ContactLists   []ContactList     `json:"contact_lists,omitzero" model:"has_many"`
+	Contacts       []Contact         `json:"contacts,omitzero" model:"has_many"`
 }
 
 type WorkspaceMode string

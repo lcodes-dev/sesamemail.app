@@ -73,6 +73,36 @@ func SendsAs(address string) func(*model.Builder[Identity]) *model.Builder[Ident
 	}
 }
 
+// SenderOption is something the workspace can send from: a domain with the addresses already in use there, or a
+// single address.
+type SenderOption struct {
+	Kind      IdentityKind `json:"kind"`
+	Name      string       `json:"name"`
+	Addresses []string     `json:"addresses"`
+	Verified  bool         `json:"verified"`
+}
+
+func SenderOptions(ctx context.Context, workspace *Workspace) ([]SenderOption, error) {
+	identities, err := model.Related[Identity](workspace, "identities").With("senders").OrderBy("name").Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	options := make([]SenderOption, 0, len(identities))
+	for _, identity := range identities {
+		addresses := []string{identity.Name}
+		if identity.Kind == DomainIdentity {
+			addresses = []string{}
+			for _, sender := range identity.Senders {
+				addresses = append(addresses, sender.LocalPart+"@"+identity.Name)
+			}
+		}
+		options = append(options, SenderOption{identity.Kind, identity.Name, addresses, identity.Status == IdentityVerified})
+	}
+
+	return options, nil
+}
+
 func (i *Identity) Target() aws.Target {
 	return aws.Target{Connection: i.AwsConnectionID, Region: i.Region}
 }

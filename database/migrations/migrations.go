@@ -19,4 +19,5 @@ var All = []db.Migration{
 	{Name: "2026_12_03_100300_create_webhook_tables", Run: createWebhookTables},
 	{Name: "2026_12_04_100000_create_operator_acceptances_table", Run: createOperatorAcceptancesTable},
 	{Name: "2026_12_04_100100_create_limit_requests_table", Run: createLimitRequestsTable},
+	{Name: "2026_12_05_100000_create_audience_tables", Run: createAudienceTables},
 }

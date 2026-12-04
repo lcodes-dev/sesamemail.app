@@ -167,6 +167,15 @@ func Identity(client *laraveltest.Client, region *models.WorkspaceRegion, kind m
 	return identity
 }
 
+// VerifiedDomain is a verified domain in an active eu-west-1 region, so the workspace can send as any address at it.
+func VerifiedDomain(client *laraveltest.Client, workspace *models.Workspace, domain string) models.Identity {
+	region := SendingRegion(client, workspace, "eu-west-1")
+	identity := Identity(client, &region, models.DomainIdentity, domain)
+	check(model.Update(client.Context(), &identity, db.Values{"status": models.IdentityVerified}))
+
+	return identity
+}
+
 // must and check keep fixtures to one line a step: a failed step panics, which fails the test.
 func must[T any](value T, err error) T {
 	check(err)

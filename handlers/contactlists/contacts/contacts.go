@@ -1,0 +1,75 @@
+package contacts
+
+import (
+	"go.laravel.com/auth"
+	"go.laravel.com/inertia"
+	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
+
+	"app/actions"
+	"app/handlers/contactlists"
+	"app/models"
+)
+
+type AddContact struct {
+	Email    string `json:"email" transform:"lowercase"`
+	Name     string `json:"name"`
+	Attested bool   `json:"attested"`
+}
+
+func (f *AddContact) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Email, rule.Required, rule.Email, rule.Max(254)),
+		rule.Field(&f.Name, rule.Max(255)),
+	)
+}
+
+func Store(r *web.Request) *web.Response {
+	workspace, list, err := contactlists.Find(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+		return web.Fail(err)
+	}
+	form, err := r.Validate[AddContact]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	member := actions.NewMember{Email: form.Email, Name: form.Name}
+	contact, status, err := actions.Subscribe(r, &list, member, actions.Consent{Kind: models.ConsentAdmin, Attested: form.Attested})
+	if err != nil {
+		return web.Fail(err)
+	}
+	if status == models.MemberPending {
+		inertia.Flash(r, "toast", contact.Email+" was asked to confirm.")
+	} else {
+		inertia.Flash(r, "toast", contact.Email+" is subscribed.")
+	}
+
+	return contactlists.RedirectToShow(&workspace, &list)
+}
+
+func Destroy(r *web.Request) *web.Response {
+	workspace, list, err := contactlists.Find(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	contact, err := model.Related[models.Contact](&list, "contacts").FromRoute(r, "contact")
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+		return web.Fail(err)
+	}
+
+	if _, err := model.Detach(r, &list, "contacts", contact.ID); err != nil {
+		return web.Fail(err)
+	}
+	inertia.Flash(r, "toast", contact.Email+" is off the list.")
+
+	return contactlists.RedirectToShow(&workspace, &list)
+}
