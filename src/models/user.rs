@@ -1,4 +1,4 @@
-use laravel::auth::{Authenticatable, RememberToken};
+use laravel::auth::{Access, Authenticatable, RememberToken, policy};
 use laravel::hash::PasswordHash;
 use laravel::mail::Address;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
@@ -37,6 +37,20 @@ pub enum PlatformRole {
     Support,
 }
 
+/// Support staff can look and handle tenants day to day; only owners change how the platform itself runs.
+pub struct PlatformPolicy;
+
+#[policy]
+impl PlatformPolicy {
+    pub fn operate(user: &User) -> Access {
+        match user.platform_role {
+            Some(PlatformRole::Owner) => Access::allow(),
+            Some(PlatformRole::Support) => Access::deny("Only platform owners can do that."),
+            None => Access::deny_as_not_found(),
+        }
+    }
+}
+
 #[factory(User)]
 pub struct UserFactory;
 
@@ -48,6 +62,10 @@ impl UserFactory {
             email_verified_at: laravel::now(),
             password: "password",
         })
+    }
+
+    pub fn platform(self, role: PlatformRole) -> Self {
+        self.state(move |user, _| user.platform_role(role))
     }
 
     pub fn unverified(self) -> Self {

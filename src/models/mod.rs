@@ -7,6 +7,7 @@ mod email_event;
 mod identity;
 mod membership;
 mod message;
+mod operator_acceptance;
 mod policy_parameter;
 mod provision_step;
 mod rate_bucket;
@@ -30,12 +31,13 @@ pub use membership::{
     INVITATION_LIFETIME, Membership, MembershipFactory, MembershipStatus, Role, SendingPolicy, hash_token,
 };
 pub use message::{AttemptOutcome, Message, MessageState, Payload, SendAttempt, Source, TransientPayload};
+pub use operator_acceptance::{OPERATOR_STATEMENT, OPERATOR_STATEMENT_VERSION, OperatorAcceptance};
 pub use policy_parameter::PolicyParameter;
 pub use provision_step::{ProvisionStep, StepStatus, Subject};
 pub use rate_bucket::RateBucket;
 pub use sender::Sender;
 pub use suppression::{SIMULATOR_DOMAIN, Suppression, SuppressionReason};
-pub use user::{PlatformRole, User, UserFactory};
+pub use user::{PlatformPolicy, PlatformRole, User, UserFactory};
 pub use webhook::{DeliveryStatus, Webhook, WebhookDelivery, WebhookSecret};
 pub use workspace::{SendingStatus, Workspace, WorkspaceFactory, WorkspaceMode, WorkspacePolicy};
 pub use workspace_region::{WorkspaceRegion, WorkspaceRegionStatus};

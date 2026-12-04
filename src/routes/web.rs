@@ -65,9 +65,13 @@ pub fn routes(route: &mut Router) {
             });
         });
 
-        route.middleware(require_platform_role).group(|route| {
-            route.get("/admin", admin::overview::show);
-            route.get("/admin/ingest", admin::ingest::show);
+        route.middleware(require_platform_role).prefix("/admin").group(|route| {
+            use admin::{ingest, operator_acceptances, overview, platform_connection};
+
+            route.get("/", overview::show);
+            route.get("/ingest", ingest::show);
+            resource!(platform_connection::{show}).single();
+            resource!(operator_acceptances::{store});
         });
     });
 

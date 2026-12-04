@@ -13,6 +13,7 @@ const nav: NavGroup[] = [
         group: 'Platform',
         items: [
             { label: 'Overview', href: '/admin', section: 'overview' },
+            { label: 'Shared AWS', href: '/admin/platform-connection', section: 'settings' },
             { label: 'Event ingest', href: '/admin/ingest', section: 'events' },
         ],
     },

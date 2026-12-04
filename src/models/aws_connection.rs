@@ -78,6 +78,11 @@ impl AwsConnection {
         AwsConnection::first_where(AwsConnection::workspace_id.eq(workspace.id)).await
     }
 
+    /// The one connection tenant workspaces send through, once an admin has turned it on.
+    pub async fn serving() -> laravel::Result<Option<AwsConnection>> {
+        AwsConnection::first_where(AwsConnection::serves_tenants.eq(true)).await
+    }
+
     pub async fn sorted_regions(&self) -> laravel::Result<Vec<ConnectionRegion>> {
         self.regions().order_by(ConnectionRegion::region.asc()).get().await
     }

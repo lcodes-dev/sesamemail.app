@@ -36,7 +36,6 @@ pub struct ConnectionRegion {
     pub pa_case_id: Option<String>,
     pub pa_review_status: Option<ReviewStatus>,
     pub pa_requested_at: Option<Timestamp>,
-    pub tenants_supported: Option<bool>,
     pub last_event_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
