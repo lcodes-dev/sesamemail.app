@@ -72,6 +72,7 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavGroup[] {
                     section: 'senders',
                     badge: workspace.unverified_senders,
                 },
+                { label: 'Templates', href: `${base}/templates`, section: 'templates' },
                 { label: 'API keys', href: `${base}/api-keys`, section: 'keys' },
                 ...(byo
                     ? [

@@ -1,0 +1,295 @@
+use laravel::db;
+use laravel::model::{create, update};
+use laravel::prelude::*;
+use laravel::str::{self, Uuid};
+use laravel::view::minijinja::{AutoEscape, Environment};
+use serde_json::{Map, Value};
+
+use crate::models::{
+    Contact, LintIssue, LintLevel, Template, TemplateApproval, TemplateKind, TemplateVersion, User, VersionSource,
+    Workspace,
+};
+
+/// Names every contact renders with, whatever attributes the workspace has collected.
+pub const BUILT_IN: [&str; 5] = ["email", "name", "first_name", "unsubscribe_url", "preferences_url"];
+
+/// Gmail clips anything larger, hiding the rest of the email (and often the unsubscribe link).
+const CLIP_BYTES: usize = 102_000;
+
+pub struct Draft {
+    pub subject: String,
+    pub html: String,
+    pub text: Option<String>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Rendered {
+    pub subject: String,
+    pub html: String,
+    pub text: Option<String>,
+}
+
+/// No loader, so `include`, `import` and `extends` have nothing to reach. Unknown names render empty, as in
+/// Jinja, so a contact missing a field gets a slightly plainer email rather than none.
+fn environment() -> Environment<'static> {
+    let mut env = Environment::new();
+    env.set_auto_escape_callback(|name| match name {
+        "body.html" => AutoEscape::Html,
+        _ => AutoEscape::None,
+    });
+
+    env
+}
+
+pub fn render(version: &TemplateVersion, vars: &Map<String, Value>) -> Result<Rendered, String> {
+    render_parts(&version.subject, &version.html, version.text.as_deref(), vars)
+}
+
+pub fn render_parts(
+    subject: &str,
+    html: &str,
+    text: Option<&str>,
+    vars: &Map<String, Value>,
+) -> Result<Rendered, String> {
+    let env = environment();
+    let part = |name, source| {
+        env.render_named_str(name, source, vars)
+            .map_err(|error| describe(&error))
+    };
+
+    Ok(Rendered {
+        subject: part("subject.txt", subject)?.trim().to_owned(),
+        html: part("body.html", html)?,
+        text: text.map(|text| part("body.txt", text)).transpose()?,
+    })
+}
+
+fn compiles(subject: &str, html: &str, text: Option<&str>) -> Result<(), String> {
+    let env = environment();
+    [
+        ("subject.txt", Some(subject)),
+        ("body.html", Some(html)),
+        ("body.txt", text),
+    ]
+    .into_iter()
+    .filter_map(|(name, source)| source.map(|source| (name, source)))
+    .try_for_each(|(name, source)| env.template_from_named_str(name, source).map(drop))
+    .map_err(|error| describe(&error))
+}
+
+fn describe(error: &laravel::view::minijinja::Error) -> String {
+    let detail = error
+        .detail()
+        .map(str::to_owned)
+        .unwrap_or_else(|| error.kind().to_string());
+    match error.line() {
+        Some(line) => format!("Line {line}: {detail}"),
+        None => detail,
+    }
+}
+
+/// What a preview fills the template with: the workspace's newest contact, or a made-up one before there are any.
+pub async fn sample_vars(workspace: &Workspace) -> laravel::Result<Map<String, Value>> {
+    let contact = workspace
+        .contacts()
+        .order_by(Contact::created_at.desc())
+        .first()
+        .await?;
+    let (email, name, attributes) = match contact {
+        Some(contact) => (contact.email, contact.name, contact.attributes.0),
+        None => ("ana@example.com".into(), Some("Ana Lima".into()), Map::new()),
+    };
+
+    Ok(contact_vars(email, name, attributes, "#", "#"))
+}
+
+/// A contact's attributes plus the built-in names; the built-ins win over attributes that share a name.
+pub fn contact_vars(
+    email: String,
+    name: Option<String>,
+    attributes: Map<String, Value>,
+    unsubscribe_url: &str,
+    preferences_url: &str,
+) -> Map<String, Value> {
+    let first_name = name
+        .as_deref()
+        .and_then(|name| name.split_whitespace().next())
+        .map(str::to_owned);
+    let mut vars = attributes;
+    vars.insert("email".into(), email.into());
+    for (key, value) in [("name", name), ("first_name", first_name)] {
+        match value {
+            Some(value) => vars.insert(key.into(), value.into()),
+            None => vars.remove(key),
+        };
+    }
+    vars.insert("unsubscribe_url".into(), unsubscribe_url.into());
+    vars.insert("preferences_url".into(), preferences_url.into());
+
+    vars
+}
+
+/// Saves the draft as the template's next version, unless nothing changed.
+pub async fn save(
+    template: &mut Template,
+    draft: Draft,
+    source: VersionSource,
+    author: Option<&User>,
+) -> laravel::Result<TemplateVersion> {
+    if let Some(current) = current_draft(template).await?
+        && (current.subject.as_str(), current.html.as_str(), current.text.as_deref())
+            == (draft.subject.as_str(), draft.html.as_str(), draft.text.as_deref())
+    {
+        return Ok(current);
+    }
+
+    let lint = lint(template, &draft.subject, &draft.html, draft.text.as_deref()).await?;
+    let number = template.versions().max(TemplateVersion::number).await?.unwrap_or(0) + 1;
+    let version = create!(TemplateVersion {
+        template_id: template.id,
+        workspace_id: template.workspace_id,
+        number,
+        subject: draft.subject,
+        html: draft.html,
+        text: draft.text,
+        created_by_user: author.map(|user| user.id),
+        source,
+        note: draft.note,
+        lint: db::Json(lint),
+    })
+    .await?;
+    update!(template {
+        draft_version_id: Some(version.id)
+    })
+    .await?;
+
+    Ok(version)
+}
+
+pub async fn current_draft(template: &Template) -> laravel::Result<Option<TemplateVersion>> {
+    match template.draft_version_id {
+        Some(id) => TemplateVersion::find(id).await,
+        None => Ok(None),
+    }
+}
+
+pub async fn approve(template: &mut Template, version: &TemplateVersion, user: &User) -> laravel::Result<()> {
+    create!(TemplateApproval {
+        template_id: template.id,
+        template_version_id: version.id,
+        approved_by: Some(user.id),
+    })
+    .await?;
+
+    update!(template {
+        approved_version_id: Some(version.id)
+    })
+    .await
+    .map(drop)
+}
+
+/// The slug `/v1/send` names the template by: its name, numbered when another template has it.
+pub async fn unique_slug(workspace: &Workspace, name: &str) -> laravel::Result<String> {
+    let base = Some(str::slug(name))
+        .filter(|slug| !slug.is_empty())
+        .unwrap_or_else(|| "template".into());
+    let mut slug = base.clone();
+    let mut n = 1;
+    while workspace.templates().filter(Template::slug.eq(&slug)).exists().await? {
+        n += 1;
+        slug = format!("{base}-{n}");
+    }
+
+    Ok(slug)
+}
+
+pub async fn lint(
+    template: &Template,
+    subject: &str,
+    html: &str,
+    text: Option<&str>,
+) -> laravel::Result<Vec<LintIssue>> {
+    let mut issues = Vec::new();
+    let mut flag = |level, message: String| issues.push(LintIssue { level, message });
+
+    if let Err(error) = compiles(subject, html, text) {
+        flag(LintLevel::Error, format!("The template doesn't compile. {error}"));
+    }
+
+    if template.kind == TemplateKind::Marketing {
+        if !html.contains("unsubscribe_url") {
+            flag(
+                LintLevel::Error,
+                "Add a {{ unsubscribe_url }} link so people can leave the list.".into(),
+            );
+        }
+
+        let known = attribute_keys(template.workspace_id).await?;
+        let sources = [subject, html, text.unwrap_or_default()].concat();
+        for name in variables(&sources) {
+            if !BUILT_IN.contains(&name.as_str()) && !known.contains(&name) {
+                flag(
+                    LintLevel::Warning,
+                    format!("No contact has {name}, so {{{{ {name} }}}} renders empty."),
+                );
+            }
+        }
+    }
+
+    if html.to_lowercase().contains("<style") {
+        flag(
+            LintLevel::Warning,
+            "Some email clients drop <style> blocks; put the styles that matter inline.".into(),
+        );
+    }
+    if html.len() > CLIP_BYTES {
+        flag(
+            LintLevel::Warning,
+            "Gmail clips emails over 102 KB, hiding the end of this one.".into(),
+        );
+    }
+
+    Ok(issues)
+}
+
+async fn attribute_keys(workspace_id: Uuid) -> laravel::Result<Vec<String>> {
+    db::query!("SELECT DISTINCT jsonb_object_keys(attributes) FROM contacts WHERE workspace_id = {workspace_id}")
+        .select_as::<String>()
+        .await
+}
+
+/// The names a template reads in `{{ … }}`, minus the ones it binds itself with `for` or `set`.
+pub fn variables(source: &str) -> Vec<String> {
+    let after = |marker: &str| -> Vec<String> {
+        source
+            .match_indices(marker)
+            .filter_map(|(at, _)| identifier(source[at + marker.len()..].trim_start()))
+            .collect()
+    };
+    let bound: Vec<String> = [after("{% for "), after("{% set "), after("{%- for "), after("{%- set ")].concat();
+
+    let mut names = Vec::new();
+    for name in [after("{{"), after("{{-")].concat() {
+        if !bound.contains(&name)
+            && !names.contains(&name)
+            && !matches!(name.as_str(), "loop" | "true" | "false" | "none")
+        {
+            names.push(name);
+        }
+    }
+
+    names
+}
+
+fn identifier(text: &str) -> Option<String> {
+    let name: String = text
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+
+    name.chars()
+        .next()
+        .filter(|c| c.is_ascii_alphabetic() || *c == '_')
+        .map(|_| name)
+}

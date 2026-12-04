@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::{
     ApiKey, AwsConnection, Contact, ContactList, EmailEvent, Identity, LimitRequest, Membership, Message, Suppression,
-    User, Webhook, WorkspaceRegion,
+    Template, User, Webhook, WorkspaceRegion,
 };
 
 #[model(route_key = "slug")]
@@ -47,6 +47,8 @@ pub struct Workspace {
     pub contact_lists: HasMany<ContactList>,
     #[has_many]
     pub contacts: HasMany<Contact>,
+    #[has_many]
+    pub templates: HasMany<Template>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]

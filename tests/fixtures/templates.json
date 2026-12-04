@@ -1,0 +1,80 @@
+[
+    {
+        "case": "variables, with html escaped and the subject and text left alone",
+        "subject": "Hi {{ first_name }}",
+        "html": "<p>{{ name }} & {{ email }}</p>",
+        "text": "{{ name }}",
+        "vars": {
+            "first_name": "Ana",
+            "name": "Ana <Lima> & co",
+            "email": "ana@example.com"
+        },
+        "expected": {
+            "subject": "Hi Ana",
+            "html": "<p>Ana &lt;Lima&gt; &amp; co & ana@example.com</p>",
+            "text": "Ana <Lima> & co"
+        }
+    },
+    {
+        "case": "unknown names render empty",
+        "subject": "Hi {{ nickname }}!",
+        "html": "<p>{{ nickname }}|{{ nickname | upper }}</p>",
+        "vars": {},
+        "expected": {
+            "subject": "Hi !",
+            "html": "<p>|</p>",
+            "text": null
+        }
+    },
+    {
+        "case": "default, upper and title filters",
+        "subject": "{{ first_name | default(\"there\") }}",
+        "html": "{{ name | upper }} {{ city | title }} {{ first_name | default(\"friend\") }}",
+        "vars": {
+            "name": "ana",
+            "city": "new york"
+        },
+        "expected": {
+            "subject": "there",
+            "html": "ANA New York friend",
+            "text": null
+        }
+    },
+    {
+        "case": "loops, conditions and nested attributes",
+        "subject": "{% if plan.name == \"Pro\" %}Thanks for going Pro{% else %}Hello{% endif %}",
+        "html": "{% for item in items %}{{ item }},{% endfor %} {{ plan.name }}{% set greeting = \"hey\" %} {{ greeting }}",
+        "vars": {
+            "items": [1, 2, 3],
+            "plan": {
+                "name": "Pro"
+            }
+        },
+        "expected": {
+            "subject": "Thanks for going Pro",
+            "html": "1,2,3, Pro hey",
+            "text": null
+        }
+    },
+    {
+        "case": "attributes of a missing value fail, as in Jinja",
+        "subject": "Hi",
+        "html": "<p>{{ plan.name }}</p>",
+        "vars": {},
+        "error": true
+    },
+    {
+        "case": "a syntax error",
+        "subject": "Hi",
+        "html": "<p>{{ name </p>",
+        "vars": {},
+        "error": true
+    },
+    {
+        "case": "include has nothing to read",
+        "subject": "Hi",
+        "html": "{% include \"/etc/hosts\" %}",
+        "vars": {},
+        "error": true
+    }
+]
