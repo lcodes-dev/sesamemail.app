@@ -149,6 +149,7 @@ func TestTheFakeIsRefusedInProduction(t *testing.T) {
 
 func TestTenantSendsNeedTheTenantEnabledAndItsResourcesAssociated(t *testing.T) {
 	client := tests.New(t)
+	tests.FastControlPlane(client)
 	fake, ctx := tests.FakeAWS(client), client.Context()
 	eu := target("eu-west-1")
 	email := outgoing("someone@example.com")
@@ -181,6 +182,7 @@ func TestTenantSendsNeedTheTenantEnabledAndItsResourcesAssociated(t *testing.T) 
 
 func TestTenantBouncesStayOffTheAccountSuppressionList(t *testing.T) {
 	client := tests.New(t)
+	tests.FastControlPlane(client)
 	fake, ctx := tests.FakeAWS(client), client.Context()
 	eu := target("eu-west-1")
 	must(fake.CreateTenant(ctx, eu, "sesame-acme"))

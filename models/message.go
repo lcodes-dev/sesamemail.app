@@ -65,10 +65,6 @@ func (m *Message) RecipientCount() int {
 	return int(m.ToCount + m.CcCount + m.BccCount)
 }
 
-func (s MessageState) IsTerminal() bool {
-	return s == Accepted || s == Rejected || s == Uncertain
-}
-
 type SendAttempt struct {
 	ID           uuid.UUID       `json:"id"`
 	MessageID    uuid.UUID       `json:"message_id"`
