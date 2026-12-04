@@ -13,6 +13,9 @@ export type Section =
     | 'keys'
     | 'direct'
     | 'regions'
+    | 'templates'
+    | 'campaigns'
+    | 'audience'
     | 'events'
     | 'suppressions'
     | 'webhooks'
@@ -191,6 +194,9 @@ const navIcons: Record<Section, IconName> = {
     keys: 'keys',
     direct: 'direct',
     regions: 'regions',
+    templates: 'templates',
+    campaigns: 'campaigns',
+    audience: 'audience',
     events: 'events',
     suppressions: 'suppressions',
     webhooks: 'webhooks',

@@ -88,6 +88,33 @@ impl Identity {
         format!("mail.{domain}")
     }
 
+    /// What the workspace can send from: each domain with the addresses already in use there, and each single address.
+    pub async fn sender_options(workspace: &Workspace) -> laravel::Result<Vec<SenderOption>> {
+        let identities = workspace
+            .identities()
+            .with(Identity::senders)
+            .order_by(Identity::name.asc())
+            .get()
+            .await?;
+
+        Ok(identities
+            .into_iter()
+            .map(|identity| SenderOption {
+                addresses: match identity.kind {
+                    IdentityKind::Domain => identity
+                        .senders
+                        .iter()
+                        .map(|sender| format!("{}@{}", sender.local_part, identity.name))
+                        .collect(),
+                    IdentityKind::Email => vec![identity.name.clone()],
+                },
+                verified: identity.status == IdentityStatus::Verified,
+                kind: identity.kind,
+                name: identity.name,
+            })
+            .collect())
+    }
+
     /// SES identities are account-wide, so a name is taken per connection and region, whichever workspace added it.
     pub async fn taken(aws_connection_id: Uuid, region: &str, name: &str) -> laravel::Result<Option<Identity>> {
         Identity::first_where(
@@ -95,6 +122,14 @@ impl Identity {
         )
         .await
     }
+}
+
+#[derive(Serialize)]
+pub struct SenderOption {
+    pub kind: IdentityKind,
+    pub name: String,
+    pub addresses: Vec<String>,
+    pub verified: bool,
 }
 
 pub fn domain_of(address: &str) -> &str {

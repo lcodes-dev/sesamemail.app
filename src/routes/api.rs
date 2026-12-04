@@ -3,7 +3,7 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::guards::ApiKeys;
-use crate::http::handlers::api::{domains, events, messages, sends, suppressions};
+use crate::http::handlers::api::{domains, events, lists, messages, sends, suppressions};
 use crate::http::handlers::api_docs;
 
 pub fn routes(route: &mut Router) {
@@ -21,5 +21,8 @@ pub fn routes(route: &mut Router) {
             route.get("/suppressions", suppressions::index);
             route.post("/suppressions", suppressions::store);
             route.delete("/suppressions/{email}", suppressions::destroy);
+            route.get("/lists", lists::index);
+            route.post("/lists/{contact_list}/contacts", lists::contacts::store);
+            route.delete("/lists/{contact_list}/contacts/{email}", lists::contacts::destroy);
         });
 }

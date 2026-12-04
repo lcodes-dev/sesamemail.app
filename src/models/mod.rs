@@ -2,6 +2,8 @@ mod api_key;
 mod audit_log;
 mod aws_connection;
 mod connection_region;
+mod contact;
+mod contact_list;
 mod dns_record;
 mod email_event;
 mod identity;
@@ -25,13 +27,15 @@ pub use aws_connection::{
     AwsConnection, AwsConnectionFactory, AwsConnectionPolicy, ConnectionStatus, CredentialMode, new_external_id,
 };
 pub use connection_region::{ConnectionRegion, ConnectionRegionPolicy, RegionStatus, WiringStatus};
+pub use contact::{ConsentKind, ConsentRecord, Contact, ContactStatus};
+pub use contact_list::{ContactList, ListMember, MemberStatus};
 pub use dns_record::{DnsRecord, ExpectedRecord, RecordPurpose, RecordStatus, RecordType};
 pub use email_event::{EmailEvent, EventType, InboundReceipt, Stream};
-pub use identity::{Identity, IdentityKind, IdentityStatus, domain_of};
+pub use identity::{Identity, IdentityKind, IdentityStatus, SenderOption, domain_of};
 pub use limit_request::{LimitRequest, LimitRequestKind, LimitRequestPolicy, LimitRequestStatus};
 pub use membership::{
-    INVITATION_LIFETIME, Impersonation, Membership, MembershipFactory, MembershipStatus, Role, SendingPolicy,
-    hash_token,
+    INVITATION_LIFETIME, Impersonation, MarketingPolicy, Membership, MembershipFactory, MembershipStatus, Role,
+    SendingPolicy, hash_token,
 };
 pub use message::{AttemptOutcome, Message, MessageState, Payload, SendAttempt, Source, TransientPayload};
 pub use operator_acceptance::{OPERATOR_STATEMENT, OPERATOR_STATEMENT_VERSION, OperatorAcceptance};

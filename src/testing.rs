@@ -171,3 +171,15 @@ pub async fn identity(region: &WorkspaceRegion, kind: IdentityKind, name: &str) 
     })
     .await
 }
+
+/// A verified domain in an active eu-west-1 region, so the workspace can send as any address at it.
+pub async fn verified_domain(workspace: &Workspace, domain: &str) -> laravel::Result<Identity> {
+    let region = sending_region(workspace, "eu-west-1").await?;
+    let mut identity = identity(&region, IdentityKind::Domain, domain).await?;
+    update!(identity {
+        status: IdentityStatus::Verified
+    })
+    .await?;
+
+    Ok(identity)
+}

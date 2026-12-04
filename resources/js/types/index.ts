@@ -78,3 +78,37 @@ export interface ApiKey {
     last_used_at: string | null;
     created_at: string;
 }
+
+export interface SenderOption {
+    kind: 'domain' | 'email';
+    name: string;
+    addresses: string[];
+    verified: boolean;
+}
+
+export interface ContactList {
+    id: string;
+    name: string;
+    description: string | null;
+    double_opt_in: boolean;
+    from_address: string | null;
+    created_at: string;
+}
+
+export type MemberStatus = 'pending' | 'subscribed' | 'unsubscribed';
+
+export interface MemberCounts {
+    list_id: string;
+    subscribed: number;
+    pending: number;
+    unsubscribed: number;
+}
+
+export interface Contact {
+    id: string;
+    email: string;
+    name: string | null;
+    attributes: Record<string, unknown>;
+    status: 'active' | 'bounced' | 'complained';
+    created_at: string;
+}
