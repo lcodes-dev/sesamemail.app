@@ -497,3 +497,25 @@ func TestThePaceCanBeChangedWhileSending(t *testing.T) {
 	}
 	client.ActingAs(&s.owner).Get(path).AssertProp("send_rate", 14.0*0.9)
 }
+
+func TestAnEventFromSESSettlesAnUncertainSend(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	campaign := s.sending(client)
+	check(audience.Pace(client.Context()))
+	ana := recipientOf(client, &campaign, "ana@example.com")
+	check(model.Update(client.Context(), &ana, db.Values{"status": models.RecipientUncertain}))
+	check(actions.FinishCampaignIfDone(client.Context(), campaign.ID))
+	if uncertain := reloadCampaign(client, &campaign).Uncertain; uncertain != 1 {
+		t.Errorf("uncertain = %d", uncertain)
+	}
+
+	check(client.Tick("ses.ingest"))
+
+	if status := recipientOf(client, &campaign, "ana@example.com").Status; status != models.RecipientSent {
+		t.Errorf("ana = %s", status)
+	}
+	if campaign = reloadCampaign(client, &campaign); campaign.Sent != 2 || campaign.Uncertain != 0 {
+		t.Errorf("campaign = %d %d", campaign.Sent, campaign.Uncertain)
+	}
+}

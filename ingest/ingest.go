@@ -16,6 +16,7 @@ import (
 	"go.laravel.com/task"
 	"uuid"
 
+	"app/actions"
 	"app/models"
 	"app/services"
 	"app/services/aws"
@@ -131,6 +132,10 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 		if err != nil {
 			return err
 		}
+		recipient, err := campaignRecipient(ctx, &workspaceRegion, event)
+		if err != nil {
+			return err
+		}
 		// A transactional config set event with no Sesame message was sent straight through SES.
 		if stream == models.TransactionalStream && message == nil {
 			stream = models.ExternalStream
@@ -145,14 +150,14 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 			return err
 		}
 
-		for _, recipient := range recipients(event, kind) {
+		for _, address := range recipients(event, kind) {
 			stored := models.EmailEvent{
 				WorkspaceID:  workspace.ID,
 				Region:       region.Region,
 				Stream:       stream,
 				EventType:    kind,
 				Subtype:      optional(subtype(event, kind)),
-				Recipient:    recipient,
+				Recipient:    address,
 				SesMessageID: sesMessageID,
 				Detail:       optional(detail(event, kind)),
 				Payload:      db.JSON[json.RawMessage]{V: payload},
@@ -161,6 +166,9 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 			}
 			if message != nil {
 				stored.MessageID, stored.ClientRef = &message.ID, message.ClientRef
+			}
+			if recipient != nil {
+				stored.CampaignID, stored.CampaignRecipientID = &recipient.CampaignID, &recipient.ID
 			}
 			if err := model.Create(ctx, &stored); err != nil {
 				return err
@@ -171,7 +179,12 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 			if err := count(ctx, &workspaceRegion, kind); err != nil {
 				return err
 			}
-			if err := suppress(ctx, workspace.ID, event, kind, recipient); err != nil {
+			if err := suppress(ctx, workspace.ID, event, kind, address); err != nil {
+				return err
+			}
+		}
+		if recipient != nil {
+			if err := settleRecipient(ctx, recipient, sesMessageID); err != nil {
 				return err
 			}
 		}
@@ -218,6 +231,33 @@ func attributed(ctx context.Context, workspaceRegion *models.WorkspaceRegion, ev
 	}
 
 	return &message, err
+}
+
+func campaignRecipient(ctx context.Context, workspaceRegion *models.WorkspaceRegion, event map[string]any) (*models.CampaignRecipient, error) {
+	id, err := uuid.Parse(text(event, "mail", "tags", "sesame_recipient", "0"))
+	if err != nil {
+		return nil, nil
+	}
+	recipient, err := model.Query[models.CampaignRecipient]().WhereEq("id", id).WhereEq("workspace_id", workspaceRegion.WorkspaceID).First(ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+
+	return &recipient, err
+}
+
+// settleRecipient treats any event as proof SES took the email, which settles a send the pacer couldn't be sure
+// about.
+func settleRecipient(ctx context.Context, recipient *models.CampaignRecipient, sesMessageID string) error {
+	if recipient.Status != models.RecipientUncertain && recipient.Status != models.RecipientSending {
+		return nil
+	}
+	err := model.Update(ctx, recipient, db.Values{"status": models.RecipientSent, "ses_message_id": sesMessageID, "sent_at": date.Now(ctx)})
+	if err != nil {
+		return err
+	}
+
+	return actions.FinishCampaignIfDone(ctx, recipient.CampaignID)
 }
 
 // sections names the object SES puts an event type's details in, such as bounce for a Bounce.
@@ -335,13 +375,15 @@ func stripIPAddresses(value any) {
 	}
 }
 
+// suppress stops all further mail to an address after a permanent bounce or a complaint, and marks the contact.
 func suppress(ctx context.Context, workspaceID uuid.UUID, event map[string]any, kind models.EventType, recipient string) error {
 	var reason models.SuppressionReason
+	var status models.ContactStatus
 	switch {
 	case kind == models.BounceEvent && text(event, "bounce", "bounceType") == "Permanent":
-		reason = models.Bounced
+		reason, status = models.Bounced, models.ContactBounced
 	case kind == models.ComplaintEvent:
-		reason = models.Complained
+		reason, status = models.Complained, models.ContactComplained
 	default:
 		return nil
 	}
@@ -349,7 +391,12 @@ func suppress(ctx context.Context, workspaceID uuid.UUID, event map[string]any, 
 		return nil
 	}
 
-	return models.Suppress(ctx, workspaceID, recipient, reason, "ses", nil)
+	if err := models.Suppress(ctx, workspaceID, recipient, reason, "ses", nil); err != nil {
+		return err
+	}
+	_, err := model.Query[models.Contact]().WhereEq("workspace_id", workspaceID).WhereEq("email", recipient).Update(ctx, db.Values{"status": status})
+
+	return err
 }
 
 var metrics = map[models.EventType]string{

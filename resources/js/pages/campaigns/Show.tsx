@@ -2,6 +2,7 @@ import { router, useForm, usePage } from '@inertiajs/react';
 
 import Button from '@/components/Button';
 import Card from '@/components/Card';
+import EventPill from '@/components/EventPill';
 import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
 import AppLayout from '@/layouts/AppLayout';
@@ -14,6 +15,7 @@ interface Props {
     list: ContactList;
     version: TemplateVersion;
     recipients: { status: string; count: number }[];
+    events: { event_type: string; count: number }[];
     failures: { email: string; attempts: number; last_error: string | null; updated_at: string }[];
     send_rate: number | null;
     can_launch: boolean;
@@ -25,6 +27,7 @@ export default function Show({
     list,
     version,
     recipients,
+    events,
     failures,
     send_rate,
     can_launch,
@@ -118,6 +121,23 @@ export default function Show({
                         {recipients.length === 0 && (
                             <p className="m-0 px-3.5 py-4 text-ink-muted">Nobody on the list was subscribed.</p>
                         )}
+                    </Card>
+                )}
+
+                {events.length > 0 && (
+                    <Card title="What happened next" flush>
+                        <table className="data-table">
+                            <tbody>
+                                {events.map((row) => (
+                                    <tr key={row.event_type}>
+                                        <td>
+                                            <EventPill type={row.event_type} />
+                                        </td>
+                                        <td className="text-right tabular-nums">{number(row.count)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
                     </Card>
                 )}
 

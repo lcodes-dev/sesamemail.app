@@ -79,6 +79,7 @@ func (e *EmailEvent) WebhookData() map[string]any {
 		"ses_message_id": e.SesMessageID,
 		"recipient":      e.Recipient,
 		"detail":         e.Detail,
+		"campaign_id":    e.CampaignID,
 		"client_ref":     e.ClientRef,
 		"event":          e.Payload.V,
 	}

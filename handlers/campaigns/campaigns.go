@@ -47,6 +47,11 @@ func (f *Throttle) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Rate, rule.Required, rule.Between(0.1, 500)))
 }
 
+type eventCount struct {
+	EventType models.EventType `json:"event_type"`
+	Count     int64            `json:"count"`
+}
+
 // failure is a recipient on the dead-letter list.
 type failure struct {
 	Email     string    `json:"email"`
@@ -134,6 +139,11 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	events, err := db.Select[eventCount](r,
+		`select event_type, count(*) as count from email_events where campaign_id = ? group by event_type`, campaign.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
 	failures, err := db.Select[failure](r, `
 		select email, attempts, last_error, updated_at from campaign_recipients
 		where campaign_id = ? and status = ? order by updated_at desc limit 50`, campaign.ID, models.RecipientFailed)
@@ -165,6 +175,7 @@ func Show(r *web.Request) *web.Response {
 		"list":       list,
 		"version":    version,
 		"recipients": recipients,
+		"events":     events,
 		"failures":   failures,
 		"send_rate":  rate,
 		"campaign":   campaign,
