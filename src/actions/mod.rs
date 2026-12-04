@@ -3,6 +3,7 @@ pub mod campaigns;
 pub mod identities;
 pub mod invitations;
 pub mod login;
+pub mod pacer;
 pub mod sending;
 pub mod setup;
 pub mod templates;

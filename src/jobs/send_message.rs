@@ -160,7 +160,7 @@ async fn claim(message_id: Uuid) -> laravel::Result<Claim> {
     .await
 }
 
-async fn rate_allows(
+pub async fn rate_allows(
     workspace_region: &WorkspaceRegion,
     connection_region: &ConnectionRegion,
 ) -> laravel::Result<bool> {

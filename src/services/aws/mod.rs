@@ -287,6 +287,7 @@ pub struct OutgoingEmail {
     pub configuration_set: String,
     pub tenant: Option<String>,
     pub tags: Vec<(String, String)>,
+    pub headers: Vec<(String, String)>,
 }
 
 impl From<Payload> for OutgoingEmail {

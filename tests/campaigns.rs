@@ -1,11 +1,12 @@
 use app::actions::audience::{self, Consent, NewMember};
-use app::actions::{campaigns, templates};
+use app::actions::{campaigns, pacer, templates};
 use app::http::handlers::campaigns::{self as campaign_pages, launches};
 use app::models::{
     Campaign, CampaignRecipient, CampaignStatus, ConsentKind, Contact, ContactList, ContactStatus, Identity,
-    IdentityStatus, Membership, RecipientStatus, Role, Suppression, SuppressionReason, Template, TemplateKind,
-    TemplateVersion, User, VersionSource, Workspace,
+    IdentityStatus, Membership, RecipientStatus, Role, SendingStatus, Suppression, SuppressionReason, Template,
+    TemplateKind, TemplateVersion, User, VersionSource, Workspace,
 };
+use app::services::aws::FakeAws;
 use app::testing::{member, verified_domain};
 use laravel::model::{create, update};
 use laravel::queue;
@@ -293,6 +294,222 @@ async fn a_campaign_to_nobody_completes_at_once(app: Application) -> laravel::Re
 
     let campaign = Campaign::find_or_fail(campaign.id).await?;
     assert_eq!((campaign.status, campaign.total), (CampaignStatus::Completed, 0));
+
+    Ok(())
+}
+
+async fn sending(setup: &Setup, emails: &[&str]) -> laravel::Result<Campaign> {
+    for email in emails {
+        join(&setup.list, email).await?;
+    }
+    let mut campaign = draft(setup).await?;
+    campaigns::start(&mut campaign, &setup.sender).await?;
+
+    Ok(campaign)
+}
+
+async fn recipient(campaign: &Campaign, email: &str) -> laravel::Result<CampaignRecipient> {
+    campaign
+        .recipients()
+        .filter(CampaignRecipient::email.eq(email))
+        .first_or_fail()
+        .await
+}
+
+#[laravel::test]
+async fn the_pacer_sends_marketing_mail_and_completes_the_campaign(app: Application) -> laravel::Result<()> {
+    let setup = setup().await?;
+    let campaign = sending(&setup, &[]).await?;
+
+    pacer::pace().await?;
+
+    let sent = app.resolve::<FakeAws>().await.sent();
+    assert_eq!(sent.len(), 2);
+    let email = &sent[0];
+    assert_eq!(email.configuration_set, format!("sesame-{}-mktg", setup.workspace.slug));
+    assert_eq!(email.subject, "Spring is here");
+    let unsubscribe = &email.headers[0];
+    assert_eq!(unsubscribe.0, "List-Unsubscribe");
+    assert!(unsubscribe.1.starts_with('<') && unsubscribe.1.contains("/u/"));
+    assert_eq!(email.headers[1].1, "List-Unsubscribe=One-Click");
+    let html = email
+        .html
+        .as_deref()
+        .unwrap_or_default()
+        .replace("&#x2f;", "/")
+        .replace("&amp;", "&");
+    assert!(html.contains(&unsubscribe.1[1..unsubscribe.1.len() - 1]));
+    let recipient = recipient(&campaign, &email.to[0]).await?;
+    assert!(
+        email
+            .tags
+            .contains(&("sesame_recipient".into(), recipient.id.to_string()))
+    );
+    assert!(
+        email
+            .tags
+            .contains(&("sesame_campaign".into(), campaign.id.to_string()))
+    );
+    assert_eq!(recipient.status, RecipientStatus::Sent);
+    assert!(recipient.ses_message_id.is_some());
+
+    let campaign = Campaign::find_or_fail(campaign.id).await?;
+    assert_eq!((campaign.status, campaign.sent), (CampaignStatus::Completed, 2));
+    assert!(campaign.completed_at.is_some());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_pacer_keeps_to_the_campaign_rate(app: Application) -> laravel::Result<()> {
+    let setup = setup().await?;
+    let mut campaign = sending(&setup, &["gil@example.com"]).await?;
+    update!(campaign { rate: 1.0 }).await?;
+    app.freeze_time();
+
+    pacer::pace().await?;
+    assert_eq!(app.resolve::<FakeAws>().await.sent().len(), 1);
+    pacer::pace().await?;
+    assert_eq!(app.resolve::<FakeAws>().await.sent().len(), 1);
+
+    app.travel(2.seconds());
+    pacer::pace().await?;
+    assert_eq!(app.resolve::<FakeAws>().await.sent().len(), 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn throttled_sends_retry_three_times_then_fail(app: Application) -> laravel::Result<()> {
+    let setup = setup().await?;
+    let campaign = sending(&setup, &["gil+throttle@example.com"]).await?;
+
+    pacer::pace().await?;
+    for (attempts, wait) in [(1, 1.minutes()), (2, 5.minutes()), (3, 15.minutes())] {
+        let throttled = recipient(&campaign, "gil+throttle@example.com").await?;
+        assert_eq!(
+            (throttled.status, throttled.attempts),
+            (RecipientStatus::Queued, attempts)
+        );
+        pacer::pace().await?;
+        assert_eq!(
+            recipient(&campaign, "gil+throttle@example.com").await?.attempts,
+            attempts
+        );
+        app.travel(wait);
+        pacer::pace().await?;
+    }
+
+    let gil = recipient(&campaign, "gil+throttle@example.com").await?;
+    assert_eq!(
+        (gil.status, gil.last_error.as_deref()),
+        (RecipientStatus::Failed, Some("throttled"))
+    );
+    let campaign = Campaign::find_or_fail(campaign.id).await?;
+    assert_eq!(
+        (campaign.status, campaign.sent, campaign.failed),
+        (CampaignStatus::Completed, 2, 1)
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn rejected_and_ambiguous_sends_are_never_retried(app: Application) -> laravel::Result<()> {
+    let setup = setup().await?;
+    let campaign = sending(&setup, &["gil+reject@example.com", "hal+timeout@example.com"]).await?;
+
+    pacer::pace().await?;
+    app.travel(1.hours());
+    pacer::pace().await?;
+
+    assert_eq!(
+        recipient(&campaign, "gil+reject@example.com").await?.status,
+        RecipientStatus::Failed
+    );
+    assert_eq!(
+        recipient(&campaign, "hal+timeout@example.com").await?.status,
+        RecipientStatus::Uncertain
+    );
+    assert_eq!(app.resolve::<FakeAws>().await.calls_to("ses:SendEmail"), 4);
+    let campaign = Campaign::find_or_fail(campaign.id).await?;
+    assert_eq!(
+        (campaign.status, campaign.sent, campaign.failed, campaign.uncertain),
+        (CampaignStatus::Completed, 2, 1, 1)
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn people_who_leave_after_launch_are_skipped(app: Application) -> laravel::Result<()> {
+    let setup = setup().await?;
+    let campaign = sending(&setup, &[]).await?;
+    let ana = setup
+        .workspace
+        .contacts()
+        .filter(Contact::email.eq("ana@example.com"))
+        .first_or_fail()
+        .await?;
+    audience::unsubscribe(&setup.list, &ana, Consent::new(ConsentKind::Unsubscribed, true)).await?;
+
+    pacer::pace().await?;
+
+    let sent = app.resolve::<FakeAws>().await.sent();
+    assert_eq!(
+        sent.iter().map(|email| email.to[0].as_str()).collect::<Vec<_>>(),
+        ["fay@example.com"]
+    );
+    assert_eq!(
+        recipient(&campaign, "ana@example.com").await?.status,
+        RecipientStatus::Skipped
+    );
+    assert_eq!(
+        Campaign::find_or_fail(campaign.id).await?.status,
+        CampaignStatus::Completed
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_paused_workspace_pauses_its_campaigns(app: Application) -> laravel::Result<()> {
+    let mut setup = setup().await?;
+    let campaign = sending(&setup, &[]).await?;
+    update!(setup.workspace {
+        sending_status: SendingStatus::Paused
+    })
+    .await?;
+
+    pacer::pace().await?;
+
+    assert_eq!(app.resolve::<FakeAws>().await.calls_to("ses:SendEmail"), 0);
+    assert_eq!(
+        Campaign::find_or_fail(campaign.id).await?.status,
+        CampaignStatus::Paused
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_send_that_never_settled_becomes_uncertain(app: Application) -> laravel::Result<()> {
+    let setup = setup().await?;
+    let campaign = sending(&setup, &[]).await?;
+    let mut stuck = recipient(&campaign, "ana@example.com").await?;
+    update!(stuck {
+        status: RecipientStatus::Sending
+    })
+    .await?;
+
+    app.travel(1.hours());
+    pacer::pace().await?;
+
+    assert_eq!(
+        recipient(&campaign, "ana@example.com").await?.status,
+        RecipientStatus::Uncertain
+    );
+    assert_eq!(app.resolve::<FakeAws>().await.sent().len(), 1);
 
     Ok(())
 }

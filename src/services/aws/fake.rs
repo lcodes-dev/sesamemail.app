@@ -40,6 +40,7 @@ struct State {
     reviews: HashMap<String, FakeReview>,
     account_suppressions: HashMap<String, Vec<AccountSuppression>>,
     tenants: HashMap<String, FakeTenant>,
+    sent: Vec<OutgoingEmail>,
 }
 
 impl State {
@@ -202,6 +203,11 @@ impl FakeAws {
         if let Some(tenant) = self.state().tenants.get_mut(&tenant_arn(region, tenant)) {
             tenant.aws = TenantSending::Disabled;
         }
+    }
+
+    /// Every email SES accepted, in order.
+    pub fn sent(&self) -> Vec<OutgoingEmail> {
+        self.state().sent.clone()
     }
 
     pub fn deny(&self, operation: &'static str) {
@@ -594,6 +600,8 @@ impl SesGateway for FakeAws {
                 .or_default()
                 .extend(suppressed);
         }
+
+        state.sent.push(email.clone());
 
         SendOutcome::Accepted { message_id }
     }
