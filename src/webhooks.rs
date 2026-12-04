@@ -137,7 +137,7 @@ pub fn signature(secrets: &[String], timestamp: i64, body: &str) -> String {
 }
 
 /// Webhook URLs come from customers, so they must not reach the server's own network.
-struct PublicOnly;
+pub struct PublicOnly;
 
 impl reqwest::dns::Resolve for PublicOnly {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {

@@ -12,6 +12,7 @@ mod identity;
 mod limit_request;
 mod membership;
 mod message;
+mod oauth_client;
 mod operator_acceptance;
 mod personal_access_token;
 mod policy_parameter;
@@ -44,8 +45,9 @@ pub use membership::{
     SendingPolicy, hash_token,
 };
 pub use message::{AttemptOutcome, Message, MessageState, Payload, SendAttempt, Source, TransientPayload};
+pub use oauth_client::{OauthClient, acceptable_redirect};
 pub use operator_acceptance::{OPERATOR_STATEMENT, OPERATOR_STATEMENT_VERSION, OperatorAcceptance};
-pub use personal_access_token::{Ability, McpCall, PersonalAccessToken};
+pub use personal_access_token::{ACCESS_LIFETIME, Ability, McpCall, PersonalAccessToken};
 pub use policy_parameter::PolicyParameter;
 pub use provision_step::{ProvisionStep, StepStatus, Subject};
 pub use rate_bucket::RateBucket;

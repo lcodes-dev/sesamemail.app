@@ -16,7 +16,7 @@ pub struct CreateAccessToken {
 pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
     let tokens = user
         .personal_access_tokens()
-        .filter(PersonalAccessToken::revoked_at.is_null())
+        .filter(PersonalAccessToken::revoked_at.is_null() & PersonalAccessToken::oauth_client_id.is_null())
         .order_by(PersonalAccessToken::created_at.desc())
         .get()
         .await?;

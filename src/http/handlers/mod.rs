@@ -1,5 +1,6 @@
 pub mod access_tokens;
 pub mod admin;
+pub mod ai_connections;
 pub mod api;
 pub mod api_docs;
 pub mod api_keys;
@@ -16,6 +17,7 @@ pub mod home;
 pub mod identities;
 pub mod invitations;
 pub mod limit_requests;
+pub mod oauth;
 pub mod password_resets;
 pub mod preferences;
 pub mod production_access_requests;
