@@ -101,10 +101,15 @@ pub async fn sample_vars(workspace: &Workspace) -> laravel::Result<Map<String, V
         .await?;
     let (email, name, attributes) = match contact {
         Some(contact) => (contact.email, contact.name, contact.attributes.0),
-        None => ("ana@example.com".into(), Some("Ana Lima".into()), Map::new()),
+        None => return Ok(example_vars()),
     };
 
     Ok(contact_vars(email, name, attributes, "#", "#"))
+}
+
+/// A made-up contact, for previews before there are contacts and for links shared outside Sesame.
+pub fn example_vars() -> Map<String, Value> {
+    contact_vars("ana@example.com".into(), Some("Ana Lima".into()), Map::new(), "#", "#")
 }
 
 /// A made-up contact with nothing but an address, to show how the email reads for contacts missing fields.

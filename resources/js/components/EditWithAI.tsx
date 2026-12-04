@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import CopyField from '@/components/CopyField';
 import Drawer from '@/components/Drawer';
+import Tabs from '@/components/Tabs';
 import { ago } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 
@@ -24,8 +25,6 @@ const ideas = [
 export default function EditWithAI({ ai }: { ai: AiPanel }) {
     const { name } = useWorkspace();
     const [app, setApp] = useState<(typeof apps)[number]>(ai.connected?.includes('Codex') ? 'Codex app' : 'Claude app');
-    const tab = (active: boolean) =>
-        `cursor-pointer rounded-md border-0 px-2.5 py-1 text-[12.5px] font-semibold ${active ? 'bg-surface text-ink shadow-card' : 'bg-transparent text-ink-muted'}`;
 
     return (
         <div className="flex flex-col gap-3.5 text-[13.5px]">
@@ -57,13 +56,7 @@ export default function EditWithAI({ ai }: { ai: AiPanel }) {
                 </p>
             )}
 
-            <div className="flex self-start rounded-lg bg-fill p-0.5">
-                {apps.map((name) => (
-                    <button key={name} type="button" className={tab(app === name)} onClick={() => setApp(name)}>
-                        {name}
-                    </button>
-                ))}
-            </div>
+            <Tabs options={apps} value={app} onChange={setApp} />
             {app === 'Claude app' && (
                 <ol className="m-0 flex flex-col gap-2 pl-5">
                     <li>

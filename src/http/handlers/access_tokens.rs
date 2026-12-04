@@ -2,6 +2,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::update;
 use laravel::prelude::*;
 
+use crate::mcp::oauth;
 use crate::models::{Ability, ActorType, Audit, MarketingPolicy, PersonalAccessToken, User, Workspace};
 
 #[laravel::input]
@@ -25,7 +26,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
         "access_tokens/Index",
         props! {
             tokens,
-            mcp_url => format!("{}/mcp", laravel::config().app.url.trim_end_matches('/')),
+            mcp_url => oauth::resource(),
             can_edit => user.can(MarketingPolicy::edit, &workspace).await?,
         },
     ))

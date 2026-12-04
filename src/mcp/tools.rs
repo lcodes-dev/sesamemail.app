@@ -196,17 +196,7 @@ impl Tools {
         Parameters(args): Parameters<TemplateRef>,
     ) -> Reply {
         let workspace = workspace(&token, args.workspace.as_deref()).await?;
-        let Some(template) = workspace
-            .templates()
-            .filter(Template::slug.eq(&args.template))
-            .first()
-            .await?
-        else {
-            return refuse(format!(
-                "There's no template \"{}\". list_templates shows the slugs.",
-                args.template
-            ));
-        };
+        let template = find(&workspace, &args.template).await?;
         let (draft, approved) = versions(&template).await?;
         McpCall::record(&token, Some(&workspace), "get_template", &template.slug).await?;
 

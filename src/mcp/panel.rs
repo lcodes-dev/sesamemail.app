@@ -37,16 +37,14 @@ pub async fn panel(user: &User, workspace: &Workspace) -> laravel::Result<Value>
 
 /// The Claude app connects from Anthropic's cloud, so it can only reach a public https address.
 fn reachable(issuer: &str) -> bool {
-    let Some(host) = issuer.strip_prefix("https://") else {
-        return false;
-    };
-    let host = host.split(['/', ':']).next().unwrap_or_default();
+    let host = oauth::host(issuer);
 
-    !(host.is_empty()
-        || host == "localhost"
-        || host.starts_with("127.")
-        || host.starts_with('[')
-        || host.ends_with(".localhost")
-        || host.ends_with(".test")
-        || host.ends_with(".local"))
+    issuer.starts_with("https://")
+        && !(host.is_empty()
+            || host == "localhost"
+            || host.starts_with("127.")
+            || host.starts_with('[')
+            || [".localhost", ".test", ".local"]
+                .iter()
+                .any(|suffix| host.ends_with(suffix)))
 }

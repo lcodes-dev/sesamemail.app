@@ -22,14 +22,7 @@ pub async fn store(
 /// Renders for a made-up contact, so a shared link never shows a real contact's data. The page has no scripts, and
 /// the email renders in a sandboxed frame under the page's strict policy.
 pub async fn show(template_version: TemplateVersion) -> laravel::Result<View> {
-    let vars = templates::contact_vars(
-        "ana@example.com".into(),
-        Some("Ana Lima".into()),
-        Default::default(),
-        "#",
-        "#",
-    );
-    let rendered = templates::render(&template_version, &vars).map_err(laravel::Error::msg)?;
+    let rendered = templates::render(&template_version, &templates::example_vars()).map_err(laravel::Error::msg)?;
 
     Ok(view(
         "preview-share",
