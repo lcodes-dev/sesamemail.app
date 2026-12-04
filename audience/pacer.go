@@ -52,7 +52,7 @@ func Pace(ctx context.Context) error {
 				return err
 			}
 		}
-		if err := FinishIfDone(ctx, id); err != nil {
+		if err := actions.FinishCampaignIfDone(ctx, id); err != nil {
 			return err
 		}
 	}
@@ -300,29 +300,6 @@ func giveUpStale(ctx context.Context, campaignID uuid.UUID) error {
 		update campaign_recipients set status = ?, last_error = 'recovered_stale_claim', updated_at = ?
 		where campaign_id = ? and status = ? and updated_at < ?`,
 		models.RecipientUncertain, now, campaignID, models.RecipientSending, now.Add(-time.Duration(seconds)*time.Second))
-
-	return err
-}
-
-// FinishIfDone brings the counters up to date, and completes the campaign once nobody is waiting or in flight.
-func FinishIfDone(ctx context.Context, campaignID uuid.UUID) error {
-	now := date.Now(ctx)
-	_, err := db.Exec(ctx, `
-		update campaigns set
-			sent = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
-			failed = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
-			uncertain = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
-			updated_at = ?
-		where id = ?`,
-		models.RecipientSent, models.RecipientFailed, models.RecipientUncertain, now, campaignID)
-	if err != nil {
-		return err
-	}
-	_, err = db.Exec(ctx, `
-		update campaigns set status = ?, completed_at = ?
-		where id = ? and status = ?
-		  and not exists (select 1 from campaign_recipients where campaign_id = campaigns.id and status in (?, ?))`,
-		models.CampaignCompleted, now, campaignID, models.CampaignSending, models.RecipientQueued, models.RecipientSending)
 
 	return err
 }

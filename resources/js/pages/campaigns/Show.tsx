@@ -1,4 +1,4 @@
-import { router, usePage } from '@inertiajs/react';
+import { router, useForm, usePage } from '@inertiajs/react';
 
 import Button from '@/components/Button';
 import Card from '@/components/Card';
@@ -14,15 +14,28 @@ interface Props {
     list: ContactList;
     version: TemplateVersion;
     recipients: { status: string; count: number }[];
+    failures: { email: string; attempts: number; last_error: string | null; updated_at: string }[];
+    send_rate: number | null;
     can_launch: boolean;
     can_edit: boolean;
 }
 
-export default function Show({ campaign, list, version, recipients, can_launch, can_edit }: Props) {
+export default function Show({
+    campaign,
+    list,
+    version,
+    recipients,
+    failures,
+    send_rate,
+    can_launch,
+    can_edit,
+}: Props) {
     const { base } = useWorkspace();
     const { errors } = usePage<{ errors: Record<string, string> }>().props;
     const path = `${base}/campaigns/${campaign.id}`;
     const unsent = campaign.status === 'draft' || campaign.status === 'scheduled';
+    const live = ['scheduled', 'sending', 'paused'].includes(campaign.status);
+    const post = (action: string) => router.post(`${path}/${action}`, {}, { preserveScroll: true });
 
     return (
         <AppLayout title={campaign.name} parent={{ label: 'Campaigns', href: `${base}/campaigns` }}>
@@ -34,6 +47,21 @@ export default function Show({ campaign, list, version, recipients, can_launch, 
                         {can_edit && unsent && (
                             <Button variant="danger" onClick={() => router.delete(path)}>
                                 Delete
+                            </Button>
+                        )}
+                        {can_launch && live && (
+                            <Button variant="danger" onClick={() => post('cancellations')}>
+                                Cancel remaining
+                            </Button>
+                        )}
+                        {can_launch && (campaign.status === 'sending' || campaign.status === 'scheduled') && (
+                            <Button variant="secondary" onClick={() => post('pause')}>
+                                Pause
+                            </Button>
+                        )}
+                        {can_launch && campaign.status === 'paused' && (
+                            <Button onClick={() => router.delete(`${path}/pause`, { preserveScroll: true })}>
+                                Resume
                             </Button>
                         )}
                         {can_launch && campaign.status === 'draft' && (
@@ -71,6 +99,8 @@ export default function Show({ campaign, list, version, recipients, can_launch, 
                     </dl>
                 </Card>
 
+                {can_launch && live && <Throttle path={path} rate={campaign.rate} sendRate={send_rate} />}
+
                 {!unsent && (
                     <Card title="Recipients" flush>
                         <table className="data-table">
@@ -90,7 +120,79 @@ export default function Show({ campaign, list, version, recipients, can_launch, 
                         )}
                     </Card>
                 )}
+
+                {failures.length > 0 && (
+                    <Card
+                        title="Didn’t go out"
+                        description="SES turned these down or kept throttling them."
+                        actions={
+                            can_launch && (
+                                <>
+                                    <Button variant="secondary" onClick={() => post('discards')}>
+                                        Discard
+                                    </Button>
+                                    <Button onClick={() => post('retries')}>Retry all</Button>
+                                </>
+                            )
+                        }
+                        flush
+                    >
+                        <table className="data-table">
+                            <tbody>
+                                {failures.map((failure) => (
+                                    <tr key={failure.email}>
+                                        <td>{failure.email}</td>
+                                        <td className="text-[12.5px] text-ink-muted">{failure.last_error}</td>
+                                        <td className="text-right text-[12.5px] whitespace-nowrap text-ink-muted">
+                                            {dateTime(failure.updated_at)}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </Card>
+                )}
             </div>
         </AppLayout>
+    );
+}
+
+function Throttle({ path, rate, sendRate }: { path: string; rate: number; sendRate: number | null }) {
+    const form = useForm({ rate });
+    const max = Math.max(1, Math.floor(sendRate ?? 50));
+
+    return (
+        <Card
+            title="Pace"
+            footer={
+                <Button
+                    onClick={() => form.put(path, { preserveScroll: true })}
+                    disabled={form.processing || form.data.rate === rate}
+                >
+                    Save pace
+                </Button>
+            }
+        >
+            <label className="flex flex-col gap-2 text-[13.5px]">
+                <span>
+                    <b className="tabular-nums">{form.data.rate}</b> emails a second
+                    {sendRate !== null && (
+                        <span className="text-ink-muted">
+                            {' '}
+                            · leaves {Math.max(0, sendRate - form.data.rate).toFixed(1)} a second for transactional mail
+                        </span>
+                    )}
+                </span>
+                <input
+                    type="range"
+                    min={1}
+                    max={max}
+                    step={1}
+                    value={form.data.rate}
+                    onChange={(event) => form.setData('rate', Number(event.target.value))}
+                />
+                {form.errors.rate && <span className="text-xs text-bad">{form.errors.rate}</span>}
+            </label>
+        </Card>
     );
 }

@@ -28,7 +28,11 @@ import (
 	"app/handlers/awsconnections/verifications"
 	"app/handlers/awssettings"
 	"app/handlers/campaigns"
+	"app/handlers/campaigns/cancellations"
+	"app/handlers/campaigns/discards"
 	"app/handlers/campaigns/launches"
+	campaignpause "app/handlers/campaigns/pause"
+	campaignretries "app/handlers/campaigns/retries"
 	"app/handlers/confirmations"
 	"app/handlers/contactlists"
 	"app/handlers/contactlists/contactimports"
@@ -175,11 +179,17 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Index:   campaigns.Index,
 				Show:    campaigns.Show,
 				Store:   campaigns.Store,
+				Update:  campaigns.Update,
 				Destroy: campaigns.Destroy,
 			})
 			route.Prefix("/campaigns/{campaign}").Name("campaigns.").Resource("launches", routing.Resource{
 				Store: launches.Store,
 			})
+			route.Prefix("/campaigns/{campaign}").Name("campaigns.").Resource("cancellations", routing.Resource{Store: cancellations.Store})
+			route.Prefix("/campaigns/{campaign}").Name("campaigns.").Resource("retries", routing.Resource{Store: campaignretries.Store})
+			route.Prefix("/campaigns/{campaign}").Name("campaigns.").Resource("discards", routing.Resource{Store: discards.Store})
+			route.Post("/campaigns/{campaign}/pause", campaignpause.Store).Name("campaigns.pause.store")
+			route.Delete("/campaigns/{campaign}/pause", campaignpause.Destroy).Name("campaigns.pause.destroy")
 			route.Get("/sending-limits", sendinglimits.Show).Name("sending-limits.show")
 			route.Resource("limit-requests", routing.Resource{Store: limitrequests.Store})
 		})

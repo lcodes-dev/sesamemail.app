@@ -39,6 +39,22 @@ func (f *NewCampaign) Rules() validation.Rules {
 	)
 }
 
+type Throttle struct {
+	Rate float64 `json:"rate"`
+}
+
+func (f *Throttle) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Rate, rule.Required, rule.Between(0.1, 500)))
+}
+
+// failure is a recipient on the dead-letter list.
+type failure struct {
+	Email     string    `json:"email"`
+	Attempts  int       `json:"attempts"`
+	LastError *string   `json:"last_error"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 // ApprovedEmail is an approved version of a marketing template, as the wizard offers it.
 type ApprovedEmail struct {
 	VersionID uuid.UUID `json:"version_id"`
@@ -118,6 +134,16 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	failures, err := db.Select[failure](r, `
+		select email, attempts, last_error, updated_at from campaign_recipients
+		where campaign_id = ? and status = ? order by updated_at desc limit 50`, campaign.ID, models.RecipientFailed)
+	if err != nil {
+		return web.Fail(err)
+	}
+	rate, err := sendRate(r, &workspace, campaign.Region)
+	if err != nil {
+		return web.Fail(err)
+	}
 	list, err := model.Find[models.ContactList](r, campaign.ListID)
 	if err != nil {
 		return web.Fail(err)
@@ -139,6 +165,8 @@ func Show(r *web.Request) *web.Response {
 		"list":       list,
 		"version":    version,
 		"recipients": recipients,
+		"failures":   failures,
+		"send_rate":  rate,
 		"campaign":   campaign,
 		"can_launch": canLaunch,
 		"can_edit":   canEdit,
@@ -205,6 +233,27 @@ func Store(r *web.Request) *web.Response {
 	return RedirectToShow(&workspace, &campaign)
 }
 
+// Update sets how many emails a second the campaign sends.
+func Update(r *web.Request) *web.Response {
+	workspace, campaign, err := Find(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := auth.Authorize(r, models.LaunchMarketing(&workspace)); err != nil {
+		return web.Fail(err)
+	}
+	form, err := r.Validate[Throttle]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	if err := model.Update(r, &campaign, db.Values{"rate": form.Rate}); err != nil {
+		return web.Fail(err)
+	}
+
+	return RedirectToShow(&workspace, &campaign)
+}
+
 func Destroy(r *web.Request) *web.Response {
 	workspace, campaign, err := Find(r)
 	if err != nil {
@@ -247,4 +296,24 @@ func approvedEmails(ctx context.Context, workspace *models.Workspace) ([]Approve
 		from templates join template_versions on template_versions.id = templates.approved_version_id
 		where templates.workspace_id = ? and templates.kind = ?
 		order by templates.name`, workspace.ID, models.TemplateMarketing)
+}
+
+// sendRate is how many emails a second the campaign's region sends in all, shared with transactional mail.
+func sendRate(ctx context.Context, workspace *models.Workspace, region string) (*float64, error) {
+	found, err := model.Related[models.WorkspaceRegion](workspace, "regions").WhereEq("region", region).With("connection_region").First(ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	fraction, err := models.Policy[float64](ctx, "send.account_rate_fraction")
+	if err != nil {
+		return nil, err
+	}
+	rate := found.ConnectionRegion.MaxRate * fraction
+	if found.MaxRate != nil {
+		rate = min(rate, *found.MaxRate)
+	}
+
+	return &rate, nil
 }

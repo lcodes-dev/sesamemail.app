@@ -11,6 +11,8 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
+	"uuid"
+
 	"app/models"
 )
 
@@ -143,4 +145,133 @@ func LaunchDueCampaigns(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// FinishCampaignIfDone brings the counters up to date, and completes the campaign once nobody is waiting or in flight.
+func FinishCampaignIfDone(ctx context.Context, campaignID uuid.UUID) error {
+	now := date.Now(ctx)
+	_, err := db.Exec(ctx, `
+		update campaigns set
+			sent = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
+			failed = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
+			uncertain = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
+			updated_at = ?
+		where id = ?`,
+		models.RecipientSent, models.RecipientFailed, models.RecipientUncertain, now, campaignID)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `
+		update campaigns set status = ?, completed_at = ?
+		where id = ? and status = ?
+		  and not exists (select 1 from campaign_recipients where campaign_id = campaigns.id and status in (?, ?))`,
+		models.CampaignCompleted, now, campaignID, models.CampaignSending, models.RecipientQueued, models.RecipientSending)
+
+	return err
+}
+
+// PauseCampaign stops sending until someone resumes it; queued recipients stay queued.
+func PauseCampaign(ctx context.Context, campaign *models.Campaign, user *models.User) (bool, error) {
+	if campaign.Status != models.CampaignSending && campaign.Status != models.CampaignScheduled {
+		return false, nil
+	}
+
+	return true, model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "paused_by": user.ID})
+}
+
+// ResumeCampaign picks up where it stopped, after checking it can still send. One paused before it started
+// launches afresh. A non-empty reason means it can't resume.
+func ResumeCampaign(ctx context.Context, campaign *models.Campaign) (string, error) {
+	if campaign.Status != models.CampaignPaused {
+		return "This campaign isn't paused.", nil
+	}
+	sender, reason, err := CampaignReady(ctx, campaign)
+	if err != nil || reason != "" {
+		return reason, err
+	}
+
+	if campaign.StartedAt == nil {
+		if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignDraft}); err != nil {
+			return "", err
+		}
+		return "", LaunchCampaign(ctx, campaign, &sender)
+	}
+	if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignSending, "paused_by": nil}); err != nil {
+		return "", err
+	}
+
+	return "", FinishCampaignIfDone(ctx, campaign.ID)
+}
+
+// CancelCampaign ends the campaign; nobody still waiting gets the email.
+func CancelCampaign(ctx context.Context, campaign *models.Campaign) (bool, error) {
+	switch campaign.Status {
+	case models.CampaignScheduled, models.CampaignSending, models.CampaignPaused:
+	default:
+		return false, nil
+	}
+	now := date.Now(ctx)
+
+	return true, db.Transaction(ctx, func(ctx context.Context) error {
+		_, err := db.Exec(ctx, `update campaign_recipients set status = ?, updated_at = ? where campaign_id = ? and status = ?`,
+			models.RecipientCancelled, now, campaign.ID, models.RecipientQueued)
+		if err != nil {
+			return err
+		}
+
+		return model.Update(ctx, campaign, db.Values{"status": models.CampaignCancelled, "completed_at": now})
+	})
+}
+
+// RetryFailedRecipients puts every failed recipient back in the queue for a fresh set of tries.
+func RetryFailedRecipients(ctx context.Context, campaign *models.Campaign) (int64, error) {
+	switch campaign.Status {
+	case models.CampaignSending, models.CampaignPaused, models.CampaignCompleted:
+	default:
+		return 0, nil
+	}
+	retried, err := moveFailed(ctx, campaign.ID, models.RecipientQueued)
+	if err != nil {
+		return 0, err
+	}
+	if retried > 0 && campaign.Status == models.CampaignCompleted {
+		if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignSending, "completed_at": nil}); err != nil {
+			return 0, err
+		}
+	}
+
+	return retried, reloadAfterFinish(ctx, campaign)
+}
+
+// DiscardFailedRecipients gives up on every failed recipient for good, emptying the dead-letter list.
+func DiscardFailedRecipients(ctx context.Context, campaign *models.Campaign) (int64, error) {
+	discarded, err := moveFailed(ctx, campaign.ID, models.RecipientSkipped)
+	if err != nil {
+		return 0, err
+	}
+
+	return discarded, reloadAfterFinish(ctx, campaign)
+}
+
+func moveFailed(ctx context.Context, campaignID uuid.UUID, status models.RecipientStatus) (int64, error) {
+	now := date.Now(ctx)
+	result, err := db.Exec(ctx, `
+		update campaign_recipients set status = ?, attempts = 0, next_attempt_at = ?, updated_at = ?
+		where campaign_id = ? and status = ?`,
+		status, now, now, campaignID, models.RecipientFailed)
+	if err != nil {
+		return 0, err
+	}
+
+	return result.RowsAffected()
+}
+
+func reloadAfterFinish(ctx context.Context, campaign *models.Campaign) error {
+	if err := FinishCampaignIfDone(ctx, campaign.ID); err != nil {
+		return err
+	}
+	reloaded, err := model.Find[models.Campaign](ctx, campaign.ID)
+	*campaign = reloaded
+
+	return err
 }

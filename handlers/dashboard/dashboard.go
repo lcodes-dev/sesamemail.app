@@ -33,6 +33,18 @@ type regionCard struct {
 	Error   *string                      `json:"error"`
 }
 
+// sendingNow is a campaign under way, for "Sending now".
+type sendingNow struct {
+	ID        uuid.UUID             `json:"id"`
+	Name      string                `json:"name"`
+	Status    models.CampaignStatus `json:"status"`
+	Total     int                   `json:"total"`
+	Sent      int                   `json:"sent"`
+	Failed    int                   `json:"failed"`
+	Rate      float64               `json:"rate"`
+	Remaining int64                 `json:"remaining"`
+}
+
 type failingWebhook struct {
 	URL    string `json:"url"`
 	Failed int64  `json:"failed"`
@@ -83,6 +95,18 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	sending, err := db.Select[sendingNow](r, `
+		select campaigns.id, campaigns.name, campaigns.status, campaigns.total, campaigns.sent, campaigns.failed,
+		       campaigns.rate,
+		       (select count(*) from campaign_recipients
+		        where campaign_id = campaigns.id and status in (?, ?)) as remaining
+		from campaigns
+		where workspace_id = ? and status in (?, ?) and started_at is not null
+		order by started_at`,
+		models.RecipientQueued, models.RecipientSending, workspace.ID, models.CampaignSending, models.CampaignPaused)
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	return inertia.Render("Dashboard", inertia.Props{
 		"connection":       connection,
@@ -91,6 +115,7 @@ func Show(r *web.Request) *web.Response {
 		"identities":       identities,
 		"stats":            stats,
 		"failing_webhooks": failing,
+		"sending":          sending,
 		"latest_events":    latestEvents,
 	})
 }

@@ -408,3 +408,92 @@ func TestASendThatNeverSettledBecomesUncertain(t *testing.T) {
 		t.Errorf("sent = %d", sent)
 	}
 }
+
+func TestCampaignManagersPauseResumeAndCancelCampaigns(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	developer := tests.MemberOf(client, &s.workspace, models.Developer)
+	campaign := s.sending(client)
+	path := campaignPath(&s.workspace, &campaign)
+	fake := tests.FakeAWS(client)
+
+	client.ActingAs(&developer).PostJSON(path+"/pause", nil).AssertForbidden()
+	client.ActingAs(&s.owner).PostJSON(path+"/pause", nil).AssertRedirectContains(path)
+	if paused := reloadCampaign(client, &campaign); paused.Status != models.CampaignPaused || paused.PausedBy == nil || *paused.PausedBy != s.owner.ID {
+		t.Errorf("paused = %s %v", paused.Status, paused.PausedBy)
+	}
+	client.ActingAs(&developer).Get("/w/"+s.workspace.Slug).
+		AssertProp("sending.0.status", "paused").
+		AssertProp("sending.0.remaining", 2)
+	check(audience.Pace(client.Context()))
+	if calls := fake.CallsTo("ses:SendEmail"); calls != 0 {
+		t.Errorf("calls = %d", calls)
+	}
+
+	client.ActingAs(&s.owner).DeleteJSON(path+"/pause", nil).AssertRedirectContains(path)
+	if status := reloadCampaign(client, &campaign).Status; status != models.CampaignSending {
+		t.Errorf("resumed = %s", status)
+	}
+
+	client.ActingAs(&s.owner).PostJSON(path+"/cancellations", nil).AssertRedirectContains(path)
+	if status := reloadCampaign(client, &campaign).Status; status != models.CampaignCancelled {
+		t.Errorf("cancelled = %s", status)
+	}
+	if status := recipientOf(client, &campaign, "ana@example.com").Status; status != models.RecipientCancelled {
+		t.Errorf("ana = %s", status)
+	}
+	check(audience.Pace(client.Context()))
+	if calls := fake.CallsTo("ses:SendEmail"); calls != 0 {
+		t.Errorf("calls = %d", calls)
+	}
+	client.ActingAs(&s.owner).DeleteJSON(path+"/pause", map[string]any{}).AssertInvalid("campaign")
+}
+
+func TestFailedRecipientsCanBeRetriedOrDiscarded(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	campaign := s.sending(client, "gil+reject@example.com")
+	path := campaignPath(&s.workspace, &campaign)
+	check(audience.Pace(client.Context()))
+	if status := reloadCampaign(client, &campaign).Status; status != models.CampaignCompleted {
+		t.Errorf("campaign = %s", status)
+	}
+	page := client.ActingAs(&s.owner).Get(path).AssertProp("failures.0.email", "gil+reject@example.com")
+	if failures := page.Prop[[]any]("failures"); len(failures) != 1 {
+		t.Errorf("failures = %d", len(failures))
+	}
+
+	client.ActingAs(&s.owner).PostJSON(path+"/retries", nil).AssertRedirectContains(path)
+	if retried := reloadCampaign(client, &campaign); retried.Status != models.CampaignSending || retried.Failed != 0 {
+		t.Errorf("retried = %s %d", retried.Status, retried.Failed)
+	}
+	if status := recipientOf(client, &campaign, "gil+reject@example.com").Status; status != models.RecipientQueued {
+		t.Errorf("gil = %s", status)
+	}
+	check(audience.Pace(client.Context()))
+	if failed := reloadCampaign(client, &campaign).Failed; failed != 1 {
+		t.Errorf("failed = %d", failed)
+	}
+
+	client.ActingAs(&s.owner).PostJSON(path+"/discards", nil).AssertRedirectContains(path)
+	if discarded := reloadCampaign(client, &campaign); discarded.Status != models.CampaignCompleted || discarded.Sent != 2 || discarded.Failed != 0 {
+		t.Errorf("discarded = %s %d %d", discarded.Status, discarded.Sent, discarded.Failed)
+	}
+	if status := recipientOf(client, &campaign, "gil+reject@example.com").Status; status != models.RecipientSkipped {
+		t.Errorf("gil = %s", status)
+	}
+}
+
+func TestThePaceCanBeChangedWhileSending(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	campaign := s.sending(client)
+	path := campaignPath(&s.workspace, &campaign)
+
+	client.ActingAs(&s.owner).PutJSON(path, map[string]any{"rate": 0}).AssertInvalid("rate")
+	client.ActingAs(&s.owner).PutJSON(path, map[string]any{"rate": 2.5}).AssertRedirectContains(path)
+	if rate := reloadCampaign(client, &campaign).Rate; rate != 2.5 {
+		t.Errorf("rate = %v", rate)
+	}
+	client.ActingAs(&s.owner).Get(path).AssertProp("send_rate", 14.0*0.9)
+}
