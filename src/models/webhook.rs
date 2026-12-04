@@ -1,9 +1,9 @@
 use laravel::crypt::Encrypted;
 use laravel::db;
-use laravel::model::{BelongsTo, HasMany, model};
+use laravel::model::{BelongsTo, HasMany, create, model, update};
 use laravel::prelude::*;
 use laravel::str::{self, Uuid};
-use laravel::time::Timestamp;
+use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -45,10 +45,51 @@ pub struct WebhookSecret {
     pub rotated_at: Option<Timestamp>,
 }
 
+/// After a rotation the old secret keeps signing too, so receivers have a day to switch.
+const ROTATION_OVERLAP: SignedDuration = SignedDuration::from_hours(24);
+
 impl WebhookSecret {
-    pub fn generate() -> String {
-        format!("whsec_{}", str::random(32))
+    /// The workspace's secret, created the first time anyone asks for it.
+    pub async fn of(workspace_id: Uuid) -> laravel::Result<Self> {
+        WebhookSecret::first_or_create(
+            WebhookSecret::workspace_id.eq(workspace_id),
+            create!(WebhookSecret { secret: generate(), .. }),
+        )
+        .await
     }
+
+    /// Replaces the secret and returns the new one, which is shown once.
+    pub async fn rotate(workspace_id: Uuid) -> laravel::Result<String> {
+        let mut secret = Self::of(workspace_id).await?;
+        let (fresh, previous) = (generate(), secret.secret.to_string());
+        let now = laravel::now().timestamp();
+
+        update!(secret {
+            secret: fresh.clone(),
+            previous_secret: Some(previous),
+            previous_expires_at: Some(now + ROTATION_OVERLAP),
+            rotated_at: Some(now),
+        })
+        .await?;
+
+        Ok(fresh)
+    }
+
+    /// Every secret that signs right now: the current one, and the previous one during the overlap.
+    pub fn signing(&self) -> Vec<String> {
+        let mut secrets = vec![self.secret.to_string()];
+        if let (Some(previous), Some(expires_at)) = (&self.previous_secret, self.previous_expires_at)
+            && laravel::now().timestamp() < expires_at
+        {
+            secrets.push(previous.to_string());
+        }
+
+        secrets
+    }
+}
+
+fn generate() -> String {
+    format!("whsec_{}", str::random(32))
 }
 
 #[model]

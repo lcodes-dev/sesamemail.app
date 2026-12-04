@@ -138,10 +138,8 @@ struct SuccessRate {
 }
 
 async fn success_rates(workspace: &Workspace) -> laravel::Result<Vec<SuccessRate>> {
-    let (workspace_id, since) = (
-        workspace.id,
-        laravel::now().timestamp() - SignedDuration::from_hours(7 * 24),
-    );
+    let workspace_id = workspace.id;
+    let since = laravel::now().timestamp() - SignedDuration::from_hours(7 * 24);
     let delivered = DeliveryStatus::Delivered;
 
     db::query!(

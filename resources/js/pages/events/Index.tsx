@@ -4,7 +4,7 @@ import { Fragment, useState } from 'react';
 import Button from '@/components/Button';
 import Card from '@/components/Card';
 import PageHeader from '@/components/PageHeader';
-import Pill, { type Tone } from '@/components/Pill';
+import EventPill, { eventLabel } from '@/components/EventPill';
 import AppLayout from '@/layouts/AppLayout';
 import { dateTime } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
@@ -24,20 +24,6 @@ interface Props {
     events: { data: EmailEvent[] };
     counts: { event_type: string; count: number }[];
 }
-
-const tones: Record<string, Tone> = {
-    delivery: 'ok',
-    open: 'info',
-    click: 'info',
-    send: 'neutral',
-    delivery_delay: 'warn',
-    bounce: 'bad',
-    complaint: 'bad',
-    reject: 'bad',
-    rendering_failure: 'bad',
-};
-
-const label = (type: string) => (type.charAt(0).toUpperCase() + type.slice(1)).replace('_', ' ');
 
 export default function Index({ events, counts }: Props) {
     const { base } = useWorkspace();
@@ -71,7 +57,7 @@ export default function Index({ events, counts }: Props) {
                             onClick={() => filter({ event_type: selected === event_type ? null : event_type })}
                             className="min-h-8 cursor-pointer rounded-full border border-line bg-surface px-3 text-[12.5px] font-semibold text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-page"
                         >
-                            {label(event_type)} <span className="font-normal opacity-70">{count}</span>
+                            {eventLabel(event_type)} <span className="font-normal opacity-70">{count}</span>
                         </button>
                     ))}
                     <form
@@ -125,9 +111,7 @@ export default function Index({ events, counts }: Props) {
                                             {dateTime(event.occurred_at)}
                                         </td>
                                         <td>
-                                            <Pill tone={tones[event.event_type] ?? 'neutral'}>
-                                                {label(event.event_type)}
-                                            </Pill>
+                                            <EventPill type={event.event_type} />
                                         </td>
                                         <td>
                                             {event.recipient}

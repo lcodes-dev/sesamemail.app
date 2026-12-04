@@ -3,7 +3,8 @@ import { Link, usePage } from '@inertiajs/react';
 import { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
 import PageHeader from '@/components/PageHeader';
-import Pill, { type Tone } from '@/components/Pill';
+import EventPill from '@/components/EventPill';
+import Pill from '@/components/Pill';
 import RegionStatus from '@/components/RegionStatus';
 import AppLayout from '@/layouts/AppLayout';
 import { number } from '@/lib/format';
@@ -369,14 +370,6 @@ function Threshold({ rate, review }: { rate: number; review: number }) {
             />
             <span className="absolute -top-[3px] -bottom-[3px] left-1/2 w-0.5 bg-bad" />
         </div>
-    );
-}
-
-function EventPill({ type }: { type: string }) {
-    const tone = { delivery: 'ok', bounce: 'bad', complaint: 'bad', reject: 'bad', open: 'info', click: 'info' }[type];
-
-    return (
-        <Pill tone={(tone ?? 'neutral') as Tone}>{type.charAt(0).toUpperCase() + type.slice(1).replace('_', ' ')}</Pill>
     );
 }
 

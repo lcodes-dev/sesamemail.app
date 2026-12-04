@@ -87,19 +87,19 @@ async fn a_failed_delivery_is_retried_by_the_job(app: Application) -> laravel::R
 #[laravel::test]
 async fn after_a_rotation_both_secrets_sign_for_a_day(app: Application) -> laravel::Result<()> {
     let (user, workspace) = member(Role::Owner).await?;
-    let first = app::webhooks::secrets(workspace.id).await?;
+    let first = app::models::WebhookSecret::of(workspace.id).await?.signing();
 
     app.post(route!(webhooks::secret_rotations::store, &workspace)?)
         .acting_as(&user)
         .await
         .assert_redirect();
-    let rotated = app::webhooks::secrets(workspace.id).await?;
+    let rotated = app::models::WebhookSecret::of(workspace.id).await?.signing();
     assert_eq!(rotated.len(), 2);
     assert_eq!(rotated[1], first[0]);
     assert_eq!(app::webhooks::signature(&rotated, 1, "{}").matches("v1=").count(), 2);
 
     app.travel(laravel::time::SignedDuration::from_hours(25));
-    assert_eq!(app::webhooks::secrets(workspace.id).await?.len(), 1);
+    assert_eq!(app::models::WebhookSecret::of(workspace.id).await?.signing().len(), 1);
 
     Ok(())
 }

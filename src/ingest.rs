@@ -131,7 +131,7 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
             .await?;
             webhooks::notify(&workspace, kind.as_str(), Some(stored.id), stored.webhook_data()).await?;
             count(&workspace_region, kind).await?;
-            suppress(&workspace_region, &event, kind, &recipient).await?;
+            suppress(workspace.id, &event, kind, &recipient).await?;
         }
 
         if let Some(mut message) = message {
@@ -203,41 +203,43 @@ fn tag(event: &Value, name: &str) -> Option<String> {
     event["mail"]["tags"][name][0].as_str().map(str::to_owned)
 }
 
+/// The object SES puts an event type's details in, such as `bounce` for a Bounce.
+fn section(kind: EventType) -> Option<&'static str> {
+    Some(match kind {
+        EventType::Bounce => "bounce",
+        EventType::Complaint => "complaint",
+        EventType::Delivery => "delivery",
+        EventType::DeliveryDelay => "deliveryDelay",
+        EventType::Open => "open",
+        EventType::Click => "click",
+        EventType::Reject => "reject",
+        _ => return None,
+    })
+}
+
 fn recipients(event: &Value, kind: EventType) -> Vec<String> {
-    let addresses = |list: &Value, field: Option<&str>| -> Vec<String> {
-        list.as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|item| match field {
-                Some(field) => item[field].as_str(),
-                None => item.as_str(),
-            })
-            .map(str::to_lowercase)
-            .collect()
+    let list = match kind {
+        EventType::Bounce => &event["bounce"]["bouncedRecipients"],
+        EventType::Complaint => &event["complaint"]["complainedRecipients"],
+        EventType::DeliveryDelay => &event["deliveryDelay"]["delayedRecipients"],
+        EventType::Delivery => &event["delivery"]["recipients"],
+        _ => &event["mail"]["destination"],
     };
 
-    match kind {
-        EventType::Bounce => addresses(&event["bounce"]["bouncedRecipients"], Some("emailAddress")),
-        EventType::Complaint => addresses(&event["complaint"]["complainedRecipients"], Some("emailAddress")),
-        EventType::Delivery => addresses(&event["delivery"]["recipients"], None),
-        EventType::DeliveryDelay => addresses(&event["deliveryDelay"]["delayedRecipients"], Some("emailAddress")),
-        _ => addresses(&event["mail"]["destination"], None),
-    }
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["emailAddress"].as_str().or(item.as_str()))
+        .map(str::to_lowercase)
+        .collect()
 }
 
 fn occurred_at(event: &Value, kind: EventType) -> Timestamp {
-    let field = match kind {
-        EventType::Bounce => &event["bounce"]["timestamp"],
-        EventType::Complaint => &event["complaint"]["timestamp"],
-        EventType::Delivery => &event["delivery"]["timestamp"],
-        EventType::DeliveryDelay => &event["deliveryDelay"]["timestamp"],
-        EventType::Open => &event["open"]["timestamp"],
-        EventType::Click => &event["click"]["timestamp"],
-        _ => &event["mail"]["timestamp"],
-    };
+    let details = section(kind).map_or(&event["mail"], |section| &event[section]);
 
-    field
+    details["timestamp"]
         .as_str()
+        .or(event["mail"]["timestamp"].as_str())
         .and_then(|timestamp| timestamp.parse().ok())
         .unwrap_or_else(|| laravel::now().timestamp())
 }
@@ -253,42 +255,34 @@ fn subtype(event: &Value, kind: EventType) -> Option<String> {
     value.as_str().map(str::to_owned)
 }
 
+/// A one-line summary, such as `Permanent · General · 550 5.1.1 user unknown`.
 fn detail(event: &Value, kind: EventType) -> Option<String> {
-    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-    let parts = match kind {
-        EventType::Delivery => vec![
-            text(&event["delivery"]["smtpResponse"]),
-            text(&event["delivery"]["reportingMTA"]),
-            event["delivery"]["processingTimeMillis"]
-                .as_u64()
-                .map(|ms| format!("{ms} ms"))
-                .unwrap_or_default(),
-        ],
-        EventType::Bounce => vec![
-            text(&event["bounce"]["bounceType"]),
-            text(&event["bounce"]["bounceSubType"]),
-            text(&event["bounce"]["bouncedRecipients"][0]["diagnosticCode"]),
-        ],
-        EventType::Complaint => vec![
-            text(&event["complaint"]["complaintSubType"]),
-            text(&event["complaint"]["complaintFeedbackType"]),
-        ],
-        EventType::DeliveryDelay => vec![
-            text(&event["deliveryDelay"]["delayType"]),
-            text(&event["deliveryDelay"]["delayedRecipients"][0]["status"]),
-        ],
-        EventType::Open => vec![text(&event["open"]["userAgent"])],
-        EventType::Click => vec![text(&event["click"]["link"])],
-        EventType::Reject => vec![text(&event["reject"]["reason"])],
-        _ => Vec::new(),
+    let fields: &[&str] = match kind {
+        EventType::Delivery => &["smtpResponse", "reportingMTA"],
+        EventType::Bounce => &["bounceType", "bounceSubType"],
+        EventType::Complaint => &["complaintSubType", "complaintFeedbackType"],
+        EventType::DeliveryDelay => &["delayType"],
+        EventType::Open => &["userAgent"],
+        EventType::Click => &["link"],
+        EventType::Reject => &["reason"],
+        _ => &[],
     };
-    let detail = parts
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let details = section(kind).map_or(&Value::Null, |section| &event[section]);
+    let first_recipient = match kind {
+        EventType::Bounce => &details["bouncedRecipients"][0]["diagnosticCode"],
+        EventType::DeliveryDelay => &details["delayedRecipients"][0]["status"],
+        _ => &Value::Null,
+    };
 
-    (!detail.is_empty()).then_some(detail)
+    let parts: Vec<&str> = fields
+        .iter()
+        .map(|field| &details[*field])
+        .chain([first_recipient])
+        .filter_map(Value::as_str)
+        .filter(|part| !part.is_empty())
+        .collect();
+
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// Keeps what helps explain a delivery and drops what identifies people beyond the recipient: headers and IPs.
@@ -317,12 +311,7 @@ fn strip_ip_addresses(value: &mut Value) {
     }
 }
 
-async fn suppress(
-    workspace_region: &WorkspaceRegion,
-    event: &Value,
-    kind: EventType,
-    recipient: &str,
-) -> laravel::Result<()> {
+async fn suppress(workspace_id: Uuid, event: &Value, kind: EventType, recipient: &str) -> laravel::Result<()> {
     let reason = match kind {
         EventType::Bounce if event["bounce"]["bounceType"] == "Permanent" => SuppressionReason::Bounce,
         EventType::Complaint => SuppressionReason::Complaint,
@@ -332,7 +321,7 @@ async fn suppress(
         return Ok(());
     }
 
-    Suppression::add(workspace_region.workspace_id, recipient, reason, "ses", None).await
+    Suppression::add(workspace_id, recipient, reason, "ses", None).await
 }
 
 async fn count(workspace_region: &WorkspaceRegion, kind: EventType) -> laravel::Result<()> {
@@ -346,11 +335,9 @@ async fn count(workspace_region: &WorkspaceRegion, kind: EventType) -> laravel::
         EventType::Reject => "rejected",
         _ => return Ok(()),
     };
-    let (workspace_id, region, day) = (
-        workspace_region.workspace_id,
-        &workspace_region.region,
-        laravel::time::today(),
-    );
+    let workspace_id = workspace_region.workspace_id;
+    let region = &workspace_region.region;
+    let day = laravel::time::today();
 
     db::query!(
         "INSERT INTO usage_daily (workspace_id, region, day, metric, count) VALUES ({workspace_id}, {region}, {day}, {metric}, 1)

@@ -16,8 +16,6 @@ use crate::jobs::DeliverWebhook;
 use crate::models::{DeliveryStatus, PolicyParameter, Webhook, WebhookDelivery, WebhookSecret, Workspace};
 
 pub const SIGNATURE_HEADER: &str = "sesame-signature";
-/// After a rotation the old secret keeps signing too, so receivers have a day to switch.
-pub const ROTATION_OVERLAP: SignedDuration = SignedDuration::from_hours(24);
 const DELIVERIES_KEPT: SignedDuration = SignedDuration::from_hours(7 * 24);
 
 /// Queues a delivery to every enabled endpoint of the workspace that wants this type of event.
@@ -75,11 +73,8 @@ pub async fn queue(
 pub async fn deliver(mut delivery: WebhookDelivery) -> laravel::Result<()> {
     let endpoint = delivery.endpoint().first_or_fail().await?;
     let body = delivery.payload.to_string();
-    let signature = signature(
-        &secrets(delivery.workspace_id).await?,
-        laravel::now().timestamp().as_second(),
-        &body,
-    );
+    let secret = WebhookSecret::of(delivery.workspace_id).await?;
+    let signature = signature(&secret.signing(), laravel::now().timestamp().as_second(), &body);
     let allow_private: bool = PolicyParameter::current("webhooks.allow_private_targets").await?;
 
     let started = Instant::now();
@@ -139,30 +134,6 @@ pub fn signature(secrets: &[String], timestamp: i64, body: &str) -> String {
     }
 
     parts.join(",")
-}
-
-/// The workspace's signing secrets, creating the first one when it has none yet.
-pub async fn secrets(workspace_id: Uuid) -> laravel::Result<Vec<String>> {
-    let secret = match WebhookSecret::find(workspace_id).await? {
-        Some(secret) => secret,
-        None => {
-            create!(WebhookSecret {
-                workspace_id: workspace_id,
-                secret: WebhookSecret::generate(),
-            })
-            .await?
-        }
-    };
-    let now = laravel::now().timestamp();
-
-    let mut secrets = vec![secret.secret.to_string()];
-    if let (Some(previous), Some(expires_at)) = (&secret.previous_secret, secret.previous_expires_at)
-        && now < expires_at
-    {
-        secrets.push(previous.to_string());
-    }
-
-    Ok(secrets)
 }
 
 /// Webhook URLs come from customers, so they must not reach the server's own network.
