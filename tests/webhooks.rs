@@ -1,9 +1,7 @@
 use std::net::IpAddr;
 
 use app::http::handlers::webhooks;
-use app::models::{
-    ApiKey, DeliveryStatus, IdentityKind, IdentityStatus, Role, Scope, Webhook, WebhookDelivery, Workspace,
-};
+use app::models::{ApiKey, DeliveryStatus, IdentityKind, IdentityStatus, Role, Webhook, WebhookDelivery, Workspace};
 use app::testing::{identity, member, sending_region};
 use laravel::db;
 use laravel::http::client;
@@ -34,7 +32,7 @@ async fn subscribed_endpoints_get_signed_events(app: Application) -> laravel::Re
     .await?;
     endpoint(&workspace, "https://hooks.acme.io/deliveries", &["delivery"]).await?;
     endpoint(&workspace, "https://hooks.acme.io/bounces", &["bounce"]).await?;
-    let (_, key) = ApiKey::issue(&workspace, "App", Scope::Send, &user).await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", &user).await?;
 
     app.post("/v1/send")
         .token(&key)
@@ -79,7 +77,7 @@ async fn a_failed_delivery_is_retried_by_the_job(app: Application) -> laravel::R
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("failing_webhooks.0.failed", 1);
+        .equals("failing_webhooks.0.waiting", 1);
 
     Ok(())
 }
@@ -187,7 +185,7 @@ async fn send_outcomes_reach_webhooks_too(app: Application) -> laravel::Result<(
         &["message.accepted", "message.rejected"],
     )
     .await?;
-    let (_, key) = ApiKey::issue(&workspace, "App", Scope::Send, &user).await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", &user).await?;
 
     for to in ["a@example.com", "b+reject@example.com"] {
         app.post("/v1/send")

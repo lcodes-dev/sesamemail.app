@@ -1,10 +1,8 @@
 use laravel::auth::Authenticatable;
 use laravel::hash::PasswordHash;
 use laravel::model::{BelongsTo, create, model};
-use laravel::prelude::*;
 use laravel::str::{self, Uuid};
 use laravel::time::Timestamp;
-use serde::{Deserialize, Serialize};
 
 use crate::models::{User, Workspace, hash_token};
 
@@ -19,7 +17,6 @@ pub struct ApiKey {
     #[serde(skip)]
     pub key_hash: String,
     pub hint: String,
-    pub scope: Scope,
     pub last_used_at: Option<Timestamp>,
     pub revoked_at: Option<Timestamp>,
     pub created_by: Option<Uuid>,
@@ -30,22 +27,9 @@ pub struct ApiKey {
     pub workspace: BelongsTo<Workspace>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
-#[serde(rename_all = "snake_case")]
-pub enum Scope {
-    Full,
-    Send,
-    Read,
-}
-
 impl ApiKey {
     /// Creates a key and returns its plaintext with it. Only the hash is stored, so the plaintext is shown once.
-    pub async fn issue(
-        workspace: &Workspace,
-        name: &str,
-        scope: Scope,
-        user: &User,
-    ) -> laravel::Result<(Self, String)> {
+    pub async fn issue(workspace: &Workspace, name: &str, user: &User) -> laravel::Result<(Self, String)> {
         let public_id = str::random(12).to_lowercase();
         let secret = str::random(32);
         let plaintext = format!("{PREFIX}{public_id}_{secret}");
@@ -56,7 +40,6 @@ impl ApiKey {
             public_id: public_id,
             key_hash: hash_token(&plaintext),
             hint: &secret[secret.len() - 4..],
-            scope: scope,
             created_by: Some(user.id),
         })
         .await?;
@@ -73,10 +56,6 @@ impl ApiKey {
             .filter(ApiKey::key_hash.eq(hash_token(plaintext)) & ApiKey::revoked_at.is_null())
             .first()
             .await
-    }
-
-    pub fn can(&self, scope: Scope) -> bool {
-        self.scope == Scope::Full || self.scope == scope
     }
 }
 

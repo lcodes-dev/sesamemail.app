@@ -3,7 +3,7 @@ use app::http::handlers::campaigns::{self, launches};
 use app::http::handlers::templates::{self, approvals};
 use app::http::handlers::{contact_lists, dashboard};
 use app::models::{
-    ApiKey, Campaign, CampaignStatus, ContactStatus, EmailEvent, EventType, MemberStatus, Role, Scope, Workspace,
+    ApiKey, Campaign, CampaignStatus, ContactStatus, EmailEvent, EventType, MemberStatus, Role, Workspace,
 };
 use app::services::aws::FakeAws;
 use app::testing::{member, verified_domain};
@@ -53,7 +53,7 @@ async fn a_campaign_to_a_confirmed_list_completes_and_its_fallout_is_reflected(
     let _queue = queue::fake();
     let (owner, workspace) = member(Role::Owner).await?;
     verified_domain(&workspace, "acme.io").await?;
-    let (_, key) = ApiKey::issue(&workspace, "Signup form", Scope::Full, &owner).await?;
+    let (_, key) = ApiKey::issue(&workspace, "Signup form", &owner).await?;
 
     app.post(route!(contact_lists::store, &workspace)?)
         .acting_as(&owner)

@@ -1,8 +1,6 @@
 use app::actions::templates::{self, Draft};
 use app::http::handlers::{template_assets, templates as template_pages, templates::approvals};
-use app::models::{
-    ApiKey, LintLevel, Role, Scope, Template, TemplateKind, TemplateVersion, TransientPayload, Workspace,
-};
+use app::models::{ApiKey, LintLevel, Role, Template, TemplateKind, TemplateVersion, TransientPayload, Workspace};
 use app::testing::{member, verified_domain};
 use laravel::http::client::Attachment;
 use laravel::model::create;
@@ -211,7 +209,7 @@ async fn the_send_api_renders_the_approved_version_with_its_data(app: Applicatio
     let _queue = queue::fake();
     let (user, workspace) = member(Role::Owner).await?;
     verified_domain(&workspace, "acme.io").await?;
-    let (_, token) = ApiKey::issue(&workspace, "Test", Scope::Send, &user).await?;
+    let (_, token) = ApiKey::issue(&workspace, "Test", &user).await?;
     let (mut template, version) = template(&workspace, TemplateKind::Transactional, "<p>Code {{ code }}</p>").await?;
     let send = json!({ "from": "hi@acme.io", "to": ["ana@example.com"], "template": "welcome", "data": { "first_name": "Ana", "code": "42" } });
 

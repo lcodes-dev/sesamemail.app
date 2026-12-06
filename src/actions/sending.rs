@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use crate::jobs::SendMessage;
 use crate::models::{
     ApiKey, ConnectionRegion, Identity, IdentityKind, IdentityStatus, Message, MessageState, Payload, PolicyParameter,
-    RegionStatus, SIMULATOR_DOMAIN, Scope, SendingStatus, Source, Suppression, TransientPayload, WiringStatus,
-    Workspace, WorkspaceRegion, WorkspaceRegionStatus, domain_of, hash_token,
+    RegionStatus, SIMULATOR_DOMAIN, SendingStatus, Source, Suppression, TransientPayload, WiringStatus, Workspace,
+    WorkspaceRegion, WorkspaceRegionStatus, domain_of, hash_token,
 };
 use crate::services::aws::TenantSending;
 use crate::services::billing::{Admit, Billing};
@@ -16,9 +16,6 @@ use crate::services::billing::{Admit, Billing};
 /// A send that Sesame refuses, named after the gate that refused it.
 #[derive(Debug, thiserror::Error, Status)]
 pub enum SendError {
-    #[error("This key doesn't allow that. Check its access on the API keys page.")]
-    #[status(403)]
-    Scope,
     #[error("This workspace is suspended.")]
     #[status(403)]
     WorkspaceSuspended,
@@ -51,7 +48,6 @@ pub enum SendError {
 impl SendError {
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Scope => "scope",
             Self::WorkspaceSuspended => "workspace_suspended",
             Self::Validation(_) => "validation",
             Self::Sender(_) => "sender",
@@ -99,7 +95,6 @@ pub async fn admit(
     idempotency_key: Option<&str>,
 ) -> laravel::Result<Admitted> {
     let (source, api_key_id) = match origin {
-        Origin::Api(key) if !key.can(Scope::Send) => return Err(SendError::Scope.into()),
         Origin::Api(key) => (Source::Api, Some(key.id)),
         Origin::Test => (Source::Test, None),
         Origin::System => (Source::System, None),

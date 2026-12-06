@@ -26,7 +26,7 @@ mod webhook;
 mod workspace;
 mod workspace_region;
 
-pub use api_key::{ApiKey, Scope};
+pub use api_key::ApiKey;
 pub use audit_log::{ActorType, Audit, AuditLog};
 pub use aws_connection::{
     AwsConnection, AwsConnectionFactory, AwsConnectionPolicy, ConnectionStatus, CredentialMode, new_external_id,
@@ -57,6 +57,6 @@ pub use template::{
     LintIssue, LintLevel, Template, TemplateApproval, TemplateAsset, TemplateKind, TemplateVersion, VersionSource,
 };
 pub use user::{PlatformPolicy, PlatformRole, User, UserFactory};
-pub use webhook::{DeliveryStatus, Webhook, WebhookDelivery, WebhookSecret};
+pub use webhook::{DeliveryStatus, EndpointHealth, Webhook, WebhookDelivery, WebhookSecret};
 pub use workspace::{SendingStatus, Workspace, WorkspaceFactory, WorkspaceMode, WorkspacePolicy};
 pub use workspace_region::{WorkspaceRegion, WorkspaceRegionStatus};

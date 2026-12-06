@@ -2,7 +2,7 @@ import { router, usePage } from '@inertiajs/react';
 
 import Button from '@/components/Button';
 
-import Shell, { type Crumb, type NavGroup, initials } from '@/components/Shell';
+import Shell, { type Crumb, type NavItem, initials } from '@/components/Shell';
 import type { SharedWorkspace } from '@/types';
 
 interface Props {
@@ -39,7 +39,7 @@ export default function AppLayout({ title, parent, children }: Props) {
             actions={[
                 { label: 'Add a domain', href: `${base}/identities?add=domain` },
                 { label: 'Add a single email address', href: `${base}/identities?add=email` },
-                { label: 'Create an API key', href: `${base}/api-keys?create=1` },
+                { label: 'Create an API key', href: `${base}/developers?create=1` },
             ]}
         >
             {workspace.impersonating && (
@@ -58,54 +58,28 @@ export default function AppLayout({ title, parent, children }: Props) {
     );
 }
 
-function workspaceNav(workspace: SharedWorkspace, base: string): NavGroup[] {
+function workspaceNav(workspace: SharedWorkspace, base: string): NavItem[] {
     const byo = workspace.mode === 'byo';
+    const settings = byo ? `${base}/settings/aws` : `${base}/sending-limits`;
+    const canSeeSettings = !byo || ['owner', 'admin'].includes(workspace.role);
 
     return [
-        { items: [{ label: 'Overview', href: base, section: 'overview' }] },
+        { label: 'Overview', href: base, section: 'overview' },
+        { label: 'Senders', href: `${base}/identities`, section: 'senders', badge: workspace.unverified_senders },
+        { label: 'Templates', href: `${base}/templates`, section: 'templates' },
+        { label: 'Campaigns', href: `${base}/campaigns`, section: 'campaigns' },
+        { label: 'Audience', href: `${base}/contact-lists`, section: 'audience', also: [`${base}/suppressions`] },
+        { label: 'Events', href: `${base}/events`, section: 'events' },
         {
-            group: 'Sending',
-            items: [
-                {
-                    label: 'Senders',
-                    href: `${base}/identities`,
-                    section: 'senders',
-                    badge: workspace.unverified_senders,
-                },
-                { label: 'Templates', href: `${base}/templates`, section: 'templates' },
-                { label: 'API keys', href: `${base}/api-keys`, section: 'keys' },
-                { label: 'Access tokens', href: `${base}/access-tokens`, section: 'keys' },
-                { label: 'AI apps', href: `${base}/ai-connections`, section: 'keys' },
-                ...(byo
-                    ? [
-                          { label: 'Send directly', href: `${base}/direct-sending`, section: 'direct' as const },
-                          { label: 'Regions', href: `${base}/regions`, section: 'regions' as const },
-                      ]
-                    : [{ label: 'Sending limits', href: `${base}/sending-limits`, section: 'regions' as const }]),
-            ],
+            label: 'Developers',
+            href: `${base}/developers`,
+            section: 'developers',
+            badge: workspace.failing_webhooks,
+            urgent: true,
+            also: [`${base}/webhooks`, `${base}/access-tokens`, `${base}/ai-connections`],
         },
-        {
-            group: 'Marketing',
-            items: [
-                { label: 'Audience', href: `${base}/contact-lists`, section: 'audience' },
-                { label: 'Campaigns', href: `${base}/campaigns`, section: 'campaigns' },
-            ],
-        },
-        {
-            group: 'Monitoring',
-            items: [
-                { label: 'Events', href: `${base}/events`, section: 'events' },
-                { label: 'Suppression list', href: `${base}/suppressions`, section: 'suppressions' },
-                { label: 'Webhooks', href: `${base}/webhooks`, section: 'webhooks' },
-            ],
-        },
-        ...(byo && ['owner', 'admin'].includes(workspace.role)
-            ? [
-                  {
-                      group: 'Workspace',
-                      items: [{ label: 'Settings', href: `${base}/settings/aws`, section: 'settings' as const }],
-                  },
-              ]
+        ...(canSeeSettings
+            ? [{ label: 'Settings', href: settings, section: 'settings' as const, also: [`${base}/aws-connections`] }]
             : []),
     ];
 }

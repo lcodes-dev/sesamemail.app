@@ -2,8 +2,8 @@ use app::guardrails::pause_unhealthy;
 use app::http::handlers::admin::tenants::{self, quotas};
 use app::jobs::SendMessage;
 use app::models::{
-    ApiKey, AwsConnection, IdentityKind, IdentityStatus, Message, MessageState, PlatformRole, Scope, SendingStatus,
-    User, Workspace,
+    ApiKey, AwsConnection, IdentityKind, IdentityStatus, Message, MessageState, PlatformRole, SendingStatus, User,
+    Workspace,
 };
 use app::services::aws::{FakeAws, TenantSending};
 use app::testing::{identity, serving_region};
@@ -53,7 +53,7 @@ async fn host(app: &Application, admin: &User, name: &str, domain: &'static str)
     let owner = User::first_where(User::email.eq(format!("owner@{domain}")))
         .await?
         .unwrap();
-    let (_, key) = ApiKey::issue(&workspace, "App", Scope::Send, &owner).await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", &owner).await?;
 
     Ok(Tenant { workspace, key, domain })
 }

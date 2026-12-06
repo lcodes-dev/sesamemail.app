@@ -3,7 +3,9 @@ use laravel::prelude::*;
 use serde::Serialize;
 
 use crate::config::saas_enabled;
-use crate::models::{Identity, IdentityStatus, Impersonation, Membership, Role, User, Workspace, WorkspaceMode};
+use crate::models::{
+    Identity, IdentityStatus, Impersonation, Membership, Role, User, Webhook, Workspace, WorkspaceMode,
+};
 
 pub struct HandleInertiaRequests;
 
@@ -55,6 +57,7 @@ struct SharedWorkspace {
     home_region: String,
     role: Role,
     unverified_senders: u64,
+    failing_webhooks: usize,
     impersonating: bool,
 }
 
@@ -80,6 +83,7 @@ async fn current_workspace(request: &Request, user: &User) -> laravel::Result<Op
 
     Ok(Some(SharedWorkspace {
         unverified_senders,
+        failing_webhooks: Webhook::failing_count(workspace.id).await?,
         impersonating: Impersonation::current().is_some_and(|impersonation| impersonation.workspace_id == workspace.id),
         slug: workspace.slug,
         name: workspace.name,

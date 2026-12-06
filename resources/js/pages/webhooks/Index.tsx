@@ -6,6 +6,7 @@ import Card from '@/components/Card';
 import CopyField from '@/components/CopyField';
 import Drawer from '@/components/Drawer';
 import Field from '@/components/Field';
+import Menu from '@/components/Menu';
 import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
 import AppLayout from '@/layouts/AppLayout';
@@ -17,6 +18,7 @@ interface Endpoint {
     url: string;
     event_types: string[];
     enabled: boolean;
+    waiting: number;
 }
 
 interface Delivery {
@@ -49,13 +51,15 @@ export default function Index({
     can_manage,
 }: Props) {
     const { base } = useWorkspace();
-    const secret = usePage().flash.signing_secret;
-    const [adding, setAdding] = useState(false);
+    const page = usePage();
+    const secret = page.flash.signing_secret;
+    const requested = new URLSearchParams(page.url.split('?')[1]).has('add');
+    const [adding, setAdding] = useState(can_manage && requested);
     const post = (path: string) => router.post(`${base}${path}`, {}, { preserveScroll: true });
     const urlOf = (id: string) => endpoints.find((endpoint) => endpoint.id === id)?.url ?? '';
 
     return (
-        <AppLayout title="Webhooks">
+        <AppLayout title="Webhooks" parent={{ label: 'Developers', href: `${base}/developers` }}>
             <PageHeader
                 title="Webhooks"
                 description="Sesame posts every event to your endpoints, signed so you can check it came from here."
@@ -77,7 +81,7 @@ export default function Index({
                         <tbody>
                             {endpoints.map((endpoint) => {
                                 const rate = success_rates.find((rate) => rate.endpoint_id === endpoint.id);
-                                const failing = rate !== undefined && rate.delivered < rate.total;
+                                const failing = endpoint.enabled && endpoint.waiting > 0;
 
                                 return (
                                     <tr key={endpoint.id}>
@@ -88,7 +92,7 @@ export default function Index({
                                             ) : failing ? (
                                                 <Pill tone="bad">Failing</Pill>
                                             ) : (
-                                                <Pill tone="ok">On</Pill>
+                                                <Pill tone="ok">Healthy</Pill>
                                             )}
                                         </td>
                                         <td className="text-ink-muted max-md:hidden">
@@ -113,24 +117,30 @@ export default function Index({
                                                     >
                                                         Send test
                                                     </Button>
-                                                    <Button
-                                                        variant="secondary"
-                                                        onClick={() =>
-                                                            router.put(
-                                                                `${base}/webhooks/${endpoint.id}`,
-                                                                { ...endpoint, enabled: !endpoint.enabled },
-                                                                { preserveScroll: true },
-                                                            )
-                                                        }
-                                                    >
-                                                        {endpoint.enabled ? 'Turn off' : 'Turn on'}
-                                                    </Button>
-                                                    <Button
-                                                        variant="danger"
-                                                        onClick={() => router.delete(`${base}/webhooks/${endpoint.id}`)}
-                                                    >
-                                                        Delete
-                                                    </Button>
+                                                    <Menu
+                                                        label="More actions"
+                                                        items={[
+                                                            {
+                                                                label: endpoint.enabled ? 'Turn off' : 'Turn on',
+                                                                onSelect: () =>
+                                                                    router.put(
+                                                                        `${base}/webhooks/${endpoint.id}`,
+                                                                        {
+                                                                            url: endpoint.url,
+                                                                            event_types: endpoint.event_types,
+                                                                            enabled: !endpoint.enabled,
+                                                                        },
+                                                                        { preserveScroll: true },
+                                                                    ),
+                                                            },
+                                                            {
+                                                                label: 'Delete',
+                                                                danger: true,
+                                                                onSelect: () =>
+                                                                    router.delete(`${base}/webhooks/${endpoint.id}`),
+                                                            },
+                                                        ]}
+                                                    />
                                                 </span>
                                             </td>
                                         )}

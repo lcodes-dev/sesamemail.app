@@ -1,5 +1,5 @@
-use app::http::handlers::{production_access_requests, regions};
-use app::models::{AwsConnection, ConnectionRegion, Membership, RegionStatus, Role, User, Workspace};
+use app::http::handlers::{production_access_requests, settings};
+use app::models::{AwsConnection, ConnectionRegion, RegionStatus, Role, User, Workspace};
 use app::services::aws::{FakeAws, MailType, ProductionAccessRequest, ReviewStatus};
 use app::testing::{fast_control_plane, sending_region};
 use app::workflows::{ConnectAws, RequestProductionAccess};
@@ -105,38 +105,19 @@ async fn viewers_cannot_request_production_access(app: Application) -> laravel::
 }
 
 #[laravel::test]
-async fn members_see_each_region_and_what_they_may_do(app: Application) -> laravel::Result<()> {
-    let (user, workspace, _) = member(Role::Viewer).await?;
+async fn settings_lists_each_region_and_offers_production_access(app: Application) -> laravel::Result<()> {
+    let (user, workspace, _) = member(Role::Admin).await?;
 
-    app.get(route!(regions::index, &workspace)?)
+    app.get(route!(settings::aws::show, &workspace)?)
         .acting_as(&user)
         .await
         .assert_ok()
         .assert_inertia()
-        .component("regions/Index")
-        .equals("can_request", false)
-        .equals("can_manage", false)
+        .component("settings/Aws")
+        .equals("can_request", true)
         .first("regions", |region| {
             region.equals("region", "us-east-1").equals("status", "sandbox").etc()
         });
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn tenant_workspaces_have_no_regions_page(app: Application) -> laravel::Result<()> {
-    let user = User::factory().create().await?;
-    let workspace = Workspace::factory().tenant().create().await?;
-    Membership::factory()
-        .for_(Membership::user, &user)
-        .for_(Membership::workspace, &workspace)
-        .create()
-        .await?;
-
-    app.get(route!(regions::index, &workspace)?)
-        .acting_as(&user)
-        .await
-        .assert_not_found();
 
     Ok(())
 }

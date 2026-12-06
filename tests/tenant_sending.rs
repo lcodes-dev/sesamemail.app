@@ -1,7 +1,7 @@
 use app::http::handlers::suppressions;
 use app::jobs::SendMessage;
 use app::models::{
-    ApiKey, IdentityKind, IdentityStatus, Message, MessageState, Role, Scope, SendingStatus, Workspace, WorkspaceMode,
+    ApiKey, IdentityKind, IdentityStatus, Message, MessageState, Role, SendingStatus, Workspace, WorkspaceMode,
     WorkspaceRegion,
 };
 use app::services::aws::{FakeAws, SesGateway, TenantSending};
@@ -35,7 +35,7 @@ async fn tenant(app: &Application, associate: bool) -> laravel::Result<Tenant> {
         status: IdentityStatus::Verified
     })
     .await?;
-    let (_, key) = ApiKey::issue(&workspace, "App", Scope::Send, &user).await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", &user).await?;
 
     Ok(Tenant { workspace, region, key })
 }

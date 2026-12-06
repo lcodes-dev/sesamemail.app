@@ -1,5 +1,5 @@
 use app::http::handlers::events;
-use app::models::{ApiKey, IdentityKind, IdentityStatus, Role, Scope};
+use app::models::{ApiKey, IdentityKind, IdentityStatus, Role};
 use app::testing::{identity, member, sending_region};
 use laravel::model::update;
 use laravel::testing::prelude::*;
@@ -14,7 +14,7 @@ async fn members_browse_events_by_type_and_recipient(app: Application) -> larave
         status: IdentityStatus::Verified
     })
     .await?;
-    let (_, key) = ApiKey::issue(&workspace, "App", Scope::Full, &user).await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", &user).await?;
     for to in ["a@example.com", "b@example.com"] {
         app.post("/v1/send")
             .token(&key)
@@ -51,27 +51,21 @@ async fn members_browse_events_by_type_and_recipient(app: Application) -> larave
 }
 
 #[laravel::test]
-async fn full_keys_manage_suppressions(app: Application) -> laravel::Result<()> {
+async fn keys_manage_suppressions(app: Application) -> laravel::Result<()> {
     let (user, workspace) = member(Role::Owner).await?;
-    let (_, full) = ApiKey::issue(&workspace, "Full", Scope::Full, &user).await?;
-    let (_, reader) = ApiKey::issue(&workspace, "Reader", Scope::Read, &user).await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", &user).await?;
 
     app.post("/v1/suppressions")
-        .token(&reader)
-        .json(json!({ "email": "a@example.com" }))
-        .await
-        .assert_status(403);
-    app.post("/v1/suppressions")
-        .token(&full)
+        .token(&key)
         .json(json!({ "email": "A@example.com" }))
         .await
         .assert_ok();
     app.get("/v1/suppressions")
-        .token(&reader)
+        .token(&key)
         .await
         .assert_json_path("data.0.email", "a@example.com");
     app.delete("/v1/suppressions/a@example.com")
-        .token(&full)
+        .token(&key)
         .await
         .assert_status(204);
 

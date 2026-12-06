@@ -40,7 +40,7 @@ pub struct SaveEndpoint {
 }
 
 pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
-    let endpoints = workspace.webhooks().order_by(Webhook::created_at.asc()).get().await?;
+    let endpoints = Webhook::health(workspace.id).await?;
     let deliveries = WebhookDelivery::query()
         .filter(WebhookDelivery::workspace_id.eq(workspace.id))
         .order_by(WebhookDelivery::created_at.desc())

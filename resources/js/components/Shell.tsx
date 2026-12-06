@@ -2,7 +2,7 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useCallback, useState } from 'react';
 
 import CommandPalette, { type Command, usePaletteShortcut } from '@/components/CommandPalette';
-import Icon, { type IconName } from '@/components/Icon';
+import Icon from '@/components/Icon';
 import Logo from '@/components/Logo';
 import { ToastProvider } from '@/components/Toast';
 import { toggleMode, useMode } from '@/lib/mode';
@@ -10,15 +10,11 @@ import { toggleMode, useMode } from '@/lib/mode';
 export type Section =
     | 'overview'
     | 'senders'
-    | 'keys'
-    | 'direct'
-    | 'regions'
     | 'templates'
     | 'campaigns'
     | 'audience'
     | 'events'
-    | 'suppressions'
-    | 'webhooks'
+    | 'developers'
     | 'settings';
 
 export interface NavItem {
@@ -26,11 +22,8 @@ export interface NavItem {
     href: string;
     section: Section;
     badge?: number;
-}
-
-export interface NavGroup {
-    group?: string;
-    items: NavItem[];
+    urgent?: boolean;
+    also?: string[];
 }
 
 export interface Crumb {
@@ -41,7 +34,7 @@ export interface Crumb {
 interface Props {
     title: string;
     parent?: Crumb;
-    nav: NavGroup[];
+    nav: NavItem[];
     card: { initials: string; name: string; context: string };
     switcher?: Crumb[];
     actions?: Crumb[];
@@ -56,8 +49,7 @@ export default function Shell({ title, parent, nav, card, switcher = [], actions
     const togglePalette = useCallback(() => setPalette((open) => !open), []);
     const mode = useMode();
     const path = url.split('?')[0];
-    const items = nav.flatMap((group) => group.items);
-    const current = items.find((item) => isActive(item, path, items));
+    const current = nav.find((item) => isActive(item, path, nav));
 
     usePaletteShortcut(togglePalette);
 
@@ -68,7 +60,7 @@ export default function Shell({ title, parent, nav, card, switcher = [], actions
             hint: 'do' as const,
             run: () => router.visit(action.href),
         })),
-        ...[...items, ...switcher].map((item) => ({
+        ...[...nav, ...switcher].map((item) => ({
             label: `Go to ${item.label}`,
             hint: 'open' as const,
             run: () => router.visit(item.href),
@@ -93,7 +85,7 @@ export default function Shell({ title, parent, nav, card, switcher = [], actions
                         Search or do…
                         <kbd className="ml-auto font-mono text-[11px] max-md:hidden">⌘K</kbd>
                     </button>
-                    <Nav groups={nav} current={current} />
+                    <Nav items={nav} current={current} />
                     <Footer mode={mode} />
                 </aside>
                 <main
@@ -118,8 +110,9 @@ export default function Shell({ title, parent, nav, card, switcher = [], actions
 
 function isActive(item: NavItem, path: string, items: NavItem[]) {
     const isRoot = items.some((other) => other !== item && other.href.startsWith(`${item.href}/`));
+    const within = (href: string) => path === href || path.startsWith(`${href}/`);
 
-    return path === item.href || (!isRoot && path.startsWith(`${item.href}/`));
+    return path === item.href || (!isRoot && within(item.href)) || (item.also ?? []).some(within);
 }
 
 export function initials(name: string) {
@@ -169,39 +162,15 @@ function WorkspaceCard({ card, switcher }: { card: Props['card']; switcher: Crum
     );
 }
 
-function Nav({ groups, current }: { groups: NavGroup[]; current?: NavItem }) {
+function Nav({ items, current }: { items: NavItem[]; current?: NavItem }) {
     return (
         <nav className="flex gap-0.5 max-md:flex-row md:flex-col">
-            {groups.map((group, index) => (
-                <div key={group.group ?? index} className="flex gap-0.5 max-md:flex-row md:flex-col">
-                    {group.group && (
-                        <h6 className="mx-2.5 mt-2.5 mb-[3px] text-[11px] font-semibold text-side-muted max-md:hidden">
-                            {group.group}
-                        </h6>
-                    )}
-                    {group.items.map((item) => (
-                        <NavLink key={item.href} item={item} active={item === current} />
-                    ))}
-                </div>
+            {items.map((item) => (
+                <NavLink key={item.href} item={item} active={item === current} />
             ))}
         </nav>
     );
 }
-
-const navIcons: Record<Section, IconName> = {
-    overview: 'overview',
-    senders: 'senders',
-    keys: 'keys',
-    direct: 'direct',
-    regions: 'regions',
-    templates: 'templates',
-    campaigns: 'campaigns',
-    audience: 'audience',
-    events: 'events',
-    suppressions: 'suppressions',
-    webhooks: 'webhooks',
-    settings: 'settings',
-};
 
 function NavLink({ item, active }: { item: NavItem; active: boolean }) {
     return (
@@ -214,12 +183,14 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
             }`}
         >
             <Icon
-                name={navIcons[item.section]}
+                name={item.section}
                 className={`seed size-6 flex-none bg-(--c) p-[4.5px] text-bubble-ink transition-transform group-hover:-rotate-12 ${active ? '-rotate-12' : ''}`}
             />
             {item.label}
             {item.badge ? (
-                <span className="ml-auto rounded-full bg-surface px-[7px] text-[11px] leading-[18px] font-semibold text-ink-muted">
+                <span
+                    className={`ml-auto rounded-full px-[7px] text-[11px] leading-[18px] font-semibold ${item.urgent ? 'bg-[#2e2025] text-[#ffd760]' : 'bg-surface text-ink-muted'}`}
+                >
                     {item.badge}
                 </span>
             ) : null}

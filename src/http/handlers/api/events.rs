@@ -3,8 +3,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::http::handlers::api::require;
-use crate::models::{ApiKey, EmailEvent, EventType, Scope};
+use crate::models::{ApiKey, EmailEvent, EventType};
 
 #[laravel::query]
 #[derive(Serialize)]
@@ -21,8 +20,6 @@ pub async fn index(
     Authenticated(key): Authenticated<ApiKey>,
     Query(filters): Query<Filters>,
 ) -> laravel::Result<Response> {
-    require(&key, Scope::Read)?;
-
     let events = EmailEvent::query()
         .filter(EmailEvent::workspace_id.eq(key.workspace_id))
         .filter(

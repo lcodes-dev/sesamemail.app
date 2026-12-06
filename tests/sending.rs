@@ -1,6 +1,6 @@
 use app::models::{
-    ApiKey, ConnectionRegion, IdentityKind, IdentityStatus, Message, MessageState, RegionStatus, Role, Scope,
-    SendingStatus, Suppression, SuppressionReason, TransientPayload, Workspace, WorkspaceRegion,
+    ApiKey, ConnectionRegion, IdentityKind, IdentityStatus, Message, MessageState, RegionStatus, Role, SendingStatus,
+    Suppression, SuppressionReason, TransientPayload, Workspace, WorkspaceRegion,
 };
 use app::testing::{identity, member, sending_region};
 use laravel::db;
@@ -15,11 +15,11 @@ struct Sending {
     key: String,
 }
 
-async fn sending(scope: Scope) -> laravel::Result<Sending> {
+async fn sending() -> laravel::Result<Sending> {
     let (user, workspace) = member(Role::Owner).await?;
     let region = sending_region(&workspace, "eu-west-1").await?;
     verified(&region, IdentityKind::Domain, "acme.io").await?;
-    let (_, key) = ApiKey::issue(&workspace, "App", scope, &user).await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", &user).await?;
 
     Ok(Sending { workspace, region, key })
 }
@@ -40,7 +40,7 @@ fn email(to: &str) -> Value {
 #[laravel::test]
 async fn a_send_is_queued_with_its_content(app: Application) -> laravel::Result<()> {
     let _queue = queue::fake();
-    let sending = sending(Scope::Send).await?;
+    let sending = sending().await?;
 
     let response = app
         .post("/v1/send")
@@ -68,7 +68,7 @@ async fn a_send_is_queued_with_its_content(app: Application) -> laravel::Result<
 
 #[laravel::test]
 async fn requests_without_a_valid_key_are_unauthenticated(app: Application) -> laravel::Result<()> {
-    sending(Scope::Send).await?;
+    sending().await?;
 
     app.post("/v1/send")
         .json(email("a@example.com"))
@@ -84,22 +84,8 @@ async fn requests_without_a_valid_key_are_unauthenticated(app: Application) -> l
 }
 
 #[laravel::test]
-async fn read_only_keys_cannot_send(app: Application) -> laravel::Result<()> {
-    let sending = sending(Scope::Read).await?;
-
-    app.post("/v1/send")
-        .token(&sending.key)
-        .json(email("a@example.com"))
-        .await
-        .assert_status(403)
-        .assert_json_path("error.code", "scope");
-
-    Ok(())
-}
-
-#[laravel::test]
 async fn invalid_requests_are_refused_in_the_api_error_shape(app: Application) -> laravel::Result<()> {
-    let sending = sending(Scope::Send).await?;
+    let sending = sending().await?;
 
     app.post("/v1/send")
         .token(&sending.key)
@@ -123,7 +109,7 @@ async fn invalid_requests_are_refused_in_the_api_error_shape(app: Application) -
 
 #[laravel::test]
 async fn senders_must_be_verified_domains_or_exact_addresses(app: Application) -> laravel::Result<()> {
-    let sending = sending(Scope::Send).await?;
+    let sending = sending().await?;
     verified(&sending.region, IdentityKind::Email, "me@solo.dev").await?;
     let from = |from: &str| json!({ "from": from, "to": ["a@example.com"], "subject": "Hi", "text": "Hello" });
 
@@ -148,7 +134,7 @@ async fn senders_must_be_verified_domains_or_exact_addresses(app: Application) -
 
 #[laravel::test]
 async fn sandbox_regions_only_send_to_verified_or_simulator_addresses(app: Application) -> laravel::Result<()> {
-    let sending = sending(Scope::Send).await?;
+    let sending = sending().await?;
     let mut connection_region = sending.region.connection_region().first_or_fail().await?;
     update!(connection_region {
         status: RegionStatus::Sandbox
@@ -178,7 +164,7 @@ async fn sandbox_regions_only_send_to_verified_or_simulator_addresses(app: Appli
 
 #[laravel::test]
 async fn regions_aws_has_stopped_cannot_send(app: Application) -> laravel::Result<()> {
-    let sending = sending(Scope::Send).await?;
+    let sending = sending().await?;
     let mut connection_region: ConnectionRegion = sending.region.connection_region().first_or_fail().await?;
     update!(connection_region { sending_enabled: false }).await?;
 
@@ -194,7 +180,7 @@ async fn regions_aws_has_stopped_cannot_send(app: Application) -> laravel::Resul
 
 #[laravel::test]
 async fn suppressed_recipients_are_refused(app: Application) -> laravel::Result<()> {
-    let sending = sending(Scope::Send).await?;
+    let sending = sending().await?;
     create!(Suppression {
         workspace_id: sending.workspace.id,
         email: "gone@example.com",
@@ -216,7 +202,7 @@ async fn suppressed_recipients_are_refused(app: Application) -> laravel::Result<
 
 #[laravel::test]
 async fn the_workspace_daily_quota_counts_recipients(app: Application) -> laravel::Result<()> {
-    let mut sending = sending(Scope::Send).await?;
+    let mut sending = sending().await?;
     update!(sending.region { daily_quota: Some(2) }).await?;
     let two =
         json!({ "from": "hello@acme.io", "to": ["a@example.com", "b@example.com"], "subject": "Hi", "text": "Hello" });
@@ -238,7 +224,7 @@ async fn the_workspace_daily_quota_counts_recipients(app: Application) -> larave
 
 #[laravel::test]
 async fn suspended_workspaces_cannot_send(app: Application) -> laravel::Result<()> {
-    let mut sending = sending(Scope::Send).await?;
+    let mut sending = sending().await?;
     update!(sending.workspace { sending_status: SendingStatus::Suspended }).await?;
 
     app.post("/v1/send")
@@ -253,7 +239,7 @@ async fn suspended_workspaces_cannot_send(app: Application) -> laravel::Result<(
 
 #[laravel::test]
 async fn an_idempotency_key_replays_the_same_request_once(app: Application) -> laravel::Result<()> {
-    let sending = sending(Scope::Send).await?;
+    let sending = sending().await?;
     let send = |body: Value| {
         app.post("/v1/send")
             .token(&sending.key)

@@ -1,7 +1,7 @@
 use app::jobs::{SendMessage, give_up_stale_claims, requeue_orphans};
 use app::models::{
-    ApiKey, AttemptOutcome, IdentityKind, IdentityStatus, Message, MessageState, Role, Scope, SendingStatus,
-    TransientPayload, Workspace,
+    ApiKey, AttemptOutcome, IdentityKind, IdentityStatus, Message, MessageState, Role, SendingStatus, TransientPayload,
+    Workspace,
 };
 use app::services::aws::FakeAws;
 use app::testing::{identity, member, sending_region};
@@ -19,7 +19,7 @@ async fn admitted(app: &Application, to: &str) -> laravel::Result<(Workspace, Me
         status: IdentityStatus::Verified
     })
     .await?;
-    let (_, key) = ApiKey::issue(&workspace, "App", Scope::Send, &user).await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", &user).await?;
 
     app.post("/v1/send")
         .token(&key)

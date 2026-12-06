@@ -5,8 +5,8 @@ use laravel::time::SignedDuration;
 use serde::Serialize;
 
 use crate::models::{
-    AwsConnection, CampaignStatus, ConnectionRegion, DeliveryStatus, EmailEvent, Identity, RecipientStatus,
-    RegionStatus, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
+    AwsConnection, CampaignStatus, ConnectionRegion, EmailEvent, EndpointHealth, Identity, RecipientStatus,
+    RegionStatus, Webhook, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
 };
 
 /// Event counts for the last 24 hours, and sends for the 24 hours before for the trend.
@@ -60,6 +60,11 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
         .order_by(Identity::created_at.asc())
         .get()
         .await?;
+    let failing_webhooks: Vec<_> = Webhook::health(workspace.id)
+        .await?
+        .into_iter()
+        .filter(EndpointHealth::failing)
+        .collect();
     let latest_events = workspace
         .email_events()
         .order_by(EmailEvent::occurred_at.desc())
@@ -75,7 +80,7 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
             problems,
             identities,
             stats => stats(&workspace).await?,
-            failing_webhooks => failing_webhooks(&workspace).await?,
+            failing_webhooks,
             sending => sending_now(&workspace).await?,
             latest_events,
         },
@@ -116,32 +121,6 @@ async fn stats(workspace: &Workspace) -> laravel::Result<Stats> {
     .select_one_as::<Stats>()
     .await?
     .ok_or_else(|| laravel::Error::msg("the stats query returned no row"))
-}
-
-#[derive(Serialize, db::FromRow)]
-struct FailingWebhook {
-    url: String,
-    failed: i64,
-}
-
-/// Endpoints with deliveries that haven't gone through in the last day.
-async fn failing_webhooks(workspace: &Workspace) -> laravel::Result<Vec<FailingWebhook>> {
-    let (workspace_id, since) = (
-        workspace.id,
-        laravel::now().timestamp() - SignedDuration::from_hours(24),
-    );
-    let delivered = DeliveryStatus::Delivered;
-
-    db::query!(
-        "SELECT webhook_endpoints.url, COUNT(*) AS failed FROM webhook_deliveries
-         JOIN webhook_endpoints ON webhook_endpoints.id = webhook_deliveries.endpoint_id
-         WHERE webhook_deliveries.workspace_id = {workspace_id} AND webhook_deliveries.created_at >= {since}
-           AND webhook_deliveries.status <> {delivered} AND webhook_deliveries.attempts > 0
-           AND webhook_endpoints.enabled
-         GROUP BY webhook_endpoints.url"
-    )
-    .select_as::<FailingWebhook>()
-    .await
 }
 
 async fn wiring_problems(connection: &AwsConnection) -> laravel::Result<Vec<String>> {

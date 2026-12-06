@@ -1,7 +1,5 @@
 use app::http::handlers::contact_lists;
-use app::models::{
-    ApiKey, ConsentKind, ConsentRecord, ContactList, MemberStatus, Role, Scope, Workspace, WorkspaceMode,
-};
+use app::models::{ApiKey, ConsentKind, ConsentRecord, ContactList, MemberStatus, Role, Workspace, WorkspaceMode};
 use app::testing::{member, verified_domain};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -177,22 +175,16 @@ async fn other_workspaces_lists_are_not_found(app: Application) -> laravel::Resu
 async fn the_api_lists_and_upserts_contacts(app: Application) -> laravel::Result<()> {
     let (user, workspace) = member(Role::Owner).await?;
     let list = list(&workspace, true).await?;
-    let (_, full) = ApiKey::issue(&workspace, "App", Scope::Full, &user).await?;
-    let (_, reader) = ApiKey::issue(&workspace, "Reader", Scope::Read, &user).await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", &user).await?;
 
     app.post(format!("/v1/lists/{}/contacts", list.id))
-        .token(&reader)
-        .json(json!({ "email": "cy@example.com" }))
-        .await
-        .assert_forbidden();
-    app.post(format!("/v1/lists/{}/contacts", list.id))
-        .token(&full)
+        .token(&key)
         .json(json!({ "email": "cy@example.com", "attributes": { "plan": "pro" } }))
         .await
         .assert_ok()
         .assert_json_path("status", "pending");
     app.post(format!("/v1/lists/{}/contacts", list.id))
-        .token(&full)
+        .token(&key)
         .json(json!({
             "email": "cy@example.com",
             "attributes": { "city": "Turin" },
@@ -208,14 +200,14 @@ async fn the_api_lists_and_upserts_contacts(app: Application) -> laravel::Result
     assert_eq!(consent.ip.as_deref(), Some("203.0.113.9"));
 
     app.get("/v1/lists")
-        .token(&reader)
+        .token(&key)
         .await
         .assert_ok()
         .assert_json_path("data.0.name", "News")
         .assert_json_path("data.0.contacts_count", 1);
 
     app.delete(format!("/v1/lists/{}/contacts/CY@example.com", list.id))
-        .token(&full)
+        .token(&key)
         .await
         .assert_status(204);
     assert_eq!(status_of(&list, "cy@example.com").await?, None);
@@ -228,10 +220,10 @@ async fn the_api_never_reaches_other_workspaces_lists(app: Application) -> larav
     let (user, workspace) = member(Role::Owner).await?;
     let (_, other) = member(Role::Owner).await?;
     let theirs = list(&other, false).await?;
-    let (_, full) = ApiKey::issue(&workspace, "App", Scope::Full, &user).await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", &user).await?;
 
     app.post(format!("/v1/lists/{}/contacts", theirs.id))
-        .token(&full)
+        .token(&key)
         .json(json!({ "email": "a@example.com" }))
         .await
         .assert_not_found();

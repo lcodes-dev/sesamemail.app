@@ -11,34 +11,8 @@ const paths = {
             <path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" />
         </>
     ),
-    keys: (
-        <>
-            <circle cx="8" cy="14" r="4" />
-            <path d="M11 11l9-9M17 5l2 2M15 7l2 2" />
-        </>
-    ),
-    direct: <path d="M21 3 10 14M21 3l-7 18-4-7-7-4z" />,
-    regions: (
-        <>
-            <path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" />
-            <circle cx="12" cy="9.5" r="2.5" />
-        </>
-    ),
     events: <path d="M3 12h4l3-8 4 16 3-8h4" />,
-    suppressions: (
-        <>
-            <circle cx="12" cy="12" r="9" />
-            <path d="M5.6 5.6l12.8 12.8" />
-        </>
-    ),
-    webhooks: (
-        <>
-            <circle cx="6" cy="17" r="3" />
-            <circle cx="18" cy="17" r="3" />
-            <circle cx="12" cy="6" r="3" />
-            <path d="M9 17h6M10.5 8.6 7.5 14.4M13.5 8.6l3 5.8" />
-        </>
-    ),
+    developers: <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16" />,
     settings: (
         <>
             <circle cx="12" cy="12" r="3" />

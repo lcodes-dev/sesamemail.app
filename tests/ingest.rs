@@ -1,7 +1,7 @@
 use app::ingest;
 use app::models::{
     ApiKey, AwsConnection, ConnectionRegion, ConnectionStatus, EmailEvent, EventType, IdentityKind, IdentityStatus,
-    Message, Role, Scope, Stream, Workspace, WorkspaceRegion,
+    Message, Role, Stream, Workspace, WorkspaceRegion,
 };
 use app::services::aws::{ACCOUNT_ID, FakeAws, QueueMessage};
 use app::testing::{identity, member, sending_region};
@@ -18,7 +18,7 @@ async fn workspace() -> laravel::Result<(Workspace, WorkspaceRegion, String)> {
         status: IdentityStatus::Verified
     })
     .await?;
-    let (_, key) = ApiKey::issue(&workspace, "App", Scope::Send, &user).await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", &user).await?;
 
     Ok((workspace, region, key))
 }

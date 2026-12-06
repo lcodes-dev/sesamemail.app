@@ -3,12 +3,9 @@ pub mod contacts;
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use crate::http::handlers::api::require;
-use crate::models::{ApiKey, ContactList, MemberStatus, Scope};
+use crate::models::{ApiKey, ContactList, MemberStatus};
 
 pub async fn index(Authenticated(key): Authenticated<ApiKey>) -> laravel::Result<Json<Value>> {
-    require(&key, Scope::Read)?;
-
     let lists = ContactList::query()
         .filter(ContactList::workspace_id.eq(key.workspace_id))
         .order_by(ContactList::name.asc())

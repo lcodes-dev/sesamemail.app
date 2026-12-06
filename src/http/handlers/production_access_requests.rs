@@ -4,7 +4,6 @@ use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::http::handlers::regions;
 use crate::models::{
     ActorType, Audit, AwsConnection, ConnectionRegion, ConnectionRegionPolicy, RegionStatus, User, Workspace,
 };
@@ -88,5 +87,5 @@ pub async fn store(
 
     inertia::flash("toast", format!("Production access requested for {}.", region.region))?;
 
-    Ok(redirect!(regions::index, &workspace))
+    Ok(Redirect::back())
 }

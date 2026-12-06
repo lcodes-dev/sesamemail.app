@@ -228,7 +228,7 @@ async fn the_dashboard_counts_the_last_days_events(app: Application) -> laravel:
         status: app::models::IdentityStatus::Verified
     })
     .await?;
-    let (_, key) = app::models::ApiKey::issue(&workspace, "App", app::models::Scope::Send, &user).await?;
+    let (_, key) = app::models::ApiKey::issue(&workspace, "App", &user).await?;
     for to in ["a@example.com", "bounce@example.com"] {
         app.post("/v1/send")
             .token(&key)

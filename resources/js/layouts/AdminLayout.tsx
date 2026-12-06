@@ -1,6 +1,6 @@
 import { usePage } from '@inertiajs/react';
 
-import Shell, { type Crumb, type NavGroup } from '@/components/Shell';
+import Shell, { type Crumb, type NavItem } from '@/components/Shell';
 
 interface Props {
     title: string;
@@ -8,17 +8,12 @@ interface Props {
     children: React.ReactNode;
 }
 
-const nav: NavGroup[] = [
-    {
-        group: 'Platform',
-        items: [
-            { label: 'Overview', href: '/admin', section: 'overview' },
-            { label: 'Tenants', href: '/admin/tenants', section: 'senders' },
-            { label: 'Limit requests', href: '/admin/limit-requests', section: 'regions' },
-            { label: 'Shared AWS', href: '/admin/platform-connection', section: 'settings' },
-            { label: 'Event ingest', href: '/admin/ingest', section: 'events' },
-        ],
-    },
+const nav: NavItem[] = [
+    { label: 'Overview', href: '/admin', section: 'overview' },
+    { label: 'Tenants', href: '/admin/tenants', section: 'senders' },
+    { label: 'Limit requests', href: '/admin/limit-requests', section: 'templates' },
+    { label: 'Shared AWS', href: '/admin/platform-connection', section: 'settings' },
+    { label: 'Event ingest', href: '/admin/ingest', section: 'events' },
 ];
 
 export default function AdminLayout({ title, parent, children }: Props) {

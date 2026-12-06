@@ -1,5 +1,5 @@
 use app::models::{
-    ApiKey, DeliveryStatus, EmailEvent, IdentityKind, IdentityStatus, Message, Role, Scope, Webhook, WebhookDelivery,
+    ApiKey, DeliveryStatus, EmailEvent, IdentityKind, IdentityStatus, Message, Role, Webhook, WebhookDelivery,
 };
 use app::testing::{identity, member, sending_region};
 use laravel::db;
@@ -26,7 +26,7 @@ async fn an_api_send_ends_as_a_delivered_webhook(app: Application) -> laravel::R
         enabled: true,
     })
     .await?;
-    let (_, key) = ApiKey::issue(&workspace, "App", Scope::Send, &user).await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", &user).await?;
 
     let id = app
         .post("/v1/send")
@@ -61,7 +61,7 @@ async fn old_events_receipts_and_deliveries_are_pruned(app: Application) -> lara
         status: IdentityStatus::Verified
     })
     .await?;
-    let (_, key) = ApiKey::issue(&workspace, "App", Scope::Send, &user).await?;
+    let (_, key) = ApiKey::issue(&workspace, "App", &user).await?;
     app.post("/v1/send")
         .token(&key)
         .json(json!({ "from": "hello@acme.io", "to": ["a@example.com"], "subject": "Hi", "text": "Hello" }))

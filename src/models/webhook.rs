@@ -31,6 +31,56 @@ impl Webhook {
     pub fn wants(&self, event_type: &str) -> bool {
         self.enabled && self.event_types.iter().any(|wanted| wanted == event_type)
     }
+
+    /// Each endpoint with the deliveries of the last day that it hasn't accepted yet.
+    pub async fn health(workspace_id: Uuid) -> laravel::Result<Vec<EndpointHealth>> {
+        let since = laravel::now().timestamp() - SignedDuration::from_hours(24);
+        let delivered = DeliveryStatus::Delivered;
+
+        db::query!(
+            "SELECT webhook_endpoints.id, webhook_endpoints.url, webhook_endpoints.event_types, webhook_endpoints.enabled,
+                    COUNT(webhook_deliveries.id) FILTER (
+                        WHERE webhook_deliveries.status <> {delivered} AND webhook_deliveries.attempts > 0
+                    ) AS waiting,
+                    (SELECT response_code FROM webhook_deliveries latest
+                     WHERE latest.endpoint_id = webhook_endpoints.id AND latest.attempts > 0
+                     ORDER BY latest.created_at DESC LIMIT 1) AS last_code,
+                    MAX(webhook_deliveries.created_at) AS last_attempt_at
+             FROM webhook_endpoints
+             LEFT JOIN webhook_deliveries ON webhook_deliveries.endpoint_id = webhook_endpoints.id
+                 AND webhook_deliveries.created_at >= {since}
+             WHERE webhook_endpoints.workspace_id = {workspace_id}
+             GROUP BY webhook_endpoints.id
+             ORDER BY webhook_endpoints.created_at"
+        )
+        .select_as::<EndpointHealth>()
+        .await
+    }
+
+    pub async fn failing_count(workspace_id: Uuid) -> laravel::Result<usize> {
+        Ok(Self::health(workspace_id)
+            .await?
+            .iter()
+            .filter(|endpoint| endpoint.failing())
+            .count())
+    }
+}
+
+#[derive(Serialize, db::FromRow)]
+pub struct EndpointHealth {
+    pub id: Uuid,
+    pub url: String,
+    pub event_types: db::Json<Vec<String>>,
+    pub enabled: bool,
+    pub waiting: i64,
+    pub last_code: Option<i32>,
+    pub last_attempt_at: Option<Timestamp>,
+}
+
+impl EndpointHealth {
+    pub fn failing(&self) -> bool {
+        self.enabled && self.waiting > 0
+    }
 }
 
 #[model]

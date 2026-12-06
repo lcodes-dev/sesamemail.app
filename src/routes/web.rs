@@ -5,8 +5,8 @@ use laravel::routing::resource;
 
 use crate::http::handlers::{
     access_tokens, admin, ai_connections, api_docs, api_keys, aws_connections, campaigns, confirmations, contact_lists,
-    dashboard, direct_sending, email_identities, events, home, identities, invitations, limit_requests, oauth,
-    password_resets, preferences, production_access_requests, regions, sending_limits, sessions, settings, setup,
+    dashboard, developers, email_identities, events, home, identities, invitations, limit_requests, oauth,
+    password_resets, preferences, production_access_requests, sending_limits, sessions, settings, setup,
     signed_password_resets, suppressions, template_assets, templates, unsubscribes, webhooks,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
@@ -58,10 +58,10 @@ pub fn routes(route: &mut Router) {
                 resource!(identities::test_sends::{store});
                 resource!(identities::resends::{store});
                 resource!(email_identities::{store});
-                resource!(regions::{index});
                 resource!(production_access_requests::{store});
                 resource!(sending_limits::{show}).single();
                 resource!(limit_requests::{store});
+                resource!(developers::{show}).single();
                 resource!(api_keys::{index, store, destroy});
                 resource!(access_tokens::{index, store});
                 route
@@ -93,7 +93,8 @@ pub fn routes(route: &mut Router) {
                 route.post("/webhook-secret-rotations", webhooks::secret_rotations::store);
 
                 route.get("/settings/aws", settings::aws::show);
-                route.get("/direct-sending", direct_sending::show);
+                route.redirect("/direct-sending", "/w/{workspace}/developers");
+                route.redirect("/regions", "/w/{workspace}/settings/aws");
             });
         });
 

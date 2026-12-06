@@ -2,7 +2,6 @@ use laravel::inertia;
 use laravel::model::update;
 use laravel::prelude::*;
 
-use crate::http::handlers::webhooks;
 use crate::jobs::DeliverWebhook;
 use crate::models::{DeliveryStatus, SendingPolicy, User, Webhook, WebhookDelivery, Workspace};
 
@@ -32,5 +31,5 @@ pub async fn store(
     }
     inertia::flash("toast", "Retrying failed deliveries.")?;
 
-    Ok(redirect!(webhooks::index, &workspace))
+    Ok(Redirect::back())
 }

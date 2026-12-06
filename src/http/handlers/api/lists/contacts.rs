@@ -2,8 +2,7 @@ use laravel::prelude::*;
 use serde_json::{Map, Value, json};
 
 use crate::actions::audience::{self, Consent, NewMember};
-use crate::http::handlers::api::require;
-use crate::models::{ApiKey, ConsentKind, Contact, ContactList, Scope};
+use crate::models::{ApiKey, ConsentKind, Contact, ContactList};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -22,7 +21,6 @@ pub async fn store(
     list: ContactList,
     Valid(form): Valid<UpsertContact>,
 ) -> laravel::Result<Json<Value>> {
-    require(&key, Scope::Full)?;
     owned(&key, &list)?;
 
     let consent = match form.consent {
@@ -49,7 +47,6 @@ pub async fn destroy(
     list: ContactList,
     Params((_, email)): Params<(String, String)>,
 ) -> laravel::Result<StatusCode> {
-    require(&key, Scope::Full)?;
     owned(&key, &list)?;
 
     if let Some(contact) =
