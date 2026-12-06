@@ -2,7 +2,6 @@ package apikeys
 
 import (
 	"go.laravel.com/auth"
-	"go.laravel.com/config"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -15,36 +14,18 @@ import (
 )
 
 type CreateApiKey struct {
-	Name  string       `json:"name"`
-	Scope models.Scope `json:"scope"`
+	Name string `json:"name"`
 }
 
 func (f *CreateApiKey) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(80)),
-		rule.Field(&f.Scope, rule.In(models.FullScope, models.SendScope, models.ReadScope)),
 	)
 }
 
+// Index sends the old API keys page to Developers.
 func Index(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-	keys, err := model.Related[models.ApiKey](&workspace, "api_keys").WhereNull("revoked_at").Latest("created_at").Get(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	canManage, err := auth.Can(r, models.ManageSending(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	return inertia.Render("api_keys/Index", inertia.Props{
-		"keys":       keys,
-		"send_url":   config.From(r).App.URL + "/v1/send",
-		"can_manage": canManage,
-	})
+	return web.RedirectRoute("developers.show", "workspace", r.PathValue("workspace"))
 }
 
 func Store(r *web.Request) *web.Response {
@@ -60,12 +41,8 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	scope := form.Scope
-	if scope == "" {
-		scope = models.SendScope
-	}
 	user := models.CurrentUser(r)
-	key, plaintext, err := models.IssueApiKey(r, &workspace, form.Name, scope, user)
+	key, plaintext, err := models.IssueApiKey(r, &workspace, form.Name, user)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -74,7 +51,7 @@ func Store(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "api_key", plaintext)
 
-	return web.RedirectRoute("api-keys.index", "workspace", workspace.Slug)
+	return web.RedirectRoute("developers.show", "workspace", workspace.Slug)
 }
 
 func Destroy(r *web.Request) *web.Response {
@@ -99,7 +76,7 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", key.Name+" was revoked.")
 
-	return web.RedirectRoute("api-keys.index", "workspace", workspace.Slug)
+	return web.RedirectRoute("developers.show", "workspace", workspace.Slug)
 }
 
 func audit(r *web.Request, user *models.User, key *models.ApiKey, action string) error {
@@ -110,7 +87,7 @@ func audit(r *web.Request, user *models.User, key *models.ApiKey, action string)
 		WorkspaceID: &key.WorkspaceID,
 		TargetType:  "api_key",
 		TargetID:    key.ID.String(),
-		Summary:     map[string]any{"name": key.Name, "scope": key.Scope},
+		Summary:     map[string]any{"name": key.Name},
 	}.Record(r)
 
 	return err

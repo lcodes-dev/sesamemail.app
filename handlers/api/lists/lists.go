@@ -4,15 +4,11 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
-	"app/actions"
 	"app/models"
 )
 
 func Index(r *web.Request) *web.Response {
 	key := r.User[models.ApiKey]()
-	if err := actions.Require(key, models.ReadScope); err != nil {
-		return web.Fail(err)
-	}
 
 	lists, err := model.Query[models.ContactList]().
 		WhereEq("workspace_id", key.WorkspaceID).

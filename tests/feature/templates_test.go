@@ -168,7 +168,7 @@ func TestDevelopersEditTemplatesButCannotApproveThem(t *testing.T) {
 func TestTheSendAPIRendersTheApprovedVersionWithItsData(t *testing.T) {
 	client := tests.New(t)
 	queuetest.New(client)
-	s := sending(client, models.SendScope)
+	s := sending(client)
 	user := must(model.Query[models.User]().First(client.Context()))
 	template, version := newTemplate(client, &s.workspace, models.TemplateTransactional, "<p>Code {{ code }}</p>")
 	send := map[string]any{"from": "hi@acme.io", "to": []string{"ana@example.com"}, "template": "welcome", "data": map[string]any{"first_name": "Ana", "code": "42"}}

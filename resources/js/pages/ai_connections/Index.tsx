@@ -22,7 +22,7 @@ export default function Index({ connections, ai }: { connections: Connection[]; 
     const [connecting, setConnecting] = useState(false);
 
     return (
-        <AppLayout title="AI apps">
+        <AppLayout title="AI apps" parent={{ label: 'Developers', href: `${base}/developers` }}>
             <PageHeader
                 title="AI apps"
                 description="Apps like Claude and Codex that you signed in to Sesame. They can edit templates, never approve or send."

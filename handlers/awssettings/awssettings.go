@@ -34,9 +34,15 @@ func Show(r *web.Request) *web.Response {
 		}
 	}
 
+	canRequest, err := auth.Can(r, models.RequestProductionAccess(&workspace))
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return inertia.Render("settings/Aws", inertia.Props{
 		"connection":  connection,
 		"external_id": externalID,
 		"regions":     regions,
+		"can_request": canRequest,
 	})
 }

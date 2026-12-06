@@ -40,7 +40,7 @@ import (
 	"app/handlers/contactlists/contactimports"
 	listcontacts "app/handlers/contactlists/contacts"
 	"app/handlers/dashboard"
-	"app/handlers/directsending"
+	"app/handlers/developers"
 	"app/handlers/emailidentities"
 	"app/handlers/events"
 	"app/handlers/home"
@@ -55,7 +55,6 @@ import (
 	"app/handlers/passwordresets"
 	"app/handlers/preferences"
 	"app/handlers/productionaccessrequests"
-	"app/handlers/regions"
 	"app/handlers/sendinglimits"
 	"app/handlers/sessions"
 	"app/handlers/setup"
@@ -116,9 +115,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Show:   awsconnections.Show,
 			})
 			route.Post("/aws-connections/{aws_connection}/verifications", verifications.Store)
-			route.Resource("regions", routing.Resource{Index: regions.Index})
+			route.Redirect("/regions", "/w/{workspace}/settings/aws")
 			route.Resource("production-access-requests", routing.Resource{Store: productionaccessrequests.Store})
-			route.Get("/settings/aws", awssettings.Show)
+			route.Get("/settings/aws", awssettings.Show).Name("settings.aws")
 			route.Resource("identities", routing.Resource{
 				Index:   identities.Index,
 				Show:    identities.Show,
@@ -147,7 +146,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Index:   aiconnections.Index,
 				Destroy: aiconnections.Destroy,
 			})
-			route.Get("/direct-sending", directsending.Show)
+			route.Get("/developers", developers.Show).Name("developers.show")
+			route.Redirect("/direct-sending", "/w/{workspace}/developers")
 			route.Resource("suppressions", routing.Resource{
 				Index:   suppressions.Index,
 				Store:   suppressions.Store,

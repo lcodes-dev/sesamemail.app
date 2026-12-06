@@ -109,7 +109,7 @@ func Store(r *web.Request) *web.Response {
 
 	inertia.Flash(r, "toast", "Production access requested for "+region.Region+".")
 
-	return web.RedirectRoute("regions.index", "workspace", workspace.Slug)
+	return web.Back()
 }
 
 func sandboxRegion(ctx context.Context, workspace *models.Workspace, name string) (*models.AwsConnection, models.ConnectionRegion, error) {

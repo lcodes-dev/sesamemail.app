@@ -22,16 +22,16 @@ type sendingSetup struct {
 }
 
 // sending is an owner's workspace that sends from a verified acme.io in eu-west-1, with a key of scope.
-func sending(client *laraveltest.Client, scope models.Scope) sendingSetup {
+func sending(client *laraveltest.Client) sendingSetup {
 	user, workspace, region := sendingMember(client, models.Owner)
 	addedDomain(client, &region, "acme.io", models.IdentityVerified)
-	_, key := issued(client, &workspace, &user, scope)
+	_, key := issued(client, &workspace, &user)
 
 	return sendingSetup{workspace, region, key}
 }
 
-func issued(client *laraveltest.Client, workspace *models.Workspace, user *models.User, scope models.Scope) (models.ApiKey, string) {
-	key, plaintext, err := models.IssueApiKey(client.Context(), workspace, "App", scope, user)
+func issued(client *laraveltest.Client, workspace *models.Workspace, user *models.User) (models.ApiKey, string) {
+	key, plaintext, err := models.IssueApiKey(client.Context(), workspace, "App", user)
 	check(err)
 
 	return key, plaintext
@@ -48,7 +48,7 @@ func firstMessage(client *laraveltest.Client, workspace *models.Workspace) model
 func TestASendIsQueuedWithItsContent(t *testing.T) {
 	client := tests.New(t)
 	queuetest.New(client)
-	s := sending(client, models.SendScope)
+	s := sending(client)
 
 	client.WithToken(s.key).PostJSON("/v1/send", email("Giulia@Example.com")).
 		AssertAccepted().
@@ -68,24 +68,15 @@ func TestASendIsQueuedWithItsContent(t *testing.T) {
 
 func TestRequestsWithoutAValidKeyAreUnauthenticated(t *testing.T) {
 	client := tests.New(t)
-	sending(client, models.SendScope)
+	sending(client)
 
 	client.PostJSON("/v1/send", email("a@example.com")).AssertUnauthorized()
 	client.WithToken("ssm_live_nope_nope").PostJSON("/v1/send", email("a@example.com")).AssertUnauthorized()
 }
 
-func TestReadOnlyKeysCannotSend(t *testing.T) {
-	client := tests.New(t)
-	s := sending(client, models.ReadScope)
-
-	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).
-		AssertForbidden().
-		AssertJSONPath("error.code", "scope")
-}
-
 func TestInvalidRequestsAreRefusedInTheAPIErrorShape(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client, models.SendScope)
+	s := sending(client)
 	as := client.WithToken(s.key)
 
 	as.PostJSON("/v1/send", email("not an address")).
@@ -101,7 +92,7 @@ func TestInvalidRequestsAreRefusedInTheAPIErrorShape(t *testing.T) {
 
 func TestSendersMustBeVerifiedDomainsOrExactAddresses(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client, models.SendScope)
+	s := sending(client)
 	address := tests.Identity(client, &s.region, models.EmailIdentity, "me@solo.dev")
 	check(model.Update(client.Context(), &address, db.Values{"status": models.IdentityVerified}))
 	as := client.WithToken(s.key)
@@ -119,7 +110,7 @@ func TestSendersMustBeVerifiedDomainsOrExactAddresses(t *testing.T) {
 
 func TestSandboxRegionsOnlySendToVerifiedOrSimulatorAddresses(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client, models.SendScope)
+	s := sending(client)
 	must(db.Table("connection_regions").WhereEq("id", s.region.ConnectionRegionID).Update(client.Context(), db.Values{"status": models.RegionSandbox}))
 	as := client.WithToken(s.key)
 
@@ -133,7 +124,7 @@ func TestSandboxRegionsOnlySendToVerifiedOrSimulatorAddresses(t *testing.T) {
 
 func TestRegionsAWSHasStoppedCannotSend(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client, models.SendScope)
+	s := sending(client)
 	must(db.Table("connection_regions").WhereEq("id", s.region.ConnectionRegionID).Update(client.Context(), db.Values{"sending_enabled": false}))
 
 	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).
@@ -143,7 +134,7 @@ func TestRegionsAWSHasStoppedCannotSend(t *testing.T) {
 
 func TestSuppressedRecipientsAreRefused(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client, models.SendScope)
+	s := sending(client)
 	check(models.Suppress(client.Context(), s.workspace.ID, "gone@example.com", models.Bounced, "test", nil))
 
 	client.WithToken(s.key).PostJSON("/v1/send", email("gone@example.com")).
@@ -154,7 +145,7 @@ func TestSuppressedRecipientsAreRefused(t *testing.T) {
 
 func TestTheWorkspaceDailyQuotaCountsRecipients(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client, models.SendScope)
+	s := sending(client)
 	check(model.Update(client.Context(), &s.region, db.Values{"daily_quota": 2}))
 	as := client.WithToken(s.key)
 
@@ -167,7 +158,7 @@ func TestTheWorkspaceDailyQuotaCountsRecipients(t *testing.T) {
 
 func TestSuspendedWorkspacesCannotSend(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client, models.SendScope)
+	s := sending(client)
 	check(model.Update(client.Context(), &s.workspace, db.Values{"sending_status": models.Suspended}))
 
 	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).
@@ -177,7 +168,7 @@ func TestSuspendedWorkspacesCannotSend(t *testing.T) {
 
 func TestAnIdempotencyKeyReplaysTheSameRequestOnce(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client, models.SendScope)
+	s := sending(client)
 	as := client.WithToken(s.key).WithHeader("Idempotency-Key", "order-42")
 
 	id := as.PostJSON("/v1/send", email("a@example.com")).AssertAccepted().JSON[map[string]any]()["id"]

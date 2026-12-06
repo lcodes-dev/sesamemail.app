@@ -7,7 +7,6 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
-	"app/actions"
 	"app/models"
 )
 
@@ -17,9 +16,6 @@ type Filters struct {
 
 func Index(r *web.Request) *web.Response {
 	key := r.User[models.ApiKey]()
-	if err := actions.Require(key, models.ReadScope); err != nil {
-		return web.Fail(err)
-	}
 	filters, err := r.Query[Filters]()
 	if err != nil {
 		return web.Fail(err)
@@ -42,9 +38,6 @@ func Index(r *web.Request) *web.Response {
 
 func Show(r *web.Request) *web.Response {
 	key := r.User[models.ApiKey]()
-	if err := actions.Require(key, models.ReadScope); err != nil {
-		return web.Fail(err)
-	}
 	message, err := model.FromRoute[models.Message](r, "message")
 	if err != nil {
 		return web.Fail(err)

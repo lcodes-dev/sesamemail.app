@@ -9,7 +9,6 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/actions"
 	webevents "app/handlers/events"
 	"app/models"
 )
@@ -27,9 +26,6 @@ func (f *Filters) Rules() validation.Rules {
 
 func Index(r *web.Request) *web.Response {
 	key := r.User[models.ApiKey]()
-	if err := actions.Require(key, models.ReadScope); err != nil {
-		return web.Fail(err)
-	}
 	filters, err := r.Query[Filters]()
 	if err != nil {
 		return web.Fail(err)

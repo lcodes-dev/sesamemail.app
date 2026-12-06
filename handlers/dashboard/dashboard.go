@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"go.laravel.com/date"
@@ -45,11 +46,6 @@ type sendingNow struct {
 	Remaining int64                 `json:"remaining"`
 }
 
-type failingWebhook struct {
-	URL    string `json:"url"`
-	Failed int64  `json:"failed"`
-}
-
 func Show(r *web.Request) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
@@ -91,10 +87,11 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	failing, err := failingWebhooks(r, workspace.ID, dayAgo)
+	endpoints, err := models.HealthOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
+	failing := slices.DeleteFunc(endpoints, func(e models.EndpointHealth) bool { return !e.Failing() })
 	sending, err := db.Select[sendingNow](r, `
 		select campaigns.id, campaigns.name, campaigns.status, campaigns.total, campaigns.sent, campaigns.failed,
 		       campaigns.rate,
@@ -118,18 +115,6 @@ func Show(r *web.Request) *web.Response {
 		"sending":          sending,
 		"latest_events":    latestEvents,
 	})
-}
-
-// failingWebhooks are the enabled endpoints with deliveries that haven't gone through since.
-func failingWebhooks(ctx context.Context, workspaceID uuid.UUID, since time.Time) ([]failingWebhook, error) {
-	return db.Select[failingWebhook](ctx, `
-		select webhook_endpoints.url, count(*) as failed from webhook_deliveries
-		join webhook_endpoints on webhook_endpoints.id = webhook_deliveries.endpoint_id
-		where webhook_deliveries.workspace_id = ? and webhook_deliveries.created_at >= ?
-			and webhook_deliveries.status <> ? and webhook_deliveries.attempts > 0
-			and webhook_endpoints.enabled
-		group by webhook_endpoints.url`,
-		workspaceID, since, models.DeliveryDelivered)
 }
 
 func wiringProblems(ctx context.Context, connection *models.AwsConnection) ([]string, error) {

@@ -89,7 +89,7 @@ func TestTheDashboardCountsTheLastDaysEvents(t *testing.T) {
 	client := tests.New(t)
 	user, workspace, region := sendingMember(client, models.Owner)
 	addedDomain(client, &region, "acme.io", models.IdentityVerified)
-	_, key := issued(client, &workspace, &user, models.SendScope)
+	_, key := issued(client, &workspace, &user)
 	for _, to := range []string{"a@example.com", "bounce@example.com"} {
 		client.WithToken(key).PostJSON("/v1/send", email(to)).AssertAccepted()
 	}

@@ -224,7 +224,7 @@ func sendingTenant(client *laraveltest.Client, associate bool) tenantSetup {
 		workflowtest.Start(client, workflows.VerifyIdentity{IdentityID: domain.ID})
 	}
 	check(model.Update(ctx, &domain, db.Values{"status": models.IdentityVerified}))
-	_, key := issued(client, &workspace, &user, models.SendScope)
+	_, key := issued(client, &workspace, &user)
 
 	return tenantSetup{workspace, region, key}
 }
@@ -324,7 +324,7 @@ func host(client *laraveltest.Client, admin *models.User, name, domain string) t
 	workflowtest.Start(client, workflows.VerifyIdentity{IdentityID: sender.ID})
 	check(model.Update(ctx, &sender, db.Values{"status": models.IdentityVerified}))
 	owner := must(model.Query[models.User]().WhereEq("email", "owner@"+domain).First(ctx))
-	_, key := issued(client, &workspace, &owner, models.SendScope)
+	_, key := issued(client, &workspace, &owner)
 
 	return tenantSetup{workspace, region, key}
 }

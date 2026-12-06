@@ -12,23 +12,22 @@ import (
 	"app/tests"
 )
 
-// withASend is a workspace with one queued send, and a read key for it.
+// withASend is a workspace with one queued send, and the key that sent it.
 func withASend(client *laraveltest.Client) (models.Workspace, string) {
 	queuetest.New(client)
 	user, workspace, region := sendingMember(client, models.Owner)
 	addedDomain(client, &region, "acme.io", models.IdentityVerified)
-	_, sender := issued(client, &workspace, &user, models.SendScope)
-	client.WithToken(sender).PostJSON("/v1/send", email("a@example.com")).AssertAccepted()
-	_, reader := issued(client, &workspace, &user, models.ReadScope)
+	_, key := issued(client, &workspace, &user)
+	client.WithToken(key).PostJSON("/v1/send", email("a@example.com")).AssertAccepted()
 
-	return workspace, reader
+	return workspace, key
 }
 
-func TestReadKeysListAndShowMessages(t *testing.T) {
+func TestKeysListAndShowMessages(t *testing.T) {
 	client := tests.New(t)
-	workspace, reader := withASend(client)
+	workspace, key := withASend(client)
 	message := firstMessage(client, &workspace)
-	as := client.WithToken(reader)
+	as := client.WithToken(key)
 
 	as.Get("/v1/messages?state=queued").
 		AssertOK().
@@ -43,26 +42,18 @@ func TestOtherWorkspacesMessagesAreNotFound(t *testing.T) {
 	workspace, _ := withASend(client)
 	message := firstMessage(client, &workspace)
 	user, other := tests.Member(client, models.Owner)
-	_, theirs := issued(client, &other, &user, models.FullScope)
+	_, theirs := issued(client, &other, &user)
 	as := client.WithToken(theirs)
 
 	as.Get("/v1/messages/" + message.ID.String()).AssertNotFound()
 	as.Get("/v1/messages").AssertJSONCount("data", 0)
 }
 
-func TestSendOnlyKeysCannotRead(t *testing.T) {
-	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Owner)
-	_, sender := issued(client, &workspace, &user, models.SendScope)
-
-	client.WithToken(sender).Get("/v1/messages").AssertForbidden().AssertJSONPath("error.code", "scope")
-}
-
 func TestDomainsAreListedWithTheirRecords(t *testing.T) {
 	client := tests.New(t)
-	_, reader := withASend(client)
+	_, key := withASend(client)
 
-	client.WithToken(reader).Get("/v1/domains").
+	client.WithToken(key).Get("/v1/domains").
 		AssertOK().
 		AssertJSONPath("data.0.name", "acme.io").
 		AssertJSONPath("data.0.status", "verified")
@@ -75,21 +66,21 @@ func TestTheAPIIsDocumentedPublicly(t *testing.T) {
 	client.Get("/docs/api").AssertInertia("ApiDocs").AssertProp("spec.openapi", "3.1.0")
 }
 
-func TestDevelopersCreateSendOnlyKeysShownOnce(t *testing.T) {
+func TestDevelopersCreateKeysShownOnce(t *testing.T) {
 	client := tests.New(t)
 	user, workspace := tests.Member(client, models.Developer)
-	keys := "/w/" + workspace.Slug + "/api-keys"
-
+	developers := "/w/" + workspace.Slug + "/developers"
 	as := client.ActingAs(&user)
 
-	as.PostJSON(keys, map[string]any{"name": "Billing service"}).AssertRedirect(keys)
-	as.Get(keys).
-		AssertInertia("api_keys/Index").
-		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("keys", 1).Etc() })
+	as.PostJSON("/w/"+workspace.Slug+"/api-keys", map[string]any{"name": "Billing service"}).AssertRedirect(developers)
+	as.Get(developers).
+		AssertInertia("developers/Show").
+		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("keys", 1).Etc() }).
+		AssertProp("keys.0.name", "Billing service")
 
 	key := must(model.Related[models.ApiKey](&workspace, "api_keys").First(client.Context()))
-	if key.Scope != models.SendScope || len(key.KeyHash) != 64 {
-		t.Errorf("key = %s %d", key.Scope, len(key.KeyHash))
+	if len(key.KeyHash) != 64 {
+		t.Errorf("key hash = %d", len(key.KeyHash))
 	}
 }
 
@@ -102,11 +93,11 @@ func TestViewersCannotCreateKeys(t *testing.T) {
 	client.AssertDatabaseEmpty("api_keys")
 }
 
-func TestAKeyIsFoundByItsPlaintextUntilItIsRevoked(t *testing.T) {
+func TestARevokedKeyGets401s(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
 	user, workspace := tests.Member(client, models.Owner)
-	key, plaintext := issued(client, &workspace, &user, models.FullScope)
+	key, plaintext := issued(client, &workspace, &user)
 
 	if found := must(models.ActiveApiKey(ctx, plaintext)); found.ID != key.ID {
 		t.Errorf("found %s, want %s", found.ID, key.ID)
@@ -114,36 +105,21 @@ func TestAKeyIsFoundByItsPlaintextUntilItIsRevoked(t *testing.T) {
 	if _, err := models.ActiveApiKey(ctx, "ssm_live_wrong_secret"); err == nil {
 		t.Error("a wrong secret found a key")
 	}
+	client.WithToken(plaintext).Get("/v1/messages").AssertOK()
 
-	client.ActingAs(&user).Delete("/w/" + workspace.Slug + "/api-keys/" + key.ID.String()).AssertRedirect("/w/" + workspace.Slug + "/api-keys")
+	client.ActingAs(&user).Delete("/w/" + workspace.Slug + "/api-keys/" + key.ID.String()).AssertRedirect("/w/" + workspace.Slug + "/developers")
 
 	if _, err := models.ActiveApiKey(ctx, plaintext); err == nil {
 		t.Error("a revoked key was found")
 	}
+	client.WithToken(plaintext).Get("/v1/messages").AssertUnauthorized()
 }
 
 func TestOtherWorkspacesKeysAreNotFound(t *testing.T) {
 	client := tests.New(t)
 	user, workspace := tests.Member(client, models.Owner)
 	owner, other := tests.Member(client, models.Owner)
-	theirs, _ := issued(client, &other, &owner, models.SendScope)
+	theirs, _ := issued(client, &other, &owner)
 
 	client.ActingAs(&user).Delete("/w/" + workspace.Slug + "/api-keys/" + theirs.ID.String()).AssertNotFound()
-}
-
-func TestBYOWorkspacesSeeTheirSMTPHostsAndConfigurationSets(t *testing.T) {
-	client := tests.New(t)
-	user, workspace, _ := sendingMember(client, models.Developer)
-
-	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/direct-sending").
-		AssertInertia("direct_sending/Show").
-		AssertProp("regions.0.smtp_host", "email-smtp.eu-west-1.amazonaws.com").
-		AssertProp("regions.0.configuration_set", "sesame-"+workspace.Slug)
-}
-
-func TestTenantWorkspacesHaveNoDirectSending(t *testing.T) {
-	client := tests.New(t)
-	user, workspace := tests.TenantMember(client, models.Developer)
-
-	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/direct-sending").AssertNotFound()
 }

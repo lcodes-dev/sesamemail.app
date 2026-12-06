@@ -36,7 +36,7 @@ interface Props {
     identities: Identity[];
     stats: Stats;
     latest_events: { id: string; event_type: string; recipient: string; occurred_at: string }[];
-    failing_webhooks: { url: string; failed: number }[];
+    failing_webhooks: { url: string; waiting: number }[];
     sending: SendingNow[];
 }
 
@@ -81,7 +81,7 @@ export default function Dashboard({
         ...failing_webhooks.map((webhook): Need => ({
             tone: 'bad',
             title: `Webhook to ${new URL(webhook.url).host} is failing`,
-            detail: `${webhook.failed} ${webhook.failed === 1 ? 'delivery' : 'deliveries'} didn’t go through today`,
+            detail: `${webhook.waiting} ${webhook.waiting === 1 ? 'delivery' : 'deliveries'} didn’t go through today`,
             action: { label: 'Retry', href: `${workspace.base}/webhooks` },
         })),
     ];
@@ -269,7 +269,7 @@ function needsOf(
         });
 
     const access = regions.flatMap((region): Need[] => {
-        const action = { label: 'Request access', href: `${base}/regions` };
+        const action = { label: 'Request access', href: `${base}/settings/aws` };
 
         if (region.status !== 'active' || workspace.mode !== 'byo') {
             return [];

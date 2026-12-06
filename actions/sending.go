@@ -37,8 +37,6 @@ func refuse(status int, code, message string) *SendError {
 	return &SendError{Status: status, Code: code, Message: message, Details: map[string]any{}}
 }
 
-var ErrScope = refuse(http.StatusForbidden, "scope", "This key doesn't allow that. Check its access on the API keys page.")
-
 func invalidSend(message string) *SendError {
 	return refuse(http.StatusUnprocessableEntity, "validation", message)
 }
@@ -69,9 +67,6 @@ func KeySend(key *models.ApiKey) Origin {
 func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outgoing Outgoing, idempotencyKey string) (message models.Message, created bool, err error) {
 	source, keyID := origin.Source, (*uuid.UUID)(nil)
 	if key := origin.Key; key != nil {
-		if err := Require(key, models.SendScope); err != nil {
-			return message, false, err
-		}
 		keyID = &key.ID
 	}
 	request, err := json.Marshal([]any{outgoing.Payload, outgoing.Region})
@@ -367,13 +362,4 @@ func preview(recipients []string) string {
 	}
 
 	return fmt.Sprintf("%s and %d more", recipients[0], len(recipients)-1)
-}
-
-// Require refuses a key that doesn't allow scope.
-func Require(key *models.ApiKey, scope models.Scope) error {
-	if !key.Can(scope) {
-		return ErrScope
-	}
-
-	return nil
 }

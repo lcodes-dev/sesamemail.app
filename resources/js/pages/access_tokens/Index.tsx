@@ -22,12 +22,12 @@ interface Props {
 export default function Index({ tokens, mcp_url, can_edit }: Props) {
     const { base } = useWorkspace();
     const page = usePage();
-    const [creating, setCreating] = useState(false);
+    const [creating, setCreating] = useState(new URLSearchParams(page.url.split('?')[1]).has('create'));
     const [revealed, setRevealed] = useState<string | null>(null);
     const created = page.flash.access_token;
 
     return (
-        <AppLayout title="Access tokens">
+        <AppLayout title="Access tokens" parent={{ label: 'Developers', href: `${base}/developers` }}>
             <PageHeader
                 title="Access tokens"
                 description="Let Claude Code, Codex or a script edit your templates over MCP. Tokens act as you and are shown once."

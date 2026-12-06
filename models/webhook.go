@@ -34,6 +34,46 @@ func (w *Webhook) Wants(eventType string) bool {
 	return w.Enabled && slices.Contains(w.EventTypes.V, eventType)
 }
 
+// EndpointHealth is an endpoint with the deliveries of the last day that it hasn't accepted yet.
+type EndpointHealth struct {
+	ID            uuid.UUID         `json:"id"`
+	URL           string            `json:"url" db:"url"`
+	EventTypes    db.JSON[[]string] `json:"event_types"`
+	Enabled       bool              `json:"enabled"`
+	Waiting       int64             `json:"waiting"`
+	LastCode      *int              `json:"last_code"`
+	LastAttemptAt *time.Time        `json:"last_attempt_at"`
+}
+
+func (e EndpointHealth) Failing() bool {
+	return e.Enabled && e.Waiting > 0
+}
+
+func HealthOf(ctx context.Context, workspaceID uuid.UUID) ([]EndpointHealth, error) {
+	return db.Select[EndpointHealth](ctx, `
+		select webhook_endpoints.id, webhook_endpoints.url, webhook_endpoints.event_types, webhook_endpoints.enabled,
+		       count(webhook_deliveries.id) filter (
+		           where webhook_deliveries.status <> ? and webhook_deliveries.attempts > 0
+		       ) as waiting,
+		       (select response_code from webhook_deliveries latest
+		        where latest.endpoint_id = webhook_endpoints.id and latest.attempts > 0
+		        order by latest.created_at desc limit 1) as last_code,
+		       max(webhook_deliveries.created_at) as last_attempt_at
+		from webhook_endpoints
+		left join webhook_deliveries on webhook_deliveries.endpoint_id = webhook_endpoints.id
+		    and webhook_deliveries.created_at >= ?
+		where webhook_endpoints.workspace_id = ?
+		group by webhook_endpoints.id
+		order by webhook_endpoints.created_at`,
+		DeliveryDelivered, date.Now(ctx).Add(-24*time.Hour), workspaceID)
+}
+
+func FailingCount(ctx context.Context, workspaceID uuid.UUID) (int, error) {
+	endpoints, err := HealthOf(ctx, workspaceID)
+
+	return len(slices.DeleteFunc(endpoints, func(e EndpointHealth) bool { return !e.Failing() })), err
+}
+
 type WebhookSecret struct {
 	ID                uuid.UUID                `json:"workspace_id" db:"workspace_id"`
 	Secret            crypt.Encrypted[string]  `json:"-"`

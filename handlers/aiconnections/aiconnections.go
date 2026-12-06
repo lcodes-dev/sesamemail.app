@@ -2,6 +2,7 @@
 package aiconnections
 
 import (
+	"context"
 	"net/http"
 
 	"go.laravel.com/inertia"
@@ -13,47 +14,16 @@ import (
 	"app/models"
 )
 
-// Index shows one row per app, from its newest token.
 func Index(r *web.Request) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
 		return web.Fail(err)
 	}
 	user := models.CurrentUser(r)
-	tokens, err := model.Related[models.PersonalAccessToken](user, "personal_access_tokens").
-		WhereNotNull("oauth_client_id").
-		WhereNull("revoked_at").
-		With("oauth_client", "workspace").
-		Latest("created_at").
-		Get(r)
+	connections, err := ConnectionsOf(r, user)
 	if err != nil {
 		return web.Fail(err)
 	}
-
-	connections := []map[string]any{}
-	seen := map[uuid.UUID]bool{}
-	for _, token := range tokens {
-		if token.OauthClient == nil || seen[token.OauthClient.ID] {
-			continue
-		}
-		seen[token.OauthClient.ID] = true
-		lastUsed := token.CreatedAt
-		if token.LastUsedAt != nil {
-			lastUsed = *token.LastUsedAt
-		}
-		var workspace *string
-		if token.Workspace != nil {
-			workspace = &token.Workspace.Name
-		}
-		connections = append(connections, map[string]any{
-			"id":           token.OauthClient.ID,
-			"name":         token.OauthClient.Name,
-			"host":         token.OauthClient.Host(),
-			"workspace":    workspace,
-			"last_used_at": lastUsed,
-		})
-	}
-
 	ai, err := mcp.Panel(r, user, &workspace)
 	if err != nil {
 		return web.Fail(err)
@@ -93,4 +63,43 @@ func Destroy(r *web.Request) *web.Response {
 	inertia.Flash(r, "toast", client.Name+" was disconnected.")
 
 	return web.RedirectRoute("ai-connections.index", "workspace", workspace.Slug)
+}
+
+// ConnectionsOf is one row per app the user signed in to Sesame, from its newest token.
+func ConnectionsOf(ctx context.Context, user *models.User) ([]map[string]any, error) {
+	tokens, err := model.Related[models.PersonalAccessToken](user, "personal_access_tokens").
+		WhereNotNull("oauth_client_id").
+		WhereNull("revoked_at").
+		With("oauth_client", "workspace").
+		Latest("created_at").
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	connections := []map[string]any{}
+	seen := map[uuid.UUID]bool{}
+	for _, token := range tokens {
+		if token.OauthClient == nil || seen[token.OauthClient.ID] {
+			continue
+		}
+		seen[token.OauthClient.ID] = true
+		lastUsed := token.CreatedAt
+		if token.LastUsedAt != nil {
+			lastUsed = *token.LastUsedAt
+		}
+		var workspace *string
+		if token.Workspace != nil {
+			workspace = &token.Workspace.Name
+		}
+		connections = append(connections, map[string]any{
+			"id":           token.OauthClient.ID,
+			"name":         token.OauthClient.Name,
+			"host":         token.OauthClient.Host(),
+			"workspace":    workspace,
+			"last_used_at": lastUsed,
+		})
+	}
+
+	return connections, nil
 }

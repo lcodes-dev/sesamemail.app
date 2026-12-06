@@ -3,7 +3,7 @@
     "info": {
         "title": "Sesame API",
         "version": "1",
-        "description": "Send email through your Sesame workspace and read what happened to it. Authenticate with an API key from the API keys page as a bearer token. Webhooks receive the same SES event types (delivery, bounce, complaint, \u2026) plus message.accepted and message.rejected when SES takes or refuses a send, signed with a Sesame-Signature header."
+        "description": "Send email through your Sesame workspace and read what happened to it. Authenticate with an API key from the Developers page as a bearer token. Webhooks receive the same SES event types (delivery, bounce, complaint, \u2026) plus message.accepted and message.rejected when SES takes or refuses a send, signed with a Sesame-Signature header."
     },
     "servers": [
         {
@@ -19,7 +19,7 @@
         "/send": {
             "post": {
                 "summary": "Send an email",
-                "description": "Checks the request, stores it and queues it for SES. A 202 means Sesame has the message, not that SES accepted it yet. Needs a send or full key.",
+                "description": "Checks the request, stores it and queues it for SES. A 202 means Sesame has the message, not that SES accepted it yet.",
                 "parameters": [
                     {
                         "name": "Idempotency-Key",
@@ -90,7 +90,7 @@
         "/messages": {
             "get": {
                 "summary": "List messages",
-                "description": "Newest first, 50 per page. Follow next_page_url for more. Needs a read or full key.",
+                "description": "Newest first, 50 per page. Follow next_page_url for more.",
                 "parameters": [
                     {
                         "name": "state",
@@ -132,9 +132,6 @@
                                 }
                             }
                         }
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/Error"
                     }
                 }
             }
@@ -142,7 +139,6 @@
         "/messages/{id}": {
             "get": {
                 "summary": "Get a message",
-                "description": "Needs a read or full key.",
                 "parameters": [
                     {
                         "name": "id",
@@ -174,7 +170,7 @@
         "/domains": {
             "get": {
                 "summary": "List senders",
-                "description": "Domains and single addresses, with their DNS records. Needs a read or full key.",
+                "description": "Domains and single addresses, with their DNS records.",
                 "responses": {
                     "200": {
                         "description": "The workspace's senders",
@@ -193,9 +189,6 @@
                                 }
                             }
                         }
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/Error"
                     }
                 }
             }
@@ -203,7 +196,7 @@
         "/events": {
             "get": {
                 "summary": "List events",
-                "description": "What SES reported for your emails, newest first, 100 per page. Needs a read or full key.",
+                "description": "What SES reported for your emails, newest first, 100 per page.",
                 "parameters": [
                     {
                         "name": "type",
@@ -278,9 +271,6 @@
                                 }
                             }
                         }
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/Error"
                     }
                 }
             }
@@ -288,19 +278,15 @@
         "/suppressions": {
             "get": {
                 "summary": "List suppressed addresses",
-                "description": "Sesame never sends to these. Needs a read or full key.",
+                "description": "Sesame never sends to these.",
                 "responses": {
                     "200": {
                         "description": "A page of suppressed addresses"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/Error"
                     }
                 }
             },
             "post": {
                 "summary": "Suppress an address",
-                "description": "Needs a full key.",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -322,9 +308,6 @@
                     "200": {
                         "description": "Suppressed"
                     },
-                    "403": {
-                        "$ref": "#/components/responses/Error"
-                    },
                     "422": {
                         "$ref": "#/components/responses/Error"
                     }
@@ -334,7 +317,6 @@
         "/suppressions/{email}": {
             "delete": {
                 "summary": "Stop suppressing an address",
-                "description": "Needs a full key.",
                 "parameters": [
                     {
                         "name": "email",
@@ -348,9 +330,6 @@
                 "responses": {
                     "204": {
                         "description": "Removed"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/Error"
                     }
                 }
             }
@@ -513,7 +492,6 @@
                             "code": {
                                 "type": "string",
                                 "enum": [
-                                    "scope",
                                     "workspace_suspended",
                                     "validation",
                                     "sender",

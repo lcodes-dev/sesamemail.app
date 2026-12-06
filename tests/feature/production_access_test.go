@@ -62,8 +62,9 @@ func TestDevelopersRequestProductionAccess(t *testing.T) {
 	started := workflowtest.New(client)
 	user, workspace, region := sandboxMember(client, models.Developer)
 
-	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/production-access-requests", accessRequest("https://acme.io")).
-		AssertRedirect("/w/" + workspace.Slug + "/regions")
+	client.ActingAs(&user).From("/w/"+workspace.Slug+"/settings/aws").
+		PostJSON("/w/"+workspace.Slug+"/production-access-requests", accessRequest("https://acme.io")).
+		AssertRedirectBack()
 
 	region = reload(client, region)
 	if region.Status != models.RegionReview || *region.PaMailType != aws.Transactional || *region.PaReviewStatus != aws.ReviewPending || region.PaRequestedAt == nil {
@@ -82,24 +83,16 @@ func TestViewersCannotRequestProductionAccess(t *testing.T) {
 	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/production-access-requests", accessRequest("https://acme.io")).AssertForbidden()
 }
 
-func TestMembersSeeEachRegionAndWhatTheyMayDo(t *testing.T) {
+func TestSettingsListsEachRegionAndOffersProductionAccess(t *testing.T) {
 	client := tests.New(t)
-	user, workspace, _ := sandboxMember(client, models.Viewer)
+	user, workspace, _ := sandboxMember(client, models.Admin)
 
-	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/regions").
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/settings/aws").
 		AssertOK().
-		AssertInertia("regions/Index").
-		AssertProp("can_request", false).
-		AssertProp("can_manage", false).
+		AssertInertia("settings/Aws").
+		AssertProp("can_request", true).
 		AssertProp("regions.0.region", "us-east-1").
 		AssertProp("regions.0.status", "sandbox")
-}
-
-func TestTenantWorkspacesHaveNoRegionsPage(t *testing.T) {
-	client := tests.New(t)
-	user, workspace := tests.TenantMember(client, models.Owner)
-
-	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/regions").AssertNotFound()
 }
 
 func TestARequestNeedsARealUseCaseAndBothAcknowledgements(t *testing.T) {
@@ -181,8 +174,9 @@ func TestADeniedRegionCanBeRequestedAgain(t *testing.T) {
 	user, workspace, region := sandboxMember(client, models.Owner)
 	check(model.Update(client.Context(), &region, db.Values{"pa_review_status": aws.ReviewDenied}))
 
-	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/production-access-requests", accessRequest("https://acme.io")).
-		AssertRedirect("/w/" + workspace.Slug + "/regions")
+	client.ActingAs(&user).From("/w/"+workspace.Slug+"/settings/aws").
+		PostJSON("/w/"+workspace.Slug+"/production-access-requests", accessRequest("https://acme.io")).
+		AssertRedirectBack()
 
 	region = reload(client, region)
 	if region.Status != models.RegionReview || *region.PaReviewStatus != aws.ReviewPending {

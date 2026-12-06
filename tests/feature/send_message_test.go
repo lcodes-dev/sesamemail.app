@@ -17,7 +17,7 @@ import (
 
 // admitted is a send to to, admitted through the API with the queue faked, so its job hasn't run.
 func admitted(client *laraveltest.Client, to string) (models.Workspace, models.Message) {
-	s := sending(client, models.SendScope)
+	s := sending(client)
 	client.WithToken(s.key).
 		PostJSON("/v1/send", map[string]any{"from": "hello@acme.io", "to": []string{to}, "subject": "Hi", "text": "Hello"}).
 		AssertAccepted()

@@ -16,6 +16,7 @@ export interface SharedWorkspace {
     home_region: string;
     role: WorkspaceRole;
     unverified_senders: number;
+    failing_webhooks: number;
     impersonating: boolean;
 }
 
@@ -74,7 +75,6 @@ export interface ApiKey {
     name: string;
     public_id: string;
     hint: string;
-    scope: 'full' | 'send' | 'read';
     last_used_at: string | null;
     created_at: string;
 }

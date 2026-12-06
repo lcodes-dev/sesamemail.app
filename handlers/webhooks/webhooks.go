@@ -60,7 +60,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	endpoints, err := model.Related[models.Webhook](&workspace, "webhooks").OrderBy("created_at").Get(r)
+	endpoints, err := models.HealthOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}

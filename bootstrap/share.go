@@ -27,6 +27,7 @@ type sharedWorkspace struct {
 	HomeRegion        string               `json:"home_region"`
 	Role              models.Role          `json:"role"`
 	UnverifiedSenders int                  `json:"unverified_senders"`
+	FailingWebhooks   int                  `json:"failing_webhooks"`
 	Impersonating     bool                 `json:"impersonating"`
 }
 
@@ -84,6 +85,10 @@ func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sha
 		return nil, err
 	}
 
+	failing, err := models.FailingCount(ctx, workspace.ID)
+	if err != nil {
+		return nil, err
+	}
 	impersonation, impersonating := models.CurrentImpersonation(ctx)
 
 	return &sharedWorkspace{
@@ -93,6 +98,7 @@ func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sha
 		HomeRegion:        workspace.HomeRegion,
 		Role:              role,
 		UnverifiedSenders: unverified,
+		FailingWebhooks:   failing,
 		Impersonating:     impersonating && impersonation.WorkspaceID == workspace.ID,
 	}, nil
 }

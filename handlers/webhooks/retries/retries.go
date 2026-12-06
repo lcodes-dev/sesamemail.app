@@ -14,7 +14,7 @@ import (
 
 // Store sends an endpoint's failed deliveries again now, instead of waiting for the next automatic try.
 func Store(r *web.Request) *web.Response {
-	workspace, endpoint, err := webhooks.Find(r)
+	_, endpoint, err := webhooks.Find(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -33,5 +33,5 @@ func Store(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", "Retrying failed deliveries.")
 
-	return webhooks.RedirectToIndex(&workspace)
+	return web.Back()
 }

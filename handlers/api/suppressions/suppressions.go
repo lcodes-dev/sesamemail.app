@@ -6,16 +6,12 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
-	"app/actions"
 	websuppressions "app/handlers/suppressions"
 	"app/models"
 )
 
 func Index(r *web.Request) *web.Response {
 	key := r.User[models.ApiKey]()
-	if err := actions.Require(key, models.ReadScope); err != nil {
-		return web.Fail(err)
-	}
 
 	suppressions, err := model.Query[models.Suppression]().
 		WhereEq("workspace_id", key.WorkspaceID).
@@ -31,9 +27,6 @@ func Index(r *web.Request) *web.Response {
 
 func Store(r *web.Request) *web.Response {
 	key := r.User[models.ApiKey]()
-	if err := actions.Require(key, models.FullScope); err != nil {
-		return web.Fail(err)
-	}
 	form, err := r.Validate[websuppressions.SuppressAddress]()
 	if err != nil {
 		return web.Fail(err)
@@ -48,9 +41,6 @@ func Store(r *web.Request) *web.Response {
 
 func Destroy(r *web.Request) *web.Response {
 	key := r.User[models.ApiKey]()
-	if err := actions.Require(key, models.FullScope); err != nil {
-		return web.Fail(err)
-	}
 
 	_, err := model.Query[models.Suppression]().
 		WhereEq("workspace_id", key.WorkspaceID).

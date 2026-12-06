@@ -40,7 +40,7 @@ func TestACampaignToAConfirmedListCompletesAndItsFalloutIsReflected(t *testing.T
 	ctx := client.Context()
 	owner, workspace := tests.Member(client, models.Owner)
 	tests.VerifiedDomain(client, &workspace, "acme.io")
-	_, key := must2(models.IssueApiKey(ctx, &workspace, "Signup form", models.FullScope, &owner))
+	_, key := must2(models.IssueApiKey(ctx, &workspace, "Signup form", &owner))
 	people := []string{"ana@example.com", "bo+bounce@example.com", "cy+complaint@example.com", "fay@example.com"}
 
 	client.ActingAs(&owner).PostJSON("/w/"+workspace.Slug+"/contact-lists", map[string]any{"name": "News", "double_opt_in": true, "from_address": "news@acme.io"}).

@@ -15,7 +15,7 @@ func TestMembersBrowseEventsByTypeAndRecipient(t *testing.T) {
 	client := tests.New(t)
 	user, workspace, region := sendingMember(client, models.Viewer)
 	addedDomain(client, &region, "acme.io", models.IdentityVerified)
-	_, key := issued(client, &workspace, &user, models.FullScope)
+	_, key := issued(client, &workspace, &user)
 	for _, to := range []string{"a@example.com", "b@example.com"} {
 		client.WithToken(key).PostJSON("/v1/send", email(to)).AssertAccepted()
 	}
@@ -35,16 +35,14 @@ func TestMembersBrowseEventsByTypeAndRecipient(t *testing.T) {
 		AssertJSONPath("data.0.recipient", "a@example.com")
 }
 
-func TestFullKeysManageSuppressions(t *testing.T) {
+func TestKeysManageSuppressions(t *testing.T) {
 	client := tests.New(t)
 	user, workspace := tests.Member(client, models.Owner)
-	_, full := issued(client, &workspace, &user, models.FullScope)
-	_, reader := issued(client, &workspace, &user, models.ReadScope)
+	_, key := issued(client, &workspace, &user)
 
-	client.WithToken(reader).PostJSON("/v1/suppressions", map[string]any{"email": "a@example.com"}).AssertForbidden()
-	client.WithToken(full).PostJSON("/v1/suppressions", map[string]any{"email": "A@example.com"}).AssertOK()
-	client.WithToken(reader).Get("/v1/suppressions").AssertJSONPath("data.0.email", "a@example.com")
-	client.WithToken(full).Delete("/v1/suppressions/a@example.com").AssertNoContent()
+	client.WithToken(key).PostJSON("/v1/suppressions", map[string]any{"email": "A@example.com"}).AssertOK()
+	client.WithToken(key).Get("/v1/suppressions").AssertJSONPath("data.0.email", "a@example.com")
+	client.WithToken(key).Delete("/v1/suppressions/a@example.com").AssertNoContent()
 
 	client.AssertDatabaseEmpty("suppressions")
 }

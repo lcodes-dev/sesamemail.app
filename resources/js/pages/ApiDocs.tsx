@@ -126,8 +126,43 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
                         .
                     </p>
                 </Card>
+
+                <section id="direct-sending">
+                    <Card title="Sending directly through SES">
+                        <div className="flex flex-col gap-3 text-[13.5px]">
+                            <p className="m-0">
+                                With your own AWS account, apps can also send straight through SES and Sesame still
+                                tracks those emails. Use SMTP on port <b>587</b> (STARTTLS) or <b>465</b> (TLS) with SES
+                                SMTP credentials from IAM, and name your workspace’s configuration set, shown on the
+                                Developers page, in every email so its events reach Sesame:
+                            </p>
+                            <Code>X-SES-CONFIGURATION-SET: sesame-acme</Code>
+                            <p className="m-0">With an AWS SDK, pass it as the configuration set name:</p>
+                            <Code>
+                                {`await ses.send(new SendEmailCommand({
+  FromEmailAddress: "hello@yourdomain.com",
+  Destination: { ToAddresses: ["you@example.com"] },
+  Content: { Simple: { Subject: { Data: "Hi" }, Body: { Text: { Data: "Hello" } } } },
+  ConfigurationSetName: "sesame-acme",
+}));`}
+                            </Code>
+                            <p className="m-0 rounded-[9px] bg-warn-bg px-2.5 py-2 font-semibold text-warn">
+                                Sesame’s suppression list can’t stop direct sends, so check it before you send. SES
+                                still blocks addresses on your account’s own suppression list.
+                            </p>
+                        </div>
+                    </Card>
+                </section>
             </div>
         </>
+    );
+}
+
+function Code({ children }: { children: string }) {
+    return (
+        <pre className="m-0 overflow-x-auto rounded-[10px] bg-panel px-3 py-2.5 font-mono text-xs leading-relaxed text-panel-ink">
+            {children}
+        </pre>
     );
 }
 

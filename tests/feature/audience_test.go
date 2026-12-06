@@ -143,15 +143,13 @@ func TestTheAPIListsAndUpsertsContacts(t *testing.T) {
 	client := tests.New(t)
 	user, workspace := tests.Member(client, models.Owner)
 	list := newList(client, &workspace, true)
-	_, full := issued(client, &workspace, &user, models.FullScope)
-	_, reader := issued(client, &workspace, &user, models.ReadScope)
+	_, key := issued(client, &workspace, &user)
 	path := "/v1/lists/" + list.ID.String() + "/contacts"
 
-	client.WithToken(reader).PostJSON(path, map[string]any{"email": "cy@example.com"}).AssertForbidden()
-	client.WithToken(full).PostJSON(path, map[string]any{"email": "cy@example.com", "attributes": map[string]any{"plan": "pro"}}).
+	client.WithToken(key).PostJSON(path, map[string]any{"email": "cy@example.com", "attributes": map[string]any{"plan": "pro"}}).
 		AssertOK().
 		AssertJSONPath("status", "pending")
-	client.WithToken(full).PostJSON(path, map[string]any{
+	client.WithToken(key).PostJSON(path, map[string]any{
 		"email":      "cy@example.com",
 		"attributes": map[string]any{"city": "Turin"},
 		"consent":    map[string]any{"attested": true, "ip": "203.0.113.9", "source": "signup form"},
@@ -165,12 +163,12 @@ func TestTheAPIListsAndUpsertsContacts(t *testing.T) {
 		t.Errorf("consent = %s %v", consent.Kind, consent.IP)
 	}
 
-	client.WithToken(reader).Get("/v1/lists").
+	client.WithToken(key).Get("/v1/lists").
 		AssertOK().
 		AssertJSONPath("data.0.name", "News").
 		AssertJSONPath("data.0.contacts_count", 1)
 
-	client.WithToken(full).Delete(path + "/CY@example.com").AssertNoContent()
+	client.WithToken(key).Delete(path + "/CY@example.com").AssertNoContent()
 	if status := statusOn(client, &list, "cy@example.com"); status != "" {
 		t.Errorf("status = %s", status)
 	}
@@ -181,7 +179,7 @@ func TestTheAPINeverReachesOtherWorkspacesLists(t *testing.T) {
 	user, workspace := tests.Member(client, models.Owner)
 	_, other := tests.Member(client, models.Owner)
 	theirs := newList(client, &other, false)
-	_, full := issued(client, &workspace, &user, models.FullScope)
+	_, key := issued(client, &workspace, &user)
 
-	client.WithToken(full).PostJSON("/v1/lists/"+theirs.ID.String()+"/contacts", map[string]any{"email": "a@example.com"}).AssertNotFound()
+	client.WithToken(key).PostJSON("/v1/lists/"+theirs.ID.String()+"/contacts", map[string]any{"email": "a@example.com"}).AssertNotFound()
 }

@@ -10,7 +10,6 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/actions"
 	"app/audience"
 	"app/models"
 )
@@ -78,9 +77,6 @@ func Destroy(r *web.Request) *web.Response {
 // find is the key and the list of its workspace that the route names, once the key may write.
 func find(r *web.Request) (*models.ApiKey, models.ContactList, error) {
 	key := r.User[models.ApiKey]()
-	if err := actions.Require(key, models.FullScope); err != nil {
-		return key, models.ContactList{}, err
-	}
 	list, err := model.FromRoute[models.ContactList](r, "contact_list")
 	if err == nil && list.WorkspaceID != key.WorkspaceID {
 		err = &web.Error{Status: http.StatusNotFound}
