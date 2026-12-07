@@ -195,14 +195,13 @@ func TestADisconnectedAppIsSignedOut(t *testing.T) {
 	user, workspace := tests.Member(client, models.Owner)
 	clientID := register(client)
 	_, tokens := exchange(client, clientID, allow(t, client, &user, clientID, &workspace), verifier)
-	connections := "/w/" + workspace.Slug + "/ai-connections"
+	developers := "/w/" + workspace.Slug + "/developers"
 
-	client.ActingAs(&user).Get(connections).
-		AssertInertia("ai_connections/Index").
+	client.ActingAs(&user).Get(developers).
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("connections", 1).Equals("connections.0.name", "Claude").Etc() })
 
 	app := must(model.Query[models.OauthClient]().First(client.Context()))
-	client.ActingAs(&user).Delete(connections + "/" + app.ID.String()).AssertRedirect(connections)
+	client.ActingAs(&user).Delete("/w/" + workspace.Slug + "/ai-connections/" + app.ID.String()).AssertRedirect(developers)
 	if mcpStatus(client, tokens["access_token"]) != http.StatusUnauthorized {
 		t.Error("a disconnected app can still call /mcp")
 	}

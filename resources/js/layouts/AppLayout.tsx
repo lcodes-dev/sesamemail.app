@@ -76,7 +76,7 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavItem[] {
             section: 'developers',
             badge: workspace.failing_webhooks,
             urgent: true,
-            also: [`${base}/webhooks`, `${base}/access-tokens`, `${base}/ai-connections`],
+            also: [`${base}/webhooks`],
         },
         ...(canSeeSettings
             ? [{ label: 'Settings', href: settings, section: 'settings' as const, also: [`${base}/aws-connections`] }]

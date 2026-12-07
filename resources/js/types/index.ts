@@ -166,6 +166,7 @@ export interface TemplateVersion {
     lint: LintIssue[];
     created_at: string;
     author?: { name: string } | null;
+    token?: { name: string; oauth_client: { name: string } | null } | null;
 }
 
 export type CampaignStatus = 'draft' | 'scheduled' | 'sending' | 'paused' | 'completed' | 'cancelled';

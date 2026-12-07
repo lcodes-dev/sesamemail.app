@@ -32,7 +32,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	connections, err := aiconnections.ConnectionsOf(r, user)
+	connections, err := aiconnections.Connections(r, &workspace, user)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -44,19 +44,24 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	canEditTemplates, err := auth.Can(r, models.EditMarketing(&workspace))
+	if err != nil {
+		return web.Fail(err)
+	}
 	canManage, err := auth.Can(r, models.ManageSending(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}
 
 	return inertia.Render("developers/Show", inertia.Props{
-		"keys":        keys,
-		"regions":     regions,
-		"webhooks":    webhooks,
-		"connections": connections,
-		"tokens":      tokens,
-		"ai":          ai,
-		"can_manage":  canManage,
+		"keys":               keys,
+		"regions":            regions,
+		"webhooks":           webhooks,
+		"connections":        connections,
+		"tokens":             tokens,
+		"ai":                 ai,
+		"can_edit_templates": canEditTemplates,
+		"can_manage":         canManage,
 	})
 }
 

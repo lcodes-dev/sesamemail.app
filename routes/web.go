@@ -142,10 +142,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Store:   accesstokens.Store,
 				Destroy: accesstokens.Destroy,
 			})
-			route.Resource("ai-connections", routing.Resource{
-				Index:   aiconnections.Index,
-				Destroy: aiconnections.Destroy,
-			})
+			route.Delete("/ai-connections/{ai_connection}", aiconnections.Destroy)
+			route.Redirect("/ai-connections", "/w/{workspace}/developers")
 			route.Get("/developers", developers.Show).Name("developers.show")
 			route.Redirect("/direct-sending", "/w/{workspace}/developers")
 			route.Resource("suppressions", routing.Resource{

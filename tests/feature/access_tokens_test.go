@@ -19,9 +19,10 @@ func TestEditorsCreateWorkspaceTokensShownOnce(t *testing.T) {
 	tokens := "/w/" + workspace.Slug + "/access-tokens"
 	as := client.ActingAs(&user)
 
-	as.PostJSON(tokens, map[string]any{"name": "Claude Code", "this_workspace_only": true, "can_edit": true}).AssertRedirect(tokens)
-	as.Get(tokens).
-		AssertInertia("access_tokens/Index").
+	developers := "/w/" + workspace.Slug + "/developers"
+	as.PostJSON(tokens, map[string]any{"name": "Claude Code", "this_workspace_only": true, "can_edit": true}).AssertRedirect(developers)
+	as.Get(developers).
+		AssertInertia("developers/Show").
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("tokens", 1).Etc() })
 
 	token := must(model.Related[models.PersonalAccessToken](&user, "personal_access_tokens").First(client.Context()))
@@ -37,7 +38,7 @@ func TestViewersOnlyGetReadTokens(t *testing.T) {
 	as := client.ActingAs(&user)
 
 	as.PostJSON(tokens, map[string]any{"name": "Peek", "can_edit": true}).AssertForbidden()
-	as.PostJSON(tokens, map[string]any{"name": "Peek", "can_edit": false}).AssertRedirect(tokens)
+	as.PostJSON(tokens, map[string]any{"name": "Peek", "can_edit": false}).AssertRedirect("/w/" + workspace.Slug + "/developers")
 
 	token := must(model.Related[models.PersonalAccessToken](&user, "personal_access_tokens").First(client.Context()))
 	if token.WorkspaceID != nil || token.Can(models.TemplatesWrite) || !token.Can(models.TemplatesRead) {
@@ -66,7 +67,7 @@ func TestATokenIsFoundUntilItExpiresOrIsRevoked(t *testing.T) {
 
 	other, plaintext := must2(models.IssueAccessToken(ctx, &user, "CI", nil, read))
 	tokens := "/w/" + workspace.Slug + "/access-tokens"
-	client.ActingAs(&user).Delete(tokens + "/" + other.ID.String()).AssertRedirect(tokens)
+	client.ActingAs(&user).Delete(tokens + "/" + other.ID.String()).AssertRedirect("/w/" + workspace.Slug + "/developers")
 	if _, err := models.ActiveAccessToken(ctx, plaintext); err == nil {
 		t.Error("a revoked token was found")
 	}
@@ -81,5 +82,15 @@ func TestOtherPeoplesTokensAreNotFound(t *testing.T) {
 	as := client.ActingAs(&user)
 
 	as.Delete(tokens + "/" + theirs.ID.String()).AssertNotFound()
-	as.Get(tokens).AssertInertiaMatches(func(p *webtest.JSON) { p.Count("tokens", 0).Etc() })
+	as.Get("/w/" + workspace.Slug + "/developers").AssertInertiaMatches(func(p *webtest.JSON) { p.Count("tokens", 0).Etc() })
+}
+
+func TestTheOldTokensAndAIAppsPagesRedirectToDevelopers(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	as := client.ActingAs(&user)
+
+	for _, path := range []string{"access-tokens", "ai-connections"} {
+		as.Get("/w/" + workspace.Slug + "/" + path).AssertRedirect("/w/" + workspace.Slug + "/developers")
+	}
 }

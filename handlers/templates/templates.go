@@ -132,7 +132,7 @@ func Show(r *web.Request) *web.Response {
 			preview = map[string]any{"subject": rendered.Subject, "html": rendered.HTML, "text": rendered.Text}
 		}
 	}
-	versions, err := model.Related[models.TemplateVersion](&template, "versions").With("author").OrderByDesc("number").Get(r)
+	versions, err := model.Related[models.TemplateVersion](&template, "versions").With("author", "token.oauth_client").OrderByDesc("number").Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}

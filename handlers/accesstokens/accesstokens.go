@@ -10,7 +10,6 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/mcp/oauth"
 	"app/models"
 )
 
@@ -24,26 +23,9 @@ func (f *CreateAccessToken) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Name, rule.Required, rule.Max(80)))
 }
 
+// Index sends the old access tokens page to Developers.
 func Index(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-	user := models.CurrentUser(r)
-	tokens, err := model.Related[models.PersonalAccessToken](user, "personal_access_tokens").WhereNull("revoked_at").WhereNull("oauth_client_id").Latest("created_at").Get(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	canEdit, err := auth.Can(r, models.EditMarketing(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	return inertia.Render("access_tokens/Index", inertia.Props{
-		"tokens":   tokens,
-		"mcp_url":  oauth.Resource(r),
-		"can_edit": canEdit,
-	})
+	return web.RedirectRoute("developers.show", "workspace", r.PathValue("workspace"))
 }
 
 func Store(r *web.Request) *web.Response {
@@ -77,7 +59,7 @@ func Store(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "access_token", plaintext)
 
-	return web.RedirectRoute("access-tokens.index", "workspace", workspace.Slug)
+	return web.RedirectRoute("developers.show", "workspace", workspace.Slug)
 }
 
 func Destroy(r *web.Request) *web.Response {
@@ -99,7 +81,7 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", token.Name+" was revoked.")
 
-	return web.RedirectRoute("access-tokens.index", "workspace", workspace.Slug)
+	return web.RedirectRoute("developers.show", "workspace", workspace.Slug)
 }
 
 func audit(r *web.Request, user *models.User, token *models.PersonalAccessToken, action string) error {

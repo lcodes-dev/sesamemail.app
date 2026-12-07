@@ -23,3 +23,9 @@ export function ago(value: string) {
 
     return Math.abs(seconds) < 60 ? 'just now' : relativeFormat.format(Math.round(seconds / size), unit);
 }
+
+const clockFormat = new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+export function clock(value: string) {
+    return clockFormat.format(new Date(value));
+}

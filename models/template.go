@@ -45,7 +45,8 @@ type TemplateVersion struct {
 	Lint           db.JSON[[]LintIssue] `json:"lint"`
 	CreatedAt      time.Time            `json:"created_at"`
 
-	Author *User `json:"author,omitzero" model:"belongs_to,foreign_key=created_by_user"`
+	Author *User                `json:"author,omitzero" model:"belongs_to,foreign_key=created_by_user"`
+	Token  *PersonalAccessToken `json:"token,omitzero" model:"belongs_to,foreign_key=created_by_token"`
 }
 
 type VersionSource string
