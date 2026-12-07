@@ -13,7 +13,7 @@ import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
 import AppLayout from '@/layouts/AppLayout';
 import { ago, dateTime } from '@/lib/format';
-import { useWorkspace } from '@/lib/hooks';
+import { useQuery, useWorkspace } from '@/lib/hooks';
 import type { AccessToken, ApiKey } from '@/types';
 
 interface Endpoint {
@@ -50,7 +50,7 @@ export default function Show(props: Props) {
     const { keys, regions, webhooks, connections, tokens, ai, can_edit_templates, can_manage } = props;
     const { base, name, mode } = useWorkspace();
     const page = usePage();
-    const query = new URLSearchParams(page.url.split('?')[1]);
+    const query = useQuery();
     const [creating, setCreating] = useState(can_manage && query.has('create'));
     const [creatingToken, setCreatingToken] = useState(query.has('token'));
     const [revealedToken, setRevealedToken] = useState<string | null>(null);

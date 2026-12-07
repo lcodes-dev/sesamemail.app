@@ -26,6 +26,8 @@ async fn members_see_their_workspace_dashboard(app: Application) -> laravel::Res
         .equals("workspace.slug", workspace.slug.as_str())
         .equals("workspace.role", "developer")
         .equals("workspace.mode", "byo")
+        .equals("first_run", true)
+        .has_count("ai_drafts", 0)
         .has_count("workspaces", 1);
 
     Ok(())
@@ -242,9 +244,12 @@ async fn the_dashboard_counts_the_last_days_events(app: Application) -> laravel:
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("stats.sent", 2)
-        .equals("stats.delivered", 1)
-        .equals("stats.bounced", 1)
+        .equals("first_run", false)
+        .equals("stats.sent.total", 2)
+        .equals("stats.sent.before", 0)
+        .equals("stats.delivered.total", 1)
+        .equals("stats.bounced.total", 1)
+        .has_count("stats.sent.hourly", 24)
         .has_count("latest_events", 4);
 
     Ok(())

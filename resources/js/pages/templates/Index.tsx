@@ -10,7 +10,7 @@ import Field from '@/components/Field';
 import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
 import AppLayout from '@/layouts/AppLayout';
-import { useWorkspace } from '@/lib/hooks';
+import { useQuery, useWorkspace } from '@/lib/hooks';
 import type { TemplateKind } from '@/types';
 
 interface Row {
@@ -24,7 +24,7 @@ interface Row {
 
 export default function Index({ templates, can_edit, ai }: { templates: Row[]; can_edit: boolean; ai: AiPanel }) {
     const { base } = useWorkspace();
-    const [creating, setCreating] = useState(false);
+    const [creating, setCreating] = useState(useQuery().has('new'));
     const [connecting, setConnecting] = useState(false);
 
     return (

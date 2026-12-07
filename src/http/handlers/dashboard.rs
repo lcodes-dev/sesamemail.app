@@ -1,35 +1,81 @@
 use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::str::Uuid;
-use laravel::time::SignedDuration;
+use laravel::time::{SignedDuration, Timestamp};
 use serde::Serialize;
 
 use crate::models::{
-    AwsConnection, CampaignStatus, ConnectionRegion, EmailEvent, EndpointHealth, Identity, RecipientStatus,
-    RegionStatus, Webhook, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
+    ApiKey, AwsConnection, CampaignStatus, ConnectionRegion, EndpointHealth, EventType, Identity, RecipientStatus,
+    RegionStatus, VersionSource, Webhook, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
 };
 
-/// Event counts for the last 24 hours, and sends for the 24 hours before for the trend.
-#[derive(Serialize, db::FromRow)]
-struct Stats {
-    sent: i64,
-    sent_before: i64,
-    delivered: i64,
-    bounced: i64,
-    complained: i64,
+/// One metric over the last 24 hours: its total, the total the day before, and an hourly series, oldest first.
+#[derive(Serialize)]
+struct Metric {
+    total: i64,
+    before: i64,
+    hourly: Vec<i64>,
 }
 
-/// A campaign under way, for "Sending now".
+impl Default for Metric {
+    fn default() -> Self {
+        Self {
+            total: 0,
+            before: 0,
+            hourly: vec![0; 24],
+        }
+    }
+}
+
+#[derive(Default, Serialize)]
+struct Stats {
+    sent: Metric,
+    delivered: Metric,
+    bounced: Metric,
+    complained: Metric,
+}
+
+#[derive(db::FromRow)]
+struct HourCount {
+    event_type: EventType,
+    hours_ago: i32,
+    count: i64,
+}
+
+/// A campaign under way, for "Sending now", with how its delivered mail is doing.
 #[derive(Serialize, db::FromRow)]
 struct SendingNow {
     id: Uuid,
     name: String,
+    list_name: String,
     status: CampaignStatus,
     total: i32,
     sent: i32,
     failed: i32,
     rate: f64,
     remaining: i64,
+    delivered: i64,
+    opened: i64,
+    clicked: i64,
+    unsubscribed: i64,
+}
+
+#[derive(Serialize, db::FromRow)]
+struct LatestEvent {
+    id: Uuid,
+    event_type: EventType,
+    recipient: String,
+    email: Option<String>,
+    occurred_at: Timestamp,
+}
+
+/// A template whose newest draft came from an AI app and waits for a person.
+#[derive(Serialize, db::FromRow)]
+struct AiDraft {
+    id: Uuid,
+    name: String,
+    app: Option<String>,
+    issues: i32,
 }
 
 #[derive(Serialize)]
@@ -65,12 +111,6 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
         .into_iter()
         .filter(EndpointHealth::failing)
         .collect();
-    let latest_events = workspace
-        .email_events()
-        .order_by(EmailEvent::occurred_at.desc())
-        .limit(6)
-        .get()
-        .await?;
 
     Ok(inertia::render(
         "Dashboard",
@@ -82,7 +122,11 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
             stats => stats(&workspace).await?,
             failing_webhooks,
             sending => sending_now(&workspace).await?,
-            latest_events,
+            latest_events => latest_events(&workspace).await?,
+            ai_drafts => ai_drafts(&workspace).await?,
+            first_run => !workspace.email_events().exists().await?,
+            has_templates => workspace.templates().exists().await?,
+            has_keys => workspace.api_keys().filter(ApiKey::revoked_at.is_null()).exists().await?,
         },
     ))
 }
@@ -92,13 +136,23 @@ async fn sending_now(workspace: &Workspace) -> laravel::Result<Vec<SendingNow>> 
     let (queued, in_flight) = (RecipientStatus::Queued, RecipientStatus::Sending);
 
     db::query!(
-        "SELECT campaigns.id, campaigns.name, campaigns.status, campaigns.total, campaigns.sent, campaigns.failed,
-                campaigns.rate,
+        "SELECT campaigns.id, campaigns.name, contact_lists.name AS list_name, campaigns.status, campaigns.total,
+                campaigns.sent, campaigns.failed, campaigns.rate,
                 (SELECT COUNT(*) FROM campaign_recipients
-                 WHERE campaign_id = campaigns.id AND status IN ({queued}, {in_flight})) AS remaining
+                 WHERE campaign_id = campaigns.id AND status IN ({queued}, {in_flight})) AS remaining,
+                engagement.delivered, engagement.opened, engagement.clicked, engagement.unsubscribed
          FROM campaigns
-         WHERE workspace_id = {workspace_id} AND status IN ({sending}, {paused}) AND started_at IS NOT NULL
-         ORDER BY started_at"
+         JOIN contact_lists ON contact_lists.id = campaigns.list_id
+         CROSS JOIN LATERAL (
+             SELECT COUNT(DISTINCT campaign_recipient_id) FILTER (WHERE event_type = 'delivery') AS delivered,
+                    COUNT(DISTINCT campaign_recipient_id) FILTER (WHERE event_type = 'open') AS opened,
+                    COUNT(DISTINCT campaign_recipient_id) FILTER (WHERE event_type = 'click') AS clicked,
+                    COUNT(DISTINCT campaign_recipient_id) FILTER (WHERE event_type = 'subscription') AS unsubscribed
+             FROM email_events WHERE campaign_id = campaigns.id
+         ) engagement
+         WHERE campaigns.workspace_id = {workspace_id} AND campaigns.status IN ({sending}, {paused})
+           AND campaigns.started_at IS NOT NULL
+         ORDER BY campaigns.started_at"
     )
     .select_as::<SendingNow>()
     .await
@@ -106,21 +160,78 @@ async fn sending_now(workspace: &Workspace) -> laravel::Result<Vec<SendingNow>> 
 
 async fn stats(workspace: &Workspace) -> laravel::Result<Stats> {
     let workspace_id = workspace.id;
-    let day_ago = laravel::now().timestamp() - SignedDuration::from_hours(24);
-    let two_days_ago = day_ago - SignedDuration::from_hours(24);
+    let now = laravel::now().timestamp();
+    let since = now - SignedDuration::from_hours(48);
+
+    let counts = db::query!(
+        "SELECT event_type, FLOOR(EXTRACT(EPOCH FROM ({now} - occurred_at)) / 3600)::int AS hours_ago,
+                COUNT(*) AS count
+         FROM email_events
+         WHERE workspace_id = {workspace_id} AND occurred_at > {since}
+           AND event_type IN ('send', 'delivery', 'bounce', 'complaint')
+         GROUP BY 1, 2"
+    )
+    .select_as::<HourCount>()
+    .await?;
+
+    let mut stats = Stats::default();
+    for HourCount {
+        event_type,
+        hours_ago,
+        count,
+    } in counts
+    {
+        let metric = match event_type {
+            EventType::Send => &mut stats.sent,
+            EventType::Delivery => &mut stats.delivered,
+            EventType::Bounce => &mut stats.bounced,
+            _ => &mut stats.complained,
+        };
+        match usize::try_from(hours_ago) {
+            Ok(hour @ 0..24) => {
+                metric.total += count;
+                metric.hourly[23 - hour] += count;
+            }
+            _ => metric.before += count,
+        }
+    }
+
+    Ok(stats)
+}
+
+async fn latest_events(workspace: &Workspace) -> laravel::Result<Vec<LatestEvent>> {
+    let workspace_id = workspace.id;
 
     db::query!(
-        "SELECT
-            COUNT(*) FILTER (WHERE event_type = 'send' AND occurred_at >= {day_ago}) AS sent,
-            COUNT(*) FILTER (WHERE event_type = 'send' AND occurred_at < {day_ago}) AS sent_before,
-            COUNT(*) FILTER (WHERE event_type = 'delivery' AND occurred_at >= {day_ago}) AS delivered,
-            COUNT(*) FILTER (WHERE event_type = 'bounce' AND occurred_at >= {day_ago}) AS bounced,
-            COUNT(*) FILTER (WHERE event_type = 'complaint' AND occurred_at >= {day_ago}) AS complained
-         FROM email_events WHERE workspace_id = {workspace_id} AND occurred_at >= {two_days_ago}"
+        "SELECT email_events.id, email_events.event_type, email_events.recipient, email_events.occurred_at,
+                COALESCE(campaigns.name, messages.client_ref) AS email
+         FROM email_events
+         LEFT JOIN campaigns ON campaigns.id = email_events.campaign_id
+         LEFT JOIN messages ON messages.id = email_events.message_id
+         WHERE email_events.workspace_id = {workspace_id}
+         ORDER BY email_events.occurred_at DESC
+         LIMIT 4"
     )
-    .select_one_as::<Stats>()
-    .await?
-    .ok_or_else(|| laravel::Error::msg("the stats query returned no row"))
+    .select_as::<LatestEvent>()
+    .await
+}
+
+async fn ai_drafts(workspace: &Workspace) -> laravel::Result<Vec<AiDraft>> {
+    let (workspace_id, mcp) = (workspace.id, VersionSource::Mcp);
+
+    db::query!(
+        "SELECT templates.id, templates.name, COALESCE(oauth_clients.name, personal_access_tokens.name) AS app,
+                jsonb_array_length(draft.lint::jsonb) AS issues
+         FROM templates
+         JOIN template_versions draft ON draft.id = templates.draft_version_id
+         LEFT JOIN personal_access_tokens ON personal_access_tokens.id = draft.created_by_token
+         LEFT JOIN oauth_clients ON oauth_clients.id = personal_access_tokens.oauth_client_id
+         WHERE templates.workspace_id = {workspace_id} AND draft.source = {mcp}
+           AND templates.approved_version_id IS DISTINCT FROM templates.draft_version_id
+         ORDER BY draft.created_at DESC"
+    )
+    .select_as::<AiDraft>()
+    .await
 }
 
 async fn wiring_problems(connection: &AwsConnection) -> laravel::Result<Vec<String>> {

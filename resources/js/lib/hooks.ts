@@ -11,6 +11,10 @@ export function useWorkspace() {
     return { ...workspace, base: `/w/${workspace.slug}` };
 }
 
+export function useQuery() {
+    return new URLSearchParams(usePage().url.split('?')[1]);
+}
+
 export function usePollWhile(active: boolean, interval: number, only: string[]) {
     const { start, stop } = usePoll(interval, { only }, { autoStart: false });
 

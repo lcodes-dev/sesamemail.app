@@ -11,7 +11,7 @@ import Pill from '@/components/Pill';
 import Stepper from '@/components/Stepper';
 import AppLayout from '@/layouts/AppLayout';
 import { dateTime, number } from '@/lib/format';
-import { useWorkspace } from '@/lib/hooks';
+import { useQuery, useWorkspace } from '@/lib/hooks';
 import type { ApprovedEmail, CampaignStatus, ContactList, SenderOption } from '@/types';
 
 interface Row {
@@ -37,7 +37,7 @@ interface Props {
 
 export default function Index({ campaigns, lists, senders, emails, can_edit }: Props) {
     const { base } = useWorkspace();
-    const [creating, setCreating] = useState(false);
+    const [creating, setCreating] = useState(useQuery().has('new'));
 
     return (
         <AppLayout title="Campaigns">

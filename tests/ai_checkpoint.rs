@@ -1,6 +1,7 @@
 use app::actions::audience::{self, Consent, NewMember};
 use app::actions::pacer;
 use app::http::handlers::campaigns::{self, launches};
+use app::http::handlers::dashboard;
 use app::http::handlers::templates::{self, approvals};
 use app::models::{Campaign, CampaignStatus, ConsentKind, ContactList, Role};
 use app::services::aws::FakeAws;
@@ -116,6 +117,12 @@ async fn an_ai_drafted_template_reaches_inboxes_only_after_a_person_approves_it(
         .equals("draft.source", "mcp")
         .equals("versions.0.token.oauth_client.name", "Claude")
         .equals("ai.connected", "Claude");
+    app.get(route!(dashboard::show, &workspace)?)
+        .acting_as(&owner)
+        .await
+        .assert_inertia()
+        .has_count("ai_drafts", 1)
+        .first("ai_drafts", |draft| draft.equals("app", "Claude").etc());
 
     app.post(route!(approvals::store, &workspace, &template)?)
         .acting_as(&owner)
