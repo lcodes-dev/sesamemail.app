@@ -2,8 +2,8 @@ use app::actions::audience::{self, Consent, NewMember};
 use app::http::handlers::contact_lists;
 use app::jobs::{ImportContacts, SendConfirmation};
 use app::models::{
-    ConsentKind, ConsentRecord, Contact, ContactImport, ContactList, ImportStatus, MemberStatus, Role, Suppression,
-    SuppressionReason, Workspace,
+    ConsentKind, ConsentRecord, Contact, ContactImport, ContactList, ImportStatus, MemberStatus, Origin, Role,
+    Suppression, SuppressionReason, Workspace,
 };
 use app::testing::member;
 use laravel::http::client::Attachment;
@@ -79,7 +79,7 @@ async fn an_attested_import_subscribes_everyone_it_can_and_counts_the_rest(app: 
         "blocked@example.com",
         SuppressionReason::Bounce,
         "test",
-        None,
+        Origin::default(),
     )
     .await?;
     let import = upload(&workspace, &list, "contacts.csv", true).await?;

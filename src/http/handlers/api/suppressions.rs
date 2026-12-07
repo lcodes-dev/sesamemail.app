@@ -1,7 +1,7 @@
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use crate::models::{ApiKey, Suppression, SuppressionReason};
+use crate::models::{ApiKey, Origin, Suppression, SuppressionReason};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -26,7 +26,14 @@ pub async fn store(
     Authenticated(key): Authenticated<ApiKey>,
     Valid(form): Valid<SuppressAddress>,
 ) -> laravel::Result<Json<Value>> {
-    Suppression::add(key.workspace_id, &form.email, SuppressionReason::Manual, "api", None).await?;
+    Suppression::add(
+        key.workspace_id,
+        &form.email,
+        SuppressionReason::Manual,
+        "api",
+        Origin::default(),
+    )
+    .await?;
 
     Ok(Json(json!({ "email": form.email })))
 }

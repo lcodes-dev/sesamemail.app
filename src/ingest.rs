@@ -13,8 +13,8 @@ use serde_json::Value;
 use crate::actions::pacer;
 use crate::models::{
     AwsConnection, CampaignRecipient, ConnectionRegion, ConnectionStatus, Contact, ContactStatus, EmailEvent,
-    EventType, InboundReceipt, Message, PolicyParameter, RecipientStatus, SIMULATOR_DOMAIN, Stream, Suppression,
-    SuppressionReason, WiringStatus, WorkspaceRegion, domain_of,
+    EventType, InboundReceipt, Message, Origin, PolicyParameter, RecipientStatus, SIMULATOR_DOMAIN, Stream,
+    Suppression, SuppressionReason, WiringStatus, WorkspaceRegion, domain_of,
 };
 use crate::services::aws::{AccessDenied, EventQueue, QueueMessage, Target};
 use crate::webhooks;
@@ -136,7 +136,7 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
             .await?;
             webhooks::notify(&workspace, kind.as_str(), Some(stored.id), stored.webhook_data()).await?;
             count(&workspace_region, kind).await?;
-            suppress(workspace.id, &event, kind, &address).await?;
+            suppress(&stored, &event).await?;
         }
         if let Some(recipient) = recipient {
             settle_recipient(recipient, &ses_message_id).await?;
@@ -350,25 +350,48 @@ fn strip_ip_addresses(value: &mut Value) {
 }
 
 /// A permanent bounce or a complaint stops all further mail to the address, and marks the contact.
-async fn suppress(workspace_id: Uuid, event: &Value, kind: EventType, recipient: &str) -> laravel::Result<()> {
-    let (reason, status) = match kind {
-        EventType::Bounce if event["bounce"]["bounceType"] == "Permanent" => {
-            (SuppressionReason::Bounce, ContactStatus::Bounced)
-        }
-        EventType::Complaint => (SuppressionReason::Complaint, ContactStatus::Complained),
+async fn suppress(stored: &EmailEvent, event: &Value) -> laravel::Result<()> {
+    let (workspace_id, recipient) = (stored.workspace_id, stored.recipient.as_str());
+    let (reason, status, detail) = match stored.event_type {
+        EventType::Bounce if event["bounce"]["bounceType"] == "Permanent" => (
+            SuppressionReason::Bounce,
+            ContactStatus::Bounced,
+            bounce_reason(event["bounce"]["bounceSubType"].as_str()),
+        ),
+        EventType::Complaint => (
+            SuppressionReason::Complaint,
+            ContactStatus::Complained,
+            "Marked as spam",
+        ),
         _ => return Ok(()),
     };
     if domain_of(recipient) == SIMULATOR_DOMAIN {
         return Ok(());
     }
 
-    Suppression::add(workspace_id, recipient, reason, "ses", None).await?;
+    let origin = Origin {
+        detail: Some(detail.to_owned()),
+        email_event_id: Some(stored.id),
+        ..Origin::default()
+    };
+    Suppression::add(workspace_id, recipient, reason, "ses", origin).await?;
     Contact::query()
         .filter(Contact::workspace_id.eq(workspace_id) & Contact::email.eq(recipient))
         .update()
         .status(status)
         .await
         .map(drop)
+}
+
+fn bounce_reason(subtype: Option<&str>) -> &'static str {
+    match subtype {
+        Some("NoEmail") => "Mailbox doesn’t exist",
+        Some("Suppressed" | "OnAccountSuppressionList") => "On the SES suppression list",
+        Some("MailboxFull") => "Mailbox full",
+        Some("MessageTooLarge") => "Message too large",
+        Some("ContentRejected" | "AttachmentRejected") => "Content rejected",
+        _ => "Address refused by the receiving server",
+    }
 }
 
 async fn count(workspace_region: &WorkspaceRegion, kind: EventType) -> laravel::Result<()> {

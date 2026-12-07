@@ -1,6 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
+import AudienceTabs, { type AudienceCounts } from '@/components/AudienceTabs';
 import Button from '@/components/Button';
 import Card from '@/components/Card';
 import Drawer from '@/components/Drawer';
@@ -8,35 +9,45 @@ import Field from '@/components/Field';
 import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
 import AppLayout from '@/layouts/AppLayout';
-import { dateTime } from '@/lib/format';
+import { day, clock } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 
 interface Suppression {
     id: string;
     email: string;
     reason: 'bounce' | 'complaint' | 'manual';
+    detail: string | null;
+    source_email: string | null;
+    added_by: string | null;
+    note: string | null;
     created_at: string;
 }
 
 interface Props {
+    tabs: AudienceCounts;
     suppressions: Suppression[];
     account: { region: string; addresses: { email: string; reason: string }[] }[];
     can_manage: boolean;
 }
 
-const reasons = { bounce: 'Hard bounce', complaint: 'Complaint', manual: 'Added by hand' };
+const reasons = {
+    bounce: { label: 'Hard bounce', tone: 'bad' },
+    complaint: { label: 'Complaint', tone: 'warn' },
+    manual: { label: 'Added by hand', tone: 'neutral' },
+} as const;
 
-export default function Index({ suppressions, account, can_manage }: Props) {
+export default function Index({ tabs, suppressions, account, can_manage }: Props) {
     const { base } = useWorkspace();
     const [adding, setAdding] = useState(false);
 
     return (
-        <AppLayout title="Suppression list">
+        <AppLayout title="Audience">
             <PageHeader
-                title="Suppression list"
-                description="Sesame never sends to these addresses. Hard bounces and complaints are added automatically."
+                title="Audience"
+                description="Sesame never sends to suppressed addresses. Hard bounces and complaints are added automatically."
                 actions={can_manage && <Button onClick={() => setAdding(true)}>Add address</Button>}
             />
+            <AudienceTabs current="suppressed" counts={tabs} />
 
             <div className="flex flex-col gap-3">
                 <Card flush>
@@ -45,8 +56,9 @@ export default function Index({ suppressions, account, can_manage }: Props) {
                             <tr>
                                 <th>Address</th>
                                 <th>Why</th>
+                                <th className="max-md:hidden">How it got here</th>
                                 <th className="max-sm:hidden">Added</th>
-                                {can_manage && <th />}
+                                {can_manage && <th aria-label="Actions" />}
                             </tr>
                         </thead>
                         <tbody>
@@ -54,16 +66,19 @@ export default function Index({ suppressions, account, can_manage }: Props) {
                                 <tr key={suppression.id}>
                                     <td className="font-semibold">{suppression.email}</td>
                                     <td>
-                                        <Pill tone={suppression.reason === 'manual' ? 'neutral' : 'bad'}>
-                                            {reasons[suppression.reason]}
+                                        <Pill tone={reasons[suppression.reason].tone}>
+                                            {reasons[suppression.reason].label}
                                         </Pill>
                                     </td>
-                                    <td className="text-ink-muted max-sm:hidden">{dateTime(suppression.created_at)}</td>
+                                    <td className="text-ink-muted max-md:hidden">{origin(suppression)}</td>
+                                    <td className="whitespace-nowrap text-ink-muted max-sm:hidden">
+                                        {day(suppression.created_at)}, {clock(suppression.created_at)}
+                                    </td>
                                     {can_manage && (
                                         <td className="text-right">
-                                            <button
-                                                type="button"
-                                                className="cursor-pointer border-0 bg-transparent text-[12.5px] font-semibold text-ink-muted hover:text-ink"
+                                            <Button
+                                                variant="secondary"
+                                                className="h-8 px-2.5 text-[12.5px]"
                                                 onClick={() =>
                                                     router.delete(`${base}/suppressions/${suppression.id}`, {
                                                         preserveScroll: true,
@@ -71,7 +86,7 @@ export default function Index({ suppressions, account, can_manage }: Props) {
                                                 }
                                             >
                                                 Remove
-                                            </button>
+                                            </Button>
                                         </td>
                                     )}
                                 </tr>
@@ -110,14 +125,23 @@ export default function Index({ suppressions, account, can_manage }: Props) {
     );
 }
 
+function origin(suppression: Suppression) {
+    if (suppression.reason === 'manual') {
+        return [suppression.added_by ?? 'Added through the API', suppression.note && `“${suppression.note}”`]
+            .filter(Boolean)
+            .join(' · ');
+    }
+
+    return [suppression.detail, suppression.source_email].filter(Boolean).join(' · ');
+}
+
 function AddAddress({ base, onClose }: { base: string; onClose: () => void }) {
-    const form = useForm({ email: '' });
+    const form = useForm({ email: '', note: '' });
     const submit = () => form.post(`${base}/suppressions`, { onSuccess: onClose });
 
     return (
         <Drawer
             title="Suppress an address"
-            description="Sesame won’t send anything to it from this workspace until you remove it."
             onClose={onClose}
             footer={
                 <>
@@ -131,6 +155,7 @@ function AddAddress({ base, onClose }: { base: string; onClose: () => void }) {
             }
         >
             <form
+                className="flex flex-col gap-3.5"
                 onSubmit={(event) => {
                     event.preventDefault();
                     submit();
@@ -139,10 +164,19 @@ function AddAddress({ base, onClose }: { base: string; onClose: () => void }) {
                 <Field
                     label="Email address"
                     type="email"
+                    placeholder="name@example.com"
                     autoFocus
                     value={form.data.email}
                     onChange={(event) => form.setData('email', event.target.value)}
                     error={form.errors.email}
+                    hint="Sesame won’t send anything to this address from this workspace until it’s removed."
+                />
+                <Field
+                    label="Note (optional)"
+                    placeholder="Asked not to be emailed"
+                    value={form.data.note}
+                    onChange={(event) => form.setData('note', event.target.value)}
+                    error={form.errors.note}
                 />
             </form>
         </Drawer>

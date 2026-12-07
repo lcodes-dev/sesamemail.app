@@ -200,8 +200,14 @@ async fn hard_bounces_suppress_the_address_but_simulator_ones_do_not(_app: Appli
     ingest::ingest(&connection_region, &notification(&topic(), bounce(&configuration_set))).await?;
     ingest::ingest(&connection_region, &simulated).await?;
 
-    let suppressed = workspace.suppressions().pluck(app::models::Suppression::email).await?;
-    assert_eq!(suppressed, ["gone@example.com"]);
+    let suppressed = workspace.suppressions().get().await?;
+    assert_eq!(suppressed.len(), 1);
+    assert_eq!(suppressed[0].email, "gone@example.com");
+    assert_eq!(
+        suppressed[0].detail.as_deref(),
+        Some("Address refused by the receiving server")
+    );
+    assert!(suppressed[0].email_event_id.is_some());
 
     Ok(())
 }

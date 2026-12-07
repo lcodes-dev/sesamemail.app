@@ -43,9 +43,9 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
     Ok(inertia::render(
         "contact_lists/Index",
         props! {
+            tabs => tabs(&workspace).await?,
             lists,
             counts => member_counts(&workspace).await?,
-            contacts => workspace.contacts().count().await?,
             senders => Identity::sender_options(&workspace).await?,
             can_edit => user.can(MarketingPolicy::edit, &workspace).await?,
         },
@@ -161,6 +161,20 @@ async fn check(workspace: &Workspace, form: &SaveList) -> laravel::Result<()> {
         }
         _ => Ok(()),
     }
+}
+
+/// How many lists and suppressed addresses Audience's two tabs hold.
+#[derive(Serialize)]
+pub struct Tabs {
+    lists: u64,
+    suppressed: u64,
+}
+
+pub async fn tabs(workspace: &Workspace) -> laravel::Result<Tabs> {
+    Ok(Tabs {
+        lists: workspace.contact_lists().count().await?,
+        suppressed: workspace.suppressions().count().await?,
+    })
 }
 
 #[derive(Serialize, db::FromRow)]

@@ -1,17 +1,39 @@
 use laravel::container::Inject;
+use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::str::Uuid;
+use laravel::time::Timestamp;
+use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::models::{AwsConnection, SendingPolicy, Suppression, SuppressionReason, User, Workspace, WorkspaceMode};
+use crate::http::handlers::contact_lists;
+use crate::models::{
+    AwsConnection, Origin, SendingPolicy, Suppression, SuppressionReason, User, Workspace, WorkspaceMode,
+};
 use crate::services::aws::SesGateway;
 
 #[laravel::input]
 #[validate(authorize(SendingPolicy::manage, route("workspace")))]
 pub struct SuppressAddress {
     #[transform(lowercase)]
-    #[validate(required, email, max_length(254))]
+    #[validate(required.message("Enter the address to suppress."), email, max_length(254))]
     email: String,
+    #[validate(max_length(500))]
+    note: Option<String>,
+}
+
+/// A suppressed address with how it got there: the email that bounced or was reported, or who added it.
+#[derive(Serialize, db::FromRow)]
+struct Row {
+    id: Uuid,
+    email: String,
+    reason: SuppressionReason,
+    detail: Option<String>,
+    source_email: Option<String>,
+    added_by: Option<String>,
+    note: Option<String>,
+    created_at: Timestamp,
 }
 
 pub async fn index(
@@ -19,15 +41,26 @@ pub async fn index(
     workspace: Workspace,
     ses: Inject<dyn SesGateway>,
 ) -> laravel::Result<Page> {
-    let suppressions = workspace
-        .suppressions()
-        .order_by(Suppression::created_at.desc())
-        .get()
-        .await?;
+    let workspace_id = workspace.id;
+    let suppressions = db::query!(
+        "SELECT suppressions.id, suppressions.email, suppressions.reason, suppressions.detail, suppressions.note,
+                suppressions.created_at, COALESCE(campaigns.name, messages.client_ref) AS source_email,
+                users.name AS added_by
+         FROM suppressions
+         LEFT JOIN email_events ON email_events.id = suppressions.email_event_id
+         LEFT JOIN campaigns ON campaigns.id = email_events.campaign_id
+         LEFT JOIN messages ON messages.id = email_events.message_id
+         LEFT JOIN users ON users.id = suppressions.created_by
+         WHERE suppressions.workspace_id = {workspace_id}
+         ORDER BY suppressions.created_at DESC"
+    )
+    .select_as::<Row>()
+    .await?;
 
     Ok(inertia::render(
         "suppressions/Index",
         props! {
+            tabs => contact_lists::tabs(&workspace).await?,
             suppressions,
             account => account_lists(&workspace, &*ses).await?,
             can_manage => user.can(SendingPolicy::manage, &workspace).await?,
@@ -45,7 +78,11 @@ pub async fn store(
         &form.email,
         SuppressionReason::Manual,
         "manual",
-        Some(user.id),
+        Origin {
+            created_by: Some(user.id),
+            note: form.note.filter(|note| !note.trim().is_empty()),
+            ..Origin::default()
+        },
     )
     .await?;
     inertia::flash("toast", format!("{} won't get email from this workspace.", form.email))?;

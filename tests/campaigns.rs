@@ -4,7 +4,7 @@ use app::http::handlers::campaigns::{self as campaign_pages, cancellations, disc
 use app::http::handlers::{dashboard, identities};
 use app::models::{
     Campaign, CampaignRecipient, CampaignStatus, ConsentKind, Contact, ContactList, ContactStatus, Identity,
-    IdentityStatus, Membership, RecipientStatus, Role, SendingStatus, Suppression, SuppressionReason, Template,
+    IdentityStatus, Membership, Origin, RecipientStatus, Role, SendingStatus, Suppression, SuppressionReason, Template,
     TemplateKind, TemplateVersion, User, Workspace,
 };
 use app::services::aws::FakeAws;
@@ -61,7 +61,14 @@ async fn setup() -> laravel::Result<Setup> {
     .await?;
     let cy = join(&list, "cy@example.com").await?;
     audience::unsubscribe(&list, &cy, Consent::new(ConsentKind::Unsubscribed, true)).await?;
-    Suppression::add(workspace.id, "eve@example.com", SuppressionReason::Manual, "test", None).await?;
+    Suppression::add(
+        workspace.id,
+        "eve@example.com",
+        SuppressionReason::Manual,
+        "test",
+        Origin::default(),
+    )
+    .await?;
 
     let mut template = create!(Template {
         workspace_id: workspace.id,

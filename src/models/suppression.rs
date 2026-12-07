@@ -7,6 +7,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::Workspace;
 
+/// How an address came to be suppressed: the event that caused it, or who added it and why.
+#[derive(Default)]
+pub struct Origin {
+    pub detail: Option<String>,
+    pub email_event_id: Option<Uuid>,
+    pub created_by: Option<Uuid>,
+    pub note: Option<String>,
+}
+
 /// SES's mailbox simulator: its bounces and complaints are tests, never real addresses to suppress.
 pub const SIMULATOR_DOMAIN: &str = "simulator.amazonses.com";
 
@@ -19,6 +28,10 @@ pub struct Suppression {
     pub source: Option<String>,
     pub created_by: Option<Uuid>,
     pub created_at: Timestamp,
+    /// Why the receiving side refused, such as "Mailbox doesn't exist".
+    pub detail: Option<String>,
+    pub email_event_id: Option<Uuid>,
+    pub note: Option<String>,
 
     #[belongs_to]
     pub workspace: BelongsTo<Workspace>,
@@ -39,13 +52,21 @@ impl Suppression {
         email: &str,
         reason: SuppressionReason,
         source: &str,
-        created_by: Option<Uuid>,
+        origin: Origin,
     ) -> laravel::Result<()> {
         let (id, email, now) = (laravel::str::uuid7(), email.to_lowercase(), laravel::now().timestamp());
+        let Origin {
+            detail,
+            email_event_id,
+            created_by,
+            note,
+        } = origin;
 
         db::query!(
-            "INSERT INTO suppressions (id, workspace_id, email, reason, source, created_by, created_at)
-             VALUES ({id}, {workspace_id}, {email}, {reason}, {source}, {created_by}, {now})
+            "INSERT INTO suppressions
+                 (id, workspace_id, email, reason, source, detail, email_event_id, created_by, note, created_at)
+             VALUES ({id}, {workspace_id}, {email}, {reason}, {source}, {detail}, {email_event_id}, {created_by},
+                     {note}, {now})
              ON CONFLICT (workspace_id, email) DO NOTHING"
         )
         .statement()
