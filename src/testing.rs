@@ -26,6 +26,7 @@ pub fn configure() -> ApplicationBuilder {
             ("AWS_REGION", "eu-west-1"),
             ("SES_REGIONS", ""),
             ("SAAS_ENABLED", "false"),
+            ("BILLING", ""),
             ("BCRYPT_ROUNDS", "4"),
             ("BROADCAST_CONNECTION", "discard"),
             ("CACHE_STORE", "memory"),

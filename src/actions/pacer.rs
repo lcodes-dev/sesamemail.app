@@ -4,6 +4,7 @@ use laravel::str::Uuid;
 use laravel::time::SignedDuration;
 
 use crate::actions::{audience, templates};
+use crate::billing::{self, Admit};
 use crate::jobs::rate_allows;
 use crate::models::{
     Campaign, CampaignRecipient, CampaignStatus, ConnectionRegion, Contact, ContactList, ContactStatus, MemberStatus,
@@ -11,7 +12,6 @@ use crate::models::{
     WorkspaceRegion,
 };
 use crate::services::aws::{OutgoingEmail, SendOutcome, SesGateway, Target};
-use crate::services::billing::{Admit, Billing};
 
 /// How long a throttled recipient waits before each retry; once these run out it fails.
 const RETRY_DELAYS: [SignedDuration; 3] = [
@@ -148,8 +148,7 @@ async fn send(run: &Run, mut recipient: CampaignRecipient) -> laravel::Result<Ne
         requeue(&mut recipient, laravel::now().timestamp()).await?;
         return Ok(Next::Stop);
     }
-    let billing = laravel::resolve::<dyn Billing>().await?;
-    if let Admit::Deny { message, .. } = billing.admit(&run.workspace, recipient.id, 1).await? {
+    if let Admit::Deny { message, .. } = billing::admit(&run.workspace, recipient.id, 1).await? {
         requeue(&mut recipient, laravel::now().timestamp()).await?;
         let mut campaign = run.campaign.clone();
         pause(&mut campaign, &message).await?;
@@ -159,7 +158,7 @@ async fn send(run: &Run, mut recipient: CampaignRecipient) -> laravel::Result<Ne
     let email = match compose(run, &contact, &recipient) {
         Ok(email) => email,
         Err(error) => {
-            billing.release(&run.workspace, recipient.id, 1).await?;
+            billing::release(recipient.id).await?;
             return settle(&mut recipient, RecipientStatus::Failed, Some(&error)).await;
         }
     };
@@ -175,12 +174,12 @@ async fn send(run: &Run, mut recipient: CampaignRecipient) -> laravel::Result<Ne
             settle(&mut recipient, RecipientStatus::Sent, None).await
         }
         SendOutcome::Throttled => {
-            billing.release(&run.workspace, recipient.id, 1).await?;
+            billing::release(recipient.id).await?;
             retry_later(&mut recipient).await?;
             Ok(Next::Stop)
         }
         SendOutcome::Rejected { code, message } => {
-            billing.release(&run.workspace, recipient.id, 1).await?;
+            billing::release(recipient.id).await?;
             settle(
                 &mut recipient,
                 RecipientStatus::Failed,

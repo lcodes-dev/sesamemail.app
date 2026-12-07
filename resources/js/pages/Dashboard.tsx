@@ -12,7 +12,7 @@ import { Limit, Stat, type Stats, countChange, percent, rate, rateChange, ratios
 import AppLayout from '@/layouts/AppLayout';
 import { clock, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
-import type { AwsConnection, ConnectionRegion, Identity } from '@/types';
+import type { AwsConnection, Billing, ConnectionRegion, Identity } from '@/types';
 
 interface Region {
     region: string;
@@ -53,6 +53,7 @@ interface Props {
     first_run: boolean;
     has_templates: boolean;
     has_keys: boolean;
+    billing: Billing | null;
 }
 
 const statusPills = {
@@ -202,10 +203,22 @@ export default function Dashboard(props: Props) {
 }
 
 function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need[] {
-    const { connection, regions, problems, identities, ai_drafts, first_run, has_templates, has_keys } = props;
+    const { connection, regions, problems, identities, ai_drafts, first_run, has_templates, has_keys, billing } = props;
     const { base } = workspace;
     const log = connection && { label: 'View progress', href: `${base}/aws-connections/${connection.id}` };
     const needs: Need[] = [];
+    const late = billing?.subscription?.past_due_since;
+
+    if (billing && (!billing.can_send || late)) {
+        needs.push({
+            tone: 'bad',
+            title: 'Billing needs attention',
+            detail: billing.can_send
+                ? 'A payment failed. Sending stops a week later unless it goes through.'
+                : 'Sending is stopped until this workspace has an active subscription.',
+            action: { label: 'Open billing', href: `${base}/settings` },
+        });
+    }
 
     if (workspace.mode === 'tenant' && regions.length === 0) {
         needs.push({

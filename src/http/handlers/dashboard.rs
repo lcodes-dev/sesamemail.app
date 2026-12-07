@@ -4,6 +4,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
+use crate::billing;
 use crate::models::{
     ApiKey, AwsConnection, CampaignStatus, ConnectionRegion, EmailEvent, EndpointHealth, EventType, Identity,
     RecipientStatus, RegionStatus, VersionSource, Webhook, WiringStatus, Workspace, WorkspaceRegion,
@@ -94,6 +95,7 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
             ai_drafts => ai_drafts(&workspace).await?,
             first_run => !workspace.email_events().exists().await?,
             has_templates => workspace.templates().exists().await?,
+            billing => billing::summary(&workspace).await?,
             has_keys => workspace.api_keys().filter(ApiKey::revoked_at.is_null()).exists().await?,
         },
     ))

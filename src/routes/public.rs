@@ -6,13 +6,14 @@ use crate::http::guards::McpTokens;
 use crate::http::handlers::aws::{cloudformation_template, iam_policy};
 use crate::http::handlers::oauth::{authorization_server, clients, protected_resource, tokens};
 use crate::http::handlers::templates::preview_shares;
-use crate::http::handlers::unsubscribes;
+use crate::http::handlers::{creem_webhooks, unsubscribes};
 use crate::http::middleware::oauth_challenge;
 use crate::mcp;
 
 pub fn routes(route: &mut Router) {
     route.get("/aws/iam-policy.json", iam_policy::show);
     route.get("/aws/cloudformation.yaml", cloudformation_template::show);
+    route.post("/webhooks/creem", creem_webhooks::store);
     route.get("/.well-known/oauth-protected-resource", protected_resource::show);
     route.get("/.well-known/oauth-protected-resource/mcp", protected_resource::show);
     route.get("/.well-known/oauth-authorization-server", authorization_server::show);

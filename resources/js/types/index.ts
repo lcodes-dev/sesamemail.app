@@ -211,5 +211,30 @@ export interface TenantTraffic {
     sent: number;
     bounced: number;
     complained: number;
+    billing_status: SubscriptionStatus | null;
     created_at: string;
+}
+
+export type SubscriptionStatus =
+    | 'active'
+    | 'trialing'
+    | 'past_due'
+    | 'unpaid'
+    | 'paused'
+    | 'scheduled_cancel'
+    | 'canceled'
+    | 'expired'
+    | 'disputed';
+
+export interface Billing {
+    plan: 'own_aws' | 'managed';
+    subscription: {
+        status: SubscriptionStatus;
+        creem_customer_id: string | null;
+        current_period_end: string | null;
+        past_due_since: string | null;
+    } | null;
+    can_send: boolean;
+    emails_this_period: number | null;
+    included_emails: number;
 }

@@ -2,6 +2,7 @@ use laravel::db;
 use laravel::model::update;
 
 use crate::actions::pacer;
+use crate::billing;
 use crate::models::{
     Campaign, CampaignRecipient, CampaignStatus, ContactStatus, Identity, MemberStatus, RecipientStatus,
     TemplateApproval, User, Workspace,
@@ -15,6 +16,9 @@ pub async fn ready(campaign: &Campaign) -> laravel::Result<Result<Identity, Stri
         ));
     }
     let workspace = Workspace::find_or_fail(campaign.workspace_id).await?;
+    if !billing::can_send(&workspace).await? {
+        return Ok(Err(billing::REQUIRED.into()));
+    }
     let Some(sender) = workspace
         .identities()
         .filter(Identity::sends_as(&campaign.from_address))

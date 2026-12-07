@@ -9,6 +9,7 @@ use laravel::validation::invalid;
 use serde_json::{Value, json};
 
 use crate::actions::tenants::{self, NewTenant};
+use crate::billing;
 use crate::models::{
     AwsConnection, ConnectionRegion, ConnectionStatus, Membership, OPERATOR_STATEMENT, OPERATOR_STATEMENT_VERSION,
     PlatformPolicy, RegionStatus, User, Workspace,
@@ -43,6 +44,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
         props! {
             tenants => Workspace::tenant_traffic().await?,
             serving => is_serving,
+            billing => billing::enabled(),
             account => account.map(|connection| json!({
                 "id": connection.id,
                 "account_id": connection.account_id,

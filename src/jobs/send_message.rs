@@ -6,12 +6,12 @@ use laravel::str::Uuid;
 use laravel::time::SignedDuration;
 use serde_json::json;
 
+use crate::billing;
 use crate::models::{
     AttemptOutcome, ConnectionRegion, Message, MessageState, PolicyParameter, RateBucket, SendAttempt, SendingStatus,
     Suppression, TransientPayload, WorkspaceRegion,
 };
 use crate::services::aws::{OutgoingEmail, SendOutcome, SesGateway, Target};
-use crate::services::billing::Billing;
 use crate::webhooks;
 
 const RATE_WAIT: SignedDuration = SignedDuration::from_secs(1);
@@ -196,11 +196,7 @@ async fn requeue(message: &mut Message, attempt: &Attempt, delay: SignedDuration
 }
 
 async fn reject(message: &mut Message, reason: &str) -> laravel::Result<()> {
-    let workspace = message.workspace().first_or_fail().await?;
-    laravel::resolve::<dyn Billing>()
-        .await?
-        .release(&workspace, message.id, message.recipient_count())
-        .await?;
+    billing::release(message.id).await?;
 
     finish(message, MessageState::Rejected, Some(reason)).await
 }

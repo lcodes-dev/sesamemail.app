@@ -5,9 +5,12 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::json;
 
+use crate::billing;
 use crate::config::Sesame;
 use crate::http::handlers::production_access_requests;
-use crate::models::{AwsConnection, AwsConnectionPolicy, Membership, TeamPolicy, User, Workspace, WorkspaceMode};
+use crate::models::{
+    AwsConnection, AwsConnectionPolicy, BillingPolicy, Membership, TeamPolicy, User, Workspace, WorkspaceMode,
+};
 
 /// The AWS connection with its regions and quotas, and the team.
 pub async fn show(
@@ -46,6 +49,10 @@ pub async fn show(
             })
         })
         .collect();
+    let billing = match user.can(BillingPolicy::manage, &workspace).await? {
+        true => billing::summary(&workspace).await?,
+        false => None,
+    };
     let can_manage_aws = user.can(AwsConnectionPolicy::manage, &workspace).await?;
     let draft = match can_manage_aws {
         true => Some(production_access_requests::draft(&workspace).await?),
@@ -60,6 +67,7 @@ pub async fn show(
             available,
             team,
             draft,
+            billing,
             can_manage_aws,
             can_manage_team => user.can(TeamPolicy::manage, &workspace).await?,
         },

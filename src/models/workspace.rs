@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::{
     ApiKey, AwsConnection, Campaign, Contact, ContactList, EmailEvent, Identity, LimitRequest, McpCall, Membership,
-    Message, Suppression, Template, TemplateAsset, User, Webhook, WorkspaceRegion, WorkspaceRegionStatus,
+    Message, SubscriptionStatus, Suppression, Template, TemplateAsset, User, Webhook, WorkspaceRegion,
+    WorkspaceRegionStatus,
 };
 
 #[model(route_key = "slug")]
@@ -86,6 +87,7 @@ pub struct TenantTraffic {
     pub sent: i64,
     pub bounced: i64,
     pub complained: i64,
+    pub billing_status: Option<SubscriptionStatus>,
     pub created_at: Timestamp,
 }
 
@@ -107,8 +109,9 @@ impl Workspace {
                     workspace_regions.status AS region_status, workspace_regions.daily_quota,
                     (SELECT COALESCE(SUM(to_count + cc_count + bcc_count), 0)::bigint FROM messages
                      WHERE workspace_region_id = workspace_regions.id AND created_at >= {since}) AS sent,
-                    events.bounced, events.complained
+                    events.bounced, events.complained, billing_subscriptions.status AS billing_status
              FROM workspaces
+             LEFT JOIN billing_subscriptions ON billing_subscriptions.workspace_id = workspaces.id
              LEFT JOIN workspace_regions ON workspace_regions.workspace_id = workspaces.id
                  AND workspace_regions.region = workspaces.home_region
              CROSS JOIN LATERAL (

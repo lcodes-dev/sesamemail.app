@@ -5,7 +5,7 @@ use laravel::schedule::{self, Schedule};
 
 use crate::actions::{campaigns, pacer};
 use crate::models::McpCall;
-use crate::{guardrails, ingest, jobs, webhooks};
+use crate::{billing, guardrails, ingest, jobs, webhooks};
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
@@ -37,6 +37,11 @@ fn schedule(schedule: &mut Schedule) {
     schedule
         .call(guardrails::sync_tenant_statuses)
         .name("tenants.sync_statuses")
+        .every_fifteen_minutes()
+        .on_one_runner();
+    schedule
+        .call(billing::report_usage)
+        .name("billing.report_usage")
         .every_fifteen_minutes()
         .on_one_runner();
     schedule

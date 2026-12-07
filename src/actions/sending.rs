@@ -4,6 +4,7 @@ use laravel::model::create;
 use laravel::time::SignedDuration;
 use serde_json::{Value, json};
 
+use crate::billing::{self, Admit};
 use crate::jobs::SendMessage;
 use crate::models::{
     ApiKey, ConnectionRegion, Identity, IdentityKind, IdentityStatus, Message, MessageState, Payload, PolicyParameter,
@@ -11,7 +12,6 @@ use crate::models::{
     WorkspaceRegion, WorkspaceRegionStatus, domain_of, hash_token,
 };
 use crate::services::aws::TenantSending;
-use crate::services::billing::{Admit, Billing};
 
 /// A send that Sesame refuses, named after the gate that refused it.
 #[derive(Debug, thiserror::Error, Status)]
@@ -140,8 +140,12 @@ pub async fn admit(
         })
         .await?;
 
-        let billing = laravel::resolve::<dyn Billing>().await?;
-        if let Admit::Deny { code, message } = billing.admit(workspace, message.id, recipients.len() as u32).await? {
+        let counted = if source == Source::Test {
+            0
+        } else {
+            recipients.len() as u32
+        };
+        if let Admit::Deny { code, message } = billing::admit(workspace, message.id, counted).await? {
             return Err(SendError::Billing { code, message }.into());
         }
 

@@ -1,8 +1,10 @@
 mod cors;
+mod creem;
 mod database;
 pub mod services;
 mod sesame;
 
+pub use creem::Creem;
 pub use sesame::{AwsDriver, Sesame};
 
 pub fn saas_enabled() -> bool {

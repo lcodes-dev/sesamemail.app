@@ -1,6 +1,7 @@
 mod api_key;
 mod audit_log;
 mod aws_connection;
+mod billing_subscription;
 mod campaign;
 mod connection_region;
 mod contact;
@@ -31,6 +32,7 @@ pub use audit_log::{ActorType, Audit, AuditLog};
 pub use aws_connection::{
     AwsConnection, AwsConnectionFactory, AwsConnectionPolicy, ConnectionStatus, CredentialMode, new_external_id,
 };
+pub use billing_subscription::{BillingPolicy, BillingSubscription, GRACE, Plan, SubscriptionStatus, UsageRecord};
 pub use campaign::{Campaign, CampaignRecipient, CampaignStatus, RecipientStatus};
 pub use connection_region::{ConnectionRegion, RegionStatus, WiringStatus};
 pub use contact::{ConsentKind, ConsentRecord, Contact, ContactStatus};
