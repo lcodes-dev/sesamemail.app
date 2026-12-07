@@ -13,7 +13,6 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/actions"
 	"app/models"
 )
 
@@ -42,16 +41,16 @@ func Store(r *web.Request) *web.Response {
 
 	connection, err := model.Find[models.AwsConnection](r, form.AwsConnectionID)
 	if db.IsNotFound(err) {
-		return web.Fail(actions.Invalid("aws_connection_id", "That AWS connection no longer exists."))
+		return web.Invalid("aws_connection_id", "That AWS connection no longer exists.")
 	} else if err != nil {
 		return web.Fail(err)
 	}
 	if connection.Status != models.ConnectionReady {
-		return web.Fail(actions.Invalid("aws_connection_id", "Finish connecting this AWS account first."))
+		return web.Invalid("aws_connection_id", "Finish connecting this AWS account first.")
 	}
 	serving, err := models.ServingConnection(r)
 	if err == nil && serving.ID != connection.ID {
-		return web.Fail(actions.Invalid("aws_connection_id", "Another AWS account already serves tenants."))
+		return web.Invalid("aws_connection_id", "Another AWS account already serves tenants.")
 	} else if err != nil && !db.IsNotFound(err) {
 		return web.Fail(err)
 	}

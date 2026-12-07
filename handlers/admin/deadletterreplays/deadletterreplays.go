@@ -10,7 +10,6 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/actions"
 	"app/models"
 	"app/services"
 )
@@ -35,12 +34,12 @@ func Store(r *web.Request) *web.Response {
 
 	region, err := model.Find[models.ConnectionRegion](r, form.ConnectionRegionID)
 	if db.IsNotFound(err) {
-		return web.Fail(actions.Invalid("connection_region_id", "That region no longer exists."))
+		return web.Invalid("connection_region_id", "That region no longer exists.")
 	} else if err != nil {
 		return web.Fail(err)
 	}
 	if region.QueueARN == nil {
-		return web.Fail(actions.Invalid("connection_region_id", "That region has no event queue."))
+		return web.Invalid("connection_region_id", "That region has no event queue.")
 	}
 	driver, err := services.From(r).AWS()
 	if err != nil {

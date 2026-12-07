@@ -40,12 +40,12 @@ func Store(r *web.Request) *web.Response {
 
 	version, err := model.Related[models.TemplateVersion](&template, "versions").WhereEq("id", form.VersionID).First(r)
 	if db.IsNotFound(err) {
-		return web.Fail(actions.Invalid("version_id", "That version isn't one of this template's."))
+		return web.Invalid("version_id", "That version isn't one of this template's.")
 	} else if err != nil {
 		return web.Fail(err)
 	}
 	if version.HasErrors() {
-		return web.Fail(actions.Invalid("version_id", "Fix the errors to approve this version."))
+		return web.Invalid("version_id", "Fix the errors to approve this version.")
 	}
 
 	if err := actions.Approve(r, &template, &version, auth.User[models.User](r)); err != nil {

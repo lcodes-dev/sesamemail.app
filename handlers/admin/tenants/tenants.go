@@ -87,7 +87,7 @@ func Store(r *web.Request) *web.Response {
 
 	connection, err := models.ServingConnection(r)
 	if db.IsNotFound(err) {
-		return web.Fail(actions.Invalid("region", "Turn on tenant serving for an AWS account first."))
+		return web.Invalid("region", "Turn on tenant serving for an AWS account first.")
 	} else if err != nil {
 		return web.Fail(err)
 	}
@@ -97,7 +97,7 @@ func Store(r *web.Request) *web.Response {
 	}
 	i := slices.IndexFunc(production, func(region models.ConnectionRegion) bool { return region.Region == form.Region })
 	if i < 0 {
-		return web.Fail(actions.Invalid("region", form.Region+" can't take tenants yet."))
+		return web.Invalid("region", form.Region+" can't take tenants yet.")
 	}
 
 	workspace, err := actions.CreateTenant(r, models.CurrentUser(r), &connection, actions.NewTenant{

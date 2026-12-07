@@ -2,6 +2,8 @@ package models
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"time"
 
 	"go.laravel.com/auth"
@@ -62,4 +64,11 @@ func OperatePlatform() auth.Ability[User] {
 
 func (u User) MailAddress() mail.Address {
 	return mail.Address{Name: u.Name, Email: u.Email}
+}
+
+// PasswordFingerprint changes whenever the password does, so a link that carries it works only once.
+func (u *User) PasswordFingerprint() string {
+	sum := sha256.Sum256([]byte(u.Password))
+
+	return hex.EncodeToString(sum[:8])
 }

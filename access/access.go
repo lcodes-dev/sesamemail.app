@@ -18,7 +18,9 @@ import (
 )
 
 // SetupPending hides the setup page once anybody has an account.
-func SetupPending(r *web.Request, next web.Next) *web.Response {
+type SetupPending struct{}
+
+func (SetupPending) Handle(r *web.Request, next web.Next) *web.Response {
 	pending, err := actions.SetupPending(r)
 	if err != nil {
 		return web.Fail(err)
@@ -31,7 +33,9 @@ func SetupPending(r *web.Request, next web.Next) *web.Response {
 }
 
 // PlatformStaff hides the admin area from everybody but platform staff.
-func PlatformStaff(r *web.Request, next web.Next) *web.Response {
+type PlatformStaff struct{}
+
+func (PlatformStaff) Handle(r *web.Request, next web.Next) *web.Response {
 	if models.CurrentUser(r).PlatformRole == nil {
 		return web.Abort(http.StatusNotFound)
 	}
@@ -41,7 +45,9 @@ func PlatformStaff(r *web.Request, next web.Next) *web.Response {
 
 // Member lets only the workspace's members in, keeps suspended workspaces read-only, and audits every change an
 // admin makes while opened as the tenant.
-func Member(r *web.Request, next web.Next) *web.Response {
+type Member struct{}
+
+func (Member) Handle(r *web.Request, next web.Next) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
 		return web.Fail(err)
@@ -76,7 +82,9 @@ func Member(r *web.Request, next web.Next) *web.Response {
 }
 
 // OpenImpersonation carries an admin's "Open as tenant" from the session into every role check the request makes.
-func OpenImpersonation(r *web.Request, next web.Next) *web.Response {
+type OpenImpersonation struct{}
+
+func (OpenImpersonation) Handle(r *web.Request, next web.Next) *web.Response {
 	workspaceID, ok := r.Session().Value[uuid.UUID](models.ImpersonationSessionKey)
 	user := models.CurrentUser(r)
 	if !ok || user == nil {
@@ -139,7 +147,9 @@ func touch[T any](r *web.Request, credential *T, lastUsed *time.Time) error {
 }
 
 // OAuthChallenge tells an AI app that calls /mcp without a valid token where to find out how to sign in.
-func OAuthChallenge(r *web.Request, next web.Next) *web.Response {
+type OAuthChallenge struct{}
+
+func (OAuthChallenge) Handle(r *web.Request, next web.Next) *web.Response {
 	res := next(r)
 	if res.Status != http.StatusUnauthorized {
 		return res

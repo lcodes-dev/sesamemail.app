@@ -23,7 +23,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !cancelled {
-		return web.Fail(actions.Invalid("campaign", "This campaign has already finished."))
+		return web.Invalid("campaign", "This campaign has already finished.")
 	}
 	inertia.Flash(r, "toast", "Cancelled. Nobody else will get it.")
 

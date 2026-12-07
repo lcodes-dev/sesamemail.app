@@ -68,7 +68,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if membership.Role == models.Owner {
-		return web.Fail(actions.Invalid("role", "The owner's role can't change."))
+		return web.Invalid("role", "The owner's role can't change.")
 	}
 
 	if err := model.Update(r, &membership, db.Values{"role": form.Role}); err != nil {

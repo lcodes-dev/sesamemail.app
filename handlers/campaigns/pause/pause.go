@@ -23,7 +23,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !paused {
-		return web.Fail(actions.Invalid("campaign", "Only a scheduled or sending campaign can be paused."))
+		return web.Invalid("campaign", "Only a scheduled or sending campaign can be paused.")
 	}
 	inertia.Flash(r, "toast", "Paused.")
 
@@ -43,7 +43,7 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if reason != "" {
-		return web.Fail(actions.Invalid("campaign", reason))
+		return web.Invalid("campaign", reason)
 	}
 	inertia.Flash(r, "toast", "Resumed.")
 

@@ -77,7 +77,7 @@ import (
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
-	route.Middleware(web.MiddlewareFunc(access.SetupPending)).Group(func(route *routing.Router) {
+	route.Middleware(access.SetupPending{}).Group(func(route *routing.Router) {
 		route.Get("/setup", setup.Create).Name("setup")
 		route.Post("/setup", setup.Store)
 	})
@@ -111,7 +111,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/oauth/authorize", authorizations.Create).Name("oauth.authorize")
 		route.Post("/oauth/authorize", authorizations.Store)
 
-		route.Prefix("/w/{workspace}").Middleware(web.MiddlewareFunc(access.Member)).Group(func(route *routing.Router) {
+		route.Prefix("/w/{workspace}").Middleware(access.Member{}).Group(func(route *routing.Router) {
 			route.Get("/", dashboard.Show).Name("dashboard.show")
 			route.Resource("aws-connections", routing.Resource{
 				Create: awsconnections.Create,
@@ -222,7 +222,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Resource("limit-requests", routing.Resource{Store: limitrequests.Store})
 		})
 
-		route.Prefix("/admin").Name("admin.").Middleware(web.MiddlewareFunc(access.PlatformStaff)).Group(func(route *routing.Router) {
+		route.Prefix("/admin").Name("admin.").Middleware(access.PlatformStaff{}).Group(func(route *routing.Router) {
 			route.Get("/", overview.Show).Name("overview")
 			route.Get("/settings", adminsettings.Show).Name("settings.show")
 			route.Redirect("/platform-connection", "/admin/settings")

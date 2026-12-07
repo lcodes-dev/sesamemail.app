@@ -59,10 +59,20 @@ func Store(r *web.Request) *web.Response {
 	return web.Back()
 }
 
-func Edit(r *web.Request) *web.Response {
-	token, email := r.PathValue("token"), r.URL.Query().Get("email")
+// ResetLink is the address the reset email was sent to, which the link carries.
+type ResetLink struct {
+	Email string `json:"email"`
+}
 
-	user, err := auth.ValidateResetToken[models.User](r, email, token)
+func Edit(r *web.Request) *web.Response {
+	token := r.PathValue("token")
+
+	link, err := r.Query[ResetLink]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	user, err := auth.ValidateResetToken[models.User](r, link.Email, token)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -70,7 +80,7 @@ func Edit(r *web.Request) *web.Response {
 	return inertia.Render("auth/ResetPassword", inertia.Props{
 		"action":  "/reset-password",
 		"token":   token,
-		"email":   email,
+		"email":   link.Email,
 		"expired": user == nil,
 	})
 }

@@ -6,7 +6,6 @@ import (
 	"go.laravel.com/middleware"
 	"go.laravel.com/rate"
 	"go.laravel.com/routing"
-	"go.laravel.com/web"
 
 	"app/access"
 	"app/handlers/awstemplates"
@@ -34,5 +33,5 @@ func Bare(route *routing.Router, cfg *config.Config) {
 	route.Get("/.well-known/oauth-authorization-server", metadata.AuthorizationServer)
 	route.Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "oauth-register"}).Post("/oauth/register", clients.Store).Name("oauth.register")
 	route.Middleware(middleware.Throttle{Limit: rate.PerMinute(60), Bucket: "oauth-token"}).Post("/oauth/token", tokens.Store).Name("oauth.token")
-	route.Middleware(web.MiddlewareFunc(access.OAuthChallenge), auth.Via(access.MCPToken)).Handle("/mcp", mcp.Handler())
+	route.Middleware(access.OAuthChallenge{}, auth.Via(access.MCPToken)).Handle("/mcp", mcp.Handler())
 }

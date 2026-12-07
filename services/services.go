@@ -67,7 +67,7 @@ func New(env *config.Env, app *laravel.App, throttle func(ctx context.Context, t
 	switch environment := app.Config().App.Env; {
 	case s.Sesame.AwsDriver != "fake":
 		s.awsErr = errors.New("the real AWS driver isn't available yet; set AWS_DRIVER=fake")
-	case !s.Sesame.AllowFakeAws && environment != "local" && environment != "testing":
+	case !s.Sesame.AllowFakeAws && environment != config.Local && environment != config.Testing:
 		s.awsErr = errors.New("AWS_DRIVER=fake only runs in the local and testing environments; set ALLOW_FAKE_AWS=true to use it anyway")
 	default:
 		driver := fake.New(s.Sesame.AwsRegion, throttle)

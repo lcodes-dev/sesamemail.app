@@ -9,7 +9,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
-	"app/handlers/signedpasswordresets"
+	"app/actions"
 	"app/models"
 )
 
@@ -37,7 +37,7 @@ func (*UserResetLink) Run(ctx context.Context, c *console.Console) error {
 		return err
 	}
 
-	link, err := signedpasswordresets.Link(ctx, &user)
+	link, err := actions.PasswordResetLink(ctx, &user)
 	if err != nil {
 		return err
 	}

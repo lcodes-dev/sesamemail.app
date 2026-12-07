@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
@@ -182,7 +183,7 @@ func TestScheduledCampaignsStartWhenTheirTimeComes(t *testing.T) {
 	s := setupCampaign(client)
 	ctx := client.Context()
 	campaign := s.draft(client)
-	at := time.Now().Add(time.Hour)
+	at := date.Now(ctx).Add(time.Hour)
 	check(model.Update(ctx, &campaign, db.Values{"scheduled_at": at}))
 
 	client.ActingAs(&s.owner).PostJSON(campaignPath(&s.workspace, &campaign)+"/launches", nil).AssertRedirectContains(campaignPath(&s.workspace, &campaign))
@@ -203,7 +204,7 @@ func TestAScheduledCampaignWhoseSenderLapsedPauses(t *testing.T) {
 	s := setupCampaign(client)
 	ctx := client.Context()
 	campaign := s.draft(client)
-	check(model.Update(ctx, &campaign, db.Values{"status": models.CampaignScheduled, "scheduled_at": time.Now().Add(time.Minute)}))
+	check(model.Update(ctx, &campaign, db.Values{"status": models.CampaignScheduled, "scheduled_at": date.Now(ctx).Add(time.Minute)}))
 	check(model.Update(ctx, &s.sender, db.Values{"status": models.IdentityFailed}))
 
 	client.Travel(2 * time.Minute)

@@ -1,18 +1,13 @@
 package signedpasswordresets
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"net/http"
-	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
-	"go.laravel.com/urls"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -28,9 +23,9 @@ func (f *NewPassword) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Password, rule.Required, rule.Password, hash.Password, rule.Confirmed))
 }
 
-// Link carries a fingerprint of the password hash, so it stops working once used.
-func Link(ctx context.Context, user *models.User) (string, error) {
-	return urls.TemporarySignedRoute(ctx, "password-resets.edit", time.Hour, "user", user.ID, "v", fingerprint(user))
+// Fingerprint is the password fingerprint the signed link carries.
+type Fingerprint struct {
+	V string `json:"v"`
 }
 
 func Edit(r *web.Request) *web.Response {
@@ -39,10 +34,15 @@ func Edit(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	link, err := r.Query[Fingerprint]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return inertia.Render("auth/ResetPassword", inertia.Props{
 		"action":  r.URL.RequestURI(),
 		"email":   user.Email,
-		"expired": r.URL.Query().Get("v") != fingerprint(&user),
+		"expired": link.V != user.PasswordFingerprint(),
 	})
 }
 
@@ -51,7 +51,12 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if r.URL.Query().Get("v") != fingerprint(&user) {
+
+	link, err := r.Query[Fingerprint]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if link.V != user.PasswordFingerprint() {
 		return web.Abort(http.StatusForbidden)
 	}
 
@@ -73,10 +78,4 @@ func Update(r *web.Request) *web.Response {
 	}
 
 	return web.RedirectRoute("home")
-}
-
-func fingerprint(user *models.User) string {
-	sum := sha256.Sum256([]byte(user.Password))
-
-	return hex.EncodeToString(sum[:8])
 }

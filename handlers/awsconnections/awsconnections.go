@@ -16,7 +16,6 @@ import (
 	"go.laravel.com/web"
 	"go.laravel.com/workflow"
 
-	"app/actions"
 	"app/aws"
 	"app/models"
 	"app/services"
@@ -114,7 +113,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !form.Method.Allowed(r, workload != nil) {
-		return web.Fail(actions.Invalid("method", "This connection method isn't available on this server."))
+		return web.Invalid("method", "This connection method isn't available on this server.")
 	}
 
 	existing, err := models.ConnectionOf(r, &workspace)

@@ -38,7 +38,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !form.Approve && (form.Note == nil || *form.Note == "") {
-		return web.Fail(actions.Invalid("note", "Say why, so the tenant knows what to change."))
+		return web.Invalid("note", "Say why, so the tenant knows what to change.")
 	}
 
 	decision := actions.Decision{Approve: form.Approve, Quota: request.RequestedQuota, Note: form.Note}

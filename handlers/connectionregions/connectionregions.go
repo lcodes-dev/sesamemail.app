@@ -12,7 +12,6 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/actions"
 	"app/handlers/awsconnections"
 	"app/handlers/settings"
 	"app/models"
@@ -45,9 +44,9 @@ func Store(r *web.Request) *web.Response {
 	case err != nil:
 		return web.Fail(err)
 	case connection == nil:
-		return web.Fail(actions.Invalid("region", "Connect your AWS account first."))
+		return web.Invalid("region", "Connect your AWS account first.")
 	case !slices.Contains(services.From(r).Sesame.OfferedRegions(), form.Region):
-		return web.Fail(actions.Invalid("region", "Sesame doesn't send from "+form.Region+"."))
+		return web.Invalid("region", "Sesame doesn't send from "+form.Region+".")
 	}
 	enabled, err := connection.SortedRegions(r)
 	if err != nil {
@@ -58,7 +57,7 @@ func Store(r *web.Request) *web.Response {
 		regions[i] = region.Region
 	}
 	if slices.Contains(regions, form.Region) {
-		return web.Fail(actions.Invalid("region", form.Region+" is already enabled."))
+		return web.Invalid("region", form.Region+" is already enabled.")
 	}
 
 	if err := awsconnections.Connect(r, &workspace, connection, append(regions, form.Region), false); err != nil {

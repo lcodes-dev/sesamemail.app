@@ -214,23 +214,23 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !ours {
-		return web.Fail(actions.Invalid("list_id", "Pick one of this workspace's lists."))
+		return web.Invalid("list_id", "Pick one of this workspace's lists.")
 	}
 	emails, err := approvedEmails(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
 	if !slices.ContainsFunc(emails, func(email ApprovedEmail) bool { return email.VersionID == form.TemplateVersionID }) {
-		return web.Fail(actions.Invalid("template_version_id", "Pick an approved marketing email."))
+		return web.Invalid("template_version_id", "Pick an approved marketing email.")
 	}
 	sender, err := model.Related[models.Identity](&workspace, "identities").Scope(models.SendsAs(form.FromAddress)).First(r)
 	if db.IsNotFound(err) {
-		return web.Fail(actions.Invalid("from_address", form.FromAddress+" isn't a verified sender of this workspace."))
+		return web.Invalid("from_address", form.FromAddress+" isn't a verified sender of this workspace.")
 	} else if err != nil {
 		return web.Fail(err)
 	}
 	if form.ScheduledAt != nil && !form.ScheduledAt.After(date.Now(r)) {
-		return web.Fail(actions.Invalid("scheduled_at", "Pick a time in the future, or send it now."))
+		return web.Invalid("scheduled_at", "Pick a time in the future, or send it now.")
 	}
 	if form.SubjectOverride != nil && strings.TrimSpace(*form.SubjectOverride) == "" {
 		form.SubjectOverride = nil
@@ -311,7 +311,7 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if campaign.Status != models.CampaignDraft && campaign.Status != models.CampaignScheduled {
-		return web.Fail(actions.Invalid("campaign", "A campaign that started stays for the record; cancel it instead."))
+		return web.Invalid("campaign", "A campaign that started stays for the record; cancel it instead.")
 	}
 
 	if err := model.Delete(r, &campaign); err != nil {
