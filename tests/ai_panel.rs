@@ -1,5 +1,5 @@
-use app::http::handlers::{ai_connections, templates};
-use app::models::{McpCall, OauthClient, PersonalAccessToken, Role};
+use app::http::handlers::{developers, templates};
+use app::models::{McpCall, Membership, OauthClient, PersonalAccessToken, Role, User};
 use app::testing::member;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -35,14 +35,49 @@ async fn once_connected_the_panel_names_the_app_and_its_recent_calls(app: Applic
     McpCall::record(&token, Some(&workspace), "update_template", "welcome → v2").await?;
     McpCall::record(&token, Some(&elsewhere), "list_templates", "3 templates").await?;
 
-    app.get(route!(ai_connections::index, &workspace)?)
+    app.get(route!(developers::show, &workspace)?)
         .acting_as(&user)
         .await
         .assert_inertia()
         .equals("ai.connected", "Claude")
         .has_count("ai.activity", 1)
         .equals("ai.activity.0.tool", "update_template")
-        .equals("ai.activity.0.summary", "welcome → v2");
+        .equals("ai.activity.0.summary", "welcome → v2")
+        .has_count("connections", 1)
+        .equals("connections.0.name", "Claude")
+        .equals("connections.0.connected_by", user.name.as_str())
+        .equals("connections.0.mine", true)
+        .equals("connections.0.can_write", true);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn teammates_see_who_connected_an_app(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::Developer).await?;
+    let teammate = User::factory().create().await?;
+    Membership::factory()
+        .role(Role::Viewer)
+        .for_(Membership::user, &teammate)
+        .for_(Membership::workspace, &workspace)
+        .create()
+        .await?;
+    let client = create!(OauthClient {
+        client_id: "ssm_client_codex",
+        name: "Codex",
+        redirect_uris: laravel::db::Json(vec!["http://127.0.0.1/callback".to_owned()]),
+    })
+    .await?;
+    PersonalAccessToken::connect(user.id, &client, workspace.id).await?;
+
+    app.get(route!(developers::show, &workspace)?)
+        .acting_as(&teammate)
+        .await
+        .assert_inertia()
+        .equals("ai.connected", serde_json::Value::Null)
+        .has_count("connections", 1)
+        .equals("connections.0.connected_by", user.name.as_str())
+        .equals("connections.0.mine", false);
 
     Ok(())
 }

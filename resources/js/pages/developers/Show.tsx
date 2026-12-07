@@ -6,7 +6,8 @@ import Card from '@/components/Card';
 import CopyField from '@/components/CopyField';
 import Dialog from '@/components/Dialog';
 import Drawer from '@/components/Drawer';
-import { type AiPanel, EditWithAIDrawer } from '@/components/EditWithAI';
+import { Choice, Question } from '@/components/Choice';
+import { type AiPanel, ConnectDrawer } from '@/components/EditWithAI';
 import Field from '@/components/Field';
 import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
@@ -28,7 +29,9 @@ interface Endpoint {
 interface Connection {
     id: string;
     name: string;
-    workspace: string | null;
+    connected_by: string;
+    mine: boolean;
+    can_write: boolean;
     last_used_at: string;
 }
 
@@ -39,14 +42,19 @@ interface Props {
     connections: Connection[];
     tokens: AccessToken[];
     ai: AiPanel;
+    can_edit_templates: boolean;
     can_manage: boolean;
 }
 
-export default function Show({ keys, regions, webhooks, connections, tokens, ai, can_manage }: Props) {
+export default function Show(props: Props) {
+    const { keys, regions, webhooks, connections, tokens, ai, can_edit_templates, can_manage } = props;
     const { base, name, mode } = useWorkspace();
     const page = usePage();
-    const requested = new URLSearchParams(page.url.split('?')[1]).has('create');
-    const [creating, setCreating] = useState(can_manage && requested);
+    const query = new URLSearchParams(page.url.split('?')[1]);
+    const [creating, setCreating] = useState(can_manage && query.has('create'));
+    const [creatingToken, setCreatingToken] = useState(query.has('token'));
+    const [revealedToken, setRevealedToken] = useState<string | null>(null);
+    const createdToken = page.flash.access_token;
     const [revoking, setRevoking] = useState<ApiKey | null>(null);
     const [connecting, setConnecting] = useState(false);
     const [revealed, setRevealed] = useState<string | null>(null);
@@ -87,14 +95,8 @@ export default function Show({ keys, regions, webhooks, connections, tokens, ai,
                                         {key.last_used_at ? ago(key.last_used_at) : 'Never'}
                                     </td>
                                     {can_manage && (
-                                        <td className="text-right">
-                                            <button
-                                                type="button"
-                                                className="cursor-pointer border-0 bg-transparent text-[12.5px] font-semibold text-ink-muted hover:text-bad"
-                                                onClick={() => setRevoking(key)}
-                                            >
-                                                Revoke
-                                            </button>
+                                        <td className="w-0 text-right">
+                                            <RowAction label="Revoke" onClick={() => setRevoking(key)} />
                                         </td>
                                     )}
                                 </tr>
@@ -152,17 +154,30 @@ export default function Show({ keys, regions, webhooks, connections, tokens, ai,
                     <table className="data-table">
                         <tbody>
                             {connections.map((connection) => (
-                                <tr key={connection.id}>
+                                <tr key={`${connection.id}-${connection.connected_by}`}>
                                     <td>
                                         <span className="font-semibold">{connection.name}</span>
                                         <span className="block text-[12.5px] text-ink-muted">
-                                            Templates{connection.workspace && ` in ${connection.workspace}`}
+                                            Connected by {connection.connected_by} · Templates,{' '}
+                                            {connection.can_write ? 'read and write' : 'read only'}
                                         </span>
                                     </td>
                                     <td>
                                         <Pill tone="ok">Connected</Pill>
                                     </td>
                                     <td className="text-right text-ink-muted">{ago(connection.last_used_at)}</td>
+                                    <td className="w-0 text-right">
+                                        {connection.mine && (
+                                            <RowAction
+                                                label="Disconnect"
+                                                onClick={() =>
+                                                    router.delete(`${base}/ai-connections/${connection.id}`, {
+                                                        preserveScroll: true,
+                                                    })
+                                                }
+                                            />
+                                        )}
+                                    </td>
                                 </tr>
                             ))}
                         </tbody>
@@ -171,12 +186,14 @@ export default function Show({ keys, regions, webhooks, connections, tokens, ai,
                         <p className="m-0 px-3.5 py-3 text-ink-muted">No AI apps connected yet.</p>
                     )}
                     <div className="flex items-center border-t border-line px-3.5 pt-2 pb-1.5 text-xs font-semibold text-ink-muted">
-                        <Link href={`${base}/access-tokens`} className="text-ink-muted">
-                            Access tokens
-                        </Link>
-                        <Link href={`${base}/access-tokens?create=1`} className="ml-auto text-ink">
+                        Access tokens
+                        <button
+                            type="button"
+                            onClick={() => setCreatingToken(true)}
+                            className="ml-auto cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-ink underline"
+                        >
                             New token
-                        </Link>
+                        </button>
                     </div>
                     <table className="data-table">
                         <tbody>
@@ -188,6 +205,16 @@ export default function Show({ keys, regions, webhooks, connections, tokens, ai,
                                     </td>
                                     <td className="text-right text-ink-muted">
                                         {token.last_used_at ? ago(token.last_used_at) : 'Never'}
+                                    </td>
+                                    <td className="w-0 text-right">
+                                        <RowAction
+                                            label="Revoke"
+                                            onClick={() =>
+                                                router.delete(`${base}/access-tokens/${token.id}`, {
+                                                    preserveScroll: true,
+                                                })
+                                            }
+                                        />
                                     </td>
                                 </tr>
                             ))}
@@ -202,7 +229,17 @@ export default function Show({ keys, regions, webhooks, connections, tokens, ai,
                 <RevealKey apiKey={keys[0]} plaintext={created} onClose={() => setRevealed(created)} />
             )}
             {revoking && <RevokeKey base={base} apiKey={revoking} onClose={() => setRevoking(null)} />}
-            {connecting && <EditWithAIDrawer ai={ai} onClose={() => setConnecting(false)} />}
+            {connecting && <ConnectDrawer ai={ai} onClose={() => setConnecting(false)} />}
+            {creatingToken && (
+                <CreateToken base={base} canEdit={can_edit_templates} onClose={() => setCreatingToken(false)} />
+            )}
+            {createdToken && revealedToken !== createdToken && (
+                <RevealToken
+                    plaintext={createdToken}
+                    mcpUrl={ai.mcp_url}
+                    onClose={() => setRevealedToken(createdToken)}
+                />
+            )}
         </AppLayout>
     );
 }
@@ -219,6 +256,18 @@ function Counted({ count, urgent = false, children }: { count: number; urgent?: 
                 </span>
             )}
         </>
+    );
+}
+
+function RowAction({ label, onClick }: { label: string; onClick: () => void }) {
+    return (
+        <button
+            type="button"
+            className="cursor-pointer border-0 bg-transparent text-[12.5px] font-semibold text-ink-muted hover:text-bad"
+            onClick={onClick}
+        >
+            {label}
+        </button>
     );
 }
 
@@ -438,5 +487,88 @@ function RevokeKey({ base, apiKey, onClose }: { base: string; apiKey: ApiKey; on
                 </li>
             </ul>
         </Dialog>
+    );
+}
+
+function CreateToken({ base, canEdit, onClose }: { base: string; canEdit: boolean; onClose: () => void }) {
+    const form = useForm({ name: '', this_workspace_only: true, can_edit: canEdit });
+    const submit = () => form.post(`${base}/access-tokens`, { onSuccess: onClose });
+
+    return (
+        <Drawer
+            title="New access token"
+            onClose={onClose}
+            footer={
+                <>
+                    <Button variant="secondary" onClick={onClose}>
+                        Cancel
+                    </Button>
+                    <Button onClick={submit} disabled={form.processing}>
+                        Create token
+                    </Button>
+                </>
+            }
+        >
+            <form
+                className="flex flex-col gap-3.5"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    submit();
+                }}
+            >
+                <Question title="Name the token" lead="Where you'll use it, so you can spot it later." />
+                <Field
+                    label="Name"
+                    placeholder="Claude Code on my laptop"
+                    autoFocus
+                    value={form.data.name}
+                    onChange={(event) => form.setData('name', event.target.value)}
+                    error={form.errors.name}
+                />
+                <div className="grid gap-2">
+                    <Choice
+                        selected={form.data.this_workspace_only}
+                        onSelect={() => form.setData('this_workspace_only', true)}
+                        title="This workspace only (recommended)"
+                        detail="The token sees nothing else you belong to."
+                    />
+                    <Choice
+                        selected={!form.data.this_workspace_only}
+                        onSelect={() => form.setData('this_workspace_only', false)}
+                        title="All my workspaces"
+                        detail="Handy when one harness works on several."
+                    />
+                </div>
+                {canEdit && (
+                    <div className="grid gap-2">
+                        <Choice
+                            selected={form.data.can_edit}
+                            onSelect={() => form.setData('can_edit', true)}
+                            title="Create and edit templates"
+                            detail="Every save is a new version. It can't approve or send."
+                        />
+                        <Choice
+                            selected={!form.data.can_edit}
+                            onSelect={() => form.setData('can_edit', false)}
+                            title="Read templates only"
+                            detail="Look and preview, change nothing."
+                        />
+                    </div>
+                )}
+            </form>
+        </Drawer>
+    );
+}
+
+function RevealToken({ plaintext, mcpUrl, onClose }: { plaintext: string; mcpUrl: string; onClose: () => void }) {
+    const claude = `claude mcp add --transport http sesame ${mcpUrl} --header "Authorization: Bearer ${plaintext}"`;
+
+    return (
+        <Drawer title="New access token" onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
+            <Question title="Copy your token now." lead="It won’t be shown again." />
+            <CopyField value={plaintext} />
+            <p className="m-0 text-[12.5px] font-semibold text-ink-muted">Add it to Claude Code</p>
+            <CopyField value={claude} />
+        </Drawer>
     );
 }

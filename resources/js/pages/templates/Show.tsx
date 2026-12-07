@@ -39,6 +39,12 @@ interface Props {
 }
 
 const sources = { ui: 'Sesame editor', mcp: 'MCP', api: 'API' };
+
+function source(version: TemplateVersion) {
+    const app = version.token?.oauth_client?.name ?? version.token?.name;
+
+    return app ? `${app} · ${sources[version.source]}` : sources[version.source];
+}
 const live = ['draft', 'preview', 'versions', 'missing', 'ai'];
 
 export default function Show(props: Props) {
@@ -116,7 +122,7 @@ export default function Show(props: Props) {
                                                 <Pill tone="ok">Approved</Pill>
                                             )}
                                             <span className="ml-auto text-[12px] text-ink-muted">
-                                                {sources[version.source]} · {ago(version.created_at)}
+                                                {source(version)} · {ago(version.created_at)}
                                             </span>
                                         </div>
                                         <span className="block text-[12.5px] text-ink-muted">

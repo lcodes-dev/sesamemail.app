@@ -1,8 +1,8 @@
-use laravel::inertia::{self, Page, props};
+use laravel::inertia;
 use laravel::model::update;
 use laravel::prelude::*;
 
-use crate::mcp::oauth;
+use crate::http::handlers::developers;
 use crate::models::{Ability, ActorType, Audit, MarketingPolicy, PersonalAccessToken, User, Workspace};
 
 #[laravel::input]
@@ -14,22 +14,8 @@ pub struct CreateAccessToken {
     can_edit: bool,
 }
 
-pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
-    let tokens = user
-        .personal_access_tokens()
-        .filter(PersonalAccessToken::revoked_at.is_null() & PersonalAccessToken::oauth_client_id.is_null())
-        .order_by(PersonalAccessToken::created_at.desc())
-        .get()
-        .await?;
-
-    Ok(inertia::render(
-        "access_tokens/Index",
-        props! {
-            tokens,
-            mcp_url => oauth::resource(),
-            can_edit => user.can(MarketingPolicy::edit, &workspace).await?,
-        },
-    ))
+pub async fn index(workspace: Workspace) -> Redirect {
+    redirect!(developers::show, &workspace)
 }
 
 pub async fn store(
@@ -48,7 +34,7 @@ pub async fn store(
     audit(&user, &token, "access_token.created").await?;
     inertia::flash("access_token", plaintext)?;
 
-    Ok(redirect!(index, &workspace))
+    Ok(redirect!(developers::show, &workspace))
 }
 
 pub async fn destroy(
@@ -67,7 +53,7 @@ pub async fn destroy(
     audit(&user, &access_token, "access_token.revoked").await?;
     inertia::flash("toast", format!("{} was revoked.", access_token.name))?;
 
-    Ok(redirect!(index, &workspace))
+    Ok(redirect!(developers::show, &workspace))
 }
 
 async fn audit(user: &User, token: &PersonalAccessToken, action: &'static str) -> laravel::Result<()> {

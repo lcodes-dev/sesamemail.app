@@ -1,4 +1,4 @@
-use app::http::handlers::ai_connections;
+use app::http::handlers::{ai_connections, developers};
 use app::models::{OauthClient, PersonalAccessToken, Role, User, Workspace};
 use app::testing::member;
 use laravel::http::client::{self, reqwest::Url};
@@ -224,11 +224,10 @@ async fn a_disconnected_app_is_signed_out(app: Application) -> laravel::Result<(
     let code = allow(&app, &user, &client_id, &workspace).await;
     let (_, tokens) = exchange(&app, &client_id, &code, VERIFIER).await;
 
-    app.get(route!(ai_connections::index, &workspace)?)
+    app.get(route!(developers::show, &workspace)?)
         .acting_as(&user)
         .await
         .assert_inertia()
-        .component("ai_connections/Index")
         .has_count("connections", 1)
         .equals("connections.0.name", "Claude");
 

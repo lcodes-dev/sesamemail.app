@@ -67,7 +67,6 @@ pub fn routes(route: &mut Router) {
                 route
                     .delete("/access-tokens/{personal_access_token}", access_tokens::destroy)
                     .without_scoped_bindings();
-                resource!(ai_connections::{index});
                 route
                     .delete("/ai-connections/{oauth_client}", ai_connections::destroy)
                     .without_scoped_bindings();
@@ -94,6 +93,7 @@ pub fn routes(route: &mut Router) {
 
                 route.get("/settings/aws", settings::aws::show);
                 route.redirect("/direct-sending", "/w/{workspace}/developers");
+                route.redirect("/ai-connections", "/w/{workspace}/developers");
                 route.redirect("/regions", "/w/{workspace}/settings/aws");
             });
         });

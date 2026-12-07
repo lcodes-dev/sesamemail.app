@@ -73,7 +73,7 @@ function Consent({
             )}
             <div className="grid gap-1 text-[13.5px]">
                 <p className="m-0 font-semibold">It can</p>
-                <p className="m-0 text-ink-muted">Create and edit templates, upload images and preview them.</p>
+                <p className="m-0 text-ink-muted">Read and write templates and their images, and preview them.</p>
                 <p className="mt-2 mb-0 font-semibold">It can’t</p>
                 <p className="m-0 text-ink-muted">Approve a version, send email or see your contacts.</p>
             </div>

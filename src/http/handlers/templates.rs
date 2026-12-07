@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::templates::{self, Author, Draft};
 use crate::mcp;
-use crate::models::{MarketingPolicy, Template, TemplateAsset, TemplateKind, TemplateVersion, User, Workspace};
+use crate::models::{
+    MarketingPolicy, PersonalAccessToken, Template, TemplateAsset, TemplateKind, TemplateVersion, User, Workspace,
+};
 
 #[laravel::input]
 #[validate(authorize(MarketingPolicy::edit, route("workspace")))]
@@ -106,7 +108,10 @@ pub async fn show(
     let versions = template
         .versions()
         .order_by(TemplateVersion::number.desc())
-        .with(TemplateVersion::author)
+        .with((
+            TemplateVersion::author,
+            TemplateVersion::token.with(PersonalAccessToken::oauth_client),
+        ))
         .get()
         .await?;
 

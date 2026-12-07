@@ -1,4 +1,4 @@
-use app::http::handlers::access_tokens;
+use app::http::handlers::{access_tokens, developers};
 use app::models::{Ability, PersonalAccessToken, Role};
 use app::testing::member;
 use laravel::model::update;
@@ -16,7 +16,7 @@ async fn editors_create_workspace_tokens_shown_once(app: Application) -> laravel
         .follow_redirects()
         .await
         .assert_inertia()
-        .component("access_tokens/Index")
+        .component("developers/Show")
         .has_flash("access_token")
         .has_count("tokens", 1);
 
@@ -87,11 +87,26 @@ async fn other_peoples_tokens_are_not_found(app: Application) -> laravel::Result
         .acting_as(&user)
         .await
         .assert_not_found();
-    app.get(route!(access_tokens::index, &workspace)?)
+    app.get(route!(developers::show, &workspace)?)
         .acting_as(&user)
         .await
         .assert_inertia()
         .has_count("tokens", 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_old_tokens_and_ai_apps_pages_redirect_to_developers(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::Owner).await?;
+    let developers = route!(developers::show, &workspace)?;
+
+    for path in ["access-tokens", "ai-connections"] {
+        app.get(format!("/w/{}/{path}", workspace.slug))
+            .acting_as(&user)
+            .await
+            .assert_redirect_to(&developers);
+    }
 
     Ok(())
 }

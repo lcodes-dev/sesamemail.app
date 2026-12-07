@@ -114,6 +114,7 @@ async fn an_ai_drafted_template_reaches_inboxes_only_after_a_person_approves_it(
         .assert_inertia()
         .equals("draft.number", 2)
         .equals("draft.source", "mcp")
+        .equals("versions.0.token.oauth_client.name", "Claude")
         .equals("ai.connected", "Claude");
 
     app.post(route!(approvals::store, &workspace, &template)?)

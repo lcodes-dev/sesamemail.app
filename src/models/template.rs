@@ -6,7 +6,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{User, Workspace};
+use crate::models::{PersonalAccessToken, User, Workspace};
 
 #[model]
 pub struct Template {
@@ -53,6 +53,8 @@ pub struct TemplateVersion {
 
     #[belongs_to(foreign_key = "created_by_user")]
     pub author: BelongsTo<Option<User>>,
+    #[belongs_to(foreign_key = "created_by_token")]
+    pub token: BelongsTo<Option<PersonalAccessToken>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
