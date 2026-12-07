@@ -27,10 +27,7 @@ pub async fn add(
         } else {
             format!("{name} is already in use by another workspace in {region}.")
         };
-        match kind {
-            IdentityKind::Domain => invalid!(name => message),
-            IdentityKind::Email => invalid!(email => message),
-        }
+        invalid!(name => message);
     }
 
     let identity = create!(Identity {

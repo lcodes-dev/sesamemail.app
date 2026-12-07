@@ -37,8 +37,7 @@ export default function AppLayout({ title, parent, children }: Props) {
                 ...(user?.platform_role ? [{ label: 'Platform admin', href: '/admin' }] : []),
             ]}
             actions={[
-                { label: 'Add a domain', href: `${base}/identities?add=domain` },
-                { label: 'Add a single email address', href: `${base}/identities?add=email` },
+                { label: 'Add a sender', href: `${base}/identities?add=1` },
                 { label: 'Create an API key', href: `${base}/developers?create=1` },
             ]}
         >

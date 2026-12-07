@@ -11,7 +11,6 @@ pub mod confirmations;
 pub mod contact_lists;
 pub mod dashboard;
 pub mod developers;
-pub mod email_identities;
 pub mod events;
 pub mod home;
 pub mod identities;

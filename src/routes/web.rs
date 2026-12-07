@@ -5,9 +5,9 @@ use laravel::routing::resource;
 
 use crate::http::handlers::{
     access_tokens, admin, ai_connections, api_docs, api_keys, aws_connections, campaigns, confirmations, contact_lists,
-    dashboard, developers, email_identities, events, home, identities, invitations, limit_requests, oauth,
-    password_resets, preferences, production_access_requests, sending_limits, sessions, settings, setup,
-    signed_password_resets, suppressions, template_assets, templates, unsubscribes, webhooks,
+    dashboard, developers, events, home, identities, invitations, limit_requests, oauth, password_resets, preferences,
+    production_access_requests, sending_limits, sessions, settings, setup, signed_password_resets, suppressions,
+    template_assets, templates, unsubscribes, webhooks,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
 
@@ -57,7 +57,6 @@ pub fn routes(route: &mut Router) {
                 resource!(identities::senders::{store, destroy});
                 resource!(identities::test_sends::{store});
                 resource!(identities::resends::{store});
-                resource!(email_identities::{store});
                 resource!(production_access_requests::{store});
                 resource!(sending_limits::{show}).single();
                 resource!(limit_requests::{store});

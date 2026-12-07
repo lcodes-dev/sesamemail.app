@@ -1,7 +1,7 @@
 use app::actions::audience::{self, Consent, NewMember};
 use app::actions::{campaigns, pacer, templates};
 use app::http::handlers::campaigns::{self as campaign_pages, cancellations, discards, launches, pause, retries};
-use app::http::handlers::dashboard;
+use app::http::handlers::{dashboard, identities};
 use app::models::{
     Campaign, CampaignRecipient, CampaignStatus, ConsentKind, Contact, ContactList, ContactStatus, Identity,
     IdentityStatus, Membership, RecipientStatus, Role, SendingStatus, Suppression, SuppressionReason, Template,
@@ -669,6 +669,36 @@ async fn an_event_from_ses_settles_an_uncertain_send(app: Application) -> larave
     assert_eq!(ana.status, RecipientStatus::Sent);
     let campaign = Campaign::find_or_fail(campaign.id).await?;
     assert_eq!((campaign.sent, campaign.uncertain), (2, 0));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn deleting_a_sender_pauses_the_campaigns_waiting_on_it(app: Application) -> laravel::Result<()> {
+    app::testing::fast_control_plane().await?;
+    let setup = setup().await?;
+    let mut campaign = draft(&setup).await?;
+    update!(campaign {
+        status: CampaignStatus::Scheduled
+    })
+    .await?;
+
+    app.get(route!(identities::show, &setup.workspace, &setup.sender)?)
+        .acting_as(&setup.owner)
+        .await
+        .assert_inertia()
+        .has_count("campaigns", 1)
+        .first("campaigns", |campaign| campaign.equals("name", "Spring sale").etc());
+
+    app.delete(route!(identities::destroy, &setup.workspace, &setup.sender)?)
+        .acting_as(&setup.owner)
+        .await
+        .assert_redirect();
+
+    assert_eq!(
+        Campaign::find_or_fail(campaign.id).await?.status,
+        CampaignStatus::Paused
+    );
 
     Ok(())
 }

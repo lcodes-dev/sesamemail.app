@@ -1,4 +1,4 @@
-use app::http::handlers::{email_identities, identities};
+use app::http::handlers::identities;
 use app::models::{
     DnsRecord, Identity, IdentityKind, IdentityStatus, RecordPurpose, RecordStatus, RecordType, Role, Sender, User,
     Workspace, WorkspaceRegionStatus,
@@ -107,10 +107,10 @@ async fn a_domain_is_added_once_per_region(app: Application) -> laravel::Result<
 }
 
 #[laravel::test]
-async fn domains_must_be_hostnames(app: Application) -> laravel::Result<()> {
+async fn senders_must_be_domains_or_addresses(app: Application) -> laravel::Result<()> {
     let (user, workspace) = member(Role::Owner).await?;
 
-    for name in ["not a domain", "acme", "-acme.io"] {
+    for name in ["not a domain", "acme", "-acme.io", "hello@acme", "a b@acme.io"] {
         app.post(route!(identities::store, &workspace)?)
             .acting_as(&user)
             .json(json!({ "name": name, "region": "eu-west-1" }))
@@ -165,7 +165,7 @@ async fn the_detail_page_lists_records_and_senders(app: Application) -> laravel:
         .await
         .assert_inertia()
         .component("identities/Index")
-        .equals("regions", json!(["eu-west-1"]))
+        .equals("regions", json!([{ "region": "eu-west-1", "production": true }]))
         .first("identities", |row| {
             row.equals("name", "acme.io").equals("senders_count", 1).etc()
         });
@@ -277,9 +277,9 @@ async fn single_addresses_can_be_verified(app: Application) -> laravel::Result<(
     let workflows = workflow::fake();
     let (user, workspace) = member(Role::Developer).await?;
 
-    app.post(route!(email_identities::store, &workspace)?)
+    app.post(route!(identities::store, &workspace)?)
         .acting_as(&user)
-        .json(json!({ "email": "Founder@Gmail.com", "region": "eu-west-1" }))
+        .json(json!({ "name": "Founder@Gmail.com", "region": "eu-west-1" }))
         .await
         .assert_redirect();
 

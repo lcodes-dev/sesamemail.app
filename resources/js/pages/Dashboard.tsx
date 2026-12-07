@@ -112,7 +112,7 @@ export default function Dashboard(props: Props) {
                 actions={
                     ready &&
                     (first_run ? (
-                        <ButtonLink href={`${workspace.base}/identities?add=domain`}>Add sender</ButtonLink>
+                        <ButtonLink href={`${workspace.base}/identities?add=1`}>Add sender</ButtonLink>
                     ) : (
                         <ButtonLink href={`${workspace.base}/campaigns?new=1`}>New campaign</ButtonLink>
                     ))
@@ -331,7 +331,7 @@ function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need
                 icon: 'senders',
                 title: 'Add a domain to send from',
                 detail: 'Verify it with three DNS records, then send as anyone@yourdomain',
-                action: { label: 'Add domain', href: `${base}/identities?add=domain` },
+                action: { label: 'Add domain', href: `${base}/identities?add=1` },
             });
         }
         if (!has_templates) {

@@ -3,30 +3,32 @@ import { useState } from 'react';
 
 import Button, { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
+import Dialog from '@/components/Dialog';
 import IdentityStatus from '@/components/IdentityStatus';
-import Drawer from '@/components/Drawer';
 import PageHeader from '@/components/PageHeader';
 import RecordTable, { type DnsRecord } from '@/components/RecordTable';
 import AppLayout from '@/layouts/AppLayout';
 import { dateTime } from '@/lib/format';
-import { usePollWhile, useWorkspace } from '@/lib/hooks';
+import { usePollWhile, useQuery, useWorkspace } from '@/lib/hooks';
 import type { Identity } from '@/types';
 
 interface Props {
     identity: Identity;
     records: (DnsRecord & { purpose: 'dkim' | 'mail_from_mx' | 'mail_from_spf' | 'dmarc' })[];
     senders: { id: string; local_part: string; reply_to: string | null }[];
+    campaigns: { id: string; name: string; scheduled_at: string | null }[];
     configuration_set: string | null;
     can_manage: boolean;
 }
 
 const purposes = { dkim: 'DKIM', mail_from_mx: 'MAIL FROM', mail_from_spf: 'SPF', dmarc: 'DMARC' };
 
-export default function Show({ identity, records, senders, configuration_set, can_manage }: Props) {
+export default function Show({ identity, records, senders, campaigns, configuration_set, can_manage }: Props) {
     const { base } = useWorkspace();
     const waiting = identity.status === 'pending' || identity.status === 'verifying';
     const isDomain = identity.kind === 'domain';
-    const [deleting, setDeleting] = useState(false);
+    const requested = useQuery().has('delete');
+    const [deleting, setDeleting] = useState(can_manage && requested);
 
     usePollWhile(waiting, 5000, ['identity', 'records']);
 
@@ -103,7 +105,7 @@ export default function Show({ identity, records, senders, configuration_set, ca
                         Verify {domainOf(identity.name)} to sign it yourself and send from any address there.
                     </span>
                     {can_manage && (
-                        <ButtonLink href={`${base}/identities?add=domain`} variant="secondary">
+                        <ButtonLink href={`${base}/identities?add=${domainOf(identity.name)}`} variant="secondary">
                             Verify {domainOf(identity.name)}
                         </ButtonLink>
                     )}
@@ -150,7 +152,7 @@ export default function Show({ identity, records, senders, configuration_set, ca
                         {can_manage && (
                             <div className="mt-4 border-t border-divider pt-3">
                                 <Button variant="danger" onClick={() => setDeleting(true)}>
-                                    Delete {isDomain ? 'domain' : 'email'} identity
+                                    Delete {isDomain ? 'domain' : 'address'}
                                 </Button>
                             </div>
                         )}
@@ -159,20 +161,13 @@ export default function Show({ identity, records, senders, configuration_set, ca
             </div>
 
             {deleting && (
-                <Drawer
-                    title={`Delete ${identity.name}?`}
-                    description={`This also deletes the identity from SES in ${identity.region}, so nothing can send from it.`}
+                <DeleteIdentity
+                    identity={identity}
+                    senders={senders.map((sender) => `${sender.local_part}@`)}
+                    campaigns={campaigns}
+                    records={records.length}
+                    onDelete={() => router.delete(domain)}
                     onClose={() => setDeleting(false)}
-                    footer={
-                        <>
-                            <Button variant="secondary" onClick={() => setDeleting(false)}>
-                                Cancel
-                            </Button>
-                            <Button variant="danger" onClick={() => router.delete(domain)}>
-                                Delete identity
-                            </Button>
-                        </>
-                    }
                 />
             )}
         </AppLayout>
@@ -252,4 +247,88 @@ function Senders({
 
 function domainOf(email: string) {
     return email.split('@')[1];
+}
+
+function DeleteIdentity({
+    identity,
+    senders,
+    campaigns,
+    records,
+    onDelete,
+    onClose,
+}: {
+    identity: Identity;
+    senders: string[];
+    campaigns: Props['campaigns'];
+    records: number;
+    onDelete: () => void;
+    onClose: () => void;
+}) {
+    const [typed, setTyped] = useState('');
+    const isDomain = identity.kind === 'domain';
+    const what = isDomain ? 'domain' : 'address';
+    const effects = [
+        {
+            title: !isDomain
+                ? `${identity.name} stops sending at once`
+                : senders.length > 0
+                  ? `${senders.length} address${senders.length === 1 ? '' : 'es'} stop sending at once`
+                  : `Every address @${identity.name} stops sending at once`,
+            detail: `${isDomain && senders.length > 0 ? `${senders.join(', ')}${identity.name}. ` : ''}API calls from ${isDomain ? 'them' : 'it'} start failing.`,
+        },
+        campaigns.length > 0 && {
+            title: `${campaigns.length} campaign${campaigns.length === 1 ? '' : 's'} using ${isDomain ? 'them' : 'it'} pause${campaigns.length === 1 ? 's' : ''}`,
+            detail: `${campaigns.map((campaign) => `“${campaign.name}”${campaign.scheduled_at ? `, scheduled for ${dateTime(campaign.scheduled_at)}` : ''}`).join('; ')} wait${campaigns.length === 1 ? 's' : ''} until you pick another sender.`,
+        },
+        isDomain &&
+            records > 0 && {
+                title: 'Its DNS records can be removed afterwards',
+                detail: `The ${records} records at your DNS provider. Sesame no longer checks them.`,
+            },
+    ].filter((effect) => effect !== false);
+
+    return (
+        <Dialog
+            title={`Delete ${identity.name}?`}
+            lead={
+                <>
+                    Sesame stops sending from this {what} and removes its identity from{' '}
+                    <code className="font-mono">{identity.region}</code>. This can’t be undone.
+                </>
+            }
+            onClose={onClose}
+            footer={
+                <>
+                    <Button variant="secondary" onClick={onClose}>
+                        Cancel
+                    </Button>
+                    <Button variant="danger" onClick={onDelete} disabled={typed.trim().toLowerCase() !== identity.name}>
+                        Delete {what}
+                    </Button>
+                </>
+            }
+        >
+            <ul className="m-0 flex list-none flex-col rounded-[10px] border border-line p-0">
+                {effects.map((effect) => (
+                    <li key={effect.title} className="border-b border-divider px-3 py-2.5 last:border-b-0">
+                        <b className="block text-[13px]">{effect.title}</b>
+                        <span className="text-xs text-ink-muted">{effect.detail}</span>
+                    </li>
+                ))}
+            </ul>
+            <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
+                <span>
+                    Type <code className="rounded bg-fill px-1 font-mono">{identity.name}</code> to confirm
+                </span>
+                <input
+                    autoFocus
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={typed}
+                    onChange={(event) => setTyped(event.target.value)}
+                    className="h-10 rounded-lg border border-line bg-surface px-2.5 font-mono text-[13px] font-normal outline-none focus:border-primary"
+                />
+            </label>
+        </Dialog>
+    );
 }
