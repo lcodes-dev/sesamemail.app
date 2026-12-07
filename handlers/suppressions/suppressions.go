@@ -69,7 +69,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canManage, err := auth.Can(r, models.ManageSending(&workspace))
+	canManage, err := auth.Can(r, models.ManageMarketing(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -87,7 +87,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.ManageSending(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	form, err := r.Validate[SuppressAddress]()
@@ -116,7 +116,7 @@ func Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.ManageSending(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 

@@ -38,7 +38,8 @@ const (
 	Admin           Role = "admin"
 	Developer       Role = "developer"
 	CampaignManager Role = "campaign_manager"
-	Viewer          Role = "viewer"
+	// Viewer is never assigned: support staff look around a tenant's workspace with it.
+	Viewer Role = "viewer"
 )
 
 type MembershipStatus string
@@ -97,19 +98,24 @@ func HashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ManageSending covers senders, API keys, suppressions and webhooks: the day-to-day sending setup.
+// ManageSending covers senders, API keys and webhooks: the day-to-day sending setup.
 func ManageSending(workspace *Workspace) auth.Ability[User] {
 	return roleAbility(workspace, "Only owners, admins and developers can change the sending setup.", Owner, Admin, Developer)
 }
 
-// EditMarketing covers lists, contacts, templates and campaigns.
-func EditMarketing(workspace *Workspace) auth.Ability[User] {
-	return roleAbility(workspace, "Viewers can't change marketing.", Owner, Admin, Developer, CampaignManager)
+// EditTemplates covers editing and approving templates, and connecting AI apps that edit them.
+func EditTemplates(workspace *Workspace) auth.Ability[User] {
+	return roleAbility(workspace, "Support can only look.", Owner, Admin, Developer, CampaignManager)
 }
 
-// LaunchMarketing covers approving template versions and launching campaigns, which put mail in front of contacts.
-func LaunchMarketing(workspace *Workspace) auth.Ability[User] {
-	return roleAbility(workspace, "Only owners, admins and campaign managers can approve and launch.", Owner, Admin, CampaignManager)
+// ManageMarketing covers campaigns and the audience they go to: lists, contacts, imports and suppressions.
+func ManageMarketing(workspace *Workspace) auth.Ability[User] {
+	return roleAbility(workspace, "Only owners, admins and campaign managers can change campaigns and the audience.", Owner, Admin, CampaignManager)
+}
+
+// ManageTeam covers inviting teammates, changing their roles and removing them.
+func ManageTeam(workspace *Workspace) auth.Ability[User] {
+	return roleAbility(workspace, "Only owners and admins can manage the team.", Owner, Admin)
 }
 
 // roleAbility allows the given roles, denies other members with message, and hides the workspace from everyone else.

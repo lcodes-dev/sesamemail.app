@@ -65,7 +65,7 @@ func TestTenantListsAlwaysAskToConfirm(t *testing.T) {
 
 func TestNewMembersOfADoubleOptInListWaitForConfirmation(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.CampaignManager)
 	list := newList(client, &workspace, true)
 	as := client.ActingAs(&user)
 
@@ -115,16 +115,16 @@ func TestSingleOptInListsSubscribeStraightAway(t *testing.T) {
 	}
 }
 
-func TestViewersSeeListsButCannotChangeThem(t *testing.T) {
+func TestDevelopersSeeListsButCannotChangeThem(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Viewer)
+	user, workspace := tests.Member(client, models.Developer)
 	list := newList(client, &workspace, false)
 	as := client.ActingAs(&user)
 
 	as.Get(listsPath(&workspace)).
 		AssertInertia("contact_lists/Index").
 		AssertProp("lists.0.name", "News").
-		AssertProp("can_edit", false)
+		AssertProp("can_manage", false)
 	as.Get(listPath(&workspace, &list)).AssertInertia("contact_lists/Show")
 	as.PostJSON(listPath(&workspace, &list)+"/contacts", map[string]any{"email": "a@example.com"}).AssertForbidden()
 	as.Delete(listPath(&workspace, &list)).AssertForbidden()

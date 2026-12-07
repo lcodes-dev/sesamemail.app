@@ -224,7 +224,7 @@ func TestAppsCanBeKnownByTheirMetadataDocument(t *testing.T) {
 	documents.AssertSentCount(1)
 }
 
-func TestViewersCannotConnectApps(t *testing.T) {
+func TestSupportStaffCannotConnectApps(t *testing.T) {
 	client := tests.New(t)
 	user, workspace := tests.Member(client, models.Viewer)
 	clientID := register(client)

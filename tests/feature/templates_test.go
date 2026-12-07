@@ -146,9 +146,9 @@ func TestLintBlocksApprovalUntilTheErrorsAreFixed(t *testing.T) {
 	}
 }
 
-func TestDevelopersEditTemplatesButCannotApproveThem(t *testing.T) {
+func TestCampaignManagersEditAndApproveTemplates(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.CampaignManager)
 	template, version := newTemplate(client, &workspace, models.TemplateTransactional, "<p>{{ code }}</p>")
 	if len(version.Lint.V) != 0 {
 		t.Errorf("lint = %v", version.Lint.V)
@@ -157,12 +157,13 @@ func TestDevelopersEditTemplatesButCannotApproveThem(t *testing.T) {
 
 	page := as.Get(templatePath(&workspace, &template)).
 		AssertInertia("templates/Show").
-		AssertProp("can_approve", false).
+		AssertProp("can_edit", true).
 		AssertProp("preview.subject", "Hi Ana")
 	if versions := page.Prop[[]any]("versions"); len(versions) != 1 {
 		t.Errorf("versions = %d", len(versions))
 	}
-	as.PostJSON(templatePath(&workspace, &template)+"/approvals", map[string]any{"version_id": version.ID}).AssertForbidden()
+	as.PostJSON(templatePath(&workspace, &template)+"/approvals", map[string]any{"version_id": version.ID}).
+		AssertRedirectContains(templatePath(&workspace, &template))
 }
 
 func TestTheSendAPIRendersTheApprovedVersionWithItsData(t *testing.T) {
@@ -236,7 +237,7 @@ func TestImagesUploadOnceToThePublicDisk(t *testing.T) {
 	client.Disk("public").AssertMissing(asset.Path)
 }
 
-func TestViewersCannotUploadImages(t *testing.T) {
+func TestSupportStaffCannotUploadImages(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk("public"))
 	user, workspace := tests.Member(client, models.Viewer)
 

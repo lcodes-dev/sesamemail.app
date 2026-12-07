@@ -44,7 +44,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canEditTemplates, err := auth.Can(r, models.EditMarketing(&workspace))
+	canEditTemplates, err := auth.Can(r, models.EditTemplates(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}

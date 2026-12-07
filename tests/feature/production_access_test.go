@@ -57,10 +57,10 @@ func reload(client *laraveltest.Client, region models.ConnectionRegion) models.C
 	return must(model.Find[models.ConnectionRegion](client.Context(), region.ID))
 }
 
-func TestDevelopersRequestProductionAccess(t *testing.T) {
+func TestAdminsRequestProductionAccess(t *testing.T) {
 	client := tests.New(t)
 	started := workflowtest.New(client)
-	user, workspace, region := sandboxMember(client, models.Developer)
+	user, workspace, region := sandboxMember(client, models.Admin)
 
 	client.ActingAs(&user).From("/w/"+workspace.Slug+"/settings/aws").
 		PostJSON("/w/"+workspace.Slug+"/production-access-requests", accessRequest("https://acme.io")).
@@ -76,21 +76,22 @@ func TestDevelopersRequestProductionAccess(t *testing.T) {
 	})
 }
 
-func TestViewersCannotRequestProductionAccess(t *testing.T) {
+func TestDevelopersCannotRequestProductionAccess(t *testing.T) {
 	client := tests.New(t)
-	user, workspace, _ := sandboxMember(client, models.Viewer)
+	user, workspace, _ := sandboxMember(client, models.Developer)
 
 	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/production-access-requests", accessRequest("https://acme.io")).AssertForbidden()
 }
 
-func TestSettingsListsEachRegionAndOffersProductionAccess(t *testing.T) {
+func TestSettingsListsEachRegionAndDraftsTheRequest(t *testing.T) {
 	client := tests.New(t)
 	user, workspace, _ := sandboxMember(client, models.Admin)
 
-	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/settings/aws").
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/settings").
 		AssertOK().
-		AssertInertia("settings/Aws").
-		AssertProp("can_request", true).
+		AssertInertia("settings/Show").
+		AssertProp("can_manage_aws", true).
+		AssertProp("draft.mail_type", "transactional").
 		AssertProp("regions.0.region", "us-east-1").
 		AssertProp("regions.0.status", "sandbox")
 }

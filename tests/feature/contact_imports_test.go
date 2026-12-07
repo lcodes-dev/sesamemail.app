@@ -135,9 +135,9 @@ func TestUploadingACSVQueuesTheImportAndTheListShowsIt(t *testing.T) {
 	as.Get(listPath(&workspace, &list)).AssertInertia("contact_lists/Show").AssertProp("import.status", "queued")
 }
 
-func TestViewersCannotImport(t *testing.T) {
+func TestDevelopersCannotImport(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
-	user, workspace := tests.Member(client, models.Viewer)
+	user, workspace := tests.Member(client, models.Developer)
 	list := newList(client, &workspace, true)
 
 	client.ActingAs(&user).Upload(listPath(&workspace, &list)+"/contact-imports", url.Values{"attested": {"1"}}, csvFile()).

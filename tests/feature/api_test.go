@@ -84,9 +84,9 @@ func TestDevelopersCreateKeysShownOnce(t *testing.T) {
 	}
 }
 
-func TestViewersCannotCreateKeys(t *testing.T) {
+func TestCampaignManagersCannotCreateKeys(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Viewer)
+	user, workspace := tests.Member(client, models.CampaignManager)
 
 	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/api-keys", map[string]any{"name": "Billing service"}).AssertForbidden()
 

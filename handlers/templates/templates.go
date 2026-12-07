@@ -83,7 +83,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canEdit, err := auth.Can(r, models.EditMarketing(&workspace))
+	canEdit, err := auth.Can(r, models.EditTemplates(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -136,11 +136,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canEdit, err := auth.Can(r, models.EditMarketing(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
-	canApprove, err := auth.Can(r, models.LaunchMarketing(&workspace))
+	canEdit, err := auth.Can(r, models.EditTemplates(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -164,16 +160,15 @@ func Show(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("templates/Show", inertia.Props{
-		"assets":      assets,
-		"template":    template,
-		"draft":       draft,
-		"versions":    versions,
-		"preview":     preview,
-		"sample":      options.Sample,
-		"missing":     missing,
-		"can_edit":    canEdit,
-		"can_approve": canApprove,
-		"ai":          ai,
+		"assets":   assets,
+		"template": template,
+		"draft":    draft,
+		"versions": versions,
+		"preview":  preview,
+		"sample":   options.Sample,
+		"missing":  missing,
+		"can_edit": canEdit,
+		"ai":       ai,
 	})
 }
 
@@ -182,7 +177,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	form, err := r.Validate[NewTemplate]()
@@ -210,7 +205,7 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	form, err := r.Validate[SaveVersion]()
@@ -236,7 +231,7 @@ func Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 

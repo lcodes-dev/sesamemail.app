@@ -28,7 +28,7 @@ type NewCampaign struct {
 	TemplateVersionID uuid.UUID  `json:"template_version_id"`
 	SubjectOverride   *string    `json:"subject_override"`
 	ScheduledAt       *time.Time `json:"scheduled_at"`
-	// Launch starts it as soon as it's saved, rather than leaving a draft for someone who can launch it.
+	// Launch starts it as soon as it's saved, rather than leaving a draft.
 	Launch bool `json:"launch"`
 }
 
@@ -129,11 +129,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canEdit, err := auth.Can(r, models.EditMarketing(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
-	canLaunch, err := auth.Can(r, models.LaunchMarketing(&workspace))
+	canManage, err := auth.Can(r, models.ManageMarketing(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -143,8 +139,7 @@ func Index(r *web.Request) *web.Response {
 		"lists":      lists,
 		"senders":    senders,
 		"emails":     emails,
-		"can_edit":   canEdit,
-		"can_launch": canLaunch,
+		"can_manage": canManage,
 	})
 }
 
@@ -184,11 +179,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canLaunch, err := auth.Can(r, models.LaunchMarketing(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
-	canEdit, err := auth.Can(r, models.EditMarketing(&workspace))
+	canManage, err := auth.Can(r, models.ManageMarketing(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -201,8 +192,7 @@ func Show(r *web.Request) *web.Response {
 		"failures":   failures,
 		"send_rate":  rate,
 		"campaign":   campaign,
-		"can_launch": canLaunch,
-		"can_edit":   canEdit,
+		"can_manage": canManage,
 	})
 }
 
@@ -211,7 +201,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	form, err := r.Validate[NewCampaign]()
@@ -245,12 +235,6 @@ func Store(r *web.Request) *web.Response {
 	if form.SubjectOverride != nil && strings.TrimSpace(*form.SubjectOverride) == "" {
 		form.SubjectOverride = nil
 	}
-	if form.Launch {
-		if err := auth.Authorize(r, models.LaunchMarketing(&workspace)); err != nil {
-			return web.Fail(err)
-		}
-	}
-
 	campaign := models.Campaign{
 		WorkspaceID:       workspace.ID,
 		Name:              form.Name,
@@ -303,7 +287,7 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.LaunchMarketing(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	form, err := r.Validate[Throttle]()
@@ -323,7 +307,7 @@ func Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	if campaign.Status != models.CampaignDraft && campaign.Status != models.CampaignScheduled {

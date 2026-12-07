@@ -36,6 +36,7 @@ import (
 	campaignpause "app/handlers/campaigns/pause"
 	campaignretries "app/handlers/campaigns/retries"
 	"app/handlers/confirmations"
+	"app/handlers/connectionregions"
 	"app/handlers/contactlists"
 	"app/handlers/contactlists/contactimports"
 	listcontacts "app/handlers/contactlists/contacts"
@@ -50,12 +51,14 @@ import (
 	"app/handlers/identities/testsends"
 	"app/handlers/invitations"
 	"app/handlers/limitrequests"
+	"app/handlers/memberships"
 	"app/handlers/oauth/authorizations"
 	"app/handlers/passwordresets"
 	"app/handlers/preferences"
 	"app/handlers/productionaccessrequests"
 	"app/handlers/sendinglimits"
 	"app/handlers/sessions"
+	"app/handlers/settings"
 	"app/handlers/setup"
 	"app/handlers/signedpasswordresets"
 	"app/handlers/suppressions"
@@ -114,9 +117,16 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Show:   awsconnections.Show,
 			})
 			route.Post("/aws-connections/{aws_connection}/verifications", verifications.Store)
-			route.Redirect("/regions", "/w/{workspace}/settings/aws")
+			route.Redirect("/regions", "/w/{workspace}/settings")
 			route.Resource("production-access-requests", routing.Resource{Store: productionaccessrequests.Store})
+			route.Get("/settings", settings.Show).Name("settings.show")
 			route.Get("/settings/aws", awssettings.Show).Name("settings.aws")
+			route.Resource("connection-regions", routing.Resource{Store: connectionregions.Store})
+			route.Resource("memberships", routing.Resource{
+				Store:   memberships.Store,
+				Update:  memberships.Update,
+				Destroy: memberships.Destroy,
+			})
 			route.Resource("identities", routing.Resource{
 				Index:   identities.Index,
 				Show:    identities.Show,

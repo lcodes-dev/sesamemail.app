@@ -1,6 +1,8 @@
 package invitations
 
 import (
+	"time"
+
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -24,7 +26,7 @@ type NewAccount struct {
 func (f *NewAccount) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
-		rule.Field(&f.Password, rule.Required, rule.Password, hash.Password, rule.Confirmed),
+		rule.Field(&f.Password, rule.Required, rule.Password, hash.Password),
 	)
 }
 
@@ -44,10 +46,29 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	var inviter *string
+	if membership.InvitedBy != nil {
+		user, err := model.Find[models.User](r, *membership.InvitedBy)
+		switch {
+		case err == nil:
+			inviter = &user.Name
+		case !db.IsNotFound(err):
+			return web.Fail(err)
+		}
+	}
+	var expiresAt *time.Time
+	if membership.InvitedAt != nil {
+		at := membership.InvitedAt.Add(models.InvitationLifetime)
+		expiresAt = &at
+	}
+
 	return inertia.Render("Invitation", inertia.Props{
 		"token":       token,
 		"workspace":   membership.Workspace.Name,
 		"email":       membership.User.Email,
+		"role":        membership.Role,
+		"inviter":     inviter,
+		"expires_at":  expiresAt,
 		"new_account": membership.User.EmailVerifiedAt == nil,
 	})
 }

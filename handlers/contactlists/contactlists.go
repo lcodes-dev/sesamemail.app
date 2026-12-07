@@ -84,17 +84,17 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canEdit, err := auth.Can(r, models.EditMarketing(&workspace))
+	canManage, err := auth.Can(r, models.ManageMarketing(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}
 
 	return inertia.Render("contact_lists/Index", inertia.Props{
-		"tabs":     tabs,
-		"lists":    lists,
-		"counts":   counts,
-		"senders":  senders,
-		"can_edit": canEdit,
+		"tabs":       tabs,
+		"lists":      lists,
+		"counts":     counts,
+		"senders":    senders,
+		"can_manage": canManage,
 	})
 }
 
@@ -122,7 +122,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canEdit, err := auth.Can(r, models.EditMarketing(&workspace))
+	canManage, err := auth.Can(r, models.ManageMarketing(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -148,11 +148,11 @@ func Show(r *web.Request) *web.Response {
 
 			return page.Appends(url.Values{"status": {string(status)}}), nil
 		}),
-		"list":     list,
-		"counts":   listCounts,
-		"import":   latest,
-		"senders":  senders,
-		"can_edit": canEdit,
+		"list":       list,
+		"counts":     listCounts,
+		"import":     latest,
+		"senders":    senders,
+		"can_manage": canManage,
 	})
 }
 
@@ -206,7 +206,7 @@ func Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 
@@ -241,7 +241,7 @@ func validated(r *web.Request) (models.Workspace, SaveList, error) {
 	if err != nil {
 		return workspace, form, err
 	}
-	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return workspace, form, err
 	}
 	if err := r.ValidateInto(&form); err != nil {

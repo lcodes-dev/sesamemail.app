@@ -49,7 +49,7 @@ func TestTeammatesSeeWhoConnectedAnApp(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
 	user, workspace := tests.Member(client, models.Developer)
-	teammate := tests.MemberOf(client, &workspace, models.Viewer)
+	teammate := tests.MemberOf(client, &workspace, models.CampaignManager)
 	app := models.OauthClient{ClientID: "ssm_client_codex", Name: "Codex", RedirectURIs: db.JSON[[]string]{V: []string{"http://127.0.0.1/callback"}}}
 	check(model.Create(ctx, &app))
 	must2(models.ConnectApp(ctx, user.ID, &app, workspace.ID))

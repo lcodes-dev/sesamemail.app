@@ -3,7 +3,6 @@ package models
 import (
 	"time"
 
-	"go.laravel.com/auth"
 	"uuid"
 
 	"app/services/aws"
@@ -67,10 +66,6 @@ func RegionStatusOf(account aws.SesAccount) RegionStatus {
 	}
 
 	return RegionSandbox
-}
-
-func RequestProductionAccess(workspace *Workspace) auth.Ability[User] {
-	return byoOnly(workspace, roleAbility(workspace, "Only owners, admins and developers can request production access.", Owner, Admin, Developer))
 }
 
 func (r *ConnectionRegion) Target() aws.Target {

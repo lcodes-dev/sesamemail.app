@@ -13,7 +13,7 @@ import (
 
 func TestMembersBrowseEventsByTypeAndRecipient(t *testing.T) {
 	client := tests.New(t)
-	user, workspace, region := sendingMember(client, models.Viewer)
+	user, workspace, region := sendingMember(client, models.CampaignManager)
 	addedDomain(client, &region, "acme.io", models.IdentityVerified)
 	_, key := issued(client, &workspace, &user)
 	for _, to := range []string{"a@example.com", "b@example.com"} {
@@ -47,9 +47,9 @@ func TestKeysManageSuppressions(t *testing.T) {
 	client.AssertDatabaseEmpty("suppressions")
 }
 
-func TestDevelopersSuppressAndReleaseAddresses(t *testing.T) {
+func TestCampaignManagersSuppressAndReleaseAddresses(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.CampaignManager)
 	as := client.ActingAs(&user)
 	suppressions := "/w/" + workspace.Slug + "/suppressions"
 
@@ -69,16 +69,16 @@ func TestDevelopersSuppressAndReleaseAddresses(t *testing.T) {
 
 func TestAnAddressIsNeededToSuppress(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.Owner)
 
 	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/suppressions", map[string]any{"email": ""}).
 		AssertUnprocessable().
 		AssertJSONPath("errors.email.0", "Enter the address to suppress.")
 }
 
-func TestViewersOnlyLookAtSuppressions(t *testing.T) {
+func TestDevelopersOnlyLookAtSuppressions(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Viewer)
+	user, workspace := tests.Member(client, models.Developer)
 	check(models.Suppress(client.Context(), workspace.ID, "gone@example.com", models.Bounced, "ses", models.Origin{}))
 	as := client.ActingAs(&user)
 	suppressions := "/w/" + workspace.Slug + "/suppressions"

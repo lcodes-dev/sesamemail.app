@@ -110,7 +110,7 @@ func TestSavingARoleStartsTheAccessCheck(t *testing.T) {
 func TestTheLogPageShowsEachStep(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
-	user, workspace := tests.Member(client, models.Viewer)
+	user, workspace := tests.Member(client, models.CampaignManager)
 	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) { c.WorkspaceID = &workspace.ID })
 	must(models.Track(ctx, connection.Subject(), "sts:GetCallerIdentity",
 		func() (struct{}, error) { return struct{}{}, nil },

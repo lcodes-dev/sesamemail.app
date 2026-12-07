@@ -2,23 +2,31 @@ import { Form, Link } from '@inertiajs/react';
 
 import Button from '@/components/Button';
 import Field from '@/components/Field';
+import Pill from '@/components/Pill';
 import AuthLayout from '@/layouts/AuthLayout';
+import { day } from '@/lib/format';
+import { roleNames } from '@/lib/roles';
+import type { WorkspaceRole } from '@/types';
 
 interface Props {
     token: string;
     workspace: string;
     email: string;
+    role: WorkspaceRole;
+    inviter: string | null;
+    expires_at: string | null;
     new_account: boolean;
 }
 
-export default function Invitation({ token, workspace, email, new_account }: Props) {
+export default function Invitation({ token, workspace, email, role, inviter, expires_at, new_account }: Props) {
     return (
         <AuthLayout
-            title={`Join ${workspace}`}
+            title={`Join ${workspace} on Sesame`}
             lead={
-                new_account
-                    ? 'Choose your name and a password to finish creating your account.'
-                    : 'Enter your password to accept the invitation.'
+                <>
+                    <b>{inviter ?? 'Someone'}</b> invited you to <b>{workspace}</b> as{' '}
+                    <Pill tone="neutral">{roleNames[role]}</Pill>
+                </>
             }
         >
             <Form action={`/invitations/${token}`} method="post" className="flex flex-col gap-3">
@@ -30,6 +38,7 @@ export default function Invitation({ token, workspace, email, new_account }: Pro
                             autoComplete="username"
                             value={email}
                             readOnly
+                            className="bg-fill text-ink-muted"
                             error={errors.email}
                         />
                         {new_account && (
@@ -50,23 +59,23 @@ export default function Invitation({ token, workspace, email, new_account }: Pro
                             required
                             autoFocus={!new_account}
                             error={errors.password}
-                            hint={!new_account && <Link href="/forgot-password">Forgot your password?</Link>}
+                            hint={
+                                new_account ? (
+                                    'At least 12 characters.'
+                                ) : (
+                                    <Link href="/forgot-password">Forgot your password?</Link>
+                                )
+                            }
                         />
-                        {new_account && (
-                            <Field
-                                label="Confirm password"
-                                name="password_confirmation"
-                                type="password"
-                                autoComplete="new-password"
-                                required
-                            />
-                        )}
                         <Button type="submit" disabled={processing} className="mt-1 w-full">
-                            Accept invitation
+                            {new_account ? `Join ${workspace}` : 'Log in to accept'}
                         </Button>
                     </>
                 )}
             </Form>
+            {expires_at && (
+                <p className="m-0 text-center text-xs text-ink-muted">This invitation expires on {day(expires_at)}.</p>
+            )}
         </AuthLayout>
     );
 }

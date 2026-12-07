@@ -74,7 +74,7 @@ func TestMembersSendTheDraftToThemselves(t *testing.T) {
 
 func TestShareLinksShowSampleDataForAWeek(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Viewer)
+	user, workspace := tests.Member(client, models.CampaignManager)
 	template := previewTemplate(client, &workspace)
 
 	link := client.ActingAs(&user).Post(templatePath(&workspace, &template)+"/preview-shares", nil).Flash[string]("share_url")

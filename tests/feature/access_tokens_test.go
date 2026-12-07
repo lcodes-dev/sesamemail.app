@@ -31,7 +31,7 @@ func TestEditorsCreateWorkspaceTokensShownOnce(t *testing.T) {
 	}
 }
 
-func TestViewersOnlyGetReadTokens(t *testing.T) {
+func TestSupportStaffOnlyGetReadTokens(t *testing.T) {
 	client := tests.New(t)
 	user, workspace := tests.Member(client, models.Viewer)
 	tokens := "/w/" + workspace.Slug + "/access-tokens"

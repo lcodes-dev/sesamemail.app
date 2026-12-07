@@ -59,3 +59,11 @@ const dayFormat = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric'
 export function day(value: string) {
     return dayFormat.format(new Date(value));
 }
+
+/** "Today, 09:12" or "Dec 5, 09:12". */
+export function checked(value: string) {
+    const date = new Date(value);
+    const today = date.toDateString() === new Date().toDateString();
+
+    return `${today ? 'Today' : day(value)}, ${clock(value)}`;
+}

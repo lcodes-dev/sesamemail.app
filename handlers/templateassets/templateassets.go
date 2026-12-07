@@ -28,7 +28,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	form, err := r.Validate[UploadImage]()
@@ -64,7 +64,7 @@ func Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	asset, err := model.Related[models.TemplateAsset](&workspace, "template_assets").FromRoute(r, "template_asset")

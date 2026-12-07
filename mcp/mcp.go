@@ -451,7 +451,7 @@ func editable(ctx context.Context, token *models.PersonalAccessToken, slug strin
 	if err != nil {
 		return workspace, err
 	}
-	if err := models.EditMarketing(&workspace)(ctx, &owner); err != nil {
+	if err := models.EditTemplates(&workspace)(ctx, &owner); err != nil {
 		return workspace, refusal("Your role in this workspace can't change templates.")
 	}
 

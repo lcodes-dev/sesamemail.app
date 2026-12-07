@@ -50,5 +50,5 @@ func TestTheOldPagesRedirect(t *testing.T) {
 
 	as.Get(base + "/api-keys").AssertRedirect(base + "/developers")
 	as.Get(base + "/direct-sending").AssertRedirect(base + "/developers")
-	as.Get(base + "/regions").AssertRedirect(base + "/settings/aws")
+	as.Get(base + "/regions").AssertRedirect(base + "/settings")
 }

@@ -66,7 +66,7 @@ func Create(r *web.Request) *web.Response {
 	}
 	workspaces := []map[string]string{}
 	for i := range member {
-		if models.EditMarketing(&member[i])(r, user) == nil {
+		if models.EditTemplates(&member[i])(r, user) == nil {
 			workspaces = append(workspaces, map[string]string{"slug": member[i].Slug, "name": member[i].Name})
 		}
 	}
@@ -102,7 +102,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 

@@ -58,10 +58,6 @@ export default function AppLayout({ title, parent, children }: Props) {
 }
 
 function workspaceNav(workspace: SharedWorkspace, base: string): NavItem[] {
-    const byo = workspace.mode === 'byo';
-    const settings = byo ? `${base}/settings/aws` : `${base}/sending-limits`;
-    const canSeeSettings = !byo || ['owner', 'admin'].includes(workspace.role);
-
     return [
         { label: 'Overview', href: base, section: 'overview' },
         { label: 'Senders', href: `${base}/identities`, section: 'senders', badge: workspace.unverified_senders },
@@ -77,8 +73,11 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavItem[] {
             urgent: true,
             also: [`${base}/webhooks`],
         },
-        ...(canSeeSettings
-            ? [{ label: 'Settings', href: settings, section: 'settings' as const, also: [`${base}/aws-connections`] }]
-            : []),
+        {
+            label: 'Settings',
+            href: `${base}/settings`,
+            section: 'settings',
+            also: [`${base}/aws-connections`, `${base}/sending-limits`],
+        },
     ];
 }

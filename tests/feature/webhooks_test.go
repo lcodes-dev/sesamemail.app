@@ -96,7 +96,7 @@ func TestAfterARotationBothSecretsSignForADay(t *testing.T) {
 func TestEndpointsNeedHTTPSAndAMemberWhoMayManageSending(t *testing.T) {
 	client := tests.New(t)
 	owner, workspace := tests.Member(client, models.Owner)
-	viewer := tests.MemberOf(client, &workspace, models.Viewer)
+	viewer := tests.MemberOf(client, &workspace, models.CampaignManager)
 	webhooksPath := "/w/" + workspace.Slug + "/webhooks"
 	body := func(url string) map[string]any {
 		return map[string]any{"url": url, "event_types": []string{"delivery"}}

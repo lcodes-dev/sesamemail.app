@@ -160,6 +160,7 @@ type MailType string
 const (
 	Transactional MailType = "transactional"
 	Marketing     MailType = "marketing"
+	Both          MailType = "both"
 )
 
 type EmailIdentity struct {

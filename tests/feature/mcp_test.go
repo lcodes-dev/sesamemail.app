@@ -180,7 +180,7 @@ func TestImagesUploadOnceAndOnlyAsImages(t *testing.T) {
 	}
 }
 
-func TestReadTokensAndViewersCannotChangeTemplates(t *testing.T) {
+func TestReadTokensAndSupportStaffCannotChangeTemplates(t *testing.T) {
 	client := tests.New(t)
 	create := map[string]any{"name": "Nope", "kind": "marketing", "subject": "Hi", "html": "<p>Hi</p>"}
 

@@ -54,9 +54,9 @@ func TestDevelopersAddDomains(t *testing.T) {
 	started.AssertStarted(func(w workflows.VerifyIdentity) bool { return w.IdentityID == identity.ID })
 }
 
-func TestViewersCannotAddDomains(t *testing.T) {
+func TestCampaignManagersCannotAddDomains(t *testing.T) {
 	client := tests.New(t)
-	user, workspace, _ := sendingMember(client, models.Viewer)
+	user, workspace, _ := sendingMember(client, models.CampaignManager)
 	as := client.ActingAs(&user)
 
 	as.PostJSON("/w/"+workspace.Slug+"/identities", map[string]any{"name": "acme.io", "region": "eu-west-1"}).AssertForbidden()
@@ -99,7 +99,7 @@ func TestSendersMustBeDomainsOrAddresses(t *testing.T) {
 func TestTheDetailPageListsRecordsAndSenders(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
-	user, workspace, region := sendingMember(client, models.Viewer)
+	user, workspace, region := sendingMember(client, models.CampaignManager)
 	domain := addedDomain(client, &region, "acme.io", models.IdentityVerifying)
 	check(model.Create(ctx, &models.DnsRecord{
 		IdentityID: domain.ID,

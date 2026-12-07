@@ -1,4 +1,4 @@
-// Package awssettings shows a workspace's AWS connection and its regions.
+// Package awssettings shows the details of a workspace's AWS connection and its event delivery per region.
 package awssettings
 
 import (
@@ -34,15 +34,9 @@ func Show(r *web.Request) *web.Response {
 		}
 	}
 
-	canRequest, err := auth.Can(r, models.RequestProductionAccess(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
-
 	return inertia.Render("settings/Aws", inertia.Props{
 		"connection":  connection,
 		"external_id": externalID,
 		"regions":     regions,
-		"can_request": canRequest,
 	})
 }

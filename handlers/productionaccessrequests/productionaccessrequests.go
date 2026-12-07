@@ -2,6 +2,7 @@ package productionaccessrequests
 
 import (
 	"context"
+	"strings"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
@@ -34,7 +35,7 @@ func (f *NewRequest) Rules() validation.Rules {
 
 	return validation.For(f,
 		rule.Field(&f.Region, rule.Required),
-		rule.Field(&f.MailType, rule.Required, rule.In(aws.Transactional, aws.Marketing)),
+		rule.Field(&f.MailType, rule.Required, rule.In(aws.Transactional, aws.Marketing, aws.Both)),
 		rule.Field(&f.WebsiteURL, rule.Required, rule.URL, rule.Max(255)).Label("website URL"),
 		rule.Field(&f.UseCase, rule.Required, rule.Min(60), rule.Max(5000)).Label("use case"),
 		rule.Field(&f.Contacts, rule.Max(4), rule.Each(rule.Email, rule.Distinct).Label("contact")),
@@ -43,12 +44,64 @@ func (f *NewRequest) Rules() validation.Rules {
 	)
 }
 
+// Draft is a first version of the request, written from the workspace's verified domain and what it already sends.
+type Draft struct {
+	MailType aws.MailType `json:"mail_type"`
+	Domain   *string      `json:"domain"`
+	UseCase  string       `json:"use_case"`
+}
+
+func DraftFor(ctx context.Context, workspace *models.Workspace) (Draft, error) {
+	domains, err := model.Related[models.Identity](workspace, "identities").
+		WhereEq("kind", models.DomainIdentity).
+		WhereEq("status", models.IdentityVerified).
+		OrderBy("created_at").
+		Limit(1).
+		Pluck[string](ctx, "name")
+	if err != nil {
+		return Draft{}, err
+	}
+	transactional, err := model.Related[models.Message](workspace, "messages").WhereEq("source", models.FromAPI).Exists(ctx)
+	if err != nil {
+		return Draft{}, err
+	}
+	marketing, err := model.Related[models.Campaign](workspace, "campaigns").Exists(ctx)
+	if err != nil {
+		return Draft{}, err
+	}
+
+	draft := Draft{MailType: aws.Transactional}
+	switch {
+	case transactional && marketing:
+		draft.MailType = aws.Both
+	case marketing:
+		draft.MailType = aws.Marketing
+	}
+	from := ""
+	if len(domains) > 0 {
+		draft.Domain = &domains[0]
+		from = " from " + domains[0]
+	}
+
+	useCase := []string{workspace.Name + " sends transactional email" + from + ", such as receipts and password resets, triggered by customers' own actions in our app."}
+	if draft.MailType == aws.Marketing {
+		useCase[0] = workspace.Name + " sends marketing email" + from + "."
+	}
+	if draft.MailType != aws.Transactional {
+		useCase = append(useCase, "Campaigns go to lists where every contact opted in, with a one-click unsubscribe in each email.")
+	}
+	useCase = append(useCase, "Bounces and complaints come back through SES notifications, and Sesame stops sending to those addresses automatically.")
+	draft.UseCase = strings.Join(useCase, " ")
+
+	return draft, nil
+}
+
 func Store(r *web.Request) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.RequestProductionAccess(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	form, err := r.Validate[NewRequest]()

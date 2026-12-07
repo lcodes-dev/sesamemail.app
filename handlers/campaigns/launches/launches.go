@@ -14,7 +14,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.LaunchMarketing(&workspace)); err != nil {
+	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	if campaign.Status != models.CampaignDraft {

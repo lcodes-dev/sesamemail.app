@@ -34,7 +34,6 @@ interface Props {
     sample: Sample;
     missing: { variable: string; contacts: number }[];
     can_edit: boolean;
-    can_approve: boolean;
     ai: AiPanel;
 }
 
@@ -48,7 +47,7 @@ function source(version: TemplateVersion) {
 const live = ['draft', 'preview', 'versions', 'missing', 'ai'];
 
 export default function Show(props: Props) {
-    const { template, assets, draft, versions, can_edit, can_approve, ai } = props;
+    const { template, assets, draft, versions, can_edit, ai } = props;
     const { base } = useWorkspace();
     const path = `${base}/templates/${template.id}`;
     const [editing, setEditing] = useState(false);
@@ -64,7 +63,7 @@ export default function Show(props: Props) {
                 title={template.name}
                 description={`${template.kind === 'marketing' ? 'Marketing' : 'Transactional'} · send it as "${template.slug}"${approved ? ` · v${approved.number} approved` : ''}`}
                 actions={
-                    can_approve &&
+                    can_edit &&
                     draft &&
                     draft.id !== template.approved_version_id && (
                         <div className="flex flex-col items-end gap-1">

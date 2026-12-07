@@ -102,20 +102,22 @@ func campaignPath(workspace *models.Workspace, campaign *models.Campaign) string
 	return campaignsPath(workspace) + "/" + campaign.ID.String()
 }
 
-func TestDevelopersDraftCampaignsAndCampaignManagersLaunchThem(t *testing.T) {
+func TestCampaignManagersDraftAndLaunchCampaignsAndDevelopersOnlyLook(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)
 	ctx := client.Context()
 	developer := tests.MemberOf(client, &s.workspace, models.Developer)
+	manager := tests.MemberOf(client, &s.workspace, models.CampaignManager)
 
-	client.ActingAs(&developer).PostJSON(campaignsPath(&s.workspace), s.wizard()).AssertRedirectContains(campaignsPath(&s.workspace) + "/")
+	client.ActingAs(&developer).PostJSON(campaignsPath(&s.workspace), s.wizard()).AssertForbidden()
+	client.ActingAs(&manager).PostJSON(campaignsPath(&s.workspace), s.wizard()).AssertRedirectContains(campaignsPath(&s.workspace) + "/")
 	campaign := must(model.Related[models.Campaign](&s.workspace, "campaigns").First(ctx))
 	if campaign.Status != models.CampaignDraft || campaign.FromAddress != "news@acme.io" || campaign.IdentityID == nil || *campaign.IdentityID != s.sender.ID {
 		t.Errorf("campaign = %s %s %v", campaign.Status, campaign.FromAddress, campaign.IdentityID)
 	}
 
 	client.ActingAs(&developer).PostJSON(campaignPath(&s.workspace, &campaign)+"/launches", nil).AssertForbidden()
-	client.ActingAs(&s.owner).PostJSON(campaignPath(&s.workspace, &campaign)+"/launches", nil).AssertRedirectContains(campaignPath(&s.workspace, &campaign))
+	client.ActingAs(&manager).PostJSON(campaignPath(&s.workspace, &campaign)+"/launches", nil).AssertRedirectContains(campaignPath(&s.workspace, &campaign))
 
 	campaign = must(model.Find[models.Campaign](ctx, campaign.ID))
 	if campaign.Status != models.CampaignSending || campaign.Total != 2 || campaign.StartedAt == nil {
@@ -137,14 +139,14 @@ func TestDevelopersDraftCampaignsAndCampaignManagersLaunchThem(t *testing.T) {
 		AssertInertia("campaigns/Index").
 		AssertProp("campaigns.0.total", 2).
 		AssertProp("lists.0.subscribed", 2).
-		AssertProp("can_launch", false)
+		AssertProp("can_manage", false)
 	if len(index.Prop[[]any]("campaigns")) != 1 || len(index.Prop[[]any]("emails")) != 1 {
 		t.Error("index lists the wrong campaigns or emails")
 	}
 	client.ActingAs(&developer).Get(campaignPath(&s.workspace, &campaign)).
 		AssertInertia("campaigns/Show").
 		AssertProp("recipients.0.count", 2).
-		AssertProp("can_launch", false)
+		AssertProp("can_manage", false)
 
 	client.ActingAs(&s.owner).PostJSON(campaignPath(&s.workspace, &campaign)+"/launches", map[string]any{}).AssertInvalid("campaign")
 	again := campaign

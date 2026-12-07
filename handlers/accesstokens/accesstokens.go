@@ -40,7 +40,7 @@ func Store(r *web.Request) *web.Response {
 
 	abilities := []models.Ability{models.TemplatesRead}
 	if form.CanEdit {
-		if err := auth.Authorize(r, models.EditMarketing(&workspace)); err != nil {
+		if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 			return web.Fail(err)
 		}
 		abilities = append(abilities, models.TemplatesWrite)

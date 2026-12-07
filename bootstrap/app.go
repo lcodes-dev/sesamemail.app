@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/mail"
 	"go.laravel.com/middleware"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/access"
@@ -48,7 +49,8 @@ func Options() laravel.Options {
 			Channels:  routes.Channels,
 			Health:    "/up",
 		},
-		Errors: web.Errors{Render: renderError},
+		Errors:   web.Errors{Render: renderError},
+		Password: rule.Password.Min(12),
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			m.Replace(middleware.HandleCORS{Paths: []string{"v1/*"}})
 			m.Web.Append(auth.Session[models.User]{})
