@@ -4,9 +4,9 @@ import { Fragment, useState } from 'react';
 import Button from '@/components/Button';
 import Card from '@/components/Card';
 import PageHeader from '@/components/PageHeader';
-import EventPill, { eventLabel } from '@/components/EventPill';
+import EventPill, { EventDot } from '@/components/EventPill';
 import AppLayout from '@/layouts/AppLayout';
-import { dateTime } from '@/lib/format';
+import { clock, dateTime } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 
 interface EmailEvent {
@@ -14,7 +14,6 @@ interface EmailEvent {
     event_type: string;
     stream: 'transactional' | 'marketing' | 'external';
     recipient: string;
-    detail: string | null;
     client_ref: string | null;
     payload: unknown;
     occurred_at: string;
@@ -57,11 +56,11 @@ export default function Index({ events, counts }: Props) {
                             onClick={() => filter({ event_type: selected === event_type ? null : event_type })}
                             className="min-h-8 cursor-pointer rounded-full border border-line bg-surface px-3 text-[12.5px] font-semibold text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-page"
                         >
-                            {eventLabel(event_type)} <span className="font-normal opacity-70">{count}</span>
+                            <EventDot type={event_type} /> <span className="font-normal opacity-70">{count}</span>
                         </button>
                     ))}
                     <form
-                        className="ml-auto flex gap-1.5"
+                        className="flex w-full gap-1.5 sm:ml-auto sm:w-auto"
                         onSubmit={(event) => {
                             event.preventDefault();
                             filter({ recipient: recipient.trim() || null });
@@ -69,11 +68,11 @@ export default function Index({ events, counts }: Props) {
                     >
                         <input
                             type="search"
-                            placeholder="Recipient"
+                            placeholder="Search by recipient"
                             aria-label="Filter by recipient"
                             value={recipient}
                             onChange={(event) => setRecipient(event.target.value)}
-                            className="h-8 rounded-lg border border-line bg-surface px-2.5 text-[13px] outline-none focus:border-primary"
+                            className="h-9 w-full rounded-lg border border-line bg-surface px-2.5 text-[13px] outline-none focus:border-primary sm:h-8 sm:w-56"
                         />
                     </form>
                 </div>
@@ -91,13 +90,31 @@ export default function Index({ events, counts }: Props) {
                         )
                     }
                 >
-                    <table className="data-table">
+                    <ul className="m-0 list-none p-0 md:hidden">
+                        {events.data.map((event) => (
+                            <li
+                                key={event.id}
+                                className="flex items-center gap-3 border-b border-divider px-3.5 py-2.5"
+                            >
+                                <span className="font-mono text-xs text-ink-muted">{clock(event.occurred_at)}</span>
+                                <span className="min-w-0 flex-1">
+                                    <b className="block truncate text-[13.5px]">{event.recipient}</b>
+                                    {event.client_ref && (
+                                        <span className="block truncate text-xs text-ink-muted">
+                                            {event.client_ref}
+                                        </span>
+                                    )}
+                                </span>
+                                <EventPill type={event.event_type} />
+                            </li>
+                        ))}
+                    </ul>
+                    <table className="data-table max-md:hidden">
                         <thead>
                             <tr>
                                 <th>When</th>
                                 <th>Event</th>
                                 <th>Recipient</th>
-                                <th className="max-md:hidden">Detail</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -121,11 +138,10 @@ export default function Index({ events, counts }: Props) {
                                                 </span>
                                             )}
                                         </td>
-                                        <td className="text-ink-muted max-md:hidden">{event.detail}</td>
                                     </tr>
                                     {open === event.id && (
                                         <tr>
-                                            <td colSpan={4} className="bg-fill">
+                                            <td colSpan={3} className="bg-fill">
                                                 <pre className="m-0 overflow-x-auto font-mono text-xs leading-relaxed">
                                                     {JSON.stringify(event.payload, null, 2)}
                                                 </pre>
@@ -137,7 +153,11 @@ export default function Index({ events, counts }: Props) {
                         </tbody>
                     </table>
                 </InfiniteScroll>
-                {events.data.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">No events yet.</p>}
+                {events.data.length === 0 && (
+                    <p className="m-0 px-3.5 py-4 text-ink-muted">
+                        {query.size > 0 ? 'No events match.' : 'No events yet.'}
+                    </p>
+                )}
             </Card>
         </AppLayout>
     );

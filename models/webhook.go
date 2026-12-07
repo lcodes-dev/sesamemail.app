@@ -43,6 +43,7 @@ type EndpointHealth struct {
 	Waiting       int64             `json:"waiting"`
 	LastCode      *int              `json:"last_code"`
 	LastAttemptAt *time.Time        `json:"last_attempt_at"`
+	WaitingSince  *time.Time        `json:"waiting_since"`
 }
 
 func (e EndpointHealth) Failing() bool {
@@ -58,14 +59,17 @@ func HealthOf(ctx context.Context, workspaceID uuid.UUID) ([]EndpointHealth, err
 		       (select response_code from webhook_deliveries latest
 		        where latest.endpoint_id = webhook_endpoints.id and latest.attempts > 0
 		        order by latest.created_at desc limit 1) as last_code,
-		       max(webhook_deliveries.created_at) as last_attempt_at
+		       max(webhook_deliveries.created_at) as last_attempt_at,
+		       min(webhook_deliveries.created_at) filter (
+		           where webhook_deliveries.status <> ? and webhook_deliveries.attempts > 0
+		       ) as waiting_since
 		from webhook_endpoints
 		left join webhook_deliveries on webhook_deliveries.endpoint_id = webhook_endpoints.id
 		    and webhook_deliveries.created_at >= ?
 		where webhook_endpoints.workspace_id = ?
 		group by webhook_endpoints.id
 		order by webhook_endpoints.created_at`,
-		DeliveryDelivered, date.Now(ctx).Add(-24*time.Hour), workspaceID)
+		DeliveryDelivered, DeliveryDelivered, date.Now(ctx).Add(-24*time.Hour), workspaceID)
 }
 
 func FailingCount(ctx context.Context, workspaceID uuid.UUID) (int, error) {
@@ -95,22 +99,20 @@ func SecretOf(ctx context.Context, workspaceID uuid.UUID) (WebhookSecret, error)
 	return secret, err
 }
 
-// RotateSecret replaces the workspace's secret and returns the new one, which is shown once.
-func RotateSecret(ctx context.Context, workspaceID uuid.UUID) (string, error) {
+// RotateSecret replaces the workspace's secret.
+func RotateSecret(ctx context.Context, workspaceID uuid.UUID) error {
 	secret, err := SecretOf(ctx, workspaceID)
 	if err != nil {
-		return "", err
+		return err
 	}
 
-	fresh, now := generateSecret(), date.Now(ctx)
-	err = model.Update(ctx, &secret, db.Values{
-		"secret":              fresh,
+	now := date.Now(ctx)
+	return model.Update(ctx, &secret, db.Values{
+		"secret":              generateSecret(),
 		"previous_secret":     secret.Secret.Value,
 		"previous_expires_at": now.Add(rotationOverlap),
 		"rotated_at":          now,
 	})
-
-	return fresh, err
 }
 
 // Signing lists every secret that signs right now: the current one, and the previous one during the overlap.

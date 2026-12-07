@@ -21,8 +21,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	fresh, err := models.RotateSecret(r, workspace.ID)
-	if err != nil {
+	if err := models.RotateSecret(r, workspace.ID); err != nil {
 		return web.Fail(err)
 	}
 	_, err = models.Audit{
@@ -34,7 +33,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "signing_secret", fresh)
+	inertia.Flash(r, "toast", "New signing secret. The old one keeps signing for 24 hours.")
 
 	return webhooks.RedirectToIndex(&workspace)
 }

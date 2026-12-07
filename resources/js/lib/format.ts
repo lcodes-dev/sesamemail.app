@@ -1,7 +1,6 @@
-const dateTimeFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
-
+/** "Dec 5 · 21:42". */
 export function dateTime(value: string) {
-    return dateTimeFormat.format(new Date(value));
+    return `${day(value)} · ${clock(value)}`;
 }
 
 const numberFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });

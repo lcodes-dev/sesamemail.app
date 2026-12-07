@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
+	"go.laravel.com/webtest"
 
 	"app/models"
 	"app/tests"
@@ -67,6 +68,9 @@ func TestAFailedDeliveryIsRetriedByTheJob(t *testing.T) {
 		t.Errorf("delivery = %d %v", delivery.Attempts, delivery.ResponseCode)
 	}
 	client.ActingAs(&user).Get("/w/"+workspace.Slug).AssertProp("failing_webhooks.0.waiting", 1)
+	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/webhooks").AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Equals("endpoints.0.waiting", 1).Equals("endpoints.0.last_code", 502).Has("endpoints.0.waiting_since")
+	})
 }
 
 func TestAfterARotationBothSecretsSignForADay(t *testing.T) {
@@ -86,6 +90,11 @@ func TestAfterARotationBothSecretsSignForADay(t *testing.T) {
 	if signature := webhooks.Signature(rotated, 1, []byte("{}")); strings.Count(signature, "v1=") != 2 {
 		t.Errorf("signature = %s", signature)
 	}
+	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/webhooks").AssertInertiaMatches(func(props *webtest.JSON) {
+		props.Equals("secret", rotated[0]).Has("rotated_at")
+	})
+	manager := tests.MemberOf(client, &workspace, models.CampaignManager)
+	client.ActingAs(&manager).Get("/w/"+workspace.Slug+"/webhooks").AssertProp("secret", nil)
 
 	client.Travel(25 * time.Hour)
 	if signing := secret.Signing(client.Context()); len(signing) != 1 {

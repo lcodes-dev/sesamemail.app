@@ -76,21 +76,24 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	secret, err := model.Find[models.WebhookSecret](r, workspace.ID)
-	hasSecret := err == nil
-	if err != nil && !db.IsNotFound(err) {
-		return web.Fail(err)
-	}
 	canManage, err := auth.Can(r, models.ManageSending(&workspace))
 	if err != nil {
 		return web.Fail(err)
+	}
+	secret, err := model.Find[models.WebhookSecret](r, workspace.ID)
+	if err != nil && !db.IsNotFound(err) {
+		return web.Fail(err)
+	}
+	var shown *string
+	if err == nil && canManage {
+		shown = &secret.Secret.Value
 	}
 
 	return inertia.Render("webhooks/Index", inertia.Props{
 		"endpoints":     endpoints,
 		"deliveries":    deliveries,
 		"success_rates": rates,
-		"has_secret":    hasSecret,
+		"secret":        shown,
 		"rotated_at":    secret.RotatedAt,
 		"event_types":   EventTypes,
 		"can_manage":    canManage,
