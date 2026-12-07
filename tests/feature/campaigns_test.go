@@ -56,7 +56,7 @@ func setupCampaign(client *laraveltest.Client) campaignSetup {
 	check(model.Update(ctx, &dee, db.Values{"status": models.ContactBounced}))
 	cy := join(client, &list, "cy@example.com")
 	check(audience.Unsubscribe(ctx, &list, &cy, audience.Consent{Kind: models.ConsentUnsubscribed, Attested: true}))
-	check(models.Suppress(ctx, workspace.ID, "eve@example.com", models.Manual, "test", nil))
+	check(models.Suppress(ctx, workspace.ID, "eve@example.com", models.Manual, "test", models.Origin{}))
 
 	template := models.Template{WorkspaceID: workspace.ID, Name: "Spring", Slug: "spring", Kind: models.TemplateMarketing}
 	check(model.Create(ctx, &template))

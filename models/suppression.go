@@ -21,6 +21,10 @@ type Suppression struct {
 	Source      *string           `json:"source"`
 	CreatedBy   *uuid.UUID        `json:"created_by"`
 	CreatedAt   time.Time         `json:"created_at"`
+	// Detail is why the receiving side refused, such as "Mailbox doesn't exist".
+	Detail       *string    `json:"detail"`
+	EmailEventID *uuid.UUID `json:"email_event_id"`
+	Note         *string    `json:"note"`
 
 	Workspace *Workspace `json:"workspace,omitzero" model:"belongs_to"`
 }
@@ -33,16 +37,27 @@ const (
 	Manual     SuppressionReason = "manual"
 )
 
+// Origin is how an address came to be suppressed: the event that caused it, or who added it and why.
+type Origin struct {
+	Detail       *string
+	EmailEventID *uuid.UUID
+	CreatedBy    *uuid.UUID
+	Note         *string
+}
+
 // Suppress adds an address to the workspace's suppression list. Suppressing an address twice keeps the first reason.
-func Suppress(ctx context.Context, workspaceID uuid.UUID, email string, reason SuppressionReason, source string, createdBy *uuid.UUID) error {
+func Suppress(ctx context.Context, workspaceID uuid.UUID, email string, reason SuppressionReason, source string, origin Origin) error {
 	_, err := db.Table("suppressions").InsertOrIgnore(ctx, db.Values{
-		"id":           uuid.NewV7(),
-		"workspace_id": workspaceID,
-		"email":        strings.ToLower(email),
-		"reason":       reason,
-		"source":       source,
-		"created_by":   createdBy,
-		"created_at":   date.Now(ctx),
+		"id":             uuid.NewV7(),
+		"workspace_id":   workspaceID,
+		"email":          strings.ToLower(email),
+		"reason":         reason,
+		"source":         source,
+		"detail":         origin.Detail,
+		"email_event_id": origin.EmailEventID,
+		"created_by":     origin.CreatedBy,
+		"note":           origin.Note,
+		"created_at":     date.Now(ctx),
 	})
 
 	return err

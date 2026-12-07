@@ -135,7 +135,7 @@ func TestRegionsAWSHasStoppedCannotSend(t *testing.T) {
 func TestSuppressedRecipientsAreRefused(t *testing.T) {
 	client := tests.New(t)
 	s := sending(client)
-	check(models.Suppress(client.Context(), s.workspace.ID, "gone@example.com", models.Bounced, "test", nil))
+	check(models.Suppress(client.Context(), s.workspace.ID, "gone@example.com", models.Bounced, "test", models.Origin{}))
 
 	client.WithToken(s.key).PostJSON("/v1/send", email("gone@example.com")).
 		AssertUnprocessable().

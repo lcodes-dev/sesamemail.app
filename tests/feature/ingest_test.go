@@ -2,7 +2,6 @@ package feature_test
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -155,9 +154,10 @@ func TestHardBouncesSuppressTheAddressButSimulatorOnesDoNot(t *testing.T) {
 	check(ingest.Ingest(client.Context(), &region, notification(topic, bounce(*s.region.ConfigSet))))
 	check(ingest.Ingest(client.Context(), &region, simulatedMessage))
 
-	suppressed := must(model.Related[models.Suppression](&s.workspace, "suppressions").Pluck[string](client.Context(), "email"))
-	if !slices.Equal(suppressed, []string{"gone@example.com"}) {
-		t.Errorf("suppressed = %v", suppressed)
+	suppressed := must(model.Related[models.Suppression](&s.workspace, "suppressions").Get(client.Context()))
+	if len(suppressed) != 1 || suppressed[0].Email != "gone@example.com" || suppressed[0].EmailEventID == nil ||
+		*suppressed[0].Detail != "Address refused by the receiving server" {
+		t.Errorf("suppressed = %+v", suppressed)
 	}
 }
 

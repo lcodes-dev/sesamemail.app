@@ -53,20 +53,33 @@ func TestDevelopersSuppressAndReleaseAddresses(t *testing.T) {
 	as := client.ActingAs(&user)
 	suppressions := "/w/" + workspace.Slug + "/suppressions"
 
-	as.PostJSON(suppressions, map[string]any{"email": "Someone@Example.com"}).AssertRedirect(suppressions)
+	as.PostJSON(suppressions, map[string]any{"email": "Someone@Example.com", "note": "Asked not to be emailed"}).AssertRedirect(suppressions)
 	suppression := must(model.Related[models.Suppression](&workspace, "suppressions").First(client.Context()))
 	if suppression.Email != "someone@example.com" || suppression.Reason != models.Manual {
 		t.Errorf("suppression = %s %s", suppression.Email, suppression.Reason)
 	}
+	as.Get(suppressions).
+		AssertProp("tabs.suppressed", 1).
+		AssertProp("suppressions.0.added_by", user.Name).
+		AssertProp("suppressions.0.note", "Asked not to be emailed")
 
 	as.Delete(suppressions + "/" + suppression.ID.String()).AssertRedirect(suppressions)
 	client.AssertDatabaseEmpty("suppressions")
 }
 
+func TestAnAddressIsNeededToSuppress(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Developer)
+
+	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/suppressions", map[string]any{"email": ""}).
+		AssertUnprocessable().
+		AssertJSONPath("errors.email.0", "Enter the address to suppress.")
+}
+
 func TestViewersOnlyLookAtSuppressions(t *testing.T) {
 	client := tests.New(t)
 	user, workspace := tests.Member(client, models.Viewer)
-	check(models.Suppress(client.Context(), workspace.ID, "gone@example.com", models.Bounced, "ses", nil))
+	check(models.Suppress(client.Context(), workspace.ID, "gone@example.com", models.Bounced, "ses", models.Origin{}))
 	as := client.ActingAs(&user)
 	suppressions := "/w/" + workspace.Slug + "/suppressions"
 

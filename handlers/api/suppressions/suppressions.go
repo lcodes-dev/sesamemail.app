@@ -32,7 +32,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if err := models.Suppress(r, key.WorkspaceID, form.Email, models.Manual, "api", nil); err != nil {
+	if err := models.Suppress(r, key.WorkspaceID, form.Email, models.Manual, "api", models.Origin{}); err != nil {
 		return web.Fail(err)
 	}
 

@@ -179,7 +179,7 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 			if err := count(ctx, &workspaceRegion, kind); err != nil {
 				return err
 			}
-			if err := suppress(ctx, workspace.ID, event, kind, address); err != nil {
+			if err := suppress(ctx, &stored, event); err != nil {
 				return err
 			}
 		}
@@ -376,27 +376,46 @@ func stripIPAddresses(value any) {
 }
 
 // suppress stops all further mail to an address after a permanent bounce or a complaint, and marks the contact.
-func suppress(ctx context.Context, workspaceID uuid.UUID, event map[string]any, kind models.EventType, recipient string) error {
+func suppress(ctx context.Context, stored *models.EmailEvent, event map[string]any) error {
 	var reason models.SuppressionReason
 	var status models.ContactStatus
+	var detail string
 	switch {
-	case kind == models.BounceEvent && text(event, "bounce", "bounceType") == "Permanent":
-		reason, status = models.Bounced, models.ContactBounced
-	case kind == models.ComplaintEvent:
-		reason, status = models.Complained, models.ContactComplained
+	case stored.EventType == models.BounceEvent && text(event, "bounce", "bounceType") == "Permanent":
+		reason, status, detail = models.Bounced, models.ContactBounced, bounceReason(text(event, "bounce", "bounceSubType"))
+	case stored.EventType == models.ComplaintEvent:
+		reason, status, detail = models.Complained, models.ContactComplained, "Marked as spam"
 	default:
 		return nil
 	}
-	if dns.DomainOf(recipient) == models.SimulatorDomain {
+	if dns.DomainOf(stored.Recipient) == models.SimulatorDomain {
 		return nil
 	}
 
-	if err := models.Suppress(ctx, workspaceID, recipient, reason, "ses", nil); err != nil {
+	origin := models.Origin{Detail: &detail, EmailEventID: &stored.ID}
+	if err := models.Suppress(ctx, stored.WorkspaceID, stored.Recipient, reason, "ses", origin); err != nil {
 		return err
 	}
-	_, err := model.Query[models.Contact]().WhereEq("workspace_id", workspaceID).WhereEq("email", recipient).Update(ctx, db.Values{"status": status})
+	_, err := model.Query[models.Contact]().WhereEq("workspace_id", stored.WorkspaceID).WhereEq("email", stored.Recipient).Update(ctx, db.Values{"status": status})
 
 	return err
+}
+
+func bounceReason(subtype string) string {
+	switch subtype {
+	case "NoEmail":
+		return "Mailbox doesn’t exist"
+	case "Suppressed", "OnAccountSuppressionList":
+		return "On the SES suppression list"
+	case "MailboxFull":
+		return "Mailbox full"
+	case "MessageTooLarge":
+		return "Message too large"
+	case "ContentRejected", "AttachmentRejected":
+		return "Content rejected"
+	}
+
+	return "Address refused by the receiving server"
 }
 
 var metrics = map[models.EventType]string{

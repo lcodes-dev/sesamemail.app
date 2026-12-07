@@ -40,7 +40,7 @@ func TestAnAttestedImportSubscribesEveryoneItCanAndCountsTheRest(t *testing.T) {
 	joined(client, &list, "bob@example.com", true)
 	gone := joined(client, &list, "gone@example.com", true)
 	check(audience.Unsubscribe(client.Context(), &list, &gone, audience.Consent{Kind: models.ConsentUnsubscribed}))
-	check(models.Suppress(client.Context(), workspace.ID, "blocked@example.com", models.Bounced, "test", nil))
+	check(models.Suppress(client.Context(), workspace.ID, "blocked@example.com", models.Bounced, "test", models.Origin{}))
 	imp := uploaded(client, &list, "contacts.csv", true)
 
 	client.Attempt(audience.ImportContacts{ImportID: imp.ID}).AssertSucceeded()

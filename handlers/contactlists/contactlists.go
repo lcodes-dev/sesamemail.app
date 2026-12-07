@@ -40,6 +40,22 @@ func (f *MemberFilters) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Status, rule.In(models.MemberPending, models.MemberSubscribed, models.MemberUnsubscribed)))
 }
 
+// Tabs is how many lists and suppressed addresses Audience's two tabs hold.
+type Tabs struct {
+	Lists      int `json:"lists"`
+	Suppressed int `json:"suppressed"`
+}
+
+func TabsOf(ctx context.Context, workspace *models.Workspace) (Tabs, error) {
+	lists, err := model.Related[models.ContactList](workspace, "contact_lists").Count(ctx)
+	if err != nil {
+		return Tabs{}, err
+	}
+	suppressed, err := model.Related[models.Suppression](workspace, "suppressions").Count(ctx)
+
+	return Tabs{lists, suppressed}, err
+}
+
 type MemberCounts struct {
 	ListID       uuid.UUID `json:"list_id"`
 	Subscribed   int64     `json:"subscribed"`
@@ -60,7 +76,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	contacts, err := model.Related[models.Contact](&workspace, "contacts").Count(r)
+	tabs, err := TabsOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -74,9 +90,9 @@ func Index(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("contact_lists/Index", inertia.Props{
+		"tabs":     tabs,
 		"lists":    lists,
 		"counts":   counts,
-		"contacts": contacts,
 		"senders":  senders,
 		"can_edit": canEdit,
 	})
