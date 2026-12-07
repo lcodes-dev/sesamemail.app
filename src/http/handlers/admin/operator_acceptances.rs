@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::validation::{ValidRequest, invalid};
 
-use crate::http::handlers::admin::platform_connection;
+use crate::http::handlers::admin::settings;
 use crate::models::{
     ActorType, Audit, AwsConnection, ConnectionStatus, OPERATOR_STATEMENT_VERSION, OperatorAcceptance, PlatformPolicy,
     User,
@@ -67,5 +67,5 @@ pub async fn store(
 
     inertia::flash("toast", "This AWS account now serves tenant workspaces.")?;
 
-    Ok(redirect!(platform_connection::show))
+    Ok(redirect!(settings::show))
 }

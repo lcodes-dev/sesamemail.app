@@ -199,3 +199,17 @@ export interface ApprovedEmail {
     subject: string;
     approved_at: string | null;
 }
+
+export interface TenantTraffic {
+    slug: string;
+    name: string;
+    sending_status: 'sandbox' | 'active' | 'paused' | 'suspended';
+    status_note: string | null;
+    home_region: string;
+    region_status: string | null;
+    daily_quota: number | null;
+    sent: number;
+    bounced: number;
+    complained: number;
+    created_at: string;
+}

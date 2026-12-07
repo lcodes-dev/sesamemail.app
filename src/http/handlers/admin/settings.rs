@@ -1,14 +1,26 @@
+use laravel::container::Inject;
+use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::time::SignedDuration;
+use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::ingest;
 use crate::models::{
     AwsConnection, ConnectionStatus, OPERATOR_STATEMENT, OPERATOR_STATEMENT_VERSION, OperatorAcceptance,
     PlatformPolicy, User,
 };
+use crate::services::aws::EventQueue;
 
-/// Which AWS account serves tenant workspaces, and the operator statement an owner accepts to turn that on.
-pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
+#[derive(Serialize, db::FromRow)]
+struct DroppedEvents {
+    reason: String,
+    count: i64,
+}
+
+/// Which AWS account serves tenant workspaces, and how SES events flow back from every connected region.
+pub async fn show(Authenticated(user): Authenticated<User>, queue: Inject<dyn EventQueue>) -> laravel::Result<Page> {
     let connections = AwsConnection::query()
         .filter(AwsConnection::status.eq(ConnectionStatus::Ready))
         .with(AwsConnection::workspace)
@@ -19,10 +31,18 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<P
         rows.push(row(connection).await?);
     }
 
+    let since = laravel::time::today() - SignedDuration::from_hours(7 * 24);
+    let drops =
+        db::query!("SELECT reason, SUM(count)::bigint AS count FROM ingest_drops WHERE day >= {since} GROUP BY reason")
+            .select_as::<DroppedEvents>()
+            .await?;
+
     Ok(inertia::render(
-        "admin/PlatformConnection",
+        "admin/Settings",
         props! {
             connections => rows,
+            regions => ingest::health(&*queue).await?,
+            drops,
             statement => OPERATOR_STATEMENT,
             statement_version => OPERATOR_STATEMENT_VERSION,
             can_operate => user.can(PlatformPolicy::operate, ()).await?,

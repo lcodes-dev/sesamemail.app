@@ -102,13 +102,15 @@ pub fn routes(route: &mut Router) {
 
         route.middleware(require_platform_role).prefix("/admin").group(|route| {
             use admin::{
-                impersonation, ingest, limit_requests, operator_acceptances, overview, platform_connection, tenants,
+                dead_letter_replays, impersonation, limit_requests, operator_acceptances, overview, settings, tenants,
             };
 
             route.get("/", overview::show);
-            route.get("/ingest", ingest::show);
-            resource!(platform_connection::{show}).single();
+            resource!(settings::{show}).single();
+            route.redirect("/platform-connection", "/admin/settings");
+            route.redirect("/ingest", "/admin/settings");
             resource!(operator_acceptances::{store});
+            resource!(dead_letter_replays::{store});
             resource!(tenants::{index, store});
             route.prefix("/tenants/{workspace}").group(|route| {
                 route.get("/", tenants::show);

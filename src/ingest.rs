@@ -8,6 +8,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::task;
 use laravel::time::{SignedDuration, Timestamp};
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::actions::pacer;
@@ -23,6 +24,49 @@ const WAIT: Duration = Duration::from_secs(10);
 const BATCH: u8 = 10;
 const REGIONS_AT_ONCE: usize = 8;
 const RECEIPTS_KEPT: SignedDuration = SignedDuration::from_hours(14 * 24);
+
+/// How events flow in from one region of a connected account.
+#[derive(Serialize)]
+pub struct RegionHealth {
+    pub id: Uuid,
+    pub account: Option<String>,
+    pub account_id: Option<String>,
+    pub readable: bool,
+    pub region: String,
+    pub wiring_status: WiringStatus,
+    pub last_event_at: Option<Timestamp>,
+    pub waiting: Option<u64>,
+    pub dead_letters: Option<u64>,
+}
+
+/// Every connected region, with what waits in its queue and its dead-letter queue.
+pub async fn health(queue: &dyn EventQueue) -> laravel::Result<Vec<RegionHealth>> {
+    let mut regions = Vec::new();
+    for connection in AwsConnection::query().with(AwsConnection::workspace).get().await? {
+        for region in connection.sorted_regions().await? {
+            let target = connection.target(&region.region);
+            let depth = async |url: Option<String>| queue.depth(&target, &url?).await.ok();
+
+            regions.push(RegionHealth {
+                id: region.id,
+                account: connection
+                    .workspace
+                    .try_loaded()
+                    .and_then(Option::as_ref)
+                    .map(|workspace| workspace.name.clone()),
+                account_id: connection.account_id.clone(),
+                readable: connection.status != ConnectionStatus::Degraded,
+                waiting: depth(region.queue_url.clone()).await,
+                dead_letters: depth(region.queue_url.as_ref().map(|url| format!("{url}-dlq"))).await,
+                region: region.region,
+                wiring_status: region.wiring_status,
+                last_event_at: region.last_event_at,
+            });
+        }
+    }
+
+    Ok(regions)
+}
 
 /// The `ses.ingest` tick: reads SES events from every wired region's queue.
 pub async fn poll(queue: Inject<dyn EventQueue>) -> laravel::Result<()> {

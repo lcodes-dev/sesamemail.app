@@ -1,14 +1,14 @@
 use laravel::auth::{Access, policy};
-use laravel::db::Builder;
+use laravel::db::{self, Builder};
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::str::{self, Uuid};
-use laravel::time::Timestamp;
+use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::models::{
     ApiKey, AwsConnection, Campaign, Contact, ContactList, EmailEvent, Identity, LimitRequest, McpCall, Membership,
-    Message, Suppression, Template, TemplateAsset, User, Webhook, WorkspaceRegion,
+    Message, Suppression, Template, TemplateAsset, User, Webhook, WorkspaceRegion, WorkspaceRegionStatus,
 };
 
 #[model(route_key = "slug")]
@@ -73,11 +73,54 @@ pub enum SendingStatus {
     Suspended,
 }
 
+/// A tenant with its home region's quota and its last 24 hours of sending.
+#[derive(Serialize, db::FromRow)]
+pub struct TenantTraffic {
+    pub slug: String,
+    pub name: String,
+    pub sending_status: SendingStatus,
+    pub status_note: Option<String>,
+    pub home_region: String,
+    pub region_status: Option<WorkspaceRegionStatus>,
+    pub daily_quota: Option<i32>,
+    pub sent: i64,
+    pub bounced: i64,
+    pub complained: i64,
+    pub created_at: Timestamp,
+}
+
 impl Workspace {
     pub fn of_member(user: &User) -> Builder<Workspace> {
         Workspace::query()
             .has_where(Workspace::memberships, Membership::is_active_for(user))
             .order_by(Workspace::name.asc())
+    }
+
+    /// Every tenant, busiest first.
+    pub async fn tenant_traffic() -> laravel::Result<Vec<TenantTraffic>> {
+        let tenant = WorkspaceMode::Tenant;
+        let since = laravel::now().timestamp() - SignedDuration::from_hours(24);
+
+        db::query!(
+            "SELECT workspaces.slug, workspaces.name, workspaces.sending_status, workspaces.status_note,
+                    workspaces.home_region, workspaces.created_at,
+                    workspace_regions.status AS region_status, workspace_regions.daily_quota,
+                    (SELECT COALESCE(SUM(to_count + cc_count + bcc_count), 0)::bigint FROM messages
+                     WHERE workspace_region_id = workspace_regions.id AND created_at >= {since}) AS sent,
+                    events.bounced, events.complained
+             FROM workspaces
+             LEFT JOIN workspace_regions ON workspace_regions.workspace_id = workspaces.id
+                 AND workspace_regions.region = workspaces.home_region
+             CROSS JOIN LATERAL (
+                 SELECT COUNT(*) FILTER (WHERE event_type = 'bounce') AS bounced,
+                        COUNT(*) FILTER (WHERE event_type = 'complaint') AS complained
+                 FROM email_events WHERE workspace_id = workspaces.id AND occurred_at >= {since}
+             ) events
+             WHERE workspaces.mode = {tenant}
+             ORDER BY sent DESC, workspaces.name"
+        )
+        .select_as::<TenantTraffic>()
+        .await
     }
 
     pub async fn unique_slug(name: &str) -> laravel::Result<String> {

@@ -1,11 +1,12 @@
+use laravel::db;
 use laravel::model::{BelongsTo, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
-use laravel::time::Timestamp;
+use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::models::{Message, Workspace};
+use crate::models::{Message, Workspace, WorkspaceMode};
 
 #[model]
 pub struct EmailEvent {
@@ -56,6 +57,50 @@ pub enum EventType {
 }
 
 impl EmailEvent {
+    /// The last 48 hours of sends, deliveries, bounces and complaints for one workspace, or for every tenant.
+    pub async fn stats(workspace_id: Option<Uuid>) -> laravel::Result<Stats> {
+        let tenant = WorkspaceMode::Tenant;
+        let now = laravel::now().timestamp();
+        let since = now - SignedDuration::from_hours(48);
+
+        let counts = db::query!(
+            "SELECT event_type, FLOOR(EXTRACT(EPOCH FROM ({now} - occurred_at)) / 3600)::int AS hours_ago,
+                    COUNT(*) AS count
+             FROM email_events
+             WHERE occurred_at > {since}
+               AND workspace_id IN (SELECT id FROM workspaces
+                                    WHERE id = {workspace_id} OR ({workspace_id}::uuid IS NULL AND mode = {tenant}))
+               AND event_type IN ('send', 'delivery', 'bounce', 'complaint')
+             GROUP BY 1, 2"
+        )
+        .select_as::<HourCount>()
+        .await?;
+
+        let mut stats = Stats::default();
+        for HourCount {
+            event_type,
+            hours_ago,
+            count,
+        } in counts
+        {
+            let metric = match event_type {
+                EventType::Send => &mut stats.sent,
+                EventType::Delivery => &mut stats.delivered,
+                EventType::Bounce => &mut stats.bounced,
+                _ => &mut stats.complained,
+            };
+            match usize::try_from(hours_ago) {
+                Ok(hour @ 0..24) => {
+                    metric.total += count;
+                    metric.hourly[23 - hour] += count;
+                }
+                _ => metric.before += count,
+            }
+        }
+
+        Ok(stats)
+    }
+
     pub fn webhook_data(&self) -> Value {
         json!({
             "message_id": self.message_id,
@@ -109,4 +154,37 @@ pub struct InboundReceipt {
     pub sns_message_id: String,
     pub connection_region_id: Uuid,
     pub received_at: Timestamp,
+}
+
+/// One metric over the last 24 hours: its total, the total the day before, and an hourly series, oldest first.
+#[derive(Serialize)]
+pub struct Metric {
+    pub total: i64,
+    pub before: i64,
+    pub hourly: Vec<i64>,
+}
+
+impl Default for Metric {
+    fn default() -> Self {
+        Self {
+            total: 0,
+            before: 0,
+            hourly: vec![0; 24],
+        }
+    }
+}
+
+#[derive(Default, Serialize)]
+pub struct Stats {
+    pub sent: Metric,
+    pub delivered: Metric,
+    pub bounced: Metric,
+    pub complained: Metric,
+}
+
+#[derive(db::FromRow)]
+struct HourCount {
+    event_type: EventType,
+    hours_ago: i32,
+    count: i64,
 }

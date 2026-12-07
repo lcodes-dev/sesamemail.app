@@ -37,7 +37,7 @@ pub use contact::{ConsentKind, ConsentRecord, Contact, ContactStatus};
 pub use contact_import::{ContactImport, ImportStatus};
 pub use contact_list::{ContactList, ListMember, MemberStatus};
 pub use dns_record::{DnsRecord, ExpectedRecord, RecordPurpose, RecordStatus, RecordType};
-pub use email_event::{EmailEvent, EventType, InboundReceipt, Stream};
+pub use email_event::{EmailEvent, EventType, InboundReceipt, Metric, Stats, Stream};
 pub use identity::{Identity, IdentityKind, IdentityStatus, SenderOption, domain_of};
 pub use limit_request::{LimitRequest, LimitRequestKind, LimitRequestPolicy, LimitRequestStatus};
 pub use membership::{
@@ -58,5 +58,5 @@ pub use template::{
 };
 pub use user::{PlatformPolicy, PlatformRole, User, UserFactory};
 pub use webhook::{DeliveryStatus, EndpointHealth, Webhook, WebhookDelivery, WebhookSecret};
-pub use workspace::{SendingStatus, Workspace, WorkspaceFactory, WorkspaceMode, WorkspacePolicy};
+pub use workspace::{SendingStatus, TenantTraffic, Workspace, WorkspaceFactory, WorkspaceMode, WorkspacePolicy};
 pub use workspace_region::{WorkspaceRegion, WorkspaceRegionStatus};

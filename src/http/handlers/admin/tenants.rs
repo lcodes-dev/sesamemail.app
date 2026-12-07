@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 
 use crate::actions::tenants::{self, NewTenant};
 use crate::models::{
-    AwsConnection, ConnectionRegion, Membership, PlatformPolicy, RegionStatus, User, Workspace, WorkspaceMode,
-    WorkspaceRegion,
+    AwsConnection, ConnectionRegion, ConnectionStatus, Membership, OPERATOR_STATEMENT, OPERATOR_STATEMENT_VERSION,
+    PlatformPolicy, RegionStatus, User, Workspace,
 };
 
 #[laravel::input]
@@ -25,28 +25,35 @@ pub struct Tenant {
     owner_email: String,
 }
 
+/// Every tenant, or when none can exist yet, the account that could serve them and what serving it takes on.
 pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
-    let workspaces = Workspace::query()
-        .filter(Workspace::mode.eq(WorkspaceMode::Tenant))
-        .order_by(Workspace::name.asc())
-        .get()
-        .await?;
-    let mut tenants = Vec::new();
-    for workspace in workspaces {
-        tenants.push(row(workspace).await?);
-    }
-    let connection = AwsConnection::serving().await?;
-    let regions = match &connection {
-        Some(connection) => production_regions(connection).await?,
+    let serving = AwsConnection::serving().await?;
+    let is_serving = serving.is_some();
+    let account = match serving {
+        Some(connection) => Some(connection),
+        None => AwsConnection::first_where(AwsConnection::status.eq(ConnectionStatus::Ready)).await?,
+    };
+    let regions = match &account {
+        Some(connection) => connection.sorted_regions().await?,
         None => Vec::new(),
     };
 
     Ok(inertia::render(
         "admin/tenants/Index",
         props! {
-            tenants,
-            serving => connection.is_some(),
-            regions => regions.into_iter().map(|region| region.region).collect::<Vec<_>>(),
+            tenants => Workspace::tenant_traffic().await?,
+            serving => is_serving,
+            account => account.map(|connection| json!({
+                "id": connection.id,
+                "account_id": connection.account_id,
+                "regions": regions.iter().map(|region| &region.region).collect::<Vec<_>>(),
+            })),
+            production_regions => regions.iter()
+                .filter(|region| region.status == RegionStatus::Production)
+                .map(|region| &region.region)
+                .collect::<Vec<_>>(),
+            statement => OPERATOR_STATEMENT,
+            statement_version => OPERATOR_STATEMENT_VERSION,
             can_operate => user.can(PlatformPolicy::operate, ()).await?,
         },
     ))
@@ -139,23 +146,4 @@ async fn production_regions(connection: &AwsConnection) -> laravel::Result<Vec<C
         .into_iter()
         .filter(|region| region.status == RegionStatus::Production)
         .collect())
-}
-
-async fn row(workspace: Workspace) -> laravel::Result<Value> {
-    let region = workspace
-        .regions()
-        .filter(WorkspaceRegion::region.eq(&workspace.home_region))
-        .first()
-        .await?;
-
-    Ok(json!({
-        "slug": workspace.slug,
-        "name": workspace.name,
-        "sending_status": workspace.sending_status,
-        "status_note": workspace.status_note,
-        "home_region": workspace.home_region,
-        "region_status": region.as_ref().map(|region| region.status),
-        "daily_quota": region.and_then(|region| region.daily_quota),
-        "created_at": workspace.created_at,
-    }))
 }

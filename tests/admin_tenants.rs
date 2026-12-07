@@ -58,7 +58,7 @@ async fn owners_create_a_tenant_in_the_sandbox_and_invite_its_owner(app: Applica
         .assert_inertia()
         .component("admin/tenants/Index")
         .has_count("tenants", 2)
-        .equals("regions", json!(["eu-west-1"]));
+        .equals("production_regions", json!(["eu-west-1"]));
 
     Ok(())
 }

@@ -1,4 +1,4 @@
-use app::http::handlers::admin::{operator_acceptances, platform_connection};
+use app::http::handlers::admin::{operator_acceptances, settings};
 use app::models::{AwsConnection, ConnectionStatus, OPERATOR_STATEMENT_VERSION, PlatformRole, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -21,7 +21,7 @@ async fn owners_turn_on_tenant_serving_by_accepting_the_statement(app: Applicati
         .acting_as(&admin)
         .json(json!({ "aws_connection_id": connection.id, "accepted": true }))
         .await
-        .assert_redirect_to(route!(platform_connection::show)?);
+        .assert_redirect_to(route!(settings::show)?);
 
     assert!(AwsConnection::find_or_fail(connection.id).await?.serves_tenants);
     app.assert_database_has(
@@ -78,11 +78,11 @@ async fn support_staff_can_look_but_not_turn_serving_on(app: Application) -> lar
     let support = User::factory().platform(PlatformRole::Support).create().await?;
     let connection = ready_connection().await?;
 
-    app.get(route!(platform_connection::show)?)
+    app.get(route!(settings::show)?)
         .acting_as(&support)
         .await
         .assert_inertia()
-        .component("admin/PlatformConnection")
+        .component("admin/Settings")
         .has_count("connections", 1)
         .equals("can_operate", false);
     app.post(route!(operator_acceptances::store)?)
@@ -92,7 +92,7 @@ async fn support_staff_can_look_but_not_turn_serving_on(app: Application) -> lar
         .assert_forbidden();
 
     let member = User::factory().create().await?;
-    app.get(route!(platform_connection::show)?)
+    app.get(route!(settings::show)?)
         .acting_as(&member)
         .await
         .assert_not_found();

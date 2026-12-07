@@ -663,6 +663,10 @@ impl EventQueue for FakeAws {
         Ok(if queue_url.ends_with("-dlq") { 0 } else { waiting as u64 })
     }
 
+    async fn redrive(&self, target: &Target, _dead_letter_arn: &str) -> laravel::Result<()> {
+        self.call("sqs:StartMessageMoveTask", target).await.map(drop)
+    }
+
     async fn delete(&self, target: &Target, _queue_url: &str, receipt_handles: &[String]) -> laravel::Result<()> {
         let mut state = self.call("sqs:DeleteMessageBatch", target).await?;
 

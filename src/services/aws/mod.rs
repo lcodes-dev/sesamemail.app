@@ -116,6 +116,8 @@ pub trait EventQueue: Send + Sync {
     async fn delete(&self, target: &Target, queue_url: &str, receipt_handles: &[String]) -> laravel::Result<()>;
     /// About how many messages wait in the queue.
     async fn depth(&self, target: &Target, queue_url: &str) -> laravel::Result<u64>;
+    /// Moves a dead-letter queue's messages back to the queue they came from.
+    async fn redrive(&self, target: &Target, dead_letter_arn: &str) -> laravel::Result<()>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

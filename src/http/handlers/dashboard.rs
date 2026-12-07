@@ -1,46 +1,14 @@
 use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::str::Uuid;
-use laravel::time::{SignedDuration, Timestamp};
+use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::models::{
-    ApiKey, AwsConnection, CampaignStatus, ConnectionRegion, EndpointHealth, EventType, Identity, RecipientStatus,
-    RegionStatus, VersionSource, Webhook, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
+    ApiKey, AwsConnection, CampaignStatus, ConnectionRegion, EmailEvent, EndpointHealth, EventType, Identity,
+    RecipientStatus, RegionStatus, VersionSource, Webhook, WiringStatus, Workspace, WorkspaceRegion,
+    WorkspaceRegionStatus,
 };
-
-/// One metric over the last 24 hours: its total, the total the day before, and an hourly series, oldest first.
-#[derive(Serialize)]
-struct Metric {
-    total: i64,
-    before: i64,
-    hourly: Vec<i64>,
-}
-
-impl Default for Metric {
-    fn default() -> Self {
-        Self {
-            total: 0,
-            before: 0,
-            hourly: vec![0; 24],
-        }
-    }
-}
-
-#[derive(Default, Serialize)]
-struct Stats {
-    sent: Metric,
-    delivered: Metric,
-    bounced: Metric,
-    complained: Metric,
-}
-
-#[derive(db::FromRow)]
-struct HourCount {
-    event_type: EventType,
-    hours_ago: i32,
-    count: i64,
-}
 
 /// A campaign under way, for "Sending now", with how its delivered mail is doing.
 #[derive(Serialize, db::FromRow)]
@@ -119,7 +87,7 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
             regions => regions.into_iter().filter_map(RegionCard::new).collect::<Vec<_>>(),
             problems,
             identities,
-            stats => stats(&workspace).await?,
+            stats => EmailEvent::stats(Some(workspace.id)).await?,
             failing_webhooks,
             sending => sending_now(&workspace).await?,
             latest_events => latest_events(&workspace).await?,
@@ -156,47 +124,6 @@ async fn sending_now(workspace: &Workspace) -> laravel::Result<Vec<SendingNow>> 
     )
     .select_as::<SendingNow>()
     .await
-}
-
-async fn stats(workspace: &Workspace) -> laravel::Result<Stats> {
-    let workspace_id = workspace.id;
-    let now = laravel::now().timestamp();
-    let since = now - SignedDuration::from_hours(48);
-
-    let counts = db::query!(
-        "SELECT event_type, FLOOR(EXTRACT(EPOCH FROM ({now} - occurred_at)) / 3600)::int AS hours_ago,
-                COUNT(*) AS count
-         FROM email_events
-         WHERE workspace_id = {workspace_id} AND occurred_at > {since}
-           AND event_type IN ('send', 'delivery', 'bounce', 'complaint')
-         GROUP BY 1, 2"
-    )
-    .select_as::<HourCount>()
-    .await?;
-
-    let mut stats = Stats::default();
-    for HourCount {
-        event_type,
-        hours_ago,
-        count,
-    } in counts
-    {
-        let metric = match event_type {
-            EventType::Send => &mut stats.sent,
-            EventType::Delivery => &mut stats.delivered,
-            EventType::Bounce => &mut stats.bounced,
-            _ => &mut stats.complained,
-        };
-        match usize::try_from(hours_ago) {
-            Ok(hour @ 0..24) => {
-                metric.total += count;
-                metric.hourly[23 - hour] += count;
-            }
-            _ => metric.before += count,
-        }
-    }
-
-    Ok(stats)
 }
 
 async fn latest_events(workspace: &Workspace) -> laravel::Result<Vec<LatestEvent>> {

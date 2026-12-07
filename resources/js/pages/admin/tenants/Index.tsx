@@ -7,101 +7,148 @@ import { Question } from '@/components/Choice';
 import Drawer from '@/components/Drawer';
 import Field from '@/components/Field';
 import PageHeader from '@/components/PageHeader';
+import { Counted } from '@/components/Needs';
 import Pill from '@/components/Pill';
+import ProgressBar from '@/components/ProgressBar';
+import ServeTenants, { type Statement } from '@/components/ServeTenants';
 import AdminLayout from '@/layouts/AdminLayout';
-import { dateTime, number } from '@/lib/format';
+import { day, number } from '@/lib/format';
+import type { TenantTraffic } from '@/types';
 
-interface Tenant {
-    slug: string;
-    name: string;
-    sending_status: 'sandbox' | 'active' | 'paused' | 'suspended';
-    status_note: string | null;
-    home_region: string;
-    region_status: string | null;
-    daily_quota: number | null;
-    created_at: string;
-}
-
-interface Props {
-    tenants: Tenant[];
+interface Props extends Statement {
+    tenants: TenantTraffic[];
     serving: boolean;
-    regions: string[];
+    account: { id: string; account_id: string | null; regions: string[] } | null;
+    production_regions: string[];
     can_operate: boolean;
 }
 
-const statusLabels: Record<Tenant['sending_status'], string> = {
+const statusLabels: Record<TenantTraffic['sending_status'], string> = {
     sandbox: 'Sandbox',
     active: 'Active',
     paused: 'Paused',
     suspended: 'Suspended',
 };
 
-export default function Index({ tenants, serving, regions, can_operate }: Props) {
+export default function Index({ tenants, serving, account, production_regions, can_operate, ...statement }: Props) {
     const [creating, setCreating] = useState(false);
-    const canCreate = can_operate && serving && regions.length > 0;
+    const [accepting, setAccepting] = useState(false);
+    const canCreate = can_operate && serving && production_regions.length > 0;
 
     return (
         <AdminLayout title="Tenants">
             <PageHeader
                 title="Tenants"
-                description={
-                    serving ? (
-                        'Workspaces that send through the shared AWS account.'
-                    ) : (
-                        <>
-                            Turn on tenant serving in <Link href="/admin/platform-connection">Shared AWS</Link> first.
-                        </>
-                    )
-                }
+                description="Workspaces that send through your shared AWS account."
                 actions={canCreate && <Button onClick={() => setCreating(true)}>New tenant</Button>}
             />
 
-            <Card flush>
-                <table className="data-table">
-                    <thead>
-                        <tr>
-                            <th>Tenant</th>
-                            <th>Status</th>
-                            <th>Region</th>
-                            <th className="text-right!">Daily quota</th>
-                            <th className="max-md:hidden">Created</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {tenants.map((tenant) => (
-                            <tr key={tenant.slug}>
-                                <td>
-                                    <Link href={`/admin/tenants/${tenant.slug}`} className="font-semibold">
-                                        {tenant.name}
-                                    </Link>
-                                    <div className="font-mono text-xs text-ink-muted">{tenant.slug}</div>
-                                </td>
-                                <td>
-                                    <Pill status={tenant.sending_status}>{statusLabels[tenant.sending_status]}</Pill>
-                                    {tenant.status_note && (
-                                        <div className="mt-1 text-xs text-ink-muted">{tenant.status_note}</div>
-                                    )}
-                                </td>
-                                <td>
-                                    <code className="font-mono text-[12.5px]">{tenant.home_region}</code>
-                                    {tenant.region_status && tenant.region_status !== 'active' && (
-                                        <div className="mt-1">
-                                            <Pill status={tenant.region_status}>{tenant.region_status}</Pill>
-                                        </div>
-                                    )}
-                                </td>
-                                <td className="text-right tabular-nums">
-                                    {tenant.daily_quota === null ? '—' : number(tenant.daily_quota)}
-                                </td>
-                                <td className="text-ink-muted max-md:hidden">{dateTime(tenant.created_at)}</td>
+            {serving ? (
+                <Card
+                    title={<Counted count={tenants.length}>Tenant workspaces</Counted>}
+                    actions={
+                        account && <span className="font-mono text-xs text-ink-muted">AWS {account.account_id}</span>
+                    }
+                    flush
+                >
+                    <table className="data-table">
+                        <thead>
+                            <tr>
+                                <th>Tenant</th>
+                                <th>Status</th>
+                                <th className="max-md:hidden">Region</th>
+                                <th>Sent today</th>
+                                <th className="max-md:hidden">Created</th>
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
-                {tenants.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">No tenants yet.</p>}
-            </Card>
+                        </thead>
+                        <tbody>
+                            {tenants.map((tenant) => (
+                                <tr key={tenant.slug}>
+                                    <td>
+                                        <Link href={`/admin/tenants/${tenant.slug}`} className="font-semibold">
+                                            {tenant.name}
+                                        </Link>
+                                        <div className="font-mono text-xs text-ink-muted">{tenant.slug}</div>
+                                    </td>
+                                    <td>
+                                        <Pill status={tenant.sending_status}>
+                                            {statusLabels[tenant.sending_status]}
+                                        </Pill>
+                                        {tenant.status_note && (
+                                            <div className="mt-1 text-xs text-warn">{tenant.status_note}</div>
+                                        )}
+                                    </td>
+                                    <td className="max-md:hidden">
+                                        <code className="font-mono text-[12.5px]">{tenant.home_region}</code>
+                                        {tenant.region_status && tenant.region_status !== 'active' && (
+                                            <div className="mt-1">
+                                                <Pill status={tenant.region_status}>{tenant.region_status}</Pill>
+                                            </div>
+                                        )}
+                                    </td>
+                                    <td className="min-w-36">
+                                        <div className="mb-1 font-mono text-[12.5px] tabular-nums">
+                                            {number(tenant.sent)}
+                                            {tenant.daily_quota !== null && (
+                                                <span className="text-ink-muted"> of {number(tenant.daily_quota)}</span>
+                                            )}
+                                        </div>
+                                        {tenant.daily_quota !== null && (
+                                            <ProgressBar
+                                                percent={Math.min(100, (tenant.sent / tenant.daily_quota) * 100)}
+                                            />
+                                        )}
+                                    </td>
+                                    <td className="text-ink-muted max-md:hidden">{day(tenant.created_at)}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    {tenants.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">No tenants yet.</p>}
+                </Card>
+            ) : (
+                <Card>
+                    <h2 className="m-0 text-[15px]">No tenants yet</h2>
+                    {account ? (
+                        <>
+                            <p className="mt-1.5 mb-3.5 max-w-xl text-[13.5px] text-ink-muted">
+                                Tenants are workspaces that send through this AWS account, each with its own daily quota
+                                and region. Turn it on to add the first one.
+                            </p>
+                            <div className="mb-3.5 flex max-w-xl items-center gap-3 rounded-lg border border-line bg-subtle px-3 py-2.5">
+                                <span className="min-w-0">
+                                    <b className="block font-semibold">AWS account</b>
+                                    <span className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-ink-muted">
+                                        {account.account_id}
+                                        {account.regions.map((region) => (
+                                            <span key={region} className="rounded-full border border-line px-1.5">
+                                                {region}
+                                            </span>
+                                        ))}
+                                    </span>
+                                </span>
+                            </div>
+                            {can_operate && (
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <Button onClick={() => setAccepting(true)}>Serve tenants from this account</Button>
+                                    <span className="text-xs text-ink-muted">
+                                        Change the account later in Settings.
+                                    </span>
+                                </div>
+                            )}
+                        </>
+                    ) : (
+                        <p className="mt-1.5 mb-0 text-[13.5px] text-ink-muted">
+                            Connect an AWS account to a workspace first. Tenants send through it.
+                        </p>
+                    )}
+                </Card>
+            )}
 
-            {creating && <CreateTenant regions={regions} onClose={() => setCreating(false)} />}
+            {creating && <CreateTenant regions={production_regions} onClose={() => setCreating(false)} />}
+            {accepting && account && (
+                <ServeTenants account={account} {...statement} onClose={() => setAccepting(false)} />
+            )}
         </AdminLayout>
     );
 }

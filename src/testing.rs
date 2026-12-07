@@ -134,6 +134,7 @@ async fn wired_region(connection: &AwsConnection, region: &str) -> laravel::Resu
         wiring_status: WiringStatus::Ready,
         topic_arn: Some(format!("arn:aws:sns:{region}:{ACCOUNT_ID}:sesame-events")),
         queue_url: Some(format!("https://sqs.{region}.amazonaws.com/{ACCOUNT_ID}/sesame-events")),
+        queue_arn: Some(format!("arn:aws:sqs:{region}:{ACCOUNT_ID}:sesame-events")),
         sending_enabled: true,
         max_24h: 50_000.0,
         max_rate: 14.0,
