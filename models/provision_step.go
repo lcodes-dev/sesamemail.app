@@ -10,7 +10,7 @@ import (
 	"go.laravel.com/model"
 	"uuid"
 
-	"app/services/aws"
+	"app/aws"
 )
 
 // ProvisionStep is one line of the setup log a page shows while AWS resources are created.

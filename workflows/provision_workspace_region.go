@@ -11,9 +11,9 @@ import (
 	"go.laravel.com/workflow"
 	"uuid"
 
+	"app/aws"
 	"app/models"
 	"app/services"
-	"app/services/aws"
 )
 
 var transactionalEvents = []string{"SEND", "REJECT", "BOUNCE", "COMPLAINT", "DELIVERY", "DELIVERY_DELAY", "RENDERING_FAILURE"}

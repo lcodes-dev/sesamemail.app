@@ -6,8 +6,8 @@ import (
 	"math"
 	"time"
 
+	"app/aws"
 	"app/models"
-	"app/services/aws"
 )
 
 const wait = 1500 * time.Millisecond

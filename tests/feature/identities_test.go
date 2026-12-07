@@ -11,8 +11,8 @@ import (
 	"go.laravel.com/workflowtest"
 
 	"app/database/factories"
+	"app/dns"
 	"app/models"
-	"app/services/dns"
 	"app/tests"
 	"app/workflows"
 )

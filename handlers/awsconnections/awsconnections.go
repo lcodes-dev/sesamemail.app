@@ -17,9 +17,9 @@ import (
 	"go.laravel.com/workflow"
 
 	"app/actions"
+	"app/aws"
 	"app/models"
 	"app/services"
-	"app/services/aws"
 	"app/workflows"
 )
 

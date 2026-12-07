@@ -10,10 +10,10 @@ import (
 	"go.laravel.com/webtest"
 	"go.laravel.com/workflowtest"
 
+	"app/aws"
 	"app/database/factories"
 	"app/mails"
 	"app/models"
-	"app/services/aws"
 	"app/tests"
 	"app/workflows"
 )

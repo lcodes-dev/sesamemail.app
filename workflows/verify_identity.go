@@ -12,10 +12,10 @@ import (
 	"go.laravel.com/workflow"
 	"uuid"
 
+	"app/aws"
+	"app/dns"
 	"app/models"
 	"app/services"
-	"app/services/aws"
-	"app/services/dns"
 )
 
 var (

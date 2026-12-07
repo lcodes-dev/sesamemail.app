@@ -15,11 +15,11 @@ import (
 	"go.laravel.com/workflowtest"
 	"uuid"
 
+	"app/aws"
 	"app/database/factories"
 	"app/guardrails"
 	"app/jobs"
 	"app/models"
-	"app/services/aws"
 	"app/tests"
 	"app/workflows"
 )

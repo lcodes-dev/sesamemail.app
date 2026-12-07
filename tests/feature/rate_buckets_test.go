@@ -8,9 +8,9 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
+	"app/aws"
+	"app/aws/limiter"
 	"app/models"
-	"app/services/aws"
-	"app/services/aws/limiter"
 	"app/tests"
 )
 

@@ -6,7 +6,7 @@ import (
 	"go.laravel.com/crypt"
 	"uuid"
 
-	"app/services/aws"
+	"app/aws"
 )
 
 type Message struct {

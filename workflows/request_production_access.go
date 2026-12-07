@@ -10,8 +10,8 @@ import (
 	"go.laravel.com/workflow"
 	"uuid"
 
+	"app/aws"
 	"app/models"
-	"app/services/aws"
 )
 
 // RequestProductionAccess files a production access request for a region, then checks AWS's review with a

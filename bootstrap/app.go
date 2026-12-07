@@ -16,6 +16,7 @@ import (
 
 	"app/access"
 	"app/audience"
+	"app/aws/limiter"
 	"app/commands"
 	"app/database/migrations"
 	"app/database/schema"
@@ -28,7 +29,6 @@ import (
 	"app/resources"
 	"app/routes"
 	"app/services"
-	"app/services/aws/limiter"
 	"app/workflows"
 )
 

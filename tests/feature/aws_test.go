@@ -8,8 +8,8 @@ import (
 	"go.laravel.com/laraveltest"
 	"uuid"
 
+	"app/aws"
 	"app/services"
-	"app/services/aws"
 	"app/tests"
 )
 

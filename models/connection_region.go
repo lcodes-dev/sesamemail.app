@@ -5,7 +5,7 @@ import (
 
 	"uuid"
 
-	"app/services/aws"
+	"app/aws"
 )
 
 type ConnectionRegion struct {

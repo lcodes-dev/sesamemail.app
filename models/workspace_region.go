@@ -9,7 +9,7 @@ import (
 	"go.laravel.com/model"
 	"uuid"
 
-	"app/services/aws"
+	"app/aws"
 )
 
 type WorkspaceRegion struct {

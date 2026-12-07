@@ -11,8 +11,8 @@ import (
 	"go.laravel.com/queuetest"
 
 	"app/audience"
+	"app/aws"
 	"app/models"
-	"app/services/aws"
 	"app/tests"
 )
 

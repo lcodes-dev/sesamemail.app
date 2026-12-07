@@ -11,11 +11,11 @@ import (
 	"uuid"
 
 	"app/actions"
+	"app/aws"
 	"app/billing"
 	"app/jobs"
 	"app/models"
 	"app/services"
-	"app/services/aws"
 )
 
 // retryDelays is how long a throttled recipient waits before each retry; once these run out it fails.

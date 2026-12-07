@@ -14,8 +14,8 @@ import (
 	"go.laravel.com/workflow"
 	"uuid"
 
+	"app/aws"
 	"app/services"
-	"app/services/aws"
 )
 
 type AwsConnection struct {

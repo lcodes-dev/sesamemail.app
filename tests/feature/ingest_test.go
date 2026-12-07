@@ -10,10 +10,10 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
+	"app/aws"
+	"app/aws/fake"
 	"app/ingest"
 	"app/models"
-	"app/services/aws"
-	"app/services/aws/fake"
 	"app/tests"
 )
 

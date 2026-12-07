@@ -15,8 +15,8 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/str"
 
-	"app/services/aws"
-	"app/services/dns"
+	"app/aws"
+	"app/dns"
 )
 
 const (

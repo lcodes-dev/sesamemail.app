@@ -8,9 +8,9 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 
-	"app/services/aws"
-	"app/services/aws/fake"
-	"app/services/dns"
+	"app/aws"
+	"app/aws/fake"
+	"app/dns"
 )
 
 type Services struct {

@@ -5,9 +5,9 @@ import (
 
 	"go.laravel.com/laraveltest"
 
+	"app/aws/fake"
 	"app/bootstrap"
 	"app/services"
-	"app/services/aws/fake"
 )
 
 // New builds the app for one test. Each test has its own app and database transaction, so tests run in parallel.

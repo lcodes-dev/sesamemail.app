@@ -9,9 +9,9 @@ import (
 	"go.laravel.com/mail"
 	"go.laravel.com/model"
 
+	"app/aws"
 	"app/models"
 	"app/services"
-	"app/services/aws"
 )
 
 // SystemMail sends invitations and password resets through SES, from SYSTEM_MAIL_FROM.

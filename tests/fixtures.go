@@ -9,10 +9,10 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
+	"app/aws"
+	"app/aws/fake"
 	"app/database/factories"
 	"app/models"
-	"app/services/aws"
-	"app/services/aws/fake"
 )
 
 // Member is a user with role in a new workspace.
