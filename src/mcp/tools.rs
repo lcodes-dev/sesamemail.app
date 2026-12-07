@@ -15,7 +15,7 @@ use super::decode_base64;
 use crate::actions::templates::{self, Author, BUILT_IN, Draft};
 use crate::http::handlers;
 use crate::models::{
-    Ability, Contact, MarketingPolicy, McpCall, PersonalAccessToken, Template, TemplateAsset, TemplateKind,
+    Ability, Contact, McpCall, PersonalAccessToken, Template, TemplateAsset, TemplateKind, TemplatePolicy,
     TemplateVersion, User, Workspace,
 };
 
@@ -485,7 +485,7 @@ async fn editable(token: &PersonalAccessToken, slug: Option<&str>) -> Result<Wor
         return Err(Failure("This token can only read templates.".into()));
     }
     let workspace = workspace(token, slug).await?;
-    if !owner(token).await?.can(MarketingPolicy::edit, &workspace).await? {
+    if !owner(token).await?.can(TemplatePolicy::edit, &workspace).await? {
         return Err(Failure("Your role in this workspace can't change templates.".into()));
     }
 

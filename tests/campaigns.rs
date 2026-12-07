@@ -119,7 +119,9 @@ async fn draft(setup: &Setup) -> laravel::Result<Campaign> {
 }
 
 #[laravel::test]
-async fn developers_draft_campaigns_and_campaign_managers_launch_them(app: Application) -> laravel::Result<()> {
+async fn campaign_managers_draft_and_launch_campaigns_and_developers_only_look(
+    app: Application,
+) -> laravel::Result<()> {
     let setup = setup().await?;
     let developer = User::factory().create().await?;
     Membership::factory()
@@ -128,9 +130,21 @@ async fn developers_draft_campaigns_and_campaign_managers_launch_them(app: Appli
         .for_(Membership::workspace, &setup.workspace)
         .create()
         .await?;
+    let manager = User::factory().create().await?;
+    Membership::factory()
+        .role(Role::CampaignManager)
+        .for_(Membership::user, &manager)
+        .for_(Membership::workspace, &setup.workspace)
+        .create()
+        .await?;
 
     app.post(route!(campaign_pages::store, &setup.workspace)?)
         .acting_as(&developer)
+        .json(wizard(&setup))
+        .await
+        .assert_forbidden();
+    app.post(route!(campaign_pages::store, &setup.workspace)?)
+        .acting_as(&manager)
         .json(wizard(&setup))
         .await
         .assert_redirect();
@@ -145,7 +159,7 @@ async fn developers_draft_campaigns_and_campaign_managers_launch_them(app: Appli
         .await
         .assert_forbidden();
     app.post(route!(launches::store, &setup.workspace, &campaign)?)
-        .acting_as(&setup.owner)
+        .acting_as(&manager)
         .await
         .assert_redirect();
 
@@ -163,7 +177,7 @@ async fn developers_draft_campaigns_and_campaign_managers_launch_them(app: Appli
         .has_count("campaigns", 1)
         .has_count("emails", 1)
         .equals("lists.0.subscribed", 2)
-        .equals("can_launch", false)
+        .equals("can_manage", false)
         .equals("campaigns.0.total", 2);
     app.get(route!(campaign_pages::show, &setup.workspace, &campaign)?)
         .acting_as(&developer)
@@ -171,7 +185,7 @@ async fn developers_draft_campaigns_and_campaign_managers_launch_them(app: Appli
         .assert_inertia()
         .component("campaigns/Show")
         .equals("recipients.0.count", 2)
-        .equals("can_launch", false);
+        .equals("can_manage", false);
     assert!(
         campaign
             .recipients()

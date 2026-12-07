@@ -9,7 +9,10 @@ use laravel::testing::prelude::*;
 async fn invite(email: &str) -> laravel::Result<(Workspace, String)> {
     let mail = mail::fake();
     let workspace = Workspace::factory().create().await?;
-    let inviter = User::factory().create().await?;
+    let inviter = User::factory()
+        .state(|user, _| user.name("Giulia Rossi"))
+        .create()
+        .await?;
 
     invitations::send(&workspace, email, Role::Developer, &inviter).await?;
 
@@ -28,14 +31,17 @@ async fn new_people_finish_their_account_when_accepting(app: Application) -> lar
         .assert_inertia()
         .component("Invitation")
         .equals("email", "new.person@example.com")
+        .equals("role", "developer")
+        .equals("inviter", "Giulia Rossi")
+        .has("expires_at")
         .equals("new_account", true);
 
     app.post(&url)
-        .form([
-            ("name", "New Person"),
-            ("password", "correct horse battery"),
-            ("password_confirmation", "correct horse battery"),
-        ])
+        .form([("name", "New Person"), ("password", "too short")])
+        .await
+        .assert_invalid(&["password"]);
+    app.post(&url)
+        .form([("name", "New Person"), ("password", "correct horse battery")])
         .await
         .assert_redirect_to(format!("/w/{}", workspace.slug));
 
@@ -109,7 +115,7 @@ async fn expired_invitations_can_be_sent_again(app: Application) -> laravel::Res
     .await?;
 
     let inviter = User::factory().create().await?;
-    invitations::send(&workspace, "late@example.com", Role::Viewer, &inviter).await?;
+    invitations::send(&workspace, "late@example.com", Role::CampaignManager, &inviter).await?;
 
     let url = mail.queued::<Invitation>()[0].mailable().url.clone();
     app.get(&url).await.assert_ok();
@@ -124,7 +130,7 @@ async fn members_cannot_be_invited_again(_app: Application) -> laravel::Result<(
     let workspace = Workspace::find_or_fail(membership.workspace_id).await?;
     let user = User::find_or_fail(membership.user_id).await?;
 
-    let error = invitations::send(&workspace, &user.email, Role::Viewer, &user)
+    let error = invitations::send(&workspace, &user.email, Role::CampaignManager, &user)
         .await
         .unwrap_err();
     assert_eq!(error.status(), 422);

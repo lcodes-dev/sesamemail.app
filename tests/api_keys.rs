@@ -26,8 +26,8 @@ async fn developers_create_keys_shown_once(app: Application) -> laravel::Result<
 }
 
 #[laravel::test]
-async fn viewers_cannot_create_keys(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Viewer).await?;
+async fn campaign_managers_cannot_create_keys(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::CampaignManager).await?;
 
     app.post(route!(api_keys::store, &workspace)?)
         .acting_as(&user)

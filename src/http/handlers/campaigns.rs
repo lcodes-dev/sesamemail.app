@@ -19,7 +19,7 @@ use crate::models::{
 };
 
 #[laravel::input]
-#[validate(authorize(MarketingPolicy::edit, route("workspace")))]
+#[validate(authorize(MarketingPolicy::manage, route("workspace")))]
 pub struct NewCampaign {
     #[validate(required, max_length(255))]
     name: String,
@@ -31,13 +31,13 @@ pub struct NewCampaign {
     #[validate(max_length(998))]
     subject_override: Option<String>,
     scheduled_at: Option<Timestamp>,
-    /// Launch it as soon as it's saved, rather than leaving a draft for someone who can launch it.
+    /// Launch it as soon as it's saved, rather than leaving a draft.
     #[serde(default)]
     launch: bool,
 }
 
 #[laravel::input]
-#[validate(authorize(MarketingPolicy::launch, route("workspace")))]
+#[validate(authorize(MarketingPolicy::manage, route("workspace")))]
 pub struct Throttle {
     #[validate(required, between(0.1, 500.0))]
     rate: f64,
@@ -100,8 +100,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
             lists => audiences(&workspace).await?,
             senders => Identity::sender_options(&workspace).await?,
             emails => approved_emails(&workspace).await?,
-            can_edit => user.can(MarketingPolicy::edit, &workspace).await?,
-            can_launch => user.can(MarketingPolicy::launch, &workspace).await?,
+            can_manage => user.can(MarketingPolicy::manage, &workspace).await?,
         },
     ))
 }
@@ -153,8 +152,7 @@ pub async fn show(
             version => TemplateVersion::find_or_fail(campaign.template_version_id).await?,
             recipients,
             campaign,
-            can_launch => user.can(MarketingPolicy::launch, &workspace).await?,
-            can_edit => user.can(MarketingPolicy::edit, &workspace).await?,
+            can_manage => user.can(MarketingPolicy::manage, &workspace).await?,
         },
     ))
 }
@@ -189,10 +187,6 @@ pub async fn store(
     };
     if form.scheduled_at.is_some_and(|at| at <= laravel::now().timestamp()) {
         invalid!(scheduled_at => "Pick a time in the future, or send it now.");
-    }
-
-    if form.launch {
-        user.authorize(MarketingPolicy::launch, &workspace).await?;
     }
 
     let mut campaign = create!(Campaign {
@@ -232,7 +226,7 @@ pub async fn destroy(
     workspace: Workspace,
     campaign: Campaign,
 ) -> laravel::Result<Redirect> {
-    user.authorize(MarketingPolicy::edit, &workspace).await?;
+    user.authorize(MarketingPolicy::manage, &workspace).await?;
     if !matches!(campaign.status, CampaignStatus::Draft | CampaignStatus::Scheduled) {
         invalid!(campaign => "A campaign that started stays for the record; cancel it instead.");
     }

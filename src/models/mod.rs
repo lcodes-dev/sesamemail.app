@@ -32,7 +32,7 @@ pub use aws_connection::{
     AwsConnection, AwsConnectionFactory, AwsConnectionPolicy, ConnectionStatus, CredentialMode, new_external_id,
 };
 pub use campaign::{Campaign, CampaignRecipient, CampaignStatus, RecipientStatus};
-pub use connection_region::{ConnectionRegion, ConnectionRegionPolicy, RegionStatus, WiringStatus};
+pub use connection_region::{ConnectionRegion, RegionStatus, WiringStatus};
 pub use contact::{ConsentKind, ConsentRecord, Contact, ContactStatus};
 pub use contact_import::{ContactImport, ImportStatus};
 pub use contact_list::{ContactList, ListMember, MemberStatus};
@@ -42,7 +42,7 @@ pub use identity::{Identity, IdentityKind, IdentityStatus, SenderOption, domain_
 pub use limit_request::{LimitRequest, LimitRequestKind, LimitRequestPolicy, LimitRequestStatus};
 pub use membership::{
     INVITATION_LIFETIME, Impersonation, MarketingPolicy, Membership, MembershipFactory, MembershipStatus, Role,
-    SendingPolicy, hash_token,
+    SendingPolicy, TeamPolicy, TemplatePolicy, hash_token,
 };
 pub use message::{AttemptOutcome, Message, MessageState, Payload, SendAttempt, Source, TransientPayload};
 pub use oauth_client::{OauthClient, acceptable_redirect};

@@ -1,15 +1,12 @@
 import { router } from '@inertiajs/react';
-import { useState } from 'react';
 
 import Button, { ButtonLink, buttonClass } from '@/components/Button';
 import Card from '@/components/Card';
 import CopyField from '@/components/CopyField';
 import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
-import RegionStatus from '@/components/RegionStatus';
-import RequestProductionAccess from '@/components/RequestProductionAccess';
 import AppLayout from '@/layouts/AppLayout';
-import { dateTime, number } from '@/lib/format';
+import { dateTime } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import type { AwsConnection, ConnectionRegion } from '@/types';
 
@@ -17,7 +14,6 @@ interface Props {
     connection: AwsConnection | null;
     external_id: string | null;
     regions: ConnectionRegion[];
-    can_request: boolean;
 }
 
 const modes = {
@@ -39,9 +35,8 @@ const connectionPills = {
     failed: { status: 'failed', label: 'Failed' },
 } as const;
 
-export default function Aws({ connection, external_id, regions, can_request }: Props) {
+export default function Aws({ connection, external_id, regions }: Props) {
     const { base } = useWorkspace();
-    const [requesting, setRequesting] = useState<string | null>(null);
 
     if (!connection) {
         return (
@@ -107,13 +102,11 @@ export default function Aws({ connection, external_id, regions, can_request }: P
                         <table className="w-full min-w-[640px] border-collapse text-[13px]">
                             <thead>
                                 <tr className="text-left text-xs text-ink-muted">
-                                    {['Region', 'Access', 'Sent · 24 h', 'Event delivery', 'Queue', 'Last event'].map(
-                                        (heading) => (
-                                            <th key={heading} className="border-b border-divider pr-4 pb-2 font-medium">
-                                                {heading}
-                                            </th>
-                                        ),
-                                    )}
+                                    {['Region', 'Event delivery', 'Queue', 'Last event'].map((heading) => (
+                                        <th key={heading} className="border-b border-divider pr-4 pb-2 font-medium">
+                                            {heading}
+                                        </th>
+                                    ))}
                                 </tr>
                             </thead>
                             <tbody>
@@ -121,32 +114,6 @@ export default function Aws({ connection, external_id, regions, can_request }: P
                                     <tr key={region.id} className="align-top">
                                         <td className="border-b border-divider py-2.5 pr-4 font-mono text-xs">
                                             {region.region}
-                                        </td>
-                                        <td className="border-b border-divider py-2.5 pr-4">
-                                            <RegionStatus status={region.status} />
-                                            {region.status === 'sandbox' && can_request && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setRequesting(region.region)}
-                                                    className="mt-1 block cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-accent"
-                                                >
-                                                    Request production access
-                                                </button>
-                                            )}
-                                            {region.status === 'review' && (
-                                                <p className="mt-1 mb-0 text-xs text-info">
-                                                    AWS is reviewing{region.pa_case_id && ` case ${region.pa_case_id}`}
-                                                </p>
-                                            )}
-                                            {region.pa_review_status === 'denied' && (
-                                                <p className="mt-1 mb-0 text-xs text-bad">
-                                                    AWS turned the last request down
-                                                </p>
-                                            )}
-                                        </td>
-                                        <td className="border-b border-divider py-2.5 pr-4 text-xs tabular-nums">
-                                            {number(region.sent_24h)} of {number(region.max_24h)}
-                                            <span className="block text-ink-muted">{region.max_rate} / s</span>
                                         </td>
                                         <td className="border-b border-divider py-2.5 pr-4">
                                             <Pill status={wiring[region.wiring_status].status}>
@@ -189,9 +156,6 @@ export default function Aws({ connection, external_id, regions, can_request }: P
                     }
                 />
             </div>
-            {requesting && (
-                <RequestProductionAccess region={requesting} base={base} onClose={() => setRequesting(null)} />
-            )}
         </AppLayout>
     );
 }

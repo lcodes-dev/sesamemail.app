@@ -48,8 +48,8 @@ async fn developers_add_domains(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
-async fn viewers_cannot_add_domains(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Viewer).await?;
+async fn campaign_managers_cannot_add_domains(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::CampaignManager).await?;
 
     app.post(route!(identities::store, &workspace)?)
         .acting_as(&user)
@@ -124,7 +124,7 @@ async fn senders_must_be_domains_or_addresses(app: Application) -> laravel::Resu
 
 #[laravel::test]
 async fn the_detail_page_lists_records_and_senders(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Viewer).await?;
+    let (user, workspace) = member(Role::CampaignManager).await?;
     let domain = added(&workspace, "acme.io", IdentityStatus::Verifying).await?;
     create!(DnsRecord {
         identity_id: domain.id,

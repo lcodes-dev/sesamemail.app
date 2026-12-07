@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use crate::actions::sending::{self, Origin, Outgoing, SendError};
 use crate::actions::templates;
 use crate::http::handlers::templates::show;
-use crate::models::{Identity, IdentityKind, IdentityStatus, MarketingPolicy, Payload, Template, User, Workspace};
+use crate::models::{Identity, IdentityKind, IdentityStatus, Payload, Template, TemplatePolicy, User, Workspace};
 
 /// Sends the draft to the member, as the typical contact, through the same pipeline as every other send.
 pub async fn store(
@@ -12,7 +12,7 @@ pub async fn store(
     workspace: Workspace,
     template: Template,
 ) -> laravel::Result<Redirect> {
-    user.authorize(MarketingPolicy::edit, &workspace).await?;
+    user.authorize(TemplatePolicy::edit, &workspace).await?;
 
     let toast = match test_send(&user, &workspace, &template).await? {
         Ok(()) => format!("Test sent to {}.", user.email),

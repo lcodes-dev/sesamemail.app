@@ -57,7 +57,7 @@ async fn teammates_see_who_connected_an_app(app: Application) -> laravel::Result
     let (user, workspace) = member(Role::Developer).await?;
     let teammate = User::factory().create().await?;
     Membership::factory()
-        .role(Role::Viewer)
+        .role(Role::CampaignManager)
         .for_(Membership::user, &teammate)
         .for_(Membership::workspace, &workspace)
         .create()

@@ -220,9 +220,9 @@ async fn uploading_a_csv_queues_the_import_and_the_list_shows_it(app: Applicatio
 }
 
 #[laravel::test]
-async fn viewers_cannot_import(app: Application) -> laravel::Result<()> {
+async fn developers_cannot_import(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
-    let (user, workspace) = member(Role::Viewer).await?;
+    let (user, workspace) = member(Role::Developer).await?;
     let list = list(&workspace).await?;
 
     app.post(route!(contact_lists::contact_imports::store, &workspace, &list)?)

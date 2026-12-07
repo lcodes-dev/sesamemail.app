@@ -265,7 +265,7 @@ async fn apps_can_be_known_by_their_metadata_document(app: Application) -> larav
 }
 
 #[laravel::test]
-async fn viewers_cannot_connect_apps(app: Application) -> laravel::Result<()> {
+async fn support_staff_cannot_connect_apps(app: Application) -> laravel::Result<()> {
     let (user, workspace) = member(Role::Viewer).await?;
     let client_id = register(&app).await;
 

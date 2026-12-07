@@ -4,10 +4,10 @@ use laravel::prelude::*;
 use laravel::storage;
 
 use crate::actions::templates;
-use crate::models::{MarketingPolicy, TemplateAsset, User, Workspace};
+use crate::models::{TemplateAsset, TemplatePolicy, User, Workspace};
 
 #[laravel::input]
-#[validate(authorize(MarketingPolicy::edit, route("workspace")))]
+#[validate(authorize(TemplatePolicy::edit, route("workspace")))]
 pub struct UploadImage {
     #[validate(required, image, max_kilobytes(5120))]
     image: UploadedFile,
@@ -37,7 +37,7 @@ pub async fn destroy(
     workspace: Workspace,
     asset: TemplateAsset,
 ) -> laravel::Result<Redirect> {
-    user.authorize(MarketingPolicy::edit, &workspace).await?;
+    user.authorize(TemplatePolicy::edit, &workspace).await?;
 
     storage::disk(TemplateAsset::DISK)?.delete(&asset.path).await?;
     asset.delete().await?;

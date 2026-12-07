@@ -11,7 +11,7 @@ pub async fn store(
     workspace: Workspace,
     mut campaign: Campaign,
 ) -> laravel::Result<Redirect> {
-    user.authorize(MarketingPolicy::launch, &workspace).await?;
+    user.authorize(MarketingPolicy::manage, &workspace).await?;
     if !campaigns::pause(&mut campaign, &user).await? {
         invalid!(campaign => "Only a scheduled or sending campaign can be paused.");
     }
@@ -25,7 +25,7 @@ pub async fn destroy(
     workspace: Workspace,
     mut campaign: Campaign,
 ) -> laravel::Result<Redirect> {
-    user.authorize(MarketingPolicy::launch, &workspace).await?;
+    user.authorize(MarketingPolicy::manage, &workspace).await?;
     if let Err(reason) = campaigns::resume(&mut campaign).await? {
         invalid!(campaign => reason);
     }

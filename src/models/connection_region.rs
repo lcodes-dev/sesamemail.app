@@ -1,11 +1,10 @@
-use laravel::auth::{Access, policy};
 use laravel::model::{BelongsTo, HasMany, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{AwsConnection, Membership, Role, User, Workspace, WorkspaceMode, WorkspaceRegion};
+use crate::models::{AwsConnection, WorkspaceRegion};
 use crate::services::aws::{MailType, ReviewStatus, SesAccount};
 
 #[model]
@@ -76,22 +75,5 @@ impl RegionStatus {
             (false, true) => Self::Review,
             (false, false) => Self::Sandbox,
         }
-    }
-}
-
-pub struct ConnectionRegionPolicy;
-
-#[policy]
-impl ConnectionRegionPolicy {
-    pub async fn request_access(user: &User, workspace: &Workspace) -> laravel::Result<Access> {
-        if workspace.mode != WorkspaceMode::Byo {
-            return Ok(Access::deny_as_not_found());
-        }
-
-        Ok(match Membership::role_of(workspace.id, user.id).await? {
-            Some(Role::Owner | Role::Admin | Role::Developer) => Access::allow(),
-            Some(_) => Access::deny("Only owners, admins and developers can request production access."),
-            None => Access::deny_as_not_found(),
-        })
     }
 }

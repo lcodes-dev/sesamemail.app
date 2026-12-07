@@ -5,7 +5,7 @@ use serde_json::json;
 use crate::http::handlers::ai_connections;
 use crate::mcp;
 use crate::models::{
-    ApiKey, MarketingPolicy, PersonalAccessToken, SendingPolicy, User, Webhook, Workspace, WorkspaceMode,
+    ApiKey, PersonalAccessToken, SendingPolicy, TemplatePolicy, User, Webhook, Workspace, WorkspaceMode,
     WorkspaceRegion, WorkspaceRegionStatus,
 };
 
@@ -32,7 +32,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, workspace: Workspace
             connections => ai_connections::connections(&workspace, &user).await?,
             tokens,
             ai => mcp::panel(&user, &workspace).await?,
-            can_edit_templates => user.can(MarketingPolicy::edit, &workspace).await?,
+            can_edit_templates => user.can(TemplatePolicy::edit, &workspace).await?,
             can_manage => user.can(SendingPolicy::manage, &workspace).await?,
         },
     ))

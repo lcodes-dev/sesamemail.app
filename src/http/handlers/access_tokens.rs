@@ -3,7 +3,7 @@ use laravel::model::update;
 use laravel::prelude::*;
 
 use crate::http::handlers::developers;
-use crate::models::{Ability, ActorType, Audit, MarketingPolicy, PersonalAccessToken, User, Workspace};
+use crate::models::{Ability, ActorType, Audit, PersonalAccessToken, TemplatePolicy, User, Workspace};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -25,7 +25,7 @@ pub async fn store(
 ) -> laravel::Result<Redirect> {
     let mut abilities = vec![Ability::TemplatesRead];
     if form.can_edit {
-        user.authorize(MarketingPolicy::edit, &workspace).await?;
+        user.authorize(TemplatePolicy::edit, &workspace).await?;
         abilities.push(Ability::TemplatesWrite);
     }
     let restriction = form.this_workspace_only.then_some(&workspace);

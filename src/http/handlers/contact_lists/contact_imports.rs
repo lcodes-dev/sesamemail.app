@@ -8,7 +8,7 @@ use crate::jobs::ImportContacts;
 use crate::models::{ContactImport, ContactList, ImportStatus, MarketingPolicy, User, Workspace};
 
 #[laravel::input]
-#[validate(authorize(MarketingPolicy::edit, route("workspace")))]
+#[validate(authorize(MarketingPolicy::manage, route("workspace")))]
 pub struct UploadContacts {
     #[validate(required, extensions("csv", "txt"), max_kilobytes(16384))]
     file: UploadedFile,

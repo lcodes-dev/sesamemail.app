@@ -13,11 +13,11 @@ use serde::{Deserialize, Serialize};
 use crate::actions::templates::{self, Author, Draft};
 use crate::mcp;
 use crate::models::{
-    MarketingPolicy, PersonalAccessToken, Template, TemplateAsset, TemplateKind, TemplateVersion, User, Workspace,
+    PersonalAccessToken, Template, TemplateAsset, TemplateKind, TemplatePolicy, TemplateVersion, User, Workspace,
 };
 
 #[laravel::input]
-#[validate(authorize(MarketingPolicy::edit, route("workspace")))]
+#[validate(authorize(TemplatePolicy::edit, route("workspace")))]
 pub struct NewTemplate {
     #[validate(required, max_length(255))]
     name: String,
@@ -25,7 +25,7 @@ pub struct NewTemplate {
 }
 
 #[laravel::input]
-#[validate(authorize(MarketingPolicy::edit, route("workspace")))]
+#[validate(authorize(TemplatePolicy::edit, route("workspace")))]
 pub struct SaveVersion {
     #[validate(required, max_length(998))]
     subject: String,
@@ -81,7 +81,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
         "templates/Index",
         props! {
             templates,
-            can_edit => user.can(MarketingPolicy::edit, &workspace).await?,
+            can_edit => user.can(TemplatePolicy::edit, &workspace).await?,
             ai => mcp::panel(&user, &workspace).await?,
         },
     ))
@@ -138,8 +138,7 @@ pub async fn show(
             draft,
             versions,
             template,
-            can_edit => user.can(MarketingPolicy::edit, &workspace).await?,
-            can_approve => user.can(MarketingPolicy::launch, &workspace).await?,
+            can_edit => user.can(TemplatePolicy::edit, &workspace).await?,
             ai => mcp::panel(&user, &workspace).await?,
         },
     ))
@@ -185,7 +184,7 @@ pub async fn destroy(
     workspace: Workspace,
     template: Template,
 ) -> laravel::Result<Redirect> {
-    user.authorize(MarketingPolicy::edit, &workspace).await?;
+    user.authorize(TemplatePolicy::edit, &workspace).await?;
 
     let name = template.name.clone();
     template.delete().await?;

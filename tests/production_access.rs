@@ -60,9 +60,9 @@ async fn requested(website_url: &str) -> laravel::Result<(ConnectionRegion, Requ
 }
 
 #[laravel::test]
-async fn developers_request_production_access(app: Application) -> laravel::Result<()> {
+async fn admins_request_production_access(app: Application) -> laravel::Result<()> {
     let workflows = workflow::fake();
-    let (user, workspace, region) = member(Role::Developer).await?;
+    let (user, workspace, region) = member(Role::Admin).await?;
 
     app.post(route!(production_access_requests::store, &workspace)?)
         .acting_as(&user)
@@ -92,8 +92,8 @@ async fn developers_request_production_access(app: Application) -> laravel::Resu
 }
 
 #[laravel::test]
-async fn viewers_cannot_request_production_access(app: Application) -> laravel::Result<()> {
-    let (user, workspace, _) = member(Role::Viewer).await?;
+async fn developers_cannot_request_production_access(app: Application) -> laravel::Result<()> {
+    let (user, workspace, _) = member(Role::Developer).await?;
 
     app.post(route!(production_access_requests::store, &workspace)?)
         .acting_as(&user)
@@ -105,16 +105,17 @@ async fn viewers_cannot_request_production_access(app: Application) -> laravel::
 }
 
 #[laravel::test]
-async fn settings_lists_each_region_and_offers_production_access(app: Application) -> laravel::Result<()> {
+async fn settings_lists_each_region_and_drafts_the_request(app: Application) -> laravel::Result<()> {
     let (user, workspace, _) = member(Role::Admin).await?;
 
-    app.get(route!(settings::aws::show, &workspace)?)
+    app.get(route!(settings::show, &workspace)?)
         .acting_as(&user)
         .await
         .assert_ok()
         .assert_inertia()
-        .component("settings/Aws")
-        .equals("can_request", true)
+        .component("settings/Show")
+        .equals("can_manage_aws", true)
+        .equals("draft.mail_type", "transactional")
         .first("regions", |region| {
             region.equals("region", "us-east-1").equals("status", "sandbox").etc()
         });

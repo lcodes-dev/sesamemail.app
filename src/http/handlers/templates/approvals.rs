@@ -5,10 +5,10 @@ use laravel::validation::invalid;
 
 use crate::actions::templates;
 use crate::http::handlers::templates as template_pages;
-use crate::models::{MarketingPolicy, Template, TemplateVersion, User, Workspace};
+use crate::models::{Template, TemplatePolicy, TemplateVersion, User, Workspace};
 
 #[laravel::input]
-#[validate(authorize(MarketingPolicy::launch, route("workspace")))]
+#[validate(authorize(TemplatePolicy::edit, route("workspace")))]
 pub struct Approve {
     version_id: Uuid,
 }

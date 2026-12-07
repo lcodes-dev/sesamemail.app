@@ -38,11 +38,10 @@ interface Props {
     lists: Audience[];
     senders: SenderOption[];
     emails: ApprovedEmail[];
-    can_edit: boolean;
-    can_launch: boolean;
+    can_manage: boolean;
 }
 
-export default function Index({ campaigns, lists, senders, emails, can_edit, can_launch }: Props) {
+export default function Index({ campaigns, lists, senders, emails, can_manage }: Props) {
     const { base } = useWorkspace();
     const [creating, setCreating] = useState(useQuery().has('new'));
 
@@ -51,7 +50,7 @@ export default function Index({ campaigns, lists, senders, emails, can_edit, can
             <PageHeader
                 title="Campaigns"
                 description="Paced sends to your lists. Only approved templates can be used."
-                actions={can_edit && <Button onClick={() => setCreating(true)}>New campaign</Button>}
+                actions={can_manage && <Button onClick={() => setCreating(true)}>New campaign</Button>}
             />
 
             <Card flush>
@@ -114,13 +113,7 @@ export default function Index({ campaigns, lists, senders, emails, can_edit, can
             </Card>
 
             {creating && (
-                <NewCampaign
-                    lists={lists}
-                    senders={senders}
-                    emails={emails}
-                    canLaunch={can_launch}
-                    onClose={() => setCreating(false)}
-                />
+                <NewCampaign lists={lists} senders={senders} emails={emails} onClose={() => setCreating(false)} />
             )}
         </AppLayout>
     );
@@ -143,9 +136,8 @@ function NewCampaign({
     lists,
     senders,
     emails,
-    canLaunch,
     onClose,
-}: Pick<Props, 'lists' | 'senders' | 'emails'> & { canLaunch: boolean; onClose: () => void }) {
+}: Pick<Props, 'lists' | 'senders' | 'emails'> & { onClose: () => void }) {
     const { base } = useWorkspace();
     const addresses = senders
         .filter((sender) => sender.verified)
@@ -170,7 +162,7 @@ function NewCampaign({
             ...data,
             name: email?.template ?? '',
             scheduled_at: later ? at.toISOString() : null,
-            launch: canLaunch,
+            launch: true,
         }));
         form.post(`${base}/campaigns`);
     };
@@ -195,11 +187,6 @@ function NewCampaign({
                                 <b>right away</b>
                             )}
                             .
-                            {!canLaunch && (
-                                <span className="mt-1 block text-xs text-ink-muted">
-                                    It waits as a draft until someone who can launch campaigns starts it.
-                                </span>
-                            )}
                         </div>
                     )}
                     {errors.campaign && <span className="text-xs text-bad">{errors.campaign}</span>}
@@ -208,7 +195,7 @@ function NewCampaign({
                             Cancel
                         </Button>
                         <Button onClick={submit} disabled={!ready || form.processing}>
-                            {!canLaunch ? 'Save draft' : later ? 'Schedule campaign' : 'Send now'}
+                            {later ? 'Schedule campaign' : 'Send now'}
                         </Button>
                     </div>
                 </div>

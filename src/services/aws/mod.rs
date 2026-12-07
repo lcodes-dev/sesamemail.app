@@ -204,6 +204,7 @@ pub struct ProductionAccessRequest {
 pub enum MailType {
     Transactional,
     Marketing,
+    Both,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

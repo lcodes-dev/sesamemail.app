@@ -108,7 +108,7 @@ async fn members_send_the_draft_to_themselves(app: Application) -> laravel::Resu
 
 #[laravel::test]
 async fn share_links_show_sample_data_for_a_week(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Viewer).await?;
+    let (user, workspace) = member(Role::CampaignManager).await?;
     let template = welcome(&workspace).await?;
 
     app.post(route!(preview_shares::store, &workspace, &template)?)

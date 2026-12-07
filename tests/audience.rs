@@ -71,7 +71,7 @@ async fn tenant_lists_always_ask_to_confirm(app: Application) -> laravel::Result
 
 #[laravel::test]
 async fn new_members_of_a_double_opt_in_list_wait_for_confirmation(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Developer).await?;
+    let (user, workspace) = member(Role::CampaignManager).await?;
     let list = list(&workspace, true).await?;
 
     app.post(route!(contact_lists::contacts::store, &workspace, &list)?)
@@ -128,8 +128,8 @@ async fn single_opt_in_lists_subscribe_straight_away(app: Application) -> larave
 }
 
 #[laravel::test]
-async fn viewers_see_lists_but_cannot_change_them(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Viewer).await?;
+async fn developers_see_lists_but_cannot_change_them(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::Developer).await?;
     let list = list(&workspace, false).await?;
 
     app.get(route!(contact_lists::index, &workspace)?)
@@ -138,7 +138,7 @@ async fn viewers_see_lists_but_cannot_change_them(app: Application) -> laravel::
         .assert_inertia()
         .component("contact_lists/Index")
         .has_count("lists", 1)
-        .equals("can_edit", false);
+        .equals("can_manage", false);
     app.get(route!(contact_lists::show, &workspace, &list)?)
         .acting_as(&user)
         .await

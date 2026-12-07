@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::mcp::oauth::{self, Grant};
-use crate::models::{MarketingPolicy, OauthClient, User, Workspace};
+use crate::models::{OauthClient, TemplatePolicy, User, Workspace};
 
 #[laravel::query]
 pub struct AuthorizationRequest {
@@ -53,7 +53,7 @@ pub async fn create(
 
     let mut workspaces = Vec::new();
     for workspace in Workspace::of_member(&user).get().await? {
-        if user.can(MarketingPolicy::edit, &workspace).await? {
+        if user.can(TemplatePolicy::edit, &workspace).await? {
             workspaces.push(json!({ "slug": workspace.slug, "name": workspace.name }));
         }
     }
@@ -91,7 +91,7 @@ pub async fn store(
         .first()
         .await?
         .or_abort(404)?;
-    user.authorize(MarketingPolicy::edit, &workspace).await?;
+    user.authorize(TemplatePolicy::edit, &workspace).await?;
 
     let code = Grant {
         user_id: user.id,

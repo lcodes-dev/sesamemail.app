@@ -150,7 +150,7 @@ async fn saving_a_role_starts_the_access_check(app: Application) -> laravel::Res
 
 #[laravel::test]
 async fn the_log_page_shows_each_step(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Viewer).await?;
+    let (user, workspace) = member(Role::CampaignManager).await?;
     let connection = create!(AwsConnection::factory() { workspace_id: Some(workspace.id) }).await?;
     ProvisionStep::track(connection.subject(), "sts:GetCallerIdentity", async { Ok(()) }, |_| {
         Some("account 123456789012".to_owned())

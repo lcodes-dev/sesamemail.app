@@ -6,14 +6,14 @@ use laravel::prelude::*;
 
 use crate::actions::{invitations, login};
 use crate::http::handlers::dashboard;
-use crate::models::{Membership, User};
+use crate::models::{INVITATION_LIFETIME, Membership, User};
 
 #[laravel::input]
 #[validate(anyone)]
 pub struct NewAccount {
     #[validate(required, max_length(255))]
     name: String,
-    #[validate(required, password, confirmed)]
+    #[validate(required, password)]
     password: Password,
 }
 
@@ -29,12 +29,20 @@ pub async fn show(Params(token): Params<String>) -> laravel::Result<Page> {
         laravel::abort!(404);
     };
 
+    let inviter = match membership.invited_by {
+        Some(id) => User::find(id).await?.map(|inviter| inviter.name),
+        None => None,
+    };
+
     Ok(inertia::render(
         "Invitation",
         props! {
             token => token,
             workspace => membership.workspace.name.clone(),
             email => membership.user.email.clone(),
+            role => membership.role,
+            inviter,
+            expires_at => membership.invited_at.map(|invited_at| invited_at + INVITATION_LIFETIME),
             new_account => membership.user.email_verified_at.is_none(),
         },
     ))

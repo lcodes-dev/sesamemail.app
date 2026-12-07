@@ -5,8 +5,8 @@ use laravel::testing::prelude::*;
 use serde_json::json;
 
 #[laravel::test]
-async fn developers_suppress_and_release_addresses(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Developer).await?;
+async fn campaign_managers_suppress_and_release_addresses(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::CampaignManager).await?;
 
     app.post(route!(suppressions::store, &workspace)?)
         .acting_as(&user)
@@ -37,8 +37,8 @@ async fn developers_suppress_and_release_addresses(app: Application) -> laravel:
 }
 
 #[laravel::test]
-async fn viewers_only_look(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Viewer).await?;
+async fn developers_only_look(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::Developer).await?;
     Suppression::add(
         workspace.id,
         "gone@example.com",
@@ -66,7 +66,7 @@ async fn viewers_only_look(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn an_address_is_needed_to_suppress(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Developer).await?;
+    let (user, workspace) = member(Role::Owner).await?;
 
     app.post(route!(suppressions::store, &workspace)?)
         .acting_as(&user)

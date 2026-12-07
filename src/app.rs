@@ -3,6 +3,7 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::mail::Address;
 use laravel::prelude::*;
 use laravel::validation::InvalidInput;
+use laravel::validation::PasswordRule;
 use laravel::{Application, inertia, model};
 use serde_json::{Value, json};
 
@@ -27,6 +28,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_services(|app| {
             services::aws::register(app);
             services::system_mail::register(app);
+            app.instance(PasswordRule::min(12));
             app.singleton(async |app| Ok(mcp::Mcp::new(&app.config().app.url)));
         })
         .with_migrations(migrations())

@@ -22,7 +22,7 @@ interface Props {
     counts: MemberCounts | null;
     import: ContactImport | null;
     senders: SenderOption[];
-    can_edit: boolean;
+    can_manage: boolean;
 }
 
 const statusLabels: Record<MemberStatus, string> = {
@@ -31,7 +31,7 @@ const statusLabels: Record<MemberStatus, string> = {
     unsubscribed: 'Unsubscribed',
 };
 
-export default function Show({ list, members, counts, import: latest, senders, can_edit }: Props) {
+export default function Show({ list, members, counts, import: latest, senders, can_manage }: Props) {
     const { base } = useWorkspace();
     const [drawer, setDrawer] = useState<'add' | 'import' | 'settings' | null>(null);
     const path = `${base}/contact-lists/${list.id}`;
@@ -43,7 +43,7 @@ export default function Show({ list, members, counts, import: latest, senders, c
                 title={list.name}
                 description={list.description}
                 actions={
-                    can_edit && (
+                    can_manage && (
                         <>
                             <Button variant="secondary" onClick={() => setDrawer('settings')}>
                                 Settings
@@ -93,7 +93,7 @@ export default function Show({ list, members, counts, import: latest, senders, c
                                     <th>Contact</th>
                                     <th>Status</th>
                                     <th className="max-sm:hidden">Added</th>
-                                    {can_edit && <th />}
+                                    {can_manage && <th />}
                                 </tr>
                             </thead>
                             <tbody>
@@ -116,7 +116,7 @@ export default function Show({ list, members, counts, import: latest, senders, c
                                         <td className="whitespace-nowrap text-ink-muted max-sm:hidden">
                                             {dateTime(member.join.created_at)}
                                         </td>
-                                        {can_edit && (
+                                        {can_manage && (
                                             <td className="text-right">
                                                 <Button
                                                     variant="danger"
@@ -146,7 +146,7 @@ export default function Show({ list, members, counts, import: latest, senders, c
                     </p>
                 </Card>
 
-                {can_edit && (
+                {can_manage && (
                     <div>
                         <Button variant="danger" onClick={() => router.delete(path)}>
                             Delete list

@@ -3,15 +3,17 @@ use laravel::inertia;
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::invalid;
+use serde::Serialize;
 
 use crate::models::{
-    ActorType, Audit, AwsConnection, ConnectionRegion, ConnectionRegionPolicy, RegionStatus, User, Workspace,
+    ActorType, Audit, AwsConnection, AwsConnectionPolicy, ConnectionRegion, Identity, IdentityKind, IdentityStatus,
+    Message, RegionStatus, Source, User, Workspace,
 };
 use crate::services::aws::{MailType, ProductionAccessRequest, ReviewStatus};
 use crate::workflows::RequestProductionAccess;
 
 #[laravel::input]
-#[validate(authorize(ConnectionRegionPolicy::request_access, route("workspace")))]
+#[validate(authorize(AwsConnectionPolicy::manage, route("workspace")))]
 pub struct NewRequest {
     #[validate(required)]
     region: String,
@@ -27,6 +29,63 @@ pub struct NewRequest {
     follows_aws_policy: bool,
     #[validate(accepted.message("AWS asks you to confirm this."))]
     handles_bounces: bool,
+}
+
+/// A first version of the request, written from the workspace's verified domain and what it already sends.
+#[derive(Serialize)]
+pub struct Draft {
+    mail_type: MailType,
+    domain: Option<String>,
+    use_case: String,
+}
+
+pub async fn draft(workspace: &Workspace) -> laravel::Result<Draft> {
+    let domain = workspace
+        .identities()
+        .filter(Identity::kind.eq(IdentityKind::Domain) & Identity::status.eq(IdentityStatus::Verified))
+        .order_by(Identity::created_at.asc())
+        .pluck(Identity::name)
+        .await?
+        .into_iter()
+        .next();
+    let transactional = workspace
+        .messages()
+        .filter(Message::source.eq(Source::Api))
+        .exists()
+        .await?;
+    let marketing = workspace.campaigns().exists().await?;
+    let mail_type = match (transactional, marketing) {
+        (true, true) => MailType::Both,
+        (false, true) => MailType::Marketing,
+        _ => MailType::Transactional,
+    };
+
+    let from = domain
+        .as_ref()
+        .map(|domain| format!(" from {domain}"))
+        .unwrap_or_default();
+    let mut use_case = vec![match mail_type {
+        MailType::Marketing => format!("{} sends marketing email{from}.", workspace.name),
+        _ => format!(
+            "{} sends transactional email{from}, such as receipts and password resets, triggered by customers' own actions in our app.",
+            workspace.name
+        ),
+    }];
+    if mail_type != MailType::Transactional {
+        use_case.push(
+            "Campaigns go to lists where every contact opted in, with a one-click unsubscribe in each email.".into(),
+        );
+    }
+    use_case.push(
+        "Bounces and complaints come back through SES notifications, and Sesame stops sending to those addresses automatically."
+            .into(),
+    );
+
+    Ok(Draft {
+        mail_type,
+        domain,
+        use_case: use_case.join(" "),
+    })
 }
 
 pub async fn store(

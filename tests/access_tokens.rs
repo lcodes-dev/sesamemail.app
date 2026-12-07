@@ -28,7 +28,7 @@ async fn editors_create_workspace_tokens_shown_once(app: Application) -> laravel
 }
 
 #[laravel::test]
-async fn viewers_only_get_read_tokens(app: Application) -> laravel::Result<()> {
+async fn support_staff_only_get_read_tokens(app: Application) -> laravel::Result<()> {
     let (user, workspace) = member(Role::Viewer).await?;
 
     app.post(route!(access_tokens::store, &workspace)?)

@@ -4,20 +4,36 @@ import Button from '@/components/Button';
 import Drawer from '@/components/Drawer';
 import Field from '@/components/Field';
 
+export interface Draft {
+    mail_type: MailType;
+    domain: string | null;
+    use_case: string;
+}
+
+type MailType = 'transactional' | 'marketing' | 'both';
+
+const mailTypes: [MailType, string][] = [
+    ['transactional', 'Transactional'],
+    ['marketing', 'Marketing'],
+    ['both', 'Both'],
+];
+
 export default function RequestProductionAccess({
     region,
     base,
+    draft,
     onClose,
 }: {
     region: string;
     base: string;
+    draft: Draft;
     onClose: () => void;
 }) {
     const form = useForm({
         region,
-        mail_type: 'transactional',
-        website_url: '',
-        use_case: '',
+        mail_type: draft.mail_type,
+        website_url: draft.domain ? `https://${draft.domain}` : '',
+        use_case: draft.use_case,
         contacts: '',
         follows_aws_policy: false,
         handles_bounces: false,
@@ -54,15 +70,17 @@ export default function RequestProductionAccess({
             {errors.region && <p className="text-xs text-bad">{errors.region}</p>}
             <div className="flex flex-col gap-1.5">
                 <span className="text-[12.5px] font-medium">Mail type</span>
-                <div className="flex gap-2">
-                    {(['transactional', 'marketing'] as const).map((type) => (
-                        <Button
+                <div className="grid grid-cols-3 gap-1 rounded-[10px] bg-fill p-1">
+                    {mailTypes.map(([type, label]) => (
+                        <button
                             key={type}
-                            variant={form.data.mail_type === type ? 'primary' : 'secondary'}
+                            type="button"
+                            aria-pressed={form.data.mail_type === type}
                             onClick={() => form.setData('mail_type', type)}
+                            className="h-8 cursor-pointer rounded-lg border-0 bg-transparent text-[13px] font-semibold text-ink-muted aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-card"
                         >
-                            {type === 'transactional' ? 'Transactional' : 'Marketing'}
-                        </Button>
+                            {label}
+                        </button>
                     ))}
                 </div>
             </div>
@@ -73,6 +91,7 @@ export default function RequestProductionAccess({
                 value={form.data.website_url}
                 onChange={(event) => form.setData('website_url', event.target.value)}
                 error={errors.website_url}
+                hint={draft.domain && `From your verified domain ${draft.domain}`}
             />
             <label className="flex flex-col gap-1.5">
                 <span className="text-[12.5px] font-medium">Use case</span>
@@ -84,7 +103,7 @@ export default function RequestProductionAccess({
                     onChange={(event) => form.setData('use_case', event.target.value)}
                 />
                 <span className={`text-xs ${errors.use_case ? 'text-bad' : 'text-ink-muted'}`}>
-                    {errors.use_case ?? `${form.data.use_case.length} / 60 characters minimum`}
+                    {errors.use_case ?? 'Drafted from what you already send. Edit it to match how you work.'}
                 </span>
             </label>
             <Field

@@ -4,10 +4,10 @@ use laravel::prelude::*;
 use laravel::routing::resource;
 
 use crate::http::handlers::{
-    access_tokens, admin, ai_connections, api_docs, api_keys, aws_connections, campaigns, confirmations, contact_lists,
-    dashboard, developers, events, home, identities, invitations, limit_requests, oauth, password_resets, preferences,
-    production_access_requests, sending_limits, sessions, settings, setup, signed_password_resets, suppressions,
-    template_assets, templates, unsubscribes, webhooks,
+    access_tokens, admin, ai_connections, api_docs, api_keys, aws_connections, campaigns, confirmations,
+    connection_regions, contact_lists, dashboard, developers, events, home, identities, invitations, limit_requests,
+    memberships, oauth, password_resets, preferences, production_access_requests, sending_limits, sessions, settings,
+    setup, signed_password_resets, suppressions, template_assets, templates, unsubscribes, webhooks,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
 
@@ -90,10 +90,13 @@ pub fn routes(route: &mut Router) {
                 resource!(campaigns::discards::{store});
                 route.post("/webhook-secret-rotations", webhooks::secret_rotations::store);
 
+                route.get("/settings", settings::show);
                 route.get("/settings/aws", settings::aws::show);
+                resource!(connection_regions::{store});
+                resource!(memberships::{store, update, destroy});
                 route.redirect("/direct-sending", "/w/{workspace}/developers");
                 route.redirect("/ai-connections", "/w/{workspace}/developers");
-                route.redirect("/regions", "/w/{workspace}/settings/aws");
+                route.redirect("/regions", "/w/{workspace}/settings");
             });
         });
 

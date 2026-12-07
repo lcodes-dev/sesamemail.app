@@ -6,7 +6,7 @@ use crate::http::handlers::contact_lists;
 use crate::models::{ConsentKind, Contact, ContactList, MarketingPolicy, MemberStatus, User, Workspace};
 
 #[laravel::input]
-#[validate(authorize(MarketingPolicy::edit, route("workspace")))]
+#[validate(authorize(MarketingPolicy::manage, route("workspace")))]
 pub struct AddContact {
     #[transform(lowercase)]
     #[validate(required, email, max_length(254))]
@@ -48,7 +48,7 @@ pub async fn destroy(
     list: ContactList,
     contact: Contact,
 ) -> laravel::Result<Redirect> {
-    user.authorize(MarketingPolicy::edit, &workspace).await?;
+    user.authorize(MarketingPolicy::manage, &workspace).await?;
 
     list.contacts().detach(&contact).await?;
     inertia::flash("toast", format!("{} is off the list.", contact.email))?;

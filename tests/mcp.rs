@@ -240,7 +240,7 @@ async fn images_upload_once_and_only_as_images(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
-async fn read_tokens_and_viewers_cannot_change_templates(app: Application) -> laravel::Result<()> {
+async fn read_tokens_and_support_staff_cannot_change_templates(app: Application) -> laravel::Result<()> {
     let new = json!({ "name": "Nope", "kind": "marketing", "subject": "Hi", "html": "<p>Hi</p>" });
 
     let (_, read_only) = issue(Role::Developer, vec![Ability::TemplatesRead], true).await?;

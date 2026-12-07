@@ -11,7 +11,7 @@ pub async fn store(
     workspace: Workspace,
     mut campaign: Campaign,
 ) -> laravel::Result<Redirect> {
-    user.authorize(MarketingPolicy::launch, &workspace).await?;
+    user.authorize(MarketingPolicy::manage, &workspace).await?;
     if !campaigns::cancel(&mut campaign).await? {
         invalid!(campaign => "This campaign has already finished.");
     }

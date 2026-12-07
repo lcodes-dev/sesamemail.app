@@ -15,7 +15,7 @@ use crate::models::{
 };
 
 #[laravel::input]
-#[validate(authorize(MarketingPolicy::edit, route("workspace")))]
+#[validate(authorize(MarketingPolicy::manage, route("workspace")))]
 pub struct SaveList {
     #[validate(required, max_length(255))]
     name: String,
@@ -47,7 +47,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
             lists,
             counts => member_counts(&workspace).await?,
             senders => Identity::sender_options(&workspace).await?,
-            can_edit => user.can(MarketingPolicy::edit, &workspace).await?,
+            can_manage => user.can(MarketingPolicy::manage, &workspace).await?,
         },
     ))
 }
@@ -89,7 +89,7 @@ pub async fn show(
             list,
             counts,
             senders => Identity::sender_options(&workspace).await?,
-            can_edit => user.can(MarketingPolicy::edit, &workspace).await?,
+            can_manage => user.can(MarketingPolicy::manage, &workspace).await?,
         },
     ))
 }
@@ -134,7 +134,7 @@ pub async fn destroy(
     workspace: Workspace,
     list: ContactList,
 ) -> laravel::Result<Redirect> {
-    user.authorize(MarketingPolicy::edit, &workspace).await?;
+    user.authorize(MarketingPolicy::manage, &workspace).await?;
 
     list.delete().await?;
     inertia::flash("toast", "List deleted. Its contacts stay in the workspace.")?;

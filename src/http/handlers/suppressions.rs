@@ -9,12 +9,12 @@ use serde_json::{Value, json};
 
 use crate::http::handlers::contact_lists;
 use crate::models::{
-    AwsConnection, Origin, SendingPolicy, Suppression, SuppressionReason, User, Workspace, WorkspaceMode,
+    AwsConnection, MarketingPolicy, Origin, Suppression, SuppressionReason, User, Workspace, WorkspaceMode,
 };
 use crate::services::aws::SesGateway;
 
 #[laravel::input]
-#[validate(authorize(SendingPolicy::manage, route("workspace")))]
+#[validate(authorize(MarketingPolicy::manage, route("workspace")))]
 pub struct SuppressAddress {
     #[transform(lowercase)]
     #[validate(required.message("Enter the address to suppress."), email, max_length(254))]
@@ -63,7 +63,7 @@ pub async fn index(
             tabs => contact_lists::tabs(&workspace).await?,
             suppressions,
             account => account_lists(&workspace, &*ses).await?,
-            can_manage => user.can(SendingPolicy::manage, &workspace).await?,
+            can_manage => user.can(MarketingPolicy::manage, &workspace).await?,
         },
     ))
 }
@@ -95,7 +95,7 @@ pub async fn destroy(
     workspace: Workspace,
     suppression: Suppression,
 ) -> laravel::Result<Redirect> {
-    user.authorize(SendingPolicy::manage, &workspace).await?;
+    user.authorize(MarketingPolicy::manage, &workspace).await?;
 
     inertia::flash("toast", format!("{} can get email again.", suppression.email))?;
     suppression.delete().await?;

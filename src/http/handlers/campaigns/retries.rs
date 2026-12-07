@@ -10,7 +10,7 @@ pub async fn store(
     workspace: Workspace,
     mut campaign: Campaign,
 ) -> laravel::Result<Redirect> {
-    user.authorize(MarketingPolicy::launch, &workspace).await?;
+    user.authorize(MarketingPolicy::manage, &workspace).await?;
     let retried = campaigns::retry_failed(&mut campaign).await?;
     inertia::flash("toast", format!("Retrying {retried}."))?;
 

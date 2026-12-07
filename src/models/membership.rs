@@ -37,6 +37,7 @@ pub enum Role {
     Admin,
     Developer,
     CampaignManager,
+    /// Never assigned: support staff look around a tenant's workspace with it.
     Viewer,
 }
 
@@ -119,7 +120,7 @@ impl MembershipFactory {
     }
 }
 
-/// Senders, API keys, suppressions and webhooks: the day-to-day sending setup.
+/// Senders, API keys and webhooks: the day-to-day sending setup.
 pub struct SendingPolicy;
 
 #[policy]
@@ -133,24 +134,43 @@ impl SendingPolicy {
     }
 }
 
-/// Lists, contacts, templates and campaigns.
-pub struct MarketingPolicy;
+/// Editing and approving templates, and connecting AI apps that edit them.
+pub struct TemplatePolicy;
 
 #[policy]
-impl MarketingPolicy {
+impl TemplatePolicy {
     pub async fn edit(user: &User, workspace: &Workspace) -> laravel::Result<Access> {
         Ok(match Membership::role_of(workspace.id, user.id).await? {
-            Some(Role::Viewer) => Access::deny("Viewers can't change marketing."),
+            Some(Role::Viewer) => Access::deny("Support can only look."),
             Some(_) => Access::allow(),
             None => Access::deny_as_not_found(),
         })
     }
+}
 
-    /// Approving a template version and launching a campaign put mail in front of contacts.
-    pub async fn launch(user: &User, workspace: &Workspace) -> laravel::Result<Access> {
+/// Campaigns and the audience they go to: lists, contacts, imports and suppressions.
+pub struct MarketingPolicy;
+
+#[policy]
+impl MarketingPolicy {
+    pub async fn manage(user: &User, workspace: &Workspace) -> laravel::Result<Access> {
         Ok(match Membership::role_of(workspace.id, user.id).await? {
             Some(Role::Owner | Role::Admin | Role::CampaignManager) => Access::allow(),
-            Some(_) => Access::deny("Only owners, admins and campaign managers can approve and launch."),
+            Some(_) => Access::deny("Only owners, admins and campaign managers can change campaigns and the audience."),
+            None => Access::deny_as_not_found(),
+        })
+    }
+}
+
+/// Inviting teammates, changing their roles and removing them.
+pub struct TeamPolicy;
+
+#[policy]
+impl TeamPolicy {
+    pub async fn manage(user: &User, workspace: &Workspace) -> laravel::Result<Access> {
+        Ok(match Membership::role_of(workspace.id, user.id).await? {
+            Some(Role::Owner | Role::Admin) => Access::allow(),
+            Some(_) => Access::deny("Only owners and admins can manage the team."),
             None => Access::deny_as_not_found(),
         })
     }

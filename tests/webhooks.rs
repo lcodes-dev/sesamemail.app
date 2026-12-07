@@ -105,9 +105,9 @@ async fn after_a_rotation_both_secrets_sign_for_a_day(app: Application) -> larav
 #[laravel::test]
 async fn endpoints_need_https_and_a_member_who_may_manage_sending(app: Application) -> laravel::Result<()> {
     let (owner, workspace) = member(Role::Owner).await?;
-    let (viewer, _) = member(Role::Viewer).await?;
+    let (viewer, _) = member(Role::CampaignManager).await?;
     app::models::Membership::factory()
-        .role(Role::Viewer)
+        .role(Role::CampaignManager)
         .for_(app::models::Membership::user, &viewer)
         .for_(app::models::Membership::workspace, &workspace)
         .create()

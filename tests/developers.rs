@@ -78,7 +78,7 @@ async fn the_old_pages_redirect(app: Application) -> laravel::Result<()> {
     app.get(format!("{base}/regions"))
         .acting_as(&user)
         .await
-        .assert_redirect_to(route!(settings::aws::show, &workspace)?);
+        .assert_redirect_to(route!(settings::show, &workspace)?);
 
     Ok(())
 }

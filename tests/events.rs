@@ -7,7 +7,7 @@ use serde_json::json;
 
 #[laravel::test]
 async fn members_browse_events_by_type_and_recipient(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Viewer).await?;
+    let (user, workspace) = member(Role::CampaignManager).await?;
     let region = sending_region(&workspace, "eu-west-1").await?;
     let mut domain = identity(&region, IdentityKind::Domain, "acme.io").await?;
     update!(domain {

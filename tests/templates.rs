@@ -182,8 +182,8 @@ async fn lint_blocks_approval_until_the_errors_are_fixed(app: Application) -> la
 }
 
 #[laravel::test]
-async fn developers_edit_templates_but_cannot_approve_them(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Developer).await?;
+async fn campaign_managers_edit_and_approve_templates(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::CampaignManager).await?;
     let (template, version) = template(&workspace, TemplateKind::Transactional, "<p>{{ code }}</p>").await?;
     assert!(version.lint.0.is_empty());
 
@@ -192,14 +192,14 @@ async fn developers_edit_templates_but_cannot_approve_them(app: Application) -> 
         .await
         .assert_inertia()
         .component("templates/Show")
-        .equals("can_approve", false)
+        .equals("can_edit", true)
         .equals("preview.subject", "Hi Ana")
         .has_count("versions", 1);
     app.post(route!(approvals::store, &workspace, &template)?)
         .acting_as(&user)
         .json(json!({ "version_id": version.id }))
         .await
-        .assert_forbidden();
+        .assert_redirect();
 
     Ok(())
 }
@@ -303,7 +303,7 @@ async fn images_upload_once_to_the_public_disk(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
-async fn viewers_cannot_upload_images(app: Application) -> laravel::Result<()> {
+async fn support_staff_cannot_upload_images(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("public")?;
     let (user, workspace) = member(Role::Viewer).await?;
 

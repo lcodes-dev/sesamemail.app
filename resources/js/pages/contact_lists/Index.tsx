@@ -18,10 +18,10 @@ interface Props {
     lists: ContactList[];
     counts: MemberCounts[];
     senders: SenderOption[];
-    can_edit: boolean;
+    can_manage: boolean;
 }
 
-export default function Index({ tabs, lists, counts, senders, can_edit }: Props) {
+export default function Index({ tabs, lists, counts, senders, can_manage }: Props) {
     const { base } = useWorkspace();
     const [drawer, setDrawer] = useState<'list' | 'import' | null>(null);
     const countsOf = (id: string) => counts.find((count) => count.list_id === id);
@@ -37,7 +37,7 @@ export default function Index({ tabs, lists, counts, senders, can_edit }: Props)
                         : 'Your lists and who’s on them. Campaigns go to subscribed contacts only.'
                 }
                 actions={
-                    can_edit && (
+                    can_manage && (
                         <>
                             {lists.length > 0 && (
                                 <Button variant="secondary" onClick={() => setDrawer('list')}>
