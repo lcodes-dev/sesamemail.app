@@ -1,32 +1,52 @@
 package identities
 
 import (
+	"context"
 	"strings"
+	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"uuid"
+
 	"app/actions"
 	"app/models"
 )
 
-type AddDomain struct {
+// AddSender is a domain, or an address at one: the @ tells them apart.
+type AddSender struct {
 	workspace *models.Workspace
 
 	Name   string `json:"name" transform:"lowercase"`
 	Region string `json:"region"`
 }
 
-func (f *AddDomain) Rules() validation.Rules {
+func (f *AddSender) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Name, rule.Required, rule.Max(253),
-			rule.Regex(`(?i)\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})\.?\z`)).Label("domain"),
+		rule.Field(&f.Name, rule.Required, rule.Max(254),
+			rule.Message(
+				rule.Regex(`(?i)\A(?:[a-z0-9.!#$%&'*+/=?^_`+"`"+`{|}~-]+@)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})\.?\z`),
+				"That’s not a domain or an email address.",
+			)),
 		rule.Field(&f.Region, rule.Required, models.ActiveRegion(f.workspace)),
 	)
+}
+
+type regionChoice struct {
+	Region     string `json:"region"`
+	Production bool   `json:"production"`
+}
+
+type sentCount struct {
+	IdentityID uuid.UUID
+	Sent       int64
 }
 
 func Index(r *web.Request) *web.Response {
@@ -42,10 +62,19 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	regions, err := model.Related[models.WorkspaceRegion](&workspace, "regions").
+	active, err := model.Related[models.WorkspaceRegion](&workspace, "regions").
 		WhereEq("status", models.WorkspaceRegionActive).
+		With("connection_region").
 		OrderBy("region").
-		Pluck[string](r, "region")
+		Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	regions := make([]regionChoice, len(active))
+	for i, region := range active {
+		regions[i] = regionChoice{region.Region, region.ConnectionRegion.Status == models.RegionProduction}
+	}
+	sent, err := sentIn30Days(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -56,6 +85,7 @@ func Index(r *web.Request) *web.Response {
 
 	return inertia.Render("identities/Index", inertia.Props{
 		"identities": identities,
+		"sent":       sent,
 		"regions":    regions,
 		"can_manage": canManage,
 	})
@@ -79,6 +109,10 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	campaigns, err := waitingCampaigns(&identity).Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 	canManage, err := auth.Can(r, models.ManageSending(&workspace))
 	if err != nil {
 		return web.Fail(err)
@@ -88,6 +122,7 @@ func Show(r *web.Request) *web.Response {
 		"identity":          identity,
 		"records":           records,
 		"senders":           senders,
+		"campaigns":         campaigns,
 		"configuration_set": region.ConfigSet,
 		"can_manage":        canManage,
 	})
@@ -101,13 +136,16 @@ func Store(r *web.Request) *web.Response {
 	if err := auth.Authorize(r, models.ManageSending(&workspace)); err != nil {
 		return web.Fail(err)
 	}
-	form := AddDomain{workspace: &workspace}
+	form := AddSender{workspace: &workspace}
 	if err := r.ValidateInto(&form); err != nil {
 		return web.Fail(err)
 	}
 
-	name := strings.TrimSuffix(form.Name, ".")
-	identity, err := actions.AddIdentity(r, models.CurrentUser(r), &workspace, models.DomainIdentity, name, form.Region)
+	name, kind := strings.TrimSuffix(form.Name, "."), models.DomainIdentity
+	if strings.Contains(name, "@") {
+		kind = models.EmailIdentity
+	}
+	identity, err := actions.AddIdentity(r, models.CurrentUser(r), &workspace, kind, name, form.Region)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -137,6 +175,16 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	campaigns, err := waitingCampaigns(&identity).Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	for i := range campaigns {
+		if _, err := actions.PauseCampaign(r, &campaigns[i], models.CurrentUser(r)); err != nil {
+			return web.Fail(err)
+		}
+	}
+
 	inertia.Flash(r, "toast", identity.Name+" was deleted.")
 	if err := model.Delete(r, &identity); err != nil {
 		return web.Fail(err)
@@ -161,4 +209,30 @@ func Find(r *web.Request) (models.Workspace, models.Identity, error) {
 
 func RedirectToShow(workspace *models.Workspace, identity *models.Identity) *web.Response {
 	return web.RedirectRoute("identities.show", "workspace", workspace.Slug, "identity", identity.ID)
+}
+
+// waitingCampaigns would still send from the identity, so deleting it pauses them.
+func waitingCampaigns(identity *models.Identity) *model.Builder[models.Campaign] {
+	return model.Query[models.Campaign]().
+		WhereEq("identity_id", identity.ID).
+		WhereIn("status", []models.CampaignStatus{models.CampaignScheduled, models.CampaignSending}).
+		OrderBy("created_at")
+}
+
+func sentIn30Days(ctx context.Context, workspaceID uuid.UUID) (map[uuid.UUID]int64, error) {
+	counts, err := db.Select[sentCount](ctx, `
+		select coalesce(messages.identity_id, campaigns.identity_id) as identity_id, count(*) as sent
+		from email_events
+		left join messages on messages.id = email_events.message_id
+		left join campaigns on campaigns.id = email_events.campaign_id
+		where email_events.workspace_id = ? and email_events.event_type = 'send' and email_events.occurred_at > ?
+		  and coalesce(messages.identity_id, campaigns.identity_id) is not null
+		group by 1`,
+		workspaceID, date.Now(ctx).Add(-30*24*time.Hour))
+	sent := make(map[uuid.UUID]int64, len(counts))
+	for _, count := range counts {
+		sent[count.IdentityID] = count.Sent
+	}
+
+	return sent, err
 }

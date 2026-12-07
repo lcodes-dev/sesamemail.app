@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
+	"go.laravel.com/webtest"
 
 	"app/actions"
 	"app/audience"
@@ -517,5 +518,23 @@ func TestAnEventFromSESSettlesAnUncertainSend(t *testing.T) {
 	}
 	if campaign = reloadCampaign(client, &campaign); campaign.Sent != 2 || campaign.Uncertain != 0 {
 		t.Errorf("campaign = %d %d", campaign.Sent, campaign.Uncertain)
+	}
+}
+
+func TestDeletingASenderPausesTheCampaignsWaitingOnIt(t *testing.T) {
+	client := tests.New(t)
+	tests.FastControlPlane(client)
+	s := setupCampaign(client)
+	campaign := s.draft(client)
+	check(model.Update(client.Context(), &campaign, db.Values{"status": models.CampaignScheduled}))
+	path := "/w/" + s.workspace.Slug + "/identities/" + s.sender.ID.String()
+
+	client.ActingAs(&s.owner).Get(path).
+		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("campaigns", 1).Etc() }).
+		AssertProp("campaigns.0.name", "Spring sale")
+	client.ActingAs(&s.owner).DeleteJSON(path, nil).AssertRedirectContains("/identities")
+
+	if status := reloadCampaign(client, &campaign).Status; status != models.CampaignPaused {
+		t.Errorf("status = %s", status)
 	}
 }

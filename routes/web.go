@@ -41,7 +41,6 @@ import (
 	listcontacts "app/handlers/contactlists/contacts"
 	"app/handlers/dashboard"
 	"app/handlers/developers"
-	"app/handlers/emailidentities"
 	"app/handlers/events"
 	"app/handlers/home"
 	"app/handlers/identities"
@@ -131,7 +130,6 @@ func Web(route *routing.Router, cfg *config.Config) {
 				route.Delete("/senders/{sender}", senders.Destroy)
 				route.Post("/test-sends", testsends.Store)
 			})
-			route.Post("/email-identities", emailidentities.Store)
 			route.Resource("api-keys", routing.Resource{
 				Index:   apikeys.Index,
 				Store:   apikeys.Store,

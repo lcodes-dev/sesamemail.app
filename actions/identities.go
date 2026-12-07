@@ -27,7 +27,7 @@ func AddIdentity(ctx context.Context, user *models.User, workspace *models.Works
 	existing, err := models.TakenIdentity(ctx, connectionRegion.AwsConnectionID, region, name)
 	switch {
 	case err == nil:
-		return models.Identity{}, taken(kind, existing.WorkspaceID == workspace.ID, name, region)
+		return models.Identity{}, taken(existing.WorkspaceID == workspace.ID, name, region)
 	case !db.IsNotFound(err):
 		return models.Identity{}, err
 	}
@@ -66,15 +66,11 @@ func AddIdentity(ctx context.Context, user *models.User, workspace *models.Works
 	return identity, Verify(ctx, &identity)
 }
 
-func taken(kind models.IdentityKind, ours bool, name, region string) error {
+func taken(ours bool, name, region string) error {
 	message := fmt.Sprintf("%s is already in use by another workspace in %s.", name, region)
 	if ours {
 		message = fmt.Sprintf("%s is already added in %s.", name, region)
 	}
-	if kind == models.EmailIdentity {
-		return Invalid("email", message)
-	}
-
 	return Invalid("name", message)
 }
 

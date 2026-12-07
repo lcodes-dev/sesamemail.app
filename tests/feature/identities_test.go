@@ -85,11 +85,11 @@ func TestADomainIsAddedOncePerRegion(t *testing.T) {
 		AssertInvalid("name")
 }
 
-func TestDomainsMustBeHostnames(t *testing.T) {
+func TestSendersMustBeDomainsOrAddresses(t *testing.T) {
 	client := tests.New(t)
 	user, workspace, _ := sendingMember(client, models.Owner)
 
-	for _, name := range []string{"not a domain", "acme", "-acme.io"} {
+	for _, name := range []string{"not a domain", "acme", "-acme.io", "hello@acme", "a b@acme.io"} {
 		client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/identities", map[string]any{"name": name, "region": "eu-west-1"}).
 			AssertUnprocessable().
 			AssertInvalid("name")
@@ -127,7 +127,8 @@ func TestTheDetailPageListsRecordsAndSenders(t *testing.T) {
 
 	as.Get("/w/"+workspace.Slug+"/identities").
 		AssertInertia("identities/Index").
-		AssertProp("regions", []string{"eu-west-1"}).
+		AssertProp("regions.0.region", "eu-west-1").
+		AssertProp("regions.0.production", true).
 		AssertProp("identities.0.name", "acme.io").
 		AssertProp("identities.0.senders_count", 1)
 }
@@ -203,7 +204,7 @@ func TestSingleAddressesCanBeVerified(t *testing.T) {
 	started := workflowtest.New(client)
 	user, workspace, _ := sendingMember(client, models.Developer)
 
-	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/email-identities", map[string]any{"email": "Founder@Gmail.com", "region": "eu-west-1"}).
+	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/identities", map[string]any{"name": "Founder@Gmail.com", "region": "eu-west-1"}).
 		AssertRedirectContains("/identities/")
 
 	identity := firstIdentity(client, &workspace)
