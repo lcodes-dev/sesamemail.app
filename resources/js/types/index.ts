@@ -193,7 +193,9 @@ export interface Campaign {
 
 export interface ApprovedEmail {
     version_id: string;
+    template_id: string;
     template: string;
     number: number;
     subject: string;
+    approved_at: string | null;
 }

@@ -155,6 +155,8 @@ async fn developers_draft_campaigns_and_campaign_managers_launch_them(app: Appli
         .component("campaigns/Index")
         .has_count("campaigns", 1)
         .has_count("emails", 1)
+        .equals("lists.0.subscribed", 2)
+        .equals("can_launch", false)
         .equals("campaigns.0.total", 2);
     app.get(route!(campaign_pages::show, &setup.workspace, &campaign)?)
         .acting_as(&developer)
@@ -699,6 +701,36 @@ async fn deleting_a_sender_pauses_the_campaigns_waiting_on_it(app: Application) 
         Campaign::find_or_fail(campaign.id).await?.status,
         CampaignStatus::Paused
     );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn campaign_managers_launch_a_campaign_as_they_save_it(app: Application) -> laravel::Result<()> {
+    let setup = setup().await?;
+    let developer = User::factory().create().await?;
+    Membership::factory()
+        .role(Role::Developer)
+        .for_(Membership::user, &developer)
+        .for_(Membership::workspace, &setup.workspace)
+        .create()
+        .await?;
+    let mut sheet = wizard(&setup);
+    sheet["launch"] = json!(true);
+
+    app.post(route!(campaign_pages::store, &setup.workspace)?)
+        .acting_as(&developer)
+        .json(sheet.clone())
+        .await
+        .assert_forbidden();
+    app.post(route!(campaign_pages::store, &setup.workspace)?)
+        .acting_as(&setup.owner)
+        .json(sheet)
+        .await
+        .assert_redirect();
+
+    let campaign = setup.workspace.campaigns().first_or_fail().await?;
+    assert_eq!((campaign.status, campaign.total), (CampaignStatus::Sending, 2));
 
     Ok(())
 }

@@ -5,6 +5,7 @@ import Card from '@/components/Card';
 import { EventDot } from '@/components/EventPill';
 import Icon, { type IconName } from '@/components/Icon';
 import PageHeader from '@/components/PageHeader';
+import ProgressBar from '@/components/ProgressBar';
 import Pill from '@/components/Pill';
 import RegionStatus from '@/components/RegionStatus';
 import AppLayout from '@/layouts/AppLayout';
@@ -541,12 +542,7 @@ function SendingNowCard({ campaign }: { campaign: SendingNow }) {
                     <span className="text-ink-muted">to {campaign.list_name}</span>
                     <b className="ml-auto font-display text-[22px] tabular-nums">{progress}%</b>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-fill">
-                    <div
-                        className={`h-full rounded-full bg-primary ${paused ? '' : 'bg-[repeating-linear-gradient(45deg,transparent_0_6px,rgba(255,255,255,.35)_6px_12px)]'}`}
-                        style={{ width: `${Math.max(progress, 1)}%` }}
-                    />
-                </div>
+                <ProgressBar percent={progress} striped={!paused} />
                 <div className="flex text-[12.5px] text-ink-muted tabular-nums">
                     {number(done)} of {number(campaign.total)}
                     {campaign.failed > 0 && ` · ${number(campaign.failed)} failed`}

@@ -15,17 +15,23 @@ pub async fn store(
     if campaign.status != CampaignStatus::Draft {
         invalid!(campaign => "This campaign has already been launched.");
     }
-    let sender = match campaigns::ready(&campaign).await? {
+    launch(&mut campaign).await?;
+
+    Ok(redirect!(campaign_pages::show, &workspace, &campaign))
+}
+
+/// Schedules the draft, or starts it when it has no time set, once its sender can still send.
+pub async fn launch(campaign: &mut Campaign) -> laravel::Result<()> {
+    let sender = match campaigns::ready(campaign).await? {
         Ok(sender) => sender,
         Err(reason) => invalid!(campaign => reason),
     };
 
-    campaigns::launch(&mut campaign, &sender).await?;
+    campaigns::launch(campaign, &sender).await?;
     let toast = match campaign.status {
         CampaignStatus::Scheduled => "Scheduled.".to_owned(),
         _ => format!("Launched to {} recipients.", campaign.total),
     };
-    inertia::flash("toast", toast)?;
 
-    Ok(redirect!(campaign_pages::show, &workspace, &campaign))
+    inertia::flash("toast", toast)
 }
