@@ -1,4 +1,4 @@
-use app::http::handlers::aws_connections;
+use app::http::handlers::{aws_connections, dashboard};
 use app::models::{
     AwsConnection, ConnectionRegion, ConnectionStatus, CredentialMode, Membership, ProvisionStep, RegionStatus, Role,
     User, WiringStatus, Workspace,
@@ -12,11 +12,10 @@ use laravel::testing::prelude::*;
 use laravel::workflow;
 use serde_json::{Value, json};
 
-fn role_form(regions: &[&str]) -> Value {
+fn role_form() -> Value {
     json!({
         "method": "assume_role",
         "role_arn": "arn:aws:iam::123456789012:role/SesameAccess",
-        "regions": regions,
     })
 }
 
@@ -40,8 +39,7 @@ async fn owners_see_every_connection_method(app: Application) -> laravel::Result
         .equals("methods.static", true)
         .equals("methods.workload", true)
         .equals("workload_account", "123456789012")
-        .equals("regions", json!(["eu-west-1"]))
-        .equals("selected", json!(["eu-west-1"]))
+        .equals("problem", Value::Null)
         .satisfies("external_id", |id: String| id.starts_with("sesame-"));
 
     Ok(())
@@ -62,7 +60,7 @@ async fn roles_need_this_servers_own_credentials(app: Application) -> laravel::R
 
     app.post(route!(aws_connections::store, &workspace)?)
         .acting_as(&user)
-        .json(role_form(&["eu-west-1"]))
+        .json(role_form())
         .await
         .assert_unprocessable()
         .assert_invalid(&["method"]);
@@ -80,7 +78,7 @@ async fn developers_cannot_connect_aws(app: Application) -> laravel::Result<()> 
         .assert_forbidden();
     app.post(route!(aws_connections::store, &workspace)?)
         .acting_as(&user)
-        .json(role_form(&["eu-west-1"]))
+        .json(role_form())
         .await
         .assert_forbidden();
 
@@ -127,9 +125,9 @@ async fn saving_a_role_starts_the_access_check(app: Application) -> laravel::Res
     app.post(route!(aws_connections::store, &workspace)?)
         .acting_as(&user)
         .with_cookies_from(&page)
-        .json(role_form(&["eu-west-1", "us-east-1"]))
+        .json(role_form())
         .await
-        .assert_redirect();
+        .assert_redirect_to(&route!(aws_connections::create, &workspace)?);
 
     let connection = AwsConnection::of_workspace(&workspace).await?.unwrap();
     assert_eq!(connection.status, ConnectionStatus::Pending);
@@ -144,11 +142,8 @@ async fn saving_a_role_starts_the_access_check(app: Application) -> laravel::Res
     );
 
     workflows.assert_started_where::<ConnectAws>(|run| {
-        run.connection_id == connection.id && run.regions == ["eu-west-1", "us-east-1"]
+        run.connection_id == connection.id && run.discover && run.regions == ["eu-west-1", "us-east-1"]
     });
-    let regions = connection.sorted_regions().await?;
-    assert_eq!(regions.len(), 2);
-    assert!(regions.iter().all(|region| region.status == RegionStatus::Enabling));
 
     Ok(())
 }
@@ -191,7 +186,6 @@ async fn access_keys_are_stored_encrypted(app: Application) -> laravel::Result<(
             "method": "static",
             "access_key_id": "AKIAXQ4Z7N2PLKD3F6WE",
             "secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-            "regions": ["eu-west-1"],
         }))
         .await
         .assert_redirect();
@@ -237,7 +231,6 @@ async fn saas_workspaces_must_use_a_role(app: Application) -> laravel::Result<()
                 "method": method,
                 "access_key_id": "AKIAXQ4Z7N2PLKD3F6WE",
                 "secret_access_key": "secret",
-                "regions": ["eu-west-1"],
             }))
             .await
             .assert_unprocessable()
@@ -267,15 +260,19 @@ async fn static_keys_can_be_turned_off(app: Application) -> laravel::Result<()> 
 }
 
 #[laravel::test]
-async fn only_offered_regions_can_be_chosen(app: Application) -> laravel::Result<()> {
+async fn managed_sending_goes_straight_to_overview(app: Application) -> laravel::Result<()> {
+    let workflows = workflow::fake();
     let (user, workspace) = member(Role::Owner).await?;
 
     app.post(route!(aws_connections::store, &workspace)?)
         .acting_as(&user)
-        .json(role_form(&["ap-south-1"]))
+        .json(json!({ "method": "workload" }))
         .await
-        .assert_unprocessable()
-        .assert_invalid(&["regions"]);
+        .assert_redirect_to(&route!(dashboard::show, &workspace)?);
+
+    let connection = AwsConnection::of_workspace(&workspace).await?.unwrap();
+    assert_eq!(connection.credential_mode, CredentialMode::Workload);
+    workflows.assert_started_where::<ConnectAws>(|run| run.discover);
 
     Ok(())
 }
@@ -285,10 +282,7 @@ async fn reconnecting_replaces_the_credentials(app: Application) -> laravel::Res
     let workflows = workflow::fake();
     let (user, workspace) = member(Role::Owner).await?;
 
-    for form in [
-        role_form(&["eu-west-1"]),
-        json!({ "method": "workload", "regions": ["eu-west-1"] }),
-    ] {
+    for form in [role_form(), json!({ "method": "workload" })] {
         app.post(route!(aws_connections::store, &workspace)?)
             .acting_as(&user)
             .json(form)
@@ -321,50 +315,54 @@ async fn other_workspaces_connections_are_not_found(app: Application) -> laravel
 }
 
 #[laravel::test(app = multi_region_app)]
-async fn deselected_regions_are_dropped(app: Application) -> laravel::Result<()> {
-    let _workflows = workflow::fake();
+async fn switching_to_your_own_account_later_keeps_the_regions(app: Application) -> laravel::Result<()> {
+    let workflows = workflow::fake();
     let (user, workspace) = member(Role::Owner).await?;
-    let connection = create!(AwsConnection::factory() { workspace_id: Some(workspace.id) }).await?;
-    for region in ["eu-west-1", "us-east-1"] {
-        create!(ConnectionRegion {
-            aws_connection_id: connection.id,
-            region: region,
-            status: RegionStatus::Sandbox,
-            wiring_status: WiringStatus::Failed,
-        })
-        .await?;
-    }
+    let connection = create!(AwsConnection::factory() {
+        workspace_id: Some(workspace.id),
+        credential_mode: CredentialMode::Workload,
+    })
+    .await?;
+    create!(ConnectionRegion {
+        aws_connection_id: connection.id,
+        region: "us-east-1",
+        status: RegionStatus::Production,
+        wiring_status: WiringStatus::Ready,
+    })
+    .await?;
 
     app.post(route!(aws_connections::store, &workspace)?)
         .acting_as(&user)
-        .json(role_form(&["eu-west-1"]))
+        .json(role_form())
         .await
         .assert_redirect();
 
-    let regions: Vec<String> = connection
-        .regions()
-        .get()
-        .await?
-        .into_iter()
-        .map(|r| r.region)
-        .collect();
-    assert_eq!(regions, ["eu-west-1"]);
+    let connection = AwsConnection::find_or_fail(connection.id).await?;
+    assert_eq!(connection.credential_mode, CredentialMode::AssumeRole);
+    workflows.assert_started_where::<ConnectAws>(|run| !run.discover && run.regions == ["us-east-1"]);
 
     Ok(())
 }
 
-#[laravel::test(app = multi_region_app)]
-async fn regions_with_domains_cannot_be_dropped(app: Application) -> laravel::Result<()> {
+#[laravel::test]
+async fn a_refused_role_is_explained_with_its_likely_fix(app: Application) -> laravel::Result<()> {
     let (user, workspace) = member(Role::Owner).await?;
-    let region = app::testing::sending_region(&workspace, "eu-west-1").await?;
-    app::testing::identity(&region, app::models::IdentityKind::Domain, "acme.io").await?;
+    create!(AwsConnection::factory() {
+        workspace_id: Some(workspace.id),
+        credential_mode: CredentialMode::AssumeRole,
+        role_arn: "arn:aws:iam::482109371123:role/SesameAccess",
+        status: ConnectionStatus::Failed,
+        last_error: "access denied — add sts:GetCallerIdentity to the IAM policy",
+    })
+    .await?;
 
-    app.post(route!(aws_connections::store, &workspace)?)
+    app.get(route!(aws_connections::create, &workspace)?)
         .acting_as(&user)
-        .json(role_form(&["us-east-1"]))
         .await
-        .assert_unprocessable()
-        .assert_invalid(&["regions"]);
+        .assert_inertia()
+        .equals("connection.role_arn", "arn:aws:iam::482109371123:role/SesameAccess")
+        .equals("problem.title", "Sesame couldn’t assume this role")
+        .equals("problem.code", "AccessDenied · sts:AssumeRole");
 
     Ok(())
 }

@@ -19,6 +19,7 @@ async fn connect(app: &Application, regions: &[&str]) -> laravel::Result<AwsConn
         connection_id: connection.id,
         credential_version: connection.credential_version,
         regions: regions.iter().map(|region| region.to_string()).collect(),
+        discover: false,
     })
     .await
     .assert_completed();
@@ -79,6 +80,34 @@ async fn connecting_reads_the_account_in_each_region(app: Application) -> larave
 }
 
 #[laravel::test]
+async fn discovery_keeps_the_regions_the_account_uses(app: Application) -> laravel::Result<()> {
+    let workflows = workflow::fake();
+    fast_control_plane().await?;
+    let workspace = create!(Workspace::factory() { home_region: "ap-south-1" }).await?;
+    let connection = create!(AwsConnection::factory() { workspace_id: Some(workspace.id) }).await?;
+
+    app.workflow(ConnectAws {
+        connection_id: connection.id,
+        credential_version: connection.credential_version,
+        regions: vec!["eu-west-1".to_owned(), "us-east-1".to_owned(), "ap-south-1".to_owned()],
+        discover: true,
+    })
+    .await
+    .assert_completed();
+
+    let regions: Vec<String> = connection
+        .sorted_regions()
+        .await?
+        .into_iter()
+        .map(|region| region.region)
+        .collect();
+    assert_eq!(regions, ["ap-south-1", "eu-west-1"]);
+    workflows.assert_started_times::<WireRegion>(2);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn an_aws_account_connects_to_one_workspace_only(app: Application) -> laravel::Result<()> {
     let _workflows = workflow::fake();
     create!(AwsConnection::factory() {
@@ -93,6 +122,7 @@ async fn an_aws_account_connects_to_one_workspace_only(app: Application) -> lara
         connection_id: connection.id,
         credential_version: connection.credential_version,
         regions: vec!["eu-west-1".to_owned()],
+        discover: false,
     })
     .await
     .assert_failed()
@@ -212,6 +242,7 @@ async fn a_run_stops_once_newer_credentials_are_saved(app: Application) -> larav
         connection_id: connection.id,
         credential_version: stale,
         regions: vec!["eu-west-1".to_owned()],
+        discover: false,
     })
     .await
     .assert_failed()
@@ -238,6 +269,7 @@ async fn throttled_steps_get_a_larger_retry_budget(app: Application) -> laravel:
             connection_id: connection.id,
             credential_version: connection.credential_version,
             regions: vec!["eu-west-1".to_owned()],
+            discover: false,
         })
         .await;
 
@@ -396,6 +428,7 @@ async fn a_different_account_is_refused_while_domains_remain(app: Application) -
         connection_id: connection.id,
         credential_version: connection.credential_version,
         regions: vec!["eu-west-1".to_owned()],
+        discover: false,
     })
     .await
     .assert_failed();

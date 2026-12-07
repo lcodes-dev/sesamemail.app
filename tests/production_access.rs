@@ -279,6 +279,7 @@ async fn connecting_watches_a_review_that_is_already_open(app: Application) -> l
         connection_id: connection.id,
         credential_version: connection.credential_version,
         regions: vec!["us-east-1".to_owned()],
+        discover: false,
     })
     .await
     .assert_completed();

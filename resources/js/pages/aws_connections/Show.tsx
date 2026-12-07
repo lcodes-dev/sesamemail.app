@@ -1,6 +1,5 @@
 import { ButtonLink } from '@/components/Button';
 import LogTerminal, { type LogLine } from '@/components/LogTerminal';
-import Stepper from '@/components/Stepper';
 import AuthLayout from '@/layouts/AuthLayout';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
 import type { AwsConnection, ConnectionRegion } from '@/types';
@@ -41,13 +40,11 @@ export default function Show({ connection, regions, steps }: Props) {
 
     return (
         <AuthLayout
-            title="Verifying access"
-            lead="Checking permissions and reading account status in each region you selected."
+            title="Setting up SES"
+            lead="Checking access, then wiring event delivery in each region Sesame found in your account."
             note="Self-hosted setup"
             wide
         >
-            <Stepper steps={['Connect AWS', 'Verify access', 'Add a domain', 'Ready']} current={done ? 2 : 1} />
-
             <LogTerminal
                 lines={running ? [...steps, { id: 'working', label: 'working…', status: 'running' }] : steps}
             />
@@ -71,7 +68,7 @@ export default function Show({ connection, regions, steps }: Props) {
                     ← Back
                 </ButtonLink>
                 {done ? (
-                    <ButtonLink href={`${base}/identities`}>Continue</ButtonLink>
+                    <ButtonLink href={base}>Continue to Overview</ButtonLink>
                 ) : (
                     <ButtonLink href={base} variant="secondary">
                         {failed ? 'Skip for now' : 'Continue in the background'}

@@ -9,8 +9,9 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::config::Sesame;
+use crate::http::handlers::dashboard;
 use crate::models::{
-    ActorType, Audit, AwsConnection, AwsConnectionPolicy, ConnectionRegion, ConnectionStatus, CredentialMode, Identity,
+    ActorType, Audit, AwsConnection, AwsConnectionPolicy, ConnectionRegion, ConnectionStatus, CredentialMode,
     ProvisionStep, RegionStatus, Subject, User, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
     new_external_id,
 };
@@ -37,8 +38,6 @@ pub struct SaveConnection {
     access_key_id: Option<String>,
     #[validate(required_if(method, "static"), max_length(128), label = "secret access key")]
     secret_access_key: Option<String>,
-    #[validate(required, min_items(1), distinct)]
-    regions: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -64,16 +63,11 @@ pub async fn create(
     workspace: Workspace,
     session: Session,
     identity: Inject<dyn AwsIdentity>,
-    sesame: Section<Sesame>,
 ) -> laravel::Result<Page> {
     user.authorize(AwsConnectionPolicy::manage, &workspace).await?;
 
     let workload = identity.workload_identity().await?;
     let existing = AwsConnection::of_workspace(&workspace).await?;
-    let selected = match &existing {
-        Some(connection) => connection.regions().pluck(ConnectionRegion::region).await?,
-        None => vec![workspace.home_region.clone()],
-    };
 
     Ok(inertia::render(
         "aws_connections/Create",
@@ -85,8 +79,7 @@ pub async fn create(
                 static_keys: CredentialMode::Static.allowed(workload.is_some()),
                 workload: CredentialMode::Workload.allowed(workload.is_some()),
             },
-            regions => sesame.offered_regions(),
-            selected,
+            problem => existing.as_ref().and_then(Problem::of),
             connection => existing,
         },
     ))
@@ -104,39 +97,36 @@ pub async fn store(
     if !form.method.allowed(workload) {
         invalid!(method => "This connection method isn't available on this server.");
     }
-    let offered = sesame.offered_regions();
-    if let Some(region) = form.regions.iter().find(|region| !offered.contains(region)) {
-        invalid!(regions => format!("{region} isn't offered on this server."));
-    }
-    if let Some(identity) = workspace
-        .identities()
-        .filter(Identity::region.is_not_in(&form.regions))
-        .first()
-        .await?
-    {
-        invalid!(regions => format!(
-            "{} still sends for {}; delete its domains before removing the region.",
-            identity.region, identity.name
-        ));
-    }
 
     let existing = AwsConnection::of_workspace(&workspace).await?;
     let external_id = external_id(&session, &workspace, existing.as_ref());
     let connection = db::transaction(async |_| save(&workspace, &form, external_id).await).await?;
+    let mut regions = connection
+        .regions()
+        .order_by(ConnectionRegion::region.asc())
+        .pluck(ConnectionRegion::region)
+        .await?;
+    let discover = regions.is_empty();
+    if discover {
+        regions = sesame.offered_regions();
+    }
 
     Audit {
         workspace_id: Some(workspace.id),
         target: Some(("aws_connection", connection.id.to_string())),
-        summary: serde_json::json!({ "credential_mode": form.method, "regions": form.regions }),
+        summary: serde_json::json!({ "credential_mode": form.method }),
         ..Audit::new((ActorType::User, Some(user.id)), "aws_connection.saved")
     }
     .record()
     .await?;
 
     session.forget(&external_id_key(&workspace));
-    connect(&workspace, &connection, form.regions).await?;
+    connect(&workspace, &connection, regions, discover).await?;
 
-    Ok(redirect!(show, &workspace, &connection))
+    Ok(match form.method {
+        CredentialMode::Workload => redirect!(dashboard::show, &workspace),
+        _ => redirect!(create, &workspace),
+    })
 }
 
 pub async fn show(workspace: Workspace, connection: AwsConnection) -> laravel::Result<Page> {
@@ -161,6 +151,7 @@ pub(super) async fn connect(
     workspace: &Workspace,
     connection: &AwsConnection,
     regions: Vec<String>,
+    discover: bool,
 ) -> laravel::Result<()> {
     let provisioning = workspace.regions().get().await?;
     ProvisionStep::clear(&log_subjects(connection, &provisioning)).await?;
@@ -169,6 +160,7 @@ pub(super) async fn connect(
         connection_id: connection.id,
         credential_version: connection.credential_version,
         regions,
+        discover,
     };
     let key = connect.unique_key();
     connect.start().unique(key).await.map(drop)
@@ -226,23 +218,6 @@ async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String)
         }
     };
 
-    connection
-        .regions()
-        .filter(ConnectionRegion::region.is_not_in(&form.regions))
-        .delete()
-        .await?;
-    for region in &form.regions {
-        ConnectionRegion::first_or_create(
-            ConnectionRegion::aws_connection_id.eq(connection.id) & ConnectionRegion::region.eq(region),
-            create!(ConnectionRegion {
-                status: RegionStatus::Enabling,
-                wiring_status: WiringStatus::Pending,
-                ..
-            }),
-        )
-        .await?;
-    }
-
     Ok(connection)
 }
 
@@ -280,4 +255,59 @@ impl RegionView {
             provision_error: provisioned.and_then(|workspace_region| workspace_region.provision_error.clone()),
         }
     }
+}
+
+/// What went wrong with the last test, in words that point at the likely fix.
+#[derive(Serialize)]
+struct Problem {
+    title: &'static str,
+    detail: String,
+    code: Option<String>,
+}
+
+impl Problem {
+    fn of(connection: &AwsConnection) -> Option<Self> {
+        if connection.status != ConnectionStatus::Failed {
+            return None;
+        }
+        let error = connection.last_error.clone().unwrap_or_default();
+        let denied = error
+            .strip_prefix("access denied — add ")
+            .and_then(|rest| rest.strip_suffix(" to the IAM policy"));
+
+        Some(match (denied, connection.credential_mode) {
+            (Some(action), CredentialMode::AssumeRole) if action.starts_with("sts:") => Self {
+                title: "Sesame couldn’t assume this role",
+                detail: "The role exists, but its trust policy doesn’t list this server’s external ID, so AWS refused \
+                         access. Re-run the stack with the external ID shown above, then test again."
+                    .to_owned(),
+                code: Some("AccessDenied · sts:AssumeRole".to_owned()),
+            },
+            (Some(action), _) if action.starts_with("sts:") => Self {
+                title: "AWS refused these credentials",
+                detail: "Check that the access keys belong to an active IAM user, then test again.".to_owned(),
+                code: Some(format!("AccessDenied · {action}")),
+            },
+            (Some(action), _) => Self {
+                title: "Sesame can’t manage SES with these credentials",
+                detail: format!(
+                    "They’re missing {action}. Re-run the stack, or add it to the IAM policy, then test again."
+                ),
+                code: Some(format!("AccessDenied · {action}")),
+            },
+            (None, _) => Self {
+                title: "Sesame couldn’t connect",
+                detail: format!("{}.", upper_first(&error)),
+                code: None,
+            },
+        })
+    }
+}
+
+fn upper_first(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }

@@ -33,7 +33,7 @@ pub async fn store(
         .record()
         .await?;
 
-        aws_connections::connect(&workspace, &connection, regions).await?;
+        aws_connections::connect(&workspace, &connection, regions, false).await?;
         inertia::flash("toast", "Testing the connection again…")?;
     }
 

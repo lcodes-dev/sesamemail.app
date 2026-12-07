@@ -4,7 +4,9 @@ use laravel::queue::Queueable;
 use laravel::str::Uuid;
 use laravel::workflow::{self, Run, workflow};
 
-use crate::models::{AwsConnection, ConnectionRegion, ConnectionStatus, ProvisionStep, RegionStatus, WiringStatus};
+use crate::models::{
+    AwsConnection, ConnectionRegion, ConnectionStatus, ProvisionStep, RegionStatus, WiringStatus, Workspace,
+};
 use crate::services::aws::{AwsIdentity, SesAccount, SesGateway, THROTTLED_STEP_TRIES};
 use crate::workflows::{RequestProductionAccess, WireRegion, failure_message};
 
@@ -13,6 +15,9 @@ pub struct ConnectAws {
     pub connection_id: Uuid,
     pub credential_version: i32,
     pub regions: Vec<String>,
+    /// Read every region and keep only those the account already uses, rather than the ones given.
+    #[serde(default)]
+    pub discover: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -39,7 +44,12 @@ impl ConnectAws {
                 .await?;
         }
 
-        let regions = run.step("mark ready", self.mark_ready()).await?;
+        let kept = if self.discover {
+            run.step("keep regions in use", self.keep_regions_in_use()).await?
+        } else {
+            self.regions.clone()
+        };
+        let regions = run.step("mark ready", self.mark_ready(&kept)).await?;
 
         for &id in &regions {
             run.step(format!("wire {id}"), async move {
@@ -155,7 +165,35 @@ impl ConnectAws {
         Ok(())
     }
 
-    async fn mark_ready(&self) -> laravel::Result<Vec<Uuid>> {
+    /// A fresh account is in the sandbox everywhere, so a sandbox region that sends nothing isn't one it uses,
+    /// unless it's the workspace's home region.
+    async fn keep_regions_in_use(&self) -> laravel::Result<Vec<String>> {
+        let connection = AwsConnection::current(self.connection_id, self.credential_version).await?;
+        let home = match connection.workspace_id {
+            Some(id) => Workspace::find_or_fail(id).await?.home_region,
+            None => String::new(),
+        };
+        let regions = connection.sorted_regions().await?;
+
+        let mut kept: Vec<_> = regions
+            .iter()
+            .filter(|region| region.status != RegionStatus::Sandbox || region.sent_24h > 0.0 || region.region == home)
+            .collect();
+        if kept.is_empty() {
+            kept.extend(regions.first());
+        }
+
+        let ids: Vec<Uuid> = kept.iter().map(|region| region.id).collect();
+        connection
+            .regions()
+            .filter(ConnectionRegion::id.is_not_in(&ids))
+            .delete()
+            .await?;
+
+        Ok(kept.into_iter().map(|region| region.region.clone()).collect())
+    }
+
+    async fn mark_ready(&self, kept: &[String]) -> laravel::Result<Vec<Uuid>> {
         let mut connection = AwsConnection::current(self.connection_id, self.credential_version).await?;
 
         update!(connection {
@@ -167,7 +205,7 @@ impl ConnectAws {
 
         let regions = connection
             .regions()
-            .filter(ConnectionRegion::region.is_in(&self.regions))
+            .filter(ConnectionRegion::region.is_in(kept))
             .get()
             .await?;
 
