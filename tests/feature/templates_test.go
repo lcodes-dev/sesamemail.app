@@ -97,6 +97,10 @@ func TestEverySaveIsANewVersionAndUnchangedSavesAreNot(t *testing.T) {
 	}
 
 	client.AssertDatabaseCount("template_versions", 2)
+	as.Get(templatesPath(&workspace)).
+		AssertInertia("templates/Index").
+		AssertProp("templates.0.draft_number", 2).
+		AssertProp("templates.0.approved_number", nil)
 	template = must(model.Find[models.Template](client.Context(), template.ID))
 	draft := must(actions.CurrentDraft(client.Context(), &template))
 	if draft.Number != 2 || draft.Note == nil || *draft.Note != "shorter" {

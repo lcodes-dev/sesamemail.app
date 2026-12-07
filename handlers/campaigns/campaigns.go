@@ -95,15 +95,15 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	campaigns, err := db.Select[row](r, `
-		select campaigns.id, campaigns.name, campaigns.status, campaigns.total, campaigns.sent, campaigns.failed,
-		       campaigns.scheduled_at, contact_lists.name as list, templates.name as template, template_versions.number
-		from campaigns
-		join contact_lists on contact_lists.id = campaigns.list_id
-		join template_versions on template_versions.id = campaigns.template_version_id
-		join templates on templates.id = template_versions.template_id
-		where campaigns.workspace_id = ?
-		order by campaigns.created_at desc`, workspace.ID)
+	campaigns, err := db.Table("campaigns").
+		Join("contact_lists", "contact_lists.id", "=", "campaigns.list_id").
+		Join("template_versions", "template_versions.id", "=", "campaigns.template_version_id").
+		Join("templates", "templates.id", "=", "template_versions.template_id").
+		Select("campaigns.id", "campaigns.name", "campaigns.status", "campaigns.total", "campaigns.sent", "campaigns.failed",
+			"campaigns.scheduled_at", "contact_lists.name as list", "templates.name as template", "template_versions.number").
+		WhereEq("campaigns.workspace_id", workspace.ID).
+		OrderByDesc("campaigns.created_at").
+		Get[row](r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -152,13 +152,21 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	recipients, err := db.Select[recipientCount](r,
-		`select status, count(*) as count from campaign_recipients where campaign_id = ? group by status`, campaign.ID)
+	recipients, err := db.Table("campaign_recipients").
+		Select("status").
+		SelectRaw("count(*) as count").
+		WhereEq("campaign_id", campaign.ID).
+		GroupBy("status").
+		Get[recipientCount](r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	events, err := db.Select[eventCount](r,
-		`select event_type, count(*) as count from email_events where campaign_id = ? group by event_type`, campaign.ID)
+	events, err := db.Table("email_events").
+		Select("event_type").
+		SelectRaw("count(*) as count").
+		WhereEq("campaign_id", campaign.ID).
+		GroupBy("event_type").
+		Get[eventCount](r)
 	if err != nil {
 		return web.Fail(err)
 	}

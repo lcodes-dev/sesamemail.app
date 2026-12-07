@@ -72,14 +72,14 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	templates, err := db.Select[row](r,
-		`select templates.id, templates.name, templates.slug, templates.kind, templates.updated_at,
-		        draft.number as draft_number, approved.number as approved_number
-		 from templates
-		 left join template_versions draft on draft.id = templates.draft_version_id
-		 left join template_versions approved on approved.id = templates.approved_version_id
-		 where templates.workspace_id = ?
-		 order by templates.name`, workspace.ID)
+	templates, err := db.Table("templates").
+		LeftJoin("template_versions as draft", "draft.id", "=", "templates.draft_version_id").
+		LeftJoin("template_versions as approved", "approved.id", "=", "templates.approved_version_id").
+		Select("templates.id", "templates.name", "templates.slug", "templates.kind", "templates.updated_at",
+			"draft.number as draft_number", "approved.number as approved_number").
+		WhereEq("templates.workspace_id", workspace.ID).
+		OrderBy("templates.name").
+		Get[row](r)
 	if err != nil {
 		return web.Fail(err)
 	}
