@@ -11,13 +11,13 @@ import (
 
 	"app/access"
 	"app/handlers/accesstokens"
+	"app/handlers/admin/deadletterreplays"
 	adminimpersonation "app/handlers/admin/impersonation"
-	"app/handlers/admin/ingest"
 	adminlimitrequests "app/handlers/admin/limitrequests"
 	"app/handlers/admin/limitrequests/decisions"
 	"app/handlers/admin/operatoracceptances"
 	"app/handlers/admin/overview"
-	"app/handlers/admin/platformconnection"
+	adminsettings "app/handlers/admin/settings"
 	"app/handlers/admin/tenants"
 	"app/handlers/admin/tenants/impersonation"
 	"app/handlers/admin/tenants/pause"
@@ -220,9 +220,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		route.Prefix("/admin").Name("admin.").Middleware(web.MiddlewareFunc(access.PlatformStaff)).Group(func(route *routing.Router) {
 			route.Get("/", overview.Show).Name("overview")
-			route.Get("/ingest", ingest.Show)
-			route.Get("/platform-connection", platformconnection.Show).Name("platform-connection.show")
+			route.Get("/settings", adminsettings.Show).Name("settings.show")
+			route.Redirect("/platform-connection", "/admin/settings")
+			route.Redirect("/ingest", "/admin/settings")
 			route.Resource("operator-acceptances", routing.Resource{Store: operatoracceptances.Store})
+			route.Resource("dead-letter-replays", routing.Resource{Store: deadletterreplays.Store})
 			route.Resource("tenants", routing.Resource{Index: tenants.Index, Store: tenants.Store})
 			route.Prefix("/tenants/{workspace}").Group(func(route *routing.Router) {
 				route.Get("/", tenants.Show).Name("tenants.show")

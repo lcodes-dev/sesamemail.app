@@ -1,19 +1,26 @@
-package platformconnection
+package settings
 
 import (
 	"context"
+	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/ingest"
 	"app/models"
 )
 
-// Show says which AWS account serves tenant workspaces, with the operator statement an owner accepts to turn
-// that on.
+type droppedEvents struct {
+	Reason string `json:"reason"`
+	Count  int64  `json:"count"`
+}
+
+// Show says which AWS account serves tenant workspaces, and how SES events flow back from every connected region.
 func Show(r *web.Request) *web.Response {
 	connections, err := model.Query[models.AwsConnection]().WhereEq("status", models.ConnectionReady).With("workspace").Get(r)
 	if err != nil {
@@ -25,13 +32,25 @@ func Show(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 	}
+	regions, err := ingest.Health(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	drops, err := db.Select[droppedEvents](r,
+		`select reason, sum(count)::bigint as count from ingest_drops where day >= ? group by reason`,
+		date.Of(date.Now(r).Add(-7*24*time.Hour)))
+	if err != nil {
+		return web.Fail(err)
+	}
 	canOperate, err := auth.Can(r, models.OperatePlatform())
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return inertia.Render("admin/PlatformConnection", inertia.Props{
+	return inertia.Render("admin/Settings", inertia.Props{
 		"connections":       rows,
+		"regions":           regions,
+		"drops":             drops,
 		"statement":         models.OperatorStatement,
 		"statement_version": models.OperatorStatementVersion,
 		"can_operate":       canOperate,

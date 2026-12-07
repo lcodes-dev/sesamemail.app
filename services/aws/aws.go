@@ -63,6 +63,8 @@ type EventQueue interface {
 	Delete(ctx context.Context, target Target, queueURL string, receiptHandles []string) error
 	// Depth is about how many messages wait in the queue.
 	Depth(ctx context.Context, target Target, queueURL string) (int64, error)
+	// Redrive moves a dead-letter queue's messages back to the queue they came from.
+	Redrive(ctx context.Context, target Target, deadLetterARN string) error
 }
 
 type EventDestination struct {

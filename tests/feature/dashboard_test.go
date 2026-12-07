@@ -104,14 +104,3 @@ func TestTheDashboardCountsTheLastDaysEvents(t *testing.T) {
 		AssertProp("stats.bounced.total", 1).
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("stats.sent.hourly", 24).Count("latest_events", 4).Etc() })
 }
-
-func TestTheAdminOverviewCountsWorkspacesAndUsers(t *testing.T) {
-	client := tests.New(t)
-	tests.Member(client, models.Owner)
-	admin := tests.PlatformAdmin(client, models.PlatformOwner)
-
-	client.ActingAs(&admin).Get("/admin").
-		AssertInertia("admin/Overview").
-		AssertProp("workspaces", 1).
-		AssertProp("users", 2)
-}

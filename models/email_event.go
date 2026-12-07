@@ -1,9 +1,11 @@
 package models
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"uuid"
 )
@@ -89,4 +91,60 @@ type InboundReceipt struct {
 	ID                 string    `json:"sns_message_id" db:"sns_message_id"`
 	ConnectionRegionID uuid.UUID `json:"connection_region_id"`
 	ReceivedAt         time.Time `json:"received_at"`
+}
+
+// Metric is one count over the last 24 hours: its total, the total the day before, and an hourly series, oldest first.
+type Metric struct {
+	Total  int64   `json:"total"`
+	Before int64   `json:"before"`
+	Hourly []int64 `json:"hourly"`
+}
+
+type Stats struct {
+	Sent       Metric `json:"sent"`
+	Delivered  Metric `json:"delivered"`
+	Bounced    Metric `json:"bounced"`
+	Complained Metric `json:"complained"`
+}
+
+type hourCount struct {
+	EventType EventType
+	HoursAgo  int
+	Count     int64
+}
+
+// StatsOf is the last 48 hours of sends, deliveries, bounces and complaints for one workspace, or for every tenant
+// when workspaceID is nil.
+func StatsOf(ctx context.Context, workspaceID *uuid.UUID) (Stats, error) {
+	now := date.Now(ctx)
+	counts, err := db.Select[hourCount](ctx, `
+		select event_type, floor(extract(epoch from (?::timestamptz - occurred_at)) / 3600)::int as hours_ago,
+		       count(*) as count
+		from email_events
+		where occurred_at > ?
+		  and workspace_id in (select id from workspaces where id = ? or (?::uuid is null and mode = ?))
+		  and event_type in ('send', 'delivery', 'bounce', 'complaint')
+		group by 1, 2`,
+		now, now.Add(-48*time.Hour), workspaceID, workspaceID, Tenant)
+	s := Stats{}
+	metrics := map[EventType]*Metric{
+		SendEvent:      &s.Sent,
+		DeliveryEvent:  &s.Delivered,
+		BounceEvent:    &s.Bounced,
+		ComplaintEvent: &s.Complained,
+	}
+	for _, m := range metrics {
+		m.Hourly = make([]int64, 24)
+	}
+	for _, c := range counts {
+		m := metrics[c.EventType]
+		if c.HoursAgo >= 0 && c.HoursAgo < 24 {
+			m.Total += c.Count
+			m.Hourly[23-c.HoursAgo] += c.Count
+		} else {
+			m.Before += c.Count
+		}
+	}
+
+	return s, err
 }

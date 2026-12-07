@@ -650,6 +650,10 @@ func (f *AWS) Depth(ctx context.Context, target aws.Target, queueURL string) (in
 	return int64(len(f.queues[target.Region])), nil
 }
 
+func (f *AWS) Redrive(ctx context.Context, target aws.Target, _ string) error {
+	return f.call(ctx, "sqs:StartMessageMoveTask", target)
+}
+
 func (f *AWS) Delete(ctx context.Context, target aws.Target, _ string, receiptHandles []string) error {
 	if err := f.call(ctx, "sqs:DeleteMessageBatch", target); err != nil {
 		return err

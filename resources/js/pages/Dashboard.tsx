@@ -3,11 +3,12 @@ import { Link, router, usePage } from '@inertiajs/react';
 import Button, { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
 import { EventDot } from '@/components/EventPill';
-import Icon, { type IconName } from '@/components/Icon';
 import PageHeader from '@/components/PageHeader';
 import ProgressBar from '@/components/ProgressBar';
 import Pill from '@/components/Pill';
 import RegionStatus from '@/components/RegionStatus';
+import { Counted, type Need, NeedRow, type Tone } from '@/components/Needs';
+import { Limit, Stat, type Stats, countChange, percent, rate, rateChange, ratios } from '@/components/Stats';
 import AppLayout from '@/layouts/AppLayout';
 import { clock, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
@@ -21,19 +22,6 @@ interface Region {
     max_rate: number;
     sent_24h: number;
     error: string | null;
-}
-
-interface Metric {
-    total: number;
-    before: number;
-    hourly: number[];
-}
-
-interface Stats {
-    sent: Metric;
-    delivered: Metric;
-    bounced: Metric;
-    complained: Metric;
 }
 
 interface SendingNow {
@@ -67,23 +55,13 @@ interface Props {
     has_keys: boolean;
 }
 
-type Tone = 'bad' | 'warn' | 'info';
-
-interface Need {
-    tone: Tone;
-    title: string;
-    detail: string;
-    action?: { label: string; href: string };
-    icon?: IconName;
-}
-
 const statusPills = {
     provisioning: { pill: 'checking', label: 'Setting up' },
     review: { pill: 'review', label: 'Under review' },
     failed: { pill: 'failed', label: 'Failed' },
 } as const;
 
-const severity: Record<Tone, number> = { bad: 0, warn: 1, info: 2 };
+const severity: Record<Tone, number> = { bad: 0, warn: 1, info: 2, ok: 3 };
 
 export default function Dashboard(props: Props) {
     const { regions, stats, latest_events, failing_webhooks, sending, first_run } = props;
@@ -358,43 +336,6 @@ function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need
     return needs;
 }
 
-const dots: Record<Tone, string> = { bad: 'bg-bad', warn: 'bg-warn', info: 'bg-ink-muted' };
-
-function NeedRow({ need }: { need: Need }) {
-    const body = (
-        <>
-            {need.icon ? (
-                <span
-                    className="grid size-7 flex-none place-items-center rounded-full bg-(--section)"
-                    style={{ '--section': `var(--section-${need.icon})` } as React.CSSProperties}
-                >
-                    <Icon name={need.icon} className="size-4" />
-                </span>
-            ) : (
-                <span className={`size-2 flex-none rounded-full ${dots[need.tone]}`} />
-            )}
-            <span className="min-w-0">
-                <b className="block font-semibold">{need.title}</b>
-                <small className="block text-xs text-ink-muted">{need.detail}</small>
-            </span>
-            {need.action && (
-                <span className="ml-auto rounded-full bg-fill px-2.5 py-[3px] text-[12.5px] font-semibold whitespace-nowrap group-hover:bg-ink group-hover:text-page">
-                    {need.action.label} →
-                </span>
-            )}
-        </>
-    );
-    const row = 'group flex min-h-11 items-center gap-2.5 border-b border-line px-3.5 py-2 text-ink last:border-b-0';
-
-    return need.action ? (
-        <Link href={need.action.href} className={`${row} no-underline hover:bg-fill hover:no-underline`}>
-            {body}
-        </Link>
-    ) : (
-        <div className={row}>{body}</div>
-    );
-}
-
 function FailingWebhook({ webhook }: { webhook: Props['failing_webhooks'][number] }) {
     const { base } = useWorkspace();
     const retry = () => router.post(`${base}/webhooks/${webhook.id}/retries`, {}, { preserveScroll: true });
@@ -419,91 +360,6 @@ function FailingWebhook({ webhook }: { webhook: Props['failing_webhooks'][number
             >
                 Retry →
             </button>
-        </div>
-    );
-}
-
-function Counted({ count, children }: { count: number; children: string }) {
-    return (
-        <>
-            {children}
-            {count > 0 && (
-                <span className="rounded-full bg-[#2e2025] px-[7px] text-[11px] leading-[18px] font-semibold text-[#ffd760]">
-                    {count}
-                </span>
-            )}
-        </>
-    );
-}
-
-interface StatProps {
-    label: string;
-    value: string;
-    change?: { text: string; good: boolean | null };
-    series: number[];
-    note?: string;
-    children?: React.ReactNode;
-}
-
-function Stat({ label, value, change, series, note, children }: StatProps) {
-    return (
-        <div className="flex flex-col gap-1 rounded-xl bg-fill px-3 pt-2.5 pb-2.5">
-            <div className="flex text-xs text-ink-muted">
-                {label}
-                <span className="ml-auto">24 h</span>
-            </div>
-            <div className="flex items-baseline gap-1.5">
-                <b className="font-display text-[22px] leading-tight font-extrabold tracking-[-0.03em] tabular-nums">
-                    {value}
-                </b>
-                {change && (
-                    <span
-                        className={`text-xs font-semibold ${change.good === null ? 'text-ink-muted' : change.good ? 'text-ok' : 'text-bad'}`}
-                    >
-                        {change.text}
-                    </span>
-                )}
-            </div>
-            <Sparkline values={series} />
-            {children ?? <small className="text-[11.5px] text-ink-muted">{note ?? ' '}</small>}
-        </div>
-    );
-}
-
-function Sparkline({ values }: { values: number[] }) {
-    const max = Math.max(...values, 0);
-    if (max === 0) {
-        return <div className="h-6" />;
-    }
-    const points = values.map((value, index) => `${(index / (values.length - 1)) * 100},${24 - (value / max) * 20}`);
-
-    return (
-        <svg viewBox="0 0 100 24" preserveAspectRatio="none" className="h-6 w-full text-ink-muted" aria-hidden>
-            <polygon points={`0,24 ${points.join(' ')} 100,24`} className="fill-current opacity-15" />
-            <polyline
-                points={points.join(' ')}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.2"
-                vectorEffect="non-scaling-stroke"
-            />
-        </svg>
-    );
-}
-
-/** How close a rate is to the level where AWS steps in. */
-function Limit({ rate, limit, label }: { rate: number; limit: number; label: string }) {
-    const share = Math.min(1, rate / limit);
-
-    return (
-        <div className="flex items-center gap-2 text-[11.5px] text-ink-muted">
-            <span className="h-1 w-12 flex-none overflow-hidden rounded-full bg-ink/10">
-                <span
-                    className={`block h-full rounded-full ${share >= 0.5 ? 'bg-bad' : 'bg-ok'}`}
-                    style={{ width: `${Math.max(share * 100, 4)}%` }}
-                />
-            </span>
-            {Math.round(share * 100)}% of AWS’s {label} limit
         </div>
     );
 }
@@ -628,44 +484,6 @@ function RegionsCard({ regions, firstRun }: { regions: Region[]; firstRun: boole
             )}
         </Card>
     );
-}
-
-function rate(count: number, of: number) {
-    return of ? count / of : 0;
-}
-
-function percent(count: number, of: number, digits = 1) {
-    return of ? `${(rate(count, of) * 100).toFixed(digits)}%` : '—';
-}
-
-function ratios(metric: Metric, of: Metric) {
-    return metric.hourly.map((count, hour) => rate(count, of.hourly[hour]));
-}
-
-function countChange({ total, before }: Metric): StatProps['change'] {
-    if (!before) {
-        return undefined;
-    }
-    const change = Math.round(((total - before) / before) * 100);
-
-    return change === 0
-        ? { text: 'No change', good: null }
-        : { text: `${change > 0 ? '+' : ''}${change}%`, good: change > 0 };
-}
-
-/** The change in a rate, in percentage points; for bounces and complaints, lower is better. */
-function rateChange(metric: Metric, of: Metric, lowerIsBetter = false): StatProps['change'] {
-    if (!of.total || !of.before) {
-        return undefined;
-    }
-    const points = (rate(metric.total, of.total) - rate(metric.before, of.before)) * 100;
-    if (Math.abs(points) < 0.005) {
-        return { text: 'No change', good: null };
-    }
-
-    return lowerIsBetter
-        ? { text: `${points > 0 ? '↑' : '↓'} ${Math.abs(points).toFixed(2)}%`, good: points < 0 }
-        : { text: `${points > 0 ? '+' : '−'}${Math.abs(points).toFixed(1)}%`, good: points > 0 };
 }
 
 function greeting() {

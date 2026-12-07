@@ -29,26 +29,32 @@ func (f *NewTenant) Rules() validation.Rules {
 	)
 }
 
+// Index lists every tenant, or when none can exist yet, the account that could serve them and what serving it
+// takes on.
 func Index(r *web.Request) *web.Response {
-	workspaces, err := model.Query[models.Workspace]().WhereEq("mode", models.Tenant).With("regions").OrderBy("name").Get(r)
+	tenants, err := models.TenantTrafficOf(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	tenants := make([]map[string]any, len(workspaces))
-	for i, workspace := range workspaces {
-		tenants[i] = row(&workspace)
-	}
-	var regions []string
 	connection, err := models.ServingConnection(r)
 	serving := err == nil
-	if serving {
-		production, err := productionRegions(r, &connection)
+	if db.IsNotFound(err) {
+		connection, err = model.Query[models.AwsConnection]().WhereEq("status", models.ConnectionReady).First(r)
+	}
+	var account map[string]any
+	regions, production := []string{}, []string{}
+	if err == nil {
+		sorted, err := connection.SortedRegions(r)
 		if err != nil {
 			return web.Fail(err)
 		}
-		for _, region := range production {
+		for _, region := range sorted {
 			regions = append(regions, region.Region)
+			if region.Status == models.RegionProduction {
+				production = append(production, region.Region)
+			}
 		}
+		account = map[string]any{"id": connection.ID, "account_id": connection.AccountID, "regions": regions}
 	} else if !db.IsNotFound(err) {
 		return web.Fail(err)
 	}
@@ -58,10 +64,13 @@ func Index(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("admin/tenants/Index", inertia.Props{
-		"tenants":     tenants,
-		"serving":     serving,
-		"regions":     regions,
-		"can_operate": canOperate,
+		"tenants":            tenants,
+		"serving":            serving,
+		"account":            account,
+		"production_regions": production,
+		"statement":          models.OperatorStatement,
+		"statement_version":  models.OperatorStatementVersion,
+		"can_operate":        canOperate,
 	})
 }
 
@@ -172,24 +181,4 @@ func productionRegions(r *web.Request, connection *models.AwsConnection) ([]mode
 	return slices.DeleteFunc(regions, func(region models.ConnectionRegion) bool {
 		return region.Status != models.RegionProduction
 	}), err
-}
-
-func row(workspace *models.Workspace) map[string]any {
-	tenant := map[string]any{
-		"slug":           workspace.Slug,
-		"name":           workspace.Name,
-		"sending_status": workspace.SendingStatus,
-		"status_note":    workspace.StatusNote,
-		"home_region":    workspace.HomeRegion,
-		"region_status":  nil,
-		"daily_quota":    nil,
-		"created_at":     workspace.CreatedAt,
-	}
-	for _, region := range workspace.Regions {
-		if region.Region == workspace.HomeRegion {
-			tenant["region_status"], tenant["daily_quota"] = region.Status, region.DailyQuota
-		}
-	}
-
-	return tenant
 }

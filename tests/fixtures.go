@@ -124,6 +124,7 @@ func wiredRegion(ctx context.Context, connection *models.AwsConnection, region s
 		WiringStatus:    models.WiringReady,
 		TopicARN:        new(fmt.Sprintf("arn:aws:sns:%s:%s:sesame-events", region, fake.AccountID)),
 		QueueURL:        new(fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/sesame-events", region, fake.AccountID)),
+		QueueARN:        new(fmt.Sprintf("arn:aws:sqs:%s:%s:sesame-events", region, fake.AccountID)),
 		SendingEnabled:  true,
 		Max24h:          50_000,
 		MaxRate:         14,

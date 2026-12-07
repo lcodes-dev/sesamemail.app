@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
 	"uuid"
@@ -63,6 +65,45 @@ func WorkspacesOf(user *User) *model.Builder[Workspace] {
 	return model.Query[Workspace]().
 		WhereHas("memberships", ActiveFor(user)).
 		OrderBy("name")
+}
+
+// TenantTraffic is a tenant with its home region's quota and its last 24 hours of sending.
+type TenantTraffic struct {
+	Slug          string                 `json:"slug"`
+	Name          string                 `json:"name"`
+	SendingStatus SendingStatus          `json:"sending_status"`
+	StatusNote    *string                `json:"status_note"`
+	HomeRegion    string                 `json:"home_region"`
+	RegionStatus  *WorkspaceRegionStatus `json:"region_status"`
+	DailyQuota    *int32                 `json:"daily_quota"`
+	Sent          int64                  `json:"sent"`
+	Bounced       int64                  `json:"bounced"`
+	Complained    int64                  `json:"complained"`
+	CreatedAt     time.Time              `json:"created_at"`
+}
+
+// TenantTrafficOf lists every tenant, busiest first.
+func TenantTrafficOf(ctx context.Context) ([]TenantTraffic, error) {
+	since := date.Now(ctx).Add(-24 * time.Hour)
+
+	return db.Select[TenantTraffic](ctx, `
+		select workspaces.slug, workspaces.name, workspaces.sending_status, workspaces.status_note,
+		       workspaces.home_region, workspaces.created_at,
+		       workspace_regions.status as region_status, workspace_regions.daily_quota,
+		       (select coalesce(sum(to_count + cc_count + bcc_count), 0)::bigint from messages
+		        where workspace_region_id = workspace_regions.id and created_at >= ?) as sent,
+		       events.bounced, events.complained
+		from workspaces
+		left join workspace_regions on workspace_regions.workspace_id = workspaces.id
+		    and workspace_regions.region = workspaces.home_region
+		cross join lateral (
+		    select count(*) filter (where event_type = 'bounce') as bounced,
+		           count(*) filter (where event_type = 'complaint') as complained
+		    from email_events where workspace_id = workspaces.id and occurred_at >= ?
+		) events
+		where workspaces.mode = ?
+		order by sent desc, workspaces.name`,
+		since, since, Tenant)
 }
 
 func UniqueSlug(ctx context.Context, name string) (string, error) {

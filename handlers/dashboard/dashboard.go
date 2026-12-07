@@ -5,7 +5,6 @@ import (
 	"slices"
 	"time"
 
-	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -14,26 +13,6 @@ import (
 
 	"app/models"
 )
-
-// metric is one count over the last 24 hours: its total, the total the day before, and an hourly series, oldest first.
-type metric struct {
-	Total  int64   `json:"total"`
-	Before int64   `json:"before"`
-	Hourly []int64 `json:"hourly"`
-}
-
-type stats struct {
-	Sent       metric `json:"sent"`
-	Delivered  metric `json:"delivered"`
-	Bounced    metric `json:"bounced"`
-	Complained metric `json:"complained"`
-}
-
-type hourCount struct {
-	EventType models.EventType
-	HoursAgo  int
-	Count     int64
-}
 
 type latestEvent struct {
 	ID         uuid.UUID        `json:"id"`
@@ -101,7 +80,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	stats, err := statsOf(r, workspace.ID)
+	stats, err := models.StatsOf(r, &workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -166,39 +145,6 @@ func Show(r *web.Request) *web.Response {
 		"has_templates":    hasTemplates,
 		"has_keys":         hasKeys,
 	})
-}
-
-func statsOf(ctx context.Context, workspaceID uuid.UUID) (stats, error) {
-	now := date.Now(ctx)
-	counts, err := db.Select[hourCount](ctx, `
-		select event_type, floor(extract(epoch from (?::timestamptz - occurred_at)) / 3600)::int as hours_ago,
-		       count(*) as count
-		from email_events
-		where workspace_id = ? and occurred_at > ?
-		  and event_type in ('send', 'delivery', 'bounce', 'complaint')
-		group by 1, 2`,
-		now, workspaceID, now.Add(-48*time.Hour))
-	s := stats{}
-	metrics := map[models.EventType]*metric{
-		models.SendEvent:      &s.Sent,
-		models.DeliveryEvent:  &s.Delivered,
-		models.BounceEvent:    &s.Bounced,
-		models.ComplaintEvent: &s.Complained,
-	}
-	for _, m := range metrics {
-		m.Hourly = make([]int64, 24)
-	}
-	for _, c := range counts {
-		m := metrics[c.EventType]
-		if c.HoursAgo >= 0 && c.HoursAgo < 24 {
-			m.Total += c.Count
-			m.Hourly[23-c.HoursAgo] += c.Count
-		} else {
-			m.Before += c.Count
-		}
-	}
-
-	return s, err
 }
 
 func sendingNowIn(ctx context.Context, workspaceID uuid.UUID) ([]sendingNow, error) {

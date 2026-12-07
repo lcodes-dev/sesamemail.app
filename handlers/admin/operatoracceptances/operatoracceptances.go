@@ -88,5 +88,5 @@ func Store(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", "This AWS account now serves tenant workspaces.")
 
-	return web.RedirectRoute("admin.platform-connection.show")
+	return web.RedirectRoute("admin.settings.show")
 }

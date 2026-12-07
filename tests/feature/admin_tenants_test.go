@@ -76,7 +76,7 @@ func TestOwnersCreateATenantInTheSandboxAndInviteItsOwner(t *testing.T) {
 	client.ActingAs(&admin).Get("/admin/tenants").
 		AssertInertia("admin/tenants/Index").
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("tenants", 2).Etc() }).
-		AssertProp("regions", []string{"eu-west-1"})
+		AssertProp("production_regions", []string{"eu-west-1"})
 }
 
 func TestTenantsNeedAServingAccount(t *testing.T) {
@@ -190,7 +190,7 @@ func TestOwnersTurnOnTenantServingByAcceptingTheStatement(t *testing.T) {
 
 	client.ActingAs(&admin).
 		PostJSON("/admin/operator-acceptances", map[string]any{"aws_connection_id": connection.ID, "accepted": true}).
-		AssertRedirect("/admin/platform-connection")
+		AssertRedirect("/admin/settings")
 
 	if connection = must(model.Find[models.AwsConnection](client.Context(), connection.ID)); !connection.ServesTenants {
 		t.Error("the connection doesn't serve tenants")
@@ -230,15 +230,15 @@ func TestSupportStaffCanLookButNotTurnServingOn(t *testing.T) {
 	support := client.ActingAs(new(tests.PlatformAdmin(client, models.PlatformSupport)))
 	connection := readyConnection(client)
 
-	support.Get("/admin/platform-connection").
-		AssertInertia("admin/PlatformConnection").
+	support.Get("/admin/settings").
+		AssertInertia("admin/Settings").
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("connections", 1).Etc() }).
 		AssertProp("can_operate", false)
 	support.PostJSON("/admin/operator-acceptances", map[string]any{"aws_connection_id": connection.ID, "accepted": true}).
 		AssertForbidden()
 
 	member := client.Create(factories.User)
-	client.ActingAs(&member).Get("/admin/platform-connection").AssertNotFound()
+	client.ActingAs(&member).Get("/admin/settings").AssertNotFound()
 }
 
 const tenantUseCase = "Password resets and receipts for our customers, sent only to people who signed up."

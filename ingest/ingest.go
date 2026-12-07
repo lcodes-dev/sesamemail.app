@@ -31,6 +31,67 @@ const (
 	receiptsKept  = 14 * 24 * time.Hour
 )
 
+// RegionHealth is how events flow in from one region of a connected account.
+type RegionHealth struct {
+	ID           uuid.UUID           `json:"id"`
+	Account      *string             `json:"account"`
+	AccountID    *string             `json:"account_id"`
+	Readable     bool                `json:"readable"`
+	Region       string              `json:"region"`
+	WiringStatus models.WiringStatus `json:"wiring_status"`
+	LastEventAt  *time.Time          `json:"last_event_at"`
+	Waiting      *int64              `json:"waiting"`
+	DeadLetters  *int64              `json:"dead_letters"`
+}
+
+// Health lists every connected region, with what waits in its queue and its dead-letter queue.
+func Health(ctx context.Context) ([]RegionHealth, error) {
+	driver, err := services.From(ctx).AWS()
+	if err != nil {
+		return nil, err
+	}
+	connections, err := model.Query[models.AwsConnection]().With("workspace").Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	regions := []RegionHealth{}
+	for _, connection := range connections {
+		sorted, err := connection.SortedRegions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, region := range sorted {
+			depth := func(suffix string) *int64 {
+				if region.QueueURL == nil {
+					return nil
+				}
+				depth, err := driver.Depth(ctx, region.Target(), *region.QueueURL+suffix)
+				if err != nil {
+					return nil
+				}
+				return &depth
+			}
+			health := RegionHealth{
+				ID:           region.ID,
+				AccountID:    connection.AccountID,
+				Readable:     connection.Status != models.ConnectionDegraded,
+				Region:       region.Region,
+				WiringStatus: region.WiringStatus,
+				LastEventAt:  region.LastEventAt,
+				Waiting:      depth(""),
+				DeadLetters:  depth("-dlq"),
+			}
+			if connection.Workspace != nil {
+				health.Account = &connection.Workspace.Name
+			}
+			regions = append(regions, health)
+		}
+	}
+
+	return regions, nil
+}
+
 // Poll is the ses.ingest tick: it reads SES events from every wired region's queue.
 func Poll(ctx context.Context) error {
 	regions, err := model.Query[models.ConnectionRegion]().

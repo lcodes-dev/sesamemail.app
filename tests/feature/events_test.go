@@ -3,7 +3,6 @@ package feature_test
 import (
 	"testing"
 
-	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
 
@@ -88,18 +87,4 @@ func TestDevelopersOnlyLookAtSuppressions(t *testing.T) {
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("suppressions", 1).Etc() }).
 		AssertProp("can_manage", false)
 	as.PostJSON(suppressions, map[string]any{"email": "a@example.com"}).AssertForbidden()
-}
-
-func TestPlatformAdminsSeeEveryRegionsIngest(t *testing.T) {
-	client := tests.New(t)
-	admin, _, _ := sendingMember(client, models.Owner)
-	check(model.Update(client.Context(), &admin, db.Values{"platform_role": models.PlatformOwner}))
-	member, _ := tests.Member(client, models.Owner)
-
-	client.ActingAs(&admin).Get("/admin/ingest").
-		AssertInertia("admin/Ingest").
-		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("regions", 1).Etc() }).
-		AssertProp("regions.0.backlog", 0).
-		AssertProp("regions.0.dead_letters", 0)
-	client.ActingAs(&member).Get("/admin/ingest").AssertNotFound()
 }
