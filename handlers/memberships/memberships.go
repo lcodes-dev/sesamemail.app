@@ -13,7 +13,6 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
-	"app/handlers/settings"
 	"app/models"
 )
 
@@ -55,7 +54,7 @@ func Store(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", "Invitation sent to "+form.Email+".")
 
-	return settings.Redirect(&workspace)
+	return web.RedirectRoute("settings.show", "workspace", &workspace)
 }
 
 func Update(r *web.Request) *web.Response {
@@ -75,7 +74,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return settings.Redirect(&workspace)
+	return web.RedirectRoute("settings.show", "workspace", &workspace)
 }
 
 func Destroy(r *web.Request) *web.Response {
@@ -92,7 +91,7 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", "Removed from the team.")
 
-	return settings.Redirect(&workspace)
+	return web.RedirectRoute("settings.show", "workspace", &workspace)
 }
 
 func authorized(r *web.Request) (models.Workspace, error) {

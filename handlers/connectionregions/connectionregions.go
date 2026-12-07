@@ -12,8 +12,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/handlers/awsconnections"
-	"app/handlers/settings"
+	"app/actions"
 	"app/models"
 	"app/services"
 )
@@ -60,10 +59,10 @@ func Store(r *web.Request) *web.Response {
 		return web.Invalid("region", form.Region+" is already enabled.")
 	}
 
-	if err := awsconnections.Connect(r, &workspace, connection, append(regions, form.Region), false); err != nil {
+	if err := actions.ConnectAws(r, &workspace, connection, append(regions, form.Region), false); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", "Enabling "+form.Region+"…")
 
-	return settings.Redirect(&workspace)
+	return web.RedirectRoute("settings.show", "workspace", &workspace)
 }

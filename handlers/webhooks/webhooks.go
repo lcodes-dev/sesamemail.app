@@ -117,7 +117,7 @@ func Store(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", "Endpoint added.")
 
-	return RedirectToIndex(&workspace)
+	return web.RedirectRoute("webhooks.index", "workspace", &workspace)
 }
 
 func Update(r *web.Request) *web.Response {
@@ -139,12 +139,20 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return RedirectToIndex(&workspace)
+	return web.RedirectRoute("webhooks.index", "workspace", &workspace)
 }
 
 func Destroy(r *web.Request) *web.Response {
-	workspace, endpoint, err := Find(r)
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
+		return web.Fail(err)
+	}
+
+	endpoint, err := model.Related[models.Webhook](&workspace, "webhooks").FromRoute(r, "webhook")
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := auth.Authorize(r, models.ManageSending(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 
@@ -153,25 +161,7 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", "Endpoint deleted.")
 
-	return RedirectToIndex(&workspace)
-}
-
-// Find is the workspace and its endpoint that the route names, once the user may manage sending.
-func Find(r *web.Request) (models.Workspace, models.Webhook, error) {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return workspace, models.Webhook{}, err
-	}
-	endpoint, err := model.Related[models.Webhook](&workspace, "webhooks").FromRoute(r, "webhook")
-	if err != nil {
-		return workspace, endpoint, err
-	}
-
-	return workspace, endpoint, auth.Authorize(r, models.ManageSending(&workspace))
-}
-
-func RedirectToIndex(workspace *models.Workspace) *web.Response {
-	return web.RedirectRoute("webhooks.index", "workspace", workspace.Slug)
+	return web.RedirectRoute("webhooks.index", "workspace", &workspace)
 }
 
 // validated authorizes the user and checks what rules can't: known event types, and https unless private targets

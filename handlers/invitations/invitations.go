@@ -14,7 +14,6 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
-	"app/handlers/sessions"
 	"app/models"
 )
 
@@ -121,5 +120,5 @@ func logIn(r *web.Request, user *models.User) error {
 		return err
 	}
 
-	return sessions.Attempt(r, user.Email, form.Password, false)
+	return actions.AttemptLogin(r, user.Email, form.Password, false)
 }

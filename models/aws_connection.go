@@ -137,3 +137,13 @@ func byoOnly(workspace *Workspace, ability auth.Ability[User]) auth.Ability[User
 		return ability(ctx, user)
 	}
 }
+
+// StepSubjects are the connection and the workspace regions it provisions, whose steps the setup log shows.
+func (c *AwsConnection) StepSubjects(provisioning []WorkspaceRegion) []Subject {
+	subjects := []Subject{c.Subject()}
+	for _, region := range provisioning {
+		subjects = append(subjects, region.Subject())
+	}
+
+	return subjects
+}

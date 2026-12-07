@@ -7,7 +7,6 @@ import (
 	"uuid"
 
 	"app/audience"
-	"app/handlers/confirmations"
 	"app/models"
 )
 
@@ -52,9 +51,9 @@ func Update(r *web.Request) *web.Response {
 		subscribed := list.Join.Status == models.MemberSubscribed
 		switch {
 		case ok && wanted && !subscribed:
-			err = audience.Resubscribe(r, &list.ContactList, &contact, confirmations.ConsentFrom(r, models.ConsentForm))
+			err = audience.Resubscribe(r, &list.ContactList, &contact, audience.ConsentFrom(r, models.ConsentForm))
 		case ok && !wanted && subscribed:
-			err = audience.Unsubscribe(r, &list.ContactList, &contact, confirmations.ConsentFrom(r, models.ConsentUnsubscribed))
+			err = audience.Unsubscribe(r, &list.ContactList, &contact, audience.ConsentFrom(r, models.ConsentUnsubscribed))
 		}
 		if err != nil {
 			return web.Fail(err)

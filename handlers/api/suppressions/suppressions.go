@@ -4,11 +4,24 @@ import (
 	"strings"
 
 	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	websuppressions "app/handlers/suppressions"
 	"app/models"
 )
+
+type SuppressAddress struct {
+	Email string  `json:"email" transform:"lowercase"`
+	Note  *string `json:"note"`
+}
+
+func (f *SuppressAddress) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Email, rule.Message(rule.Required, "Enter the address to suppress."), rule.Email, rule.Max(254)),
+		rule.Field(&f.Note, rule.Max(500)),
+	)
+}
 
 func Index(r *web.Request) *web.Response {
 	key := r.User[models.ApiKey]()
@@ -27,7 +40,7 @@ func Index(r *web.Request) *web.Response {
 
 func Store(r *web.Request) *web.Response {
 	key := r.User[models.ApiKey]()
-	form, err := r.Validate[websuppressions.SuppressAddress]()
+	form, err := r.Validate[SuppressAddress]()
 	if err != nil {
 		return web.Fail(err)
 	}

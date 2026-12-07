@@ -13,7 +13,7 @@ import (
 	"app/handlers/oauth/clients"
 	"app/handlers/oauth/metadata"
 	"app/handlers/oauth/tokens"
-	"app/handlers/templates/previewshares"
+	"app/handlers/previewshares"
 	"app/handlers/unsubscribes"
 	"app/mcp"
 )

@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"time"
 
 	"uuid"
@@ -72,3 +73,12 @@ const (
 	RecipientSkipped   RecipientStatus = "skipped"
 	RecipientCancelled RecipientStatus = "cancelled"
 )
+
+// LaunchSummary is what a launch tells the person who started it.
+func (c *Campaign) LaunchSummary() string {
+	if c.Status == CampaignScheduled {
+		return "Scheduled."
+	}
+
+	return fmt.Sprintf("Launched to %d recipients.", c.Total)
+}

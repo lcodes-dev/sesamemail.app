@@ -3,10 +3,12 @@ package models
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"uuid"
 )
 
@@ -147,4 +149,19 @@ func StatsOf(ctx context.Context, workspaceID *uuid.UUID) (Stats, error) {
 	}
 
 	return s, err
+}
+
+// EventsMatching narrows events to a type and a recipient, when they're given, newest first.
+func EventsMatching(eventType EventType, recipient string) func(*model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
+	return func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
+		return q.
+			When(eventType != "", func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
+				return q.WhereEq("event_type", eventType)
+			}).
+			When(recipient != "", func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
+				return q.WhereEq("recipient", strings.ToLower(recipient))
+			}).
+			Latest("occurred_at").
+			Latest("id")
+	}
 }

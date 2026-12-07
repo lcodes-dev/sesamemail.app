@@ -10,8 +10,8 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
+	"app/actions"
 	"app/billing"
-	"app/handlers/productionaccessrequests"
 	"app/models"
 	"app/services"
 )
@@ -64,9 +64,9 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	var draft *productionaccessrequests.Draft
+	var draft *actions.ProductionAccessDraft
 	if canManageAws {
-		written, err := productionaccessrequests.DraftFor(r, &workspace)
+		written, err := actions.DraftProductionAccess(r, &workspace)
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -95,8 +95,4 @@ func Show(r *web.Request) *web.Response {
 		"can_manage_aws":  canManageAws,
 		"can_manage_team": canManageTeam,
 	})
-}
-
-func Redirect(workspace *models.Workspace) *web.Response {
-	return web.RedirectRoute("settings.show", "workspace", workspace.Slug)
 }

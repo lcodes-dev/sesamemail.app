@@ -3,7 +3,6 @@ package events
 import (
 	"context"
 	"net/url"
-	"strings"
 
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -49,7 +48,7 @@ func Index(r *web.Request) *web.Response {
 
 	return inertia.Render("events/Index", inertia.Props{
 		"events": inertia.Scroll(func(ctx context.Context) (any, error) {
-			page, err := Matching(model.Related[models.EmailEvent](&workspace, "email_events"), filters.EventType, filters.Recipient).
+			page, err := model.Related[models.EmailEvent](&workspace, "email_events").Scope(models.EventsMatching(filters.EventType, filters.Recipient)).
 				CursorPaginate(ctx, r.Page(50))
 			if err != nil {
 				return nil, err
@@ -59,17 +58,4 @@ func Index(r *web.Request) *web.Response {
 		}),
 		"counts": counts,
 	})
-}
-
-// Matching narrows events to a type and a recipient, when they're given, newest first.
-func Matching(q *model.Builder[models.EmailEvent], eventType models.EventType, recipient string) *model.Builder[models.EmailEvent] {
-	return q.
-		When(eventType != "", func(q *model.Builder[models.EmailEvent]) *model.Builder[models.EmailEvent] {
-			return q.WhereEq("event_type", eventType)
-		}).
-		When(recipient != "", func(q *model.Builder[models.EmailEvent]) *model.Builder[models.EmailEvent] {
-			return q.WhereEq("recipient", strings.ToLower(recipient))
-		}).
-		Latest("occurred_at").
-		Latest("id")
 }

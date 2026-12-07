@@ -9,7 +9,6 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
-	webevents "app/handlers/events"
 	"app/models"
 )
 
@@ -31,7 +30,9 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	events, err := webevents.Matching(model.Query[models.EmailEvent]().WhereEq("workspace_id", key.WorkspaceID), filters.Type, filters.Recipient).
+	events, err := model.Query[models.EmailEvent]().
+		WhereEq("workspace_id", key.WorkspaceID).
+		Scope(models.EventsMatching(filters.Type, filters.Recipient)).
 		When(filters.MessageID != nil, func(q *model.Builder[models.EmailEvent]) *model.Builder[models.EmailEvent] {
 			return q.WhereEq("message_id", *filters.MessageID)
 		}).

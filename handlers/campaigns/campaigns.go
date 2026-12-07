@@ -2,7 +2,6 @@ package campaigns
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -144,7 +143,12 @@ func Index(r *web.Request) *web.Response {
 }
 
 func Show(r *web.Request) *web.Response {
-	workspace, campaign, err := Find(r)
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	campaign, err := model.Related[models.Campaign](&workspace, "campaigns").FromRoute(r, "campaign")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -252,38 +256,23 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if form.Launch {
-		if err := Launch(r, &campaign); err != nil {
+		if err := actions.LaunchDraft(r, &campaign); err != nil {
 			return web.Fail(err)
 		}
+		inertia.Flash(r, "toast", campaign.LaunchSummary())
 	}
 
-	return RedirectToShow(&workspace, &campaign)
-}
-
-// Launch schedules the draft, or starts it when it has no time set, once its sender can still send.
-func Launch(r *web.Request, campaign *models.Campaign) error {
-	sender, reason, err := actions.CampaignReady(r, campaign)
-	if err != nil {
-		return err
-	}
-	if reason != "" {
-		return actions.Invalid("campaign", reason)
-	}
-	if err := actions.LaunchCampaign(r, campaign, &sender); err != nil {
-		return err
-	}
-	toast := fmt.Sprintf("Launched to %d recipients.", campaign.Total)
-	if campaign.Status == models.CampaignScheduled {
-		toast = "Scheduled."
-	}
-	inertia.Flash(r, "toast", toast)
-
-	return nil
+	return web.RedirectRoute("campaigns.show", "workspace", &workspace, "campaign", &campaign)
 }
 
 // Update sets how many emails a second the campaign sends.
 func Update(r *web.Request) *web.Response {
-	workspace, campaign, err := Find(r)
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	campaign, err := model.Related[models.Campaign](&workspace, "campaigns").FromRoute(r, "campaign")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -299,11 +288,16 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return RedirectToShow(&workspace, &campaign)
+	return web.RedirectRoute("campaigns.show", "workspace", &workspace, "campaign", &campaign)
 }
 
 func Destroy(r *web.Request) *web.Response {
-	workspace, campaign, err := Find(r)
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	campaign, err := model.Related[models.Campaign](&workspace, "campaigns").FromRoute(r, "campaign")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -320,21 +314,6 @@ func Destroy(r *web.Request) *web.Response {
 	inertia.Flash(r, "toast", "Campaign deleted.")
 
 	return web.RedirectRoute("campaigns.index", "workspace", workspace.Slug)
-}
-
-// Find is the workspace and the campaign of it that the route names.
-func Find(r *web.Request) (models.Workspace, models.Campaign, error) {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return workspace, models.Campaign{}, err
-	}
-	campaign, err := model.Related[models.Campaign](&workspace, "campaigns").FromRoute(r, "campaign")
-
-	return workspace, campaign, err
-}
-
-func RedirectToShow(workspace *models.Workspace, campaign *models.Campaign) *web.Response {
-	return web.RedirectRoute("campaigns.show", "workspace", workspace.Slug, "campaign", campaign.ID.String())
 }
 
 func approvedEmails(ctx context.Context, workspace *models.Workspace) ([]ApprovedEmail, error) {

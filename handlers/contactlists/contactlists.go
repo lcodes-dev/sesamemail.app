@@ -40,22 +40,6 @@ func (f *MemberFilters) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Status, rule.In(models.MemberPending, models.MemberSubscribed, models.MemberUnsubscribed)))
 }
 
-// Tabs is how many lists and suppressed addresses Audience's two tabs hold.
-type Tabs struct {
-	Lists      int `json:"lists"`
-	Suppressed int `json:"suppressed"`
-}
-
-func TabsOf(ctx context.Context, workspace *models.Workspace) (Tabs, error) {
-	lists, err := model.Related[models.ContactList](workspace, "contact_lists").Count(ctx)
-	if err != nil {
-		return Tabs{}, err
-	}
-	suppressed, err := model.Related[models.Suppression](workspace, "suppressions").Count(ctx)
-
-	return Tabs{lists, suppressed}, err
-}
-
 type MemberCounts struct {
 	ListID       uuid.UUID `json:"list_id"`
 	Subscribed   int64     `json:"subscribed"`
@@ -76,7 +60,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	tabs, err := TabsOf(r, &workspace)
+	tabs, err := workspace.AudienceTabs(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -99,7 +83,12 @@ func Index(r *web.Request) *web.Response {
 }
 
 func Show(r *web.Request) *web.Response {
-	workspace, list, err := Find(r)
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	list, err := model.Related[models.ContactList](&workspace, "contact_lists").FromRoute(r, "contact_list")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -174,7 +163,7 @@ func Store(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", "List created.")
 
-	return RedirectToShow(&workspace, &list)
+	return web.RedirectRoute("contact-lists.show", "workspace", &workspace, "contact_list", &list)
 }
 
 func Update(r *web.Request) *web.Response {
@@ -198,11 +187,16 @@ func Update(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", "List saved.")
 
-	return RedirectToShow(&workspace, &list)
+	return web.RedirectRoute("contact-lists.show", "workspace", &workspace, "contact_list", &list)
 }
 
 func Destroy(r *web.Request) *web.Response {
-	workspace, list, err := Find(r)
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	list, err := model.Related[models.ContactList](&workspace, "contact_lists").FromRoute(r, "contact_list")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -216,21 +210,6 @@ func Destroy(r *web.Request) *web.Response {
 	inertia.Flash(r, "toast", "List deleted. Its contacts stay in the workspace.")
 
 	return web.RedirectRoute("contact-lists.index", "workspace", workspace.Slug)
-}
-
-// Find is the workspace and the list of it that the route names.
-func Find(r *web.Request) (models.Workspace, models.ContactList, error) {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return workspace, models.ContactList{}, err
-	}
-	list, err := model.Related[models.ContactList](&workspace, "contact_lists").FromRoute(r, "contact_list")
-
-	return workspace, list, err
-}
-
-func RedirectToShow(workspace *models.Workspace, list *models.ContactList) *web.Response {
-	return web.RedirectRoute("contact-lists.show", "workspace", workspace.Slug, "contact_list", list.ID.String())
 }
 
 // validated authorizes the user and checks the sender. Tenants share the platform's reputation, so their lists

@@ -57,6 +57,19 @@ func publicAppURL(raw string) bool {
 	return parsed.Scheme == "https" || host == "localhost" || host == "127.0.0.1" || strings.HasSuffix(host, ".test")
 }
 
+// LaunchDraft schedules the draft, or starts it when it has no time set, once its sender can still send.
+func LaunchDraft(ctx context.Context, campaign *models.Campaign) error {
+	sender, reason, err := CampaignReady(ctx, campaign)
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		return Invalid("campaign", reason)
+	}
+
+	return LaunchCampaign(ctx, campaign, &sender)
+}
+
 // LaunchCampaign starts the campaign now, or holds it until its time comes.
 func LaunchCampaign(ctx context.Context, campaign *models.Campaign, sender *models.Identity) error {
 	if campaign.ScheduledAt != nil && campaign.ScheduledAt.After(date.Now(ctx)) {

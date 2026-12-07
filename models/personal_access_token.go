@@ -168,3 +168,45 @@ func PruneMcpCalls(ctx context.Context) error {
 
 	return err
 }
+
+// AIConnectionsOf is one row per AI app and person signed in to the workspace, from its newest token.
+func AIConnectionsOf(ctx context.Context, workspace *Workspace, user *User) ([]map[string]any, error) {
+	tokens, err := model.Query[PersonalAccessToken]().
+		WhereEq("workspace_id", workspace.ID).
+		WhereNotNull("oauth_client_id").
+		WhereNull("revoked_at").
+		With("oauth_client", "user").
+		Latest("created_at").
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	type key struct{ user, client uuid.UUID }
+	connections := []map[string]any{}
+	seen := map[key]bool{}
+	for _, token := range tokens {
+		if token.OauthClient == nil {
+			continue
+		}
+		k := key{token.UserID, token.OauthClient.ID}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		lastUsed := token.CreatedAt
+		if token.LastUsedAt != nil {
+			lastUsed = *token.LastUsedAt
+		}
+		connections = append(connections, map[string]any{
+			"id":           token.OauthClient.ID,
+			"name":         token.OauthClient.Name,
+			"connected_by": token.User.Name,
+			"mine":         token.UserID == user.ID,
+			"can_write":    token.Can(TemplatesWrite),
+			"last_used_at": lastUsed,
+		})
+	}
+
+	return connections, nil
+}

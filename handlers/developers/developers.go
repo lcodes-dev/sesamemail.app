@@ -9,7 +9,6 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
-	"app/handlers/aiconnections"
 	"app/mcp"
 	"app/models"
 )
@@ -32,7 +31,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	connections, err := aiconnections.Connections(r, &workspace, user)
+	connections, err := models.AIConnectionsOf(r, &workspace, user)
 	if err != nil {
 		return web.Fail(err)
 	}

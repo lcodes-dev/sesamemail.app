@@ -14,12 +14,11 @@ import (
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
-	"go.laravel.com/workflow"
 
+	"app/actions"
 	"app/aws"
 	"app/models"
 	"app/services"
-	"app/workflows"
 )
 
 type SaveConnection struct {
@@ -151,7 +150,7 @@ func Store(r *web.Request) *web.Response {
 	if discover {
 		regions = services.From(r).Sesame.OfferedRegions()
 	}
-	if err := Connect(r, &workspace, &connection, regions, discover); err != nil {
+	if err := actions.ConnectAws(r, &workspace, &connection, regions, discover); err != nil {
 		return web.Fail(err)
 	}
 
@@ -179,7 +178,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	steps, err := models.StepsOf(r, logSubjects(&connection, provisioning)...)
+	steps, err := models.StepsOf(r, connection.StepSubjects(provisioning)...)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -194,27 +193,6 @@ func Show(r *web.Request) *web.Response {
 		"regions":    views,
 		"steps":      steps,
 	})
-}
-
-// Connect clears the setup log and starts checking the connection's credentials.
-func Connect(ctx context.Context, workspace *models.Workspace, connection *models.AwsConnection, regions []string, discover bool) error {
-	provisioning, err := model.Related[models.WorkspaceRegion](workspace, "regions").Get(ctx)
-	if err != nil {
-		return err
-	}
-	if err := models.ClearSteps(ctx, logSubjects(connection, provisioning)...); err != nil {
-		return err
-	}
-
-	connect := workflows.ConnectAws{
-		ConnectionID:      connection.ID,
-		CredentialVersion: connection.CredentialVersion,
-		Regions:           regions,
-		Discover:          discover,
-	}
-	_, err = workflow.StartOnce(ctx, connect.Key(), connect)
-
-	return err
 }
 
 func save(ctx context.Context, workspace *models.Workspace, form SaveConnection, externalID string) (models.AwsConnection, error) {
@@ -284,15 +262,6 @@ func workloadIdentity(ctx context.Context) (*aws.CallerIdentity, error) {
 	}
 
 	return driver.WorkloadIdentity(ctx)
-}
-
-func logSubjects(connection *models.AwsConnection, provisioning []models.WorkspaceRegion) []models.Subject {
-	subjects := []models.Subject{connection.Subject()}
-	for _, region := range provisioning {
-		subjects = append(subjects, region.Subject())
-	}
-
-	return subjects
 }
 
 func viewOf(region models.ConnectionRegion, provisioning []models.WorkspaceRegion) regionView {

@@ -92,7 +92,12 @@ func Index(r *web.Request) *web.Response {
 }
 
 func Show(r *web.Request) *web.Response {
-	workspace, identity, err := Find(r)
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	identity, err := model.Related[models.Identity](&workspace, "identities").FromRoute(r, "identity")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -150,11 +155,16 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return RedirectToShow(&workspace, &identity)
+	return web.RedirectRoute("identities.show", "workspace", &workspace, "identity", &identity)
 }
 
 func Destroy(r *web.Request) *web.Response {
-	workspace, identity, err := Find(r)
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	identity, err := model.Related[models.Identity](&workspace, "identities").FromRoute(r, "identity")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -194,21 +204,6 @@ func Destroy(r *web.Request) *web.Response {
 	}
 
 	return web.RedirectRoute("identities.index", "workspace", workspace.Slug)
-}
-
-// Find is the workspace and its identity that the route names: another workspace's identity isn't found.
-func Find(r *web.Request) (models.Workspace, models.Identity, error) {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return workspace, models.Identity{}, err
-	}
-	identity, err := model.Related[models.Identity](&workspace, "identities").FromRoute(r, "identity")
-
-	return workspace, identity, err
-}
-
-func RedirectToShow(workspace *models.Workspace, identity *models.Identity) *web.Response {
-	return web.RedirectRoute("identities.show", "workspace", workspace.Slug, "identity", identity.ID)
 }
 
 // waitingCampaigns would still send from the identity, so deleting it pauses them.

@@ -172,11 +172,6 @@ func Show(r *web.Request) *web.Response {
 	})
 }
 
-// RedirectToShow goes back to the tenant's admin page.
-func RedirectToShow(workspace *models.Workspace) *web.Response {
-	return web.RedirectRoute("admin.tenants.show", "workspace", workspace.Slug)
-}
-
 func productionRegions(r *web.Request, connection *models.AwsConnection) ([]models.ConnectionRegion, error) {
 	regions, err := connection.SortedRegions(r)
 

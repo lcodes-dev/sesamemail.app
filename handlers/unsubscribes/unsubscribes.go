@@ -5,12 +5,11 @@ import (
 	"go.laravel.com/web"
 
 	"app/audience"
-	"app/handlers/confirmations"
 	"app/models"
 )
 
 func Show(r *web.Request) *web.Response {
-	contact, list, status, err := confirmations.Find(r)
+	contact, list, status, err := audience.FromLink(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -30,12 +29,12 @@ func Show(r *web.Request) *web.Response {
 // Store is RFC 8058 one-click: mailbox providers post here without a session, so it answers 200 however often it's
 // called.
 func Store(r *web.Request) *web.Response {
-	contact, list, _, err := confirmations.Find(r)
+	contact, list, _, err := audience.FromLink(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	if err := audience.Unsubscribe(r, &list, &contact, confirmations.ConsentFrom(r, models.ConsentUnsubscribed)); err != nil {
+	if err := audience.Unsubscribe(r, &list, &contact, audience.ConsentFrom(r, models.ConsentUnsubscribed)); err != nil {
 		return web.Fail(err)
 	}
 

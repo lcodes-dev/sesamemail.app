@@ -160,3 +160,19 @@ func ViewWorkspace(workspace *Workspace) auth.Ability[User] {
 		return nil
 	}
 }
+
+// AudienceTabs is how many lists and suppressed addresses Audience's two tabs hold.
+type AudienceTabs struct {
+	Lists      int `json:"lists"`
+	Suppressed int `json:"suppressed"`
+}
+
+func (w *Workspace) AudienceTabs(ctx context.Context) (AudienceTabs, error) {
+	lists, err := model.Related[ContactList](w, "contact_lists").Count(ctx)
+	if err != nil {
+		return AudienceTabs{}, err
+	}
+	suppressed, err := model.Related[Suppression](w, "suppressions").Count(ctx)
+
+	return AudienceTabs{lists, suppressed}, err
+}

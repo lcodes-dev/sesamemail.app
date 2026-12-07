@@ -97,7 +97,12 @@ func Index(r *web.Request) *web.Response {
 }
 
 func Show(r *web.Request) *web.Response {
-	workspace, template, err := Find(r)
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	template, err := model.Related[models.Template](&workspace, "templates").FromRoute(r, "template")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -197,11 +202,16 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return RedirectToShow(&workspace, &template)
+	return web.RedirectRoute("templates.show", "workspace", &workspace, "template", &template)
 }
 
 func Update(r *web.Request) *web.Response {
-	workspace, template, err := Find(r)
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	template, err := model.Related[models.Template](&workspace, "templates").FromRoute(r, "template")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -223,11 +233,16 @@ func Update(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", fmt.Sprintf("Saved as v%d.", version.Number))
 
-	return RedirectToShow(&workspace, &template)
+	return web.RedirectRoute("templates.show", "workspace", &workspace, "template", &template)
 }
 
 func Destroy(r *web.Request) *web.Response {
-	workspace, template, err := Find(r)
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	template, err := model.Related[models.Template](&workspace, "templates").FromRoute(r, "template")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -241,21 +256,6 @@ func Destroy(r *web.Request) *web.Response {
 	inertia.Flash(r, "toast", template.Name+" deleted.")
 
 	return web.RedirectRoute("templates.index", "workspace", workspace.Slug)
-}
-
-// Find is the workspace and the template of it that the route names.
-func Find(r *web.Request) (models.Workspace, models.Template, error) {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return workspace, models.Template{}, err
-	}
-	template, err := model.Related[models.Template](&workspace, "templates").FromRoute(r, "template")
-
-	return workspace, template, err
-}
-
-func RedirectToShow(workspace *models.Workspace, template *models.Template) *web.Response {
-	return web.RedirectRoute("templates.show", "workspace", workspace.Slug, "template", template.ID.String())
 }
 
 func starter(kind models.TemplateKind) actions.Draft {

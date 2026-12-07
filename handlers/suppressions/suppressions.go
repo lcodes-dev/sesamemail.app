@@ -13,7 +13,6 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/handlers/contactlists"
 	"app/models"
 	"app/services"
 )
@@ -61,7 +60,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	tabs, err := contactlists.TabsOf(r, &workspace)
+	tabs, err := workspace.AudienceTabs(r)
 	if err != nil {
 		return web.Fail(err)
 	}
