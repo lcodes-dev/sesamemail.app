@@ -2,6 +2,7 @@ package campaigns
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +28,8 @@ type NewCampaign struct {
 	TemplateVersionID uuid.UUID  `json:"template_version_id"`
 	SubjectOverride   *string    `json:"subject_override"`
 	ScheduledAt       *time.Time `json:"scheduled_at"`
+	// Launch starts it as soon as it's saved, rather than leaving a draft for someone who can launch it.
+	Launch bool `json:"launch"`
 }
 
 func (f *NewCampaign) Rules() validation.Rules {
@@ -52,12 +55,22 @@ type eventCount struct {
 	Count     int64            `json:"count"`
 }
 
-// ApprovedEmail is an approved version of a marketing template, as the wizard offers it.
+// ApprovedEmail is an approved version of a marketing template, as the new campaign sheet offers it.
 type ApprovedEmail struct {
-	VersionID uuid.UUID `json:"version_id"`
-	Template  string    `json:"template"`
-	Number    int       `json:"number"`
-	Subject   string    `json:"subject"`
+	VersionID  uuid.UUID  `json:"version_id"`
+	TemplateID uuid.UUID  `json:"template_id"`
+	Template   string     `json:"template"`
+	Number     int        `json:"number"`
+	Subject    string     `json:"subject"`
+	ApprovedAt *time.Time `json:"approved_at"`
+}
+
+// audience is a list with how many people a campaign to it reaches: confirmed subscribers who can still receive mail.
+type audience struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	FromAddress *string   `json:"from_address"`
+	Subscribed  int64     `json:"subscribed"`
 }
 
 type row struct {
@@ -95,7 +108,16 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	lists, err := model.Related[models.ContactList](&workspace, "contact_lists").OrderBy("name").Get(r)
+	lists, err := db.Select[audience](r, `
+		select contact_lists.id, contact_lists.name, contact_lists.from_address,
+		       (select count(*) from list_members join contacts on contacts.id = list_members.contact_id
+		        where list_members.list_id = contact_lists.id and list_members.status = ? and contacts.status = ?
+		          and not exists (select 1 from suppressions
+		                          where suppressions.workspace_id = contact_lists.workspace_id
+		                            and suppressions.email = contacts.email)) as subscribed
+		from contact_lists
+		where contact_lists.workspace_id = ?
+		order by contact_lists.name`, models.MemberSubscribed, models.ContactActive, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -111,13 +133,18 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	canLaunch, err := auth.Can(r, models.LaunchMarketing(&workspace))
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	return inertia.Render("campaigns/Index", inertia.Props{
-		"campaigns": campaigns,
-		"lists":     lists,
-		"senders":   senders,
-		"emails":    emails,
-		"can_edit":  canEdit,
+		"campaigns":  campaigns,
+		"lists":      lists,
+		"senders":    senders,
+		"emails":     emails,
+		"can_edit":   canEdit,
+		"can_launch": canLaunch,
 	})
 }
 
@@ -218,6 +245,11 @@ func Store(r *web.Request) *web.Response {
 	if form.SubjectOverride != nil && strings.TrimSpace(*form.SubjectOverride) == "" {
 		form.SubjectOverride = nil
 	}
+	if form.Launch {
+		if err := auth.Authorize(r, models.LaunchMarketing(&workspace)); err != nil {
+			return web.Fail(err)
+		}
+	}
 
 	campaign := models.Campaign{
 		WorkspaceID:       workspace.ID,
@@ -235,8 +267,34 @@ func Store(r *web.Request) *web.Response {
 	if err := model.Create(r, &campaign); err != nil {
 		return web.Fail(err)
 	}
+	if form.Launch {
+		if err := Launch(r, &campaign); err != nil {
+			return web.Fail(err)
+		}
+	}
 
 	return RedirectToShow(&workspace, &campaign)
+}
+
+// Launch schedules the draft, or starts it when it has no time set, once its sender can still send.
+func Launch(r *web.Request, campaign *models.Campaign) error {
+	sender, reason, err := actions.CampaignReady(r, campaign)
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		return actions.Invalid("campaign", reason)
+	}
+	if err := actions.LaunchCampaign(r, campaign, &sender); err != nil {
+		return err
+	}
+	toast := fmt.Sprintf("Launched to %d recipients.", campaign.Total)
+	if campaign.Status == models.CampaignScheduled {
+		toast = "Scheduled."
+	}
+	inertia.Flash(r, "toast", toast)
+
+	return nil
 }
 
 // Update sets how many emails a second the campaign sends.
@@ -297,8 +355,10 @@ func RedirectToShow(workspace *models.Workspace, campaign *models.Campaign) *web
 
 func approvedEmails(ctx context.Context, workspace *models.Workspace) ([]ApprovedEmail, error) {
 	return db.Select[ApprovedEmail](ctx, `
-		select template_versions.id as version_id, templates.name as template, template_versions.number,
-		       template_versions.subject
+		select template_versions.id as version_id, templates.id as template_id, templates.name as template,
+		       template_versions.number, template_versions.subject,
+		       (select max(created_at) from template_approvals
+		        where template_version_id = template_versions.id) as approved_at
 		from templates join template_versions on template_versions.id = templates.approved_version_id
 		where templates.workspace_id = ? and templates.kind = ?
 		order by templates.name`, workspace.ID, models.TemplateMarketing)

@@ -135,7 +135,9 @@ func TestDevelopersDraftCampaignsAndCampaignManagersLaunchThem(t *testing.T) {
 
 	index := client.ActingAs(&developer).Get(campaignsPath(&s.workspace)).
 		AssertInertia("campaigns/Index").
-		AssertProp("campaigns.0.total", 2)
+		AssertProp("campaigns.0.total", 2).
+		AssertProp("lists.0.subscribed", 2).
+		AssertProp("can_launch", false)
 	if len(index.Prop[[]any]("campaigns")) != 1 || len(index.Prop[[]any]("emails")) != 1 {
 		t.Error("index lists the wrong campaigns or emails")
 	}
@@ -536,5 +538,21 @@ func TestDeletingASenderPausesTheCampaignsWaitingOnIt(t *testing.T) {
 
 	if status := reloadCampaign(client, &campaign).Status; status != models.CampaignPaused {
 		t.Errorf("status = %s", status)
+	}
+}
+
+func TestCampaignManagersLaunchACampaignAsTheySaveIt(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	developer := tests.MemberOf(client, &s.workspace, models.Developer)
+	sheet := s.wizard()
+	sheet["launch"] = true
+
+	client.ActingAs(&developer).PostJSON(campaignsPath(&s.workspace), sheet).AssertForbidden()
+	client.ActingAs(&s.owner).PostJSON(campaignsPath(&s.workspace), sheet).AssertRedirectContains(campaignsPath(&s.workspace) + "/")
+
+	campaign := must(model.Related[models.Campaign](&s.workspace, "campaigns").First(client.Context()))
+	if campaign.Status != models.CampaignSending || campaign.Total != 2 {
+		t.Errorf("campaign = %s %d", campaign.Status, campaign.Total)
 	}
 }

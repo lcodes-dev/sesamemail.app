@@ -3,16 +3,15 @@ import { useState } from 'react';
 
 import Button from '@/components/Button';
 import Card from '@/components/Card';
-import { Choice } from '@/components/Choice';
 import Drawer from '@/components/Drawer';
-import Field from '@/components/Field';
+import Icon from '@/components/Icon';
 import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
-import Stepper from '@/components/Stepper';
+import ProgressBar from '@/components/ProgressBar';
 import AppLayout from '@/layouts/AppLayout';
-import { dateTime, number } from '@/lib/format';
+import { day, dateTime, number } from '@/lib/format';
 import { useQuery, useWorkspace } from '@/lib/hooks';
-import type { ApprovedEmail, CampaignStatus, ContactList, SenderOption } from '@/types';
+import type { ApprovedEmail, CampaignStatus, SenderOption } from '@/types';
 
 interface Row {
     id: string;
@@ -27,15 +26,23 @@ interface Row {
     scheduled_at: string | null;
 }
 
+interface Audience {
+    id: string;
+    name: string;
+    from_address: string | null;
+    subscribed: number;
+}
+
 interface Props {
     campaigns: Row[];
-    lists: ContactList[];
+    lists: Audience[];
     senders: SenderOption[];
     emails: ApprovedEmail[];
     can_edit: boolean;
+    can_launch: boolean;
 }
 
-export default function Index({ campaigns, lists, senders, emails, can_edit }: Props) {
+export default function Index({ campaigns, lists, senders, emails, can_edit, can_launch }: Props) {
     const { base } = useWorkspace();
     const [creating, setCreating] = useState(useQuery().has('new'));
 
@@ -43,7 +50,7 @@ export default function Index({ campaigns, lists, senders, emails, can_edit }: P
         <AppLayout title="Campaigns">
             <PageHeader
                 title="Campaigns"
-                description="One approved email to the subscribed contacts of a list, sent at a steady pace."
+                description="Paced sends to your lists. Only approved templates can be used."
                 actions={can_edit && <Button onClick={() => setCreating(true)}>New campaign</Button>}
             />
 
@@ -53,84 +60,119 @@ export default function Index({ campaigns, lists, senders, emails, can_edit }: P
                         <tr>
                             <th>Campaign</th>
                             <th>Status</th>
-                            <th className="max-sm:hidden">List</th>
-                            <th>Sent</th>
+                            <th className="w-[22%]">Progress</th>
+                            <th className="max-sm:hidden">Audience</th>
+                            <th className="max-md:hidden">Template</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {campaigns.map((campaign) => (
-                            <tr key={campaign.id}>
-                                <td>
-                                    <Link href={`${base}/campaigns/${campaign.id}`} className="font-semibold">
-                                        {campaign.name}
-                                    </Link>
-                                    <span className="block text-[12.5px] text-ink-muted">
+                        {campaigns.map((campaign) => {
+                            const done = campaign.sent + campaign.failed;
+
+                            return (
+                                <tr key={campaign.id}>
+                                    <td>
+                                        <Link
+                                            href={`${base}/campaigns/${campaign.id}`}
+                                            className="font-semibold text-ink"
+                                        >
+                                            {campaign.name}
+                                        </Link>
+                                    </td>
+                                    <td>
+                                        <Pill status={campaign.status}>{campaign.status}</Pill>
+                                        {campaign.status === 'scheduled' && campaign.scheduled_at && (
+                                            <span className="block text-xs text-ink-muted">
+                                                {dateTime(campaign.scheduled_at)}
+                                            </span>
+                                        )}
+                                    </td>
+                                    <td>
+                                        {campaign.total > 0 && (
+                                            <ProgressBar
+                                                percent={(done / campaign.total) * 100}
+                                                striped={campaign.status === 'sending'}
+                                            />
+                                        )}
+                                        <span className="mt-1 block text-xs text-ink-muted tabular-nums">
+                                            {number(done)} of {number(campaign.total)}
+                                            {campaign.failed > 0 && (
+                                                <span className="text-bad"> · {number(campaign.failed)} failed</span>
+                                            )}
+                                        </span>
+                                    </td>
+                                    <td className="max-sm:hidden">{campaign.list}</td>
+                                    <td className="text-ink-muted max-md:hidden">
                                         {campaign.template} v{campaign.number}
-                                    </span>
-                                </td>
-                                <td>
-                                    <Pill status={campaign.status}>{campaign.status}</Pill>
-                                    {campaign.status === 'scheduled' && campaign.scheduled_at && (
-                                        <span className="block text-[12px] text-ink-muted">
-                                            {dateTime(campaign.scheduled_at)}
-                                        </span>
-                                    )}
-                                </td>
-                                <td className="max-sm:hidden">{campaign.list}</td>
-                                <td className="tabular-nums">
-                                    {number(campaign.sent)} / {number(campaign.total)}
-                                    {campaign.failed > 0 && (
-                                        <span className="block text-[12px] text-bad">
-                                            {number(campaign.failed)} failed
-                                        </span>
-                                    )}
-                                </td>
-                            </tr>
-                        ))}
+                                    </td>
+                                </tr>
+                            );
+                        })}
                     </tbody>
                 </table>
                 {campaigns.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">No campaigns yet.</p>}
             </Card>
 
             {creating && (
-                <NewCampaign lists={lists} senders={senders} emails={emails} onClose={() => setCreating(false)} />
+                <NewCampaign
+                    lists={lists}
+                    senders={senders}
+                    emails={emails}
+                    canLaunch={can_launch}
+                    onClose={() => setCreating(false)}
+                />
             )}
         </AppLayout>
     );
 }
 
-const steps = ['Who should get it?', 'Who is it from?', 'Which email?', 'When?'];
-const fieldStep: Record<string, number> = { list_id: 0, from_address: 1, template_version_id: 2, subject_override: 2 };
+const times = Array.from({ length: 48 }, (_, slot) =>
+    [Math.floor(slot / 2), (slot % 2) * 30].map((part) => String(part).padStart(2, '0')).join(':'),
+);
+const weekday = new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' });
+
+function tomorrow() {
+    const date = new Date(Date.now() + 86_400_000);
+
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+        .map((part) => String(part).padStart(2, '0'))
+        .join('-');
+}
 
 function NewCampaign({
     lists,
     senders,
     emails,
+    canLaunch,
     onClose,
-}: Omit<Props, 'campaigns' | 'can_edit'> & { onClose: () => void }) {
+}: Pick<Props, 'lists' | 'senders' | 'emails'> & { canLaunch: boolean; onClose: () => void }) {
     const { base } = useWorkspace();
-    const [step, setStep] = useState(0);
+    const addresses = senders
+        .filter((sender) => sender.verified)
+        .flatMap((sender) => sender.addresses.map((address) => ({ address, sender })));
+    const fromFor = (list?: Audience) =>
+        addresses.find(({ address }) => address === list?.from_address)?.address ?? addresses[0]?.address ?? '';
     const [later, setLater] = useState(false);
+    const [when, setWhen] = useState({ date: tomorrow(), time: '09:00' });
     const form = useForm({
-        name: '',
         list_id: lists[0]?.id ?? '',
-        from_address: lists[0]?.from_address ?? '',
+        from_address: fromFor(lists[0]),
         template_version_id: emails[0]?.version_id ?? '',
-        subject_override: '',
-        scheduled_at: '',
     });
-    const addresses = senders.filter((sender) => sender.verified).flatMap((sender) => sender.addresses);
-    const last = step === steps.length - 1;
+    const errors: Partial<Record<string, string>> = form.errors;
+    const list = lists.find((list) => list.id === form.data.list_id);
+    const email = emails.find((email) => email.version_id === form.data.template_version_id);
+    const at = new Date(`${when.date}T${when.time}`);
+    const ready = list && email && form.data.from_address !== '';
 
     const submit = () => {
         form.transform((data) => ({
             ...data,
-            subject_override: data.subject_override || null,
-            scheduled_at: later && data.scheduled_at ? new Date(data.scheduled_at).toISOString() : null,
+            name: email?.template ?? '',
+            scheduled_at: later ? at.toISOString() : null,
+            launch: canLaunch,
         }));
-        form.post(`${base}/campaigns`, {
-            onError: (errors) => setStep(Math.min(...Object.keys(errors).map((key) => fieldStep[key] ?? 3))),
-        });
+        form.post(`${base}/campaigns`);
     };
 
     return (
@@ -138,126 +180,239 @@ function NewCampaign({
             title="New campaign"
             onClose={onClose}
             footer={
-                <>
-                    <Button variant="secondary" onClick={step === 0 ? onClose : () => setStep(step - 1)}>
-                        {step === 0 ? 'Cancel' : 'Back'}
-                    </Button>
-                    <Button onClick={last ? submit : () => setStep(step + 1)} disabled={form.processing}>
-                        {last ? 'Save draft' : 'Next'}
-                    </Button>
-                </>
+                <div className="flex w-full flex-col gap-3">
+                    {ready && (
+                        <div className="rounded-[10px] bg-warn-bg px-3.5 py-2.5 text-[13px]">
+                            <b>
+                                {number(list.subscribed)} subscriber{list.subscribed === 1 ? '' : 's'}
+                            </b>{' '}
+                            in {list.name} get <b>{email.template}</b> from {form.data.from_address}{' '}
+                            {later ? (
+                                <b>
+                                    at {when.time} on {weekday.format(at)}
+                                </b>
+                            ) : (
+                                <b>right away</b>
+                            )}
+                            .
+                            {!canLaunch && (
+                                <span className="mt-1 block text-xs text-ink-muted">
+                                    It waits as a draft until someone who can launch campaigns starts it.
+                                </span>
+                            )}
+                        </div>
+                    )}
+                    {errors.campaign && <span className="text-xs text-bad">{errors.campaign}</span>}
+                    <div className="flex items-center justify-between">
+                        <Button variant="secondary" onClick={onClose}>
+                            Cancel
+                        </Button>
+                        <Button onClick={submit} disabled={!ready || form.processing}>
+                            {!canLaunch ? 'Save draft' : later ? 'Schedule campaign' : 'Send now'}
+                        </Button>
+                    </div>
+                </div>
             }
         >
-            <Stepper steps={steps} current={step} />
             <form
-                className="flex flex-col gap-3.5"
+                className="flex flex-col gap-4"
                 onSubmit={(event) => {
                     event.preventDefault();
-                    if (last) submit();
-                    else setStep(step + 1);
+                    submit();
                 }}
             >
-                {step === 0 && (
-                    <>
-                        {lists.map((list) => (
-                            <Choice
-                                key={list.id}
-                                selected={form.data.list_id === list.id}
-                                onSelect={() => {
-                                    form.setData((data) => ({
-                                        ...data,
-                                        list_id: list.id,
-                                        from_address: data.from_address || list.from_address || '',
-                                    }));
-                                }}
-                                title={list.name}
-                                detail={list.description ?? 'Subscribed contacts only.'}
-                            />
-                        ))}
-                        {lists.length === 0 && <p className="m-0 text-ink-muted">Create a list first.</p>}
-                        {form.errors.list_id && <span className="text-xs text-bad">{form.errors.list_id}</span>}
-                    </>
-                )}
-                {step === 1 && (
-                    <>
-                        <Field
-                            label="From address"
-                            placeholder="news@acme.io"
-                            list="campaign-senders"
-                            mono
-                            autoFocus
+                <Section title="Audience" note="Confirmed subscribers only" error={errors.list_id}>
+                    {lists.length === 0 ? (
+                        <Empty href={`${base}/contact-lists`}>Create a list first.</Empty>
+                    ) : (
+                        <Select
+                            icon="audience"
+                            value={form.data.list_id}
+                            onChange={(id) =>
+                                form.setData((data) => ({
+                                    ...data,
+                                    list_id: id,
+                                    from_address: fromFor(lists.find((list) => list.id === id)),
+                                }))
+                            }
+                            options={lists.map((list) => ({
+                                value: list.id,
+                                label: `${list.name} · ${number(list.subscribed)} subscribed`,
+                            }))}
+                        />
+                    )}
+                </Section>
+
+                <Section title="From" error={errors.from_address}>
+                    {addresses.length === 0 ? (
+                        <Empty href={`${base}/identities`}>Verify a sender first.</Empty>
+                    ) : (
+                        <Select
+                            icon="senders"
                             value={form.data.from_address}
-                            onChange={(event) => form.setData('from_address', event.target.value)}
-                            error={form.errors.from_address}
-                            hint="Any address at a verified domain, or a verified address."
+                            onChange={(address) => form.setData('from_address', address)}
+                            options={addresses.map(({ address, sender }) => ({
+                                value: address,
+                                label: sender.kind === 'domain' ? `${address} · Domain ${sender.name}` : address,
+                            }))}
                         />
-                        <datalist id="campaign-senders">
-                            {addresses.map((address) => (
-                                <option key={address} value={address} />
+                    )}
+                </Section>
+
+                <Section title="Email" note="Approved templates only" error={errors.template_version_id}>
+                    {emails.length === 0 ? (
+                        <Empty href={`${base}/templates`}>Approve a marketing template first.</Empty>
+                    ) : (
+                        <div className="flex flex-col gap-2">
+                            {emails.map((option) => (
+                                <label
+                                    key={option.version_id}
+                                    className="flex cursor-pointer items-center gap-3 rounded-[10px] border border-line bg-surface px-3 py-2.5 has-checked:border-ink"
+                                >
+                                    <input
+                                        type="radio"
+                                        name="email"
+                                        className="sr-only"
+                                        checked={option.version_id === form.data.template_version_id}
+                                        onChange={() => form.setData('template_version_id', option.version_id)}
+                                    />
+                                    <span className="grid size-8 flex-none place-items-center rounded-lg bg-fill">
+                                        <Icon name="templates" className="size-4" />
+                                    </span>
+                                    <span className="min-w-0 flex-1">
+                                        <b className="block text-[13.5px]">
+                                            {option.template} v{option.number}
+                                        </b>
+                                        <span className="block truncate text-xs text-ink-muted">
+                                            “{option.subject}”
+                                            {option.approved_at && ` · approved ${day(option.approved_at)}`}
+                                        </span>
+                                    </span>
+                                    <a
+                                        href={`${base}/templates/${option.template_id}`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="text-[13px] font-semibold text-ink"
+                                    >
+                                        Preview
+                                    </a>
+                                </label>
                             ))}
-                        </datalist>
-                    </>
-                )}
-                {step === 2 && (
-                    <>
-                        {emails.map((email) => (
-                            <Choice
-                                key={email.version_id}
-                                selected={form.data.template_version_id === email.version_id}
-                                onSelect={() => form.setData('template_version_id', email.version_id)}
-                                title={`${email.template} v${email.number}`}
-                                detail={email.subject}
-                            />
+                            {emails.length === 1 && (
+                                <span className="text-xs text-ink-muted">
+                                    It’s the only approved template, so it’s picked for you.
+                                </span>
+                            )}
+                        </div>
+                    )}
+                </Section>
+
+                <Section title="When" error={errors.scheduled_at}>
+                    <div className="grid grid-cols-2 gap-2">
+                        {[false, true].map((option) => (
+                            <button
+                                key={String(option)}
+                                type="button"
+                                aria-pressed={later === option}
+                                onClick={() => setLater(option)}
+                                className="flex h-11 cursor-pointer items-center gap-2.5 rounded-[10px] border border-line bg-surface px-3 text-left text-[13.5px] font-semibold text-ink aria-pressed:border-ink"
+                            >
+                                <span
+                                    className={`size-4 rounded-full border-2 ${later === option ? 'border-[5px] border-ink' : 'border-line'}`}
+                                />
+                                {option ? 'Scheduled' : 'Now'}
+                            </button>
                         ))}
-                        {emails.length === 0 && (
-                            <p className="m-0 text-ink-muted">Approve a marketing template first.</p>
-                        )}
-                        {form.errors.template_version_id && (
-                            <span className="text-xs text-bad">{form.errors.template_version_id}</span>
-                        )}
-                        <Field
-                            label="Subject (optional)"
-                            placeholder="Uses the template's subject"
-                            value={form.data.subject_override}
-                            onChange={(event) => form.setData('subject_override', event.target.value)}
-                            error={form.errors.subject_override}
-                        />
-                    </>
-                )}
-                {step === 3 && (
-                    <>
-                        <Field
-                            label="Campaign name"
-                            placeholder="December news"
-                            autoFocus
-                            value={form.data.name}
-                            onChange={(event) => form.setData('name', event.target.value)}
-                            error={form.errors.name}
-                        />
-                        <Choice
-                            selected={!later}
-                            onSelect={() => setLater(false)}
-                            title="When I launch it"
-                            detail="It waits as a draft until someone who can launch campaigns starts it."
-                        />
-                        <Choice
-                            selected={later}
-                            onSelect={() => setLater(true)}
-                            title="At a set time"
-                            detail="Launching it schedules it; it starts on its own at that time."
-                        />
-                        {later && (
-                            <Field
-                                label="Start at"
-                                type="datetime-local"
-                                value={form.data.scheduled_at}
-                                onChange={(event) => form.setData('scheduled_at', event.target.value)}
-                                error={form.errors.scheduled_at}
-                            />
-                        )}
-                    </>
-                )}
+                    </div>
+                    {later && (
+                        <>
+                            <div className="grid grid-cols-[1fr_7rem] gap-2">
+                                <input
+                                    type="date"
+                                    aria-label="Date"
+                                    value={when.date}
+                                    min={new Date().toISOString().slice(0, 10)}
+                                    onChange={(event) => setWhen({ ...when, date: event.target.value })}
+                                    className="h-11 rounded-[10px] border border-line bg-surface px-3 text-[13.5px] outline-none focus:border-primary"
+                                />
+                                <select
+                                    aria-label="Time"
+                                    value={when.time}
+                                    onChange={(event) => setWhen({ ...when, time: event.target.value })}
+                                    className="h-11 rounded-[10px] border border-line bg-surface px-3 font-mono text-[13px] outline-none focus:border-primary"
+                                >
+                                    {times.map((time) => (
+                                        <option key={time}>{time}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <span className="text-xs text-ink-muted">
+                                Starts at {when.time} your time ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
+                            </span>
+                        </>
+                    )}
+                </Section>
             </form>
         </Drawer>
+    );
+}
+
+function Section({
+    title,
+    note,
+    error,
+    children,
+}: {
+    title: string;
+    note?: string;
+    error?: string;
+    children: React.ReactNode;
+}) {
+    return (
+        <section className="flex flex-col gap-2">
+            <header className="flex items-baseline">
+                <h3 className="m-0 text-[13.5px] font-bold">{title}</h3>
+                {note && <span className="ml-auto text-xs text-ink-muted">{note}</span>}
+            </header>
+            {children}
+            {error && <span className="text-xs text-bad">{error}</span>}
+        </section>
+    );
+}
+
+function Select({
+    icon,
+    value,
+    onChange,
+    options,
+}: {
+    icon: 'audience' | 'senders';
+    value: string;
+    onChange: (value: string) => void;
+    options: { value: string; label: string }[];
+}) {
+    return (
+        <span className="relative flex items-center">
+            <Icon name={icon} className="pointer-events-none absolute left-3 size-4 text-ink-muted" />
+            <select
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                className="h-11 w-full cursor-pointer rounded-[10px] border border-line bg-surface pr-3 pl-9 text-[13.5px] font-semibold text-ink outline-none focus:border-primary"
+            >
+                {options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                        {option.label}
+                    </option>
+                ))}
+            </select>
+        </span>
+    );
+}
+
+function Empty({ href, children }: { href: string; children: React.ReactNode }) {
+    return (
+        <Link href={href} className="rounded-[10px] border border-dashed border-line px-3 py-2.5 text-[13px] text-ink">
+            {children}
+        </Link>
     );
 }
