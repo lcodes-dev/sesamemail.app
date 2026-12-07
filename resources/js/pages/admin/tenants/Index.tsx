@@ -12,12 +12,14 @@ import Pill from '@/components/Pill';
 import ProgressBar from '@/components/ProgressBar';
 import ServeTenants, { type Statement } from '@/components/ServeTenants';
 import AdminLayout from '@/layouts/AdminLayout';
+import { subscriptionPills } from '@/lib/billing';
 import { day, number } from '@/lib/format';
 import type { TenantTraffic } from '@/types';
 
 interface Props extends Statement {
     tenants: TenantTraffic[];
     serving: boolean;
+    billing: boolean;
     account: { id: string; account_id: string | null; regions: string[] } | null;
     production_regions: string[];
     can_operate: boolean;
@@ -30,7 +32,15 @@ const statusLabels: Record<TenantTraffic['sending_status'], string> = {
     suspended: 'Suspended',
 };
 
-export default function Index({ tenants, serving, account, production_regions, can_operate, ...statement }: Props) {
+export default function Index({
+    tenants,
+    serving,
+    billing,
+    account,
+    production_regions,
+    can_operate,
+    ...statement
+}: Props) {
     const [creating, setCreating] = useState(false);
     const [accepting, setAccepting] = useState(false);
     const canCreate = can_operate && serving && production_regions.length > 0;
@@ -74,6 +84,7 @@ export default function Index({ tenants, serving, account, production_regions, c
                                         <Pill status={tenant.sending_status}>
                                             {statusLabels[tenant.sending_status]}
                                         </Pill>
+                                        {billing && <BillingPill status={tenant.billing_status} />}
                                         {tenant.status_note && (
                                             <div className="mt-1 text-xs text-warn">{tenant.status_note}</div>
                                         )}
@@ -218,5 +229,15 @@ function CreateTenant({ regions, onClose }: { regions: string[]; onClose: () => 
                 </div>
             </form>
         </Drawer>
+    );
+}
+
+function BillingPill({ status }: { status: TenantTraffic['billing_status'] }) {
+    const pill = status ? subscriptionPills[status] : { tone: 'bad' as const, label: 'No subscription' };
+
+    return (
+        <div className="mt-1">
+            <Pill tone={pill.tone}>{pill.label}</Pill>
+        </div>
     );
 }

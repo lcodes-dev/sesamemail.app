@@ -13,6 +13,7 @@ import (
 
 	"uuid"
 
+	"app/billing"
 	"app/models"
 )
 
@@ -25,6 +26,9 @@ func CampaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	workspace, err := model.Find[models.Workspace](ctx, campaign.WorkspaceID)
 	if err != nil {
 		return sender, "", err
+	}
+	if allowed, err := billing.CanSend(ctx, &workspace); err != nil || !allowed {
+		return sender, billing.Required, err
 	}
 	sender, err = model.Related[models.Identity](&workspace, "identities").Scope(models.SendsAs(campaign.FromAddress)).First(ctx)
 	if db.IsNotFound(err) {

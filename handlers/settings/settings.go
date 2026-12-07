@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
+	"app/billing"
 	"app/handlers/productionaccessrequests"
 	"app/models"
 	"app/services"
@@ -75,6 +76,14 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	var summary *billing.Summary
+	if owner, err := auth.Can(r, models.ManageBilling(&workspace)); err != nil {
+		return web.Fail(err)
+	} else if owner {
+		if summary, err = billing.SummaryOf(r, &workspace); err != nil {
+			return web.Fail(err)
+		}
+	}
 
 	return inertia.Render("settings/Show", inertia.Props{
 		"connection":      connection,
@@ -82,6 +91,7 @@ func Show(r *web.Request) *web.Response {
 		"available":       available,
 		"team":            team,
 		"draft":           draft,
+		"billing":         summary,
 		"can_manage_aws":  canManageAws,
 		"can_manage_team": canManageTeam,
 	})

@@ -30,4 +30,5 @@ var All = []db.Migration{
 	{Name: "2026_12_06_100300_drop_scope_from_api_keys", Run: dropScopeFromApiKeys},
 	{Name: "2026_12_07_100000_add_origin_to_suppressions", Run: addOriginToSuppressions},
 	{Name: "2026_12_07_110000_turn_viewers_into_campaign_managers", Run: turnViewersIntoCampaignManagers},
+	{Name: "2026_12_07_120000_create_billing_tables", Run: createBillingTables},
 }

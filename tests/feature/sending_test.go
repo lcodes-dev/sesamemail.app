@@ -1,17 +1,14 @@
 package feature_test
 
 import (
-	"context"
 	"testing"
 
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
-	"uuid"
 
 	"app/models"
-	"app/services/billing"
 	"app/tests"
 )
 
@@ -179,11 +176,4 @@ func TestAnIdempotencyKeyReplaysTheSameRequestOnce(t *testing.T) {
 		AssertJSONPath("error.code", "idempotency_conflict")
 
 	client.AssertDatabaseCount("messages", 1)
-}
-
-func TestSendsArePermittedWithoutSaasBilling(t *testing.T) {
-	denial, err := billing.Free{}.Admit(context.Background(), uuid.New(), uuid.New(), 10)
-	if denial != nil || err != nil {
-		t.Errorf("denial = %v, err = %v", denial, err)
-	}
 }

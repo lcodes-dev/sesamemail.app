@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/billing"
 	"app/models"
 )
 
@@ -66,6 +67,7 @@ func Index(r *web.Request) *web.Response {
 	return inertia.Render("admin/tenants/Index", inertia.Props{
 		"tenants":            tenants,
 		"serving":            serving,
+		"billing":            billing.Enabled(r),
 		"account":            account,
 		"production_regions": production,
 		"statement":          models.OperatorStatement,

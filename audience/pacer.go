@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"app/actions"
+	"app/billing"
 	"app/jobs"
 	"app/models"
 	"app/services"
@@ -156,21 +157,20 @@ func send(ctx context.Context, r *pacing, recipient *models.CampaignRecipient) (
 	if !allowed {
 		return false, requeue(ctx, recipient, date.Now(ctx))
 	}
-	billing := services.From(ctx).Billing
-	denial, err := billing.Admit(ctx, r.workspace.ID, recipient.ID, 1)
+	denial, err := billing.Admit(ctx, &r.workspace, recipient.ID, 1)
 	if err != nil {
 		return false, err
 	}
-	if denial != nil {
+	if denial != "" {
 		if err := requeue(ctx, recipient, date.Now(ctx)); err != nil {
 			return false, err
 		}
-		return false, pause(ctx, &r.campaign, denial.Message)
+		return false, pause(ctx, &r.campaign, denial)
 	}
 
 	email, err := compose(ctx, r, &contact, recipient)
 	if err != nil {
-		if err := billing.Release(ctx, r.workspace.ID, recipient.ID, 1); err != nil {
+		if err := billing.Release(ctx, recipient.ID); err != nil {
 			return false, err
 		}
 		return true, settle(ctx, recipient, models.RecipientFailed, err.Error())
@@ -187,12 +187,12 @@ func send(ctx context.Context, r *pacing, recipient *models.CampaignRecipient) (
 			"status": models.RecipientSent, "ses_message_id": outcome.MessageID, "sent_at": date.Now(ctx),
 		})
 	case aws.Throttled:
-		if err := billing.Release(ctx, r.workspace.ID, recipient.ID, 1); err != nil {
+		if err := billing.Release(ctx, recipient.ID); err != nil {
 			return false, err
 		}
 		return false, retryLater(ctx, recipient)
 	case aws.Rejected:
-		if err := billing.Release(ctx, r.workspace.ID, recipient.ID, 1); err != nil {
+		if err := billing.Release(ctx, recipient.ID); err != nil {
 			return false, err
 		}
 		return true, settle(ctx, recipient, models.RecipientFailed, outcome.Code+": "+outcome.Message)

@@ -13,10 +13,11 @@ import RadioCards from '@/components/RadioCards';
 import RegionStatus from '@/components/RegionStatus';
 import RequestProductionAccess, { type Draft } from '@/components/RequestProductionAccess';
 import AppLayout from '@/layouts/AppLayout';
-import { checked, number, regionName } from '@/lib/format';
+import { plans, subscriptionPills } from '@/lib/billing';
+import { checked, day, number, regionName } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import { type InvitableRole, invitableRoles, roleNames } from '@/lib/roles';
-import type { AwsConnection, ConnectionRegion, SharedProps, WorkspaceRole } from '@/types';
+import type { AwsConnection, Billing, ConnectionRegion, SharedProps, WorkspaceRole } from '@/types';
 
 interface Member {
     id: string;
@@ -33,6 +34,7 @@ interface Props {
     available: string[];
     team: Member[];
     draft: Draft | null;
+    billing: Billing | null;
     can_manage_aws: boolean;
     can_manage_team: boolean;
 }
@@ -50,7 +52,16 @@ const connectionPills = {
     failed: { status: 'failed', label: 'Failed' },
 } as const;
 
-export default function Show({ connection, regions, available, team, draft, can_manage_aws, can_manage_team }: Props) {
+export default function Show({
+    connection,
+    regions,
+    available,
+    team,
+    draft,
+    billing,
+    can_manage_aws,
+    can_manage_team,
+}: Props) {
     const { workspace } = usePage<SharedProps>().props;
     const { base } = useWorkspace();
     const [inviting, setInviting] = useState(false);
@@ -98,6 +109,8 @@ export default function Show({ connection, regions, available, team, draft, can_
                         </ul>
                     </Card>
                 </div>
+
+                {billing && <BillingCard billing={billing} />}
 
                 {connection && (
                     <Card
@@ -223,6 +236,64 @@ function AwsCard({ connection, canManage }: { connection: AwsConnection | null; 
                 >
                     Change connection
                 </Link>
+            )}
+        </Card>
+    );
+}
+
+function BillingCard({ billing }: { billing: Billing }) {
+    const { base } = useWorkspace();
+    const [opening, setOpening] = useState(false);
+    const { subscription, emails_this_period: emails, included_emails: included } = billing;
+    const pill = subscription && subscriptionPills[subscription.status];
+    const ending = subscription?.status === 'scheduled_cancel' || subscription?.status === 'canceled';
+    const late = !!subscription?.past_due_since;
+    const open = (path: string) =>
+        router.post(`${base}/${path}`, {}, { onStart: () => setOpening(true), onFinish: () => setOpening(false) });
+
+    return (
+        <Card
+            title="Billing"
+            actions={pill && <Pill tone={pill.tone}>{pill.label}</Pill>}
+            flush
+            footer={
+                <>
+                    {!billing.can_send && !late && (
+                        <Button onClick={() => open('checkouts')} disabled={opening}>
+                            Subscribe
+                        </Button>
+                    )}
+                    {subscription?.creem_customer_id && (
+                        <Button variant="secondary" onClick={() => open('billing-portals')} disabled={opening}>
+                            Manage billing
+                        </Button>
+                    )}
+                </>
+            }
+        >
+            <dl className="m-0 text-[13.5px]">
+                <Row label="Plan">{plans[billing.plan]}</Row>
+                {subscription?.current_period_end && (
+                    <Row label={ending ? 'Ends' : 'Next charge'}>{day(subscription.current_period_end)}</Row>
+                )}
+                {emails !== null && (
+                    <Row label="Emails this period">
+                        <span className="font-mono text-xs tabular-nums">
+                            {number(emails)} / {number(included)} included
+                        </span>
+                        <ProgressBar percent={Math.min(100, (emails / included) * 100)} />
+                    </Row>
+                )}
+            </dl>
+            {!subscription && (
+                <p className="m-0 px-3.5 pb-3 text-xs text-ink-muted">
+                    This workspace needs a subscription before it can send.
+                </p>
+            )}
+            {late && (
+                <p className="m-0 px-3.5 pb-3 text-xs text-bad">
+                    A payment failed. Sending stops a week after it unless the card is updated.
+                </p>
             )}
         </Card>
     );

@@ -79,6 +79,7 @@ type TenantTraffic struct {
 	Sent          int64                  `json:"sent"`
 	Bounced       int64                  `json:"bounced"`
 	Complained    int64                  `json:"complained"`
+	BillingStatus *SubscriptionStatus    `json:"billing_status"`
 	CreatedAt     time.Time              `json:"created_at"`
 }
 
@@ -92,8 +93,9 @@ func TenantTrafficOf(ctx context.Context) ([]TenantTraffic, error) {
 		       workspace_regions.status as region_status, workspace_regions.daily_quota,
 		       (select coalesce(sum(to_count + cc_count + bcc_count), 0)::bigint from messages
 		        where workspace_region_id = workspace_regions.id and created_at >= ?) as sent,
-		       events.bounced, events.complained
+		       events.bounced, events.complained, billing_subscriptions.status as billing_status
 		from workspaces
+		left join billing_subscriptions on billing_subscriptions.workspace_id = workspaces.id
 		left join workspace_regions on workspace_regions.workspace_id = workspaces.id
 		    and workspace_regions.region = workspaces.home_region
 		cross join lateral (

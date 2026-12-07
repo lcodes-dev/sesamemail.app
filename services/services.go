@@ -10,14 +10,13 @@ import (
 
 	"app/services/aws"
 	"app/services/aws/fake"
-	"app/services/billing"
 	"app/services/dns"
 )
 
 type Services struct {
-	Sesame  Sesame
-	DNS     dns.Resolver
-	Billing billing.Billing
+	Sesame Sesame
+	DNS    dns.Resolver
+	Creem  Creem
 
 	aws    aws.Driver
 	awsErr error
@@ -52,8 +51,17 @@ func New(env *config.Env, app *laravel.App, throttle func(ctx context.Context, t
 			AdminPassword:   env.String("ADMIN_PASSWORD", ""),
 			AdminWorkspace:  env.String("ADMIN_WORKSPACE", ""),
 		},
-		DNS:     dns.System{},
-		Billing: billing.Free{},
+		DNS: dns.System{},
+		Creem: Creem{
+			Enabled:        env.String("BILLING", "") == "creem",
+			APIKey:         env.String("CREEM_API_KEY", ""),
+			WebhookSecret:  env.String("CREEM_WEBHOOK_SECRET", ""),
+			TestMode:       env.Bool("CREEM_TEST_MODE", false),
+			OwnAWSProduct:  env.String("CREEM_PRODUCT_OWN_AWS", ""),
+			ManagedProduct: env.String("CREEM_PRODUCT_MANAGED", ""),
+			MeterEvent:     env.String("CREEM_METER_EVENT", "emails_sent"),
+			IncludedEmails: env.Int("CREEM_INCLUDED_EMAILS", 1000),
+		},
 	}
 
 	switch environment := app.Config().App.Env; {
@@ -67,6 +75,26 @@ func New(env *config.Env, app *laravel.App, throttle func(ctx context.Context, t
 	}
 
 	return s
+}
+
+// Creem is billing through Creem. It's off unless BILLING=creem, so a self-hosted install sends without any of it.
+type Creem struct {
+	Enabled        bool
+	APIKey         string
+	WebhookSecret  string
+	TestMode       bool
+	OwnAWSProduct  string
+	ManagedProduct string
+	MeterEvent     string
+	IncludedEmails int
+}
+
+func (c Creem) BaseURL() string {
+	if c.TestMode {
+		return "https://test-api.creem.io"
+	}
+
+	return "https://api.creem.io"
 }
 
 // AWS is the driver AWS_DRIVER picks. It fails rather than the app refusing to boot, so migrate still runs.

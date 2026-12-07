@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
+	"app/billing"
 	"app/models"
 )
 
@@ -130,6 +131,10 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	summary, err := billing.SummaryOf(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	return inertia.Render("Dashboard", inertia.Props{
 		"connection":       connection,
@@ -144,6 +149,7 @@ func Show(r *web.Request) *web.Response {
 		"first_run":        !hasEvents,
 		"has_templates":    hasTemplates,
 		"has_keys":         hasKeys,
+		"billing":          summary,
 	})
 }
 

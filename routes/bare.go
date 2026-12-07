@@ -10,6 +10,7 @@ import (
 
 	"app/access"
 	"app/handlers/awstemplates"
+	"app/handlers/creemwebhooks"
 	"app/handlers/oauth/clients"
 	"app/handlers/oauth/metadata"
 	"app/handlers/oauth/tokens"
@@ -19,10 +20,11 @@ import (
 )
 
 // Bare routes skip sessions and CSRF: the templates are plain public downloads, one-click unsubscribes come from
-// mailbox providers, and shared previews are for people without an account.
+// mailbox providers, Creem signs its own webhooks, and shared previews are for people without an account.
 func Bare(route *routing.Router, cfg *config.Config) {
 	route.Get("/aws/iam-policy.json", awstemplates.IAMPolicy)
 	route.Get("/aws/cloudformation.yaml", awstemplates.CloudFormation)
+	route.Post("/webhooks/creem", creemwebhooks.Store)
 	route.Middleware(middleware.ValidateSignature{}).Group(func(route *routing.Router) {
 		route.Post("/u/{contact}/{contact_list}", unsubscribes.Store)
 		route.Get("/preview/s/{template_version}", previewshares.Show).Name("preview-shares.show")

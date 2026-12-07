@@ -15,9 +15,9 @@ import (
 	"go.laravel.com/queue"
 	"uuid"
 
+	"app/billing"
 	"app/jobs"
 	"app/models"
-	"app/services"
 	"app/services/aws"
 	"app/services/dns"
 )
@@ -141,12 +141,16 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 		if err := model.Create(ctx, &message); err != nil {
 			return err
 		}
-		denial, err := services.From(ctx).Billing.Admit(ctx, workspace.ID, message.ID, len(recipients))
+		counted := len(recipients)
+		if source == models.FromTest {
+			counted = 0
+		}
+		denial, err := billing.Admit(ctx, workspace, message.ID, counted)
 		if err != nil {
 			return err
 		}
-		if denial != nil {
-			return refuse(http.StatusPaymentRequired, denial.Code, denial.Message)
+		if denial != "" {
+			return refuse(http.StatusPaymentRequired, "billing_required", denial)
 		}
 
 		ttl, err := models.Policy[int](ctx, "send.payload_ttl_seconds")

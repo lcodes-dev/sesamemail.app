@@ -24,6 +24,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"AWS_REGION":           "eu-west-1",
 			"SES_REGIONS":          "",
 			"SAAS_ENABLED":         "false",
+			"BILLING":              "",
 			"SYSTEM_MAIL_FROM":     "",
 			"ADMIN_EMAIL":          "",
 			"BCRYPT_ROUNDS":        "4",

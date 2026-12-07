@@ -29,12 +29,14 @@ import (
 	"app/handlers/awsconnections"
 	"app/handlers/awsconnections/verifications"
 	"app/handlers/awssettings"
+	"app/handlers/billingportals"
 	"app/handlers/campaigns"
 	"app/handlers/campaigns/cancellations"
 	"app/handlers/campaigns/discards"
 	"app/handlers/campaigns/launches"
 	campaignpause "app/handlers/campaigns/pause"
 	campaignretries "app/handlers/campaigns/retries"
+	"app/handlers/checkouts"
 	"app/handlers/confirmations"
 	"app/handlers/connectionregions"
 	"app/handlers/contactlists"
@@ -122,6 +124,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Get("/settings", settings.Show).Name("settings.show")
 			route.Get("/settings/aws", awssettings.Show).Name("settings.aws")
 			route.Resource("connection-regions", routing.Resource{Store: connectionregions.Store})
+			route.Resource("checkouts", routing.Resource{Store: checkouts.Store})
+			route.Resource("billing-portals", routing.Resource{Store: billingportals.Store})
 			route.Resource("memberships", routing.Resource{
 				Store:   memberships.Store,
 				Update:  memberships.Update,

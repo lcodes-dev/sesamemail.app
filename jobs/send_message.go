@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/queue"
 	"uuid"
 
+	"app/billing"
 	"app/models"
 	"app/services"
 	"app/services/aws"
@@ -213,8 +214,7 @@ func requeue(ctx context.Context, message *models.Message, delay time.Duration) 
 }
 
 func reject(ctx context.Context, message *models.Message, reason string) error {
-	err := services.From(ctx).Billing.Release(ctx, message.WorkspaceID, message.ID, message.RecipientCount())
-	if err != nil {
+	if err := billing.Release(ctx, message.ID); err != nil {
 		return err
 	}
 
