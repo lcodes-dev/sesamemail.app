@@ -42,6 +42,9 @@ impl Webhook {
                     COUNT(webhook_deliveries.id) FILTER (
                         WHERE webhook_deliveries.status <> {delivered} AND webhook_deliveries.attempts > 0
                     ) AS waiting,
+                    MIN(webhook_deliveries.created_at) FILTER (
+                        WHERE webhook_deliveries.status <> {delivered} AND webhook_deliveries.attempts > 0
+                    ) AS waiting_since,
                     (SELECT response_code FROM webhook_deliveries latest
                      WHERE latest.endpoint_id = webhook_endpoints.id AND latest.attempts > 0
                      ORDER BY latest.created_at DESC LIMIT 1) AS last_code,
@@ -73,6 +76,7 @@ pub struct EndpointHealth {
     pub event_types: db::Json<Vec<String>>,
     pub enabled: bool,
     pub waiting: i64,
+    pub waiting_since: Option<Timestamp>,
     pub last_code: Option<i32>,
     pub last_attempt_at: Option<Timestamp>,
 }
@@ -109,20 +113,19 @@ impl WebhookSecret {
     }
 
     /// Replaces the secret and returns the new one, which is shown once.
-    pub async fn rotate(workspace_id: Uuid) -> laravel::Result<String> {
+    pub async fn rotate(workspace_id: Uuid) -> laravel::Result<()> {
         let mut secret = Self::of(workspace_id).await?;
         let (fresh, previous) = (generate(), secret.secret.to_string());
         let now = laravel::now().timestamp();
 
         update!(secret {
-            secret: fresh.clone(),
+            secret: fresh,
             previous_secret: Some(previous),
             previous_expires_at: Some(now + ROTATION_OVERLAP),
             rotated_at: Some(now),
         })
-        .await?;
-
-        Ok(fresh)
+        .await
+        .map(drop)
     }
 
     /// Every secret that signs right now: the current one, and the previous one during the overlap.

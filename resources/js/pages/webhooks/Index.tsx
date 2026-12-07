@@ -1,4 +1,4 @@
-import { router, useForm, usePage } from '@inertiajs/react';
+import { router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
 import Button from '@/components/Button';
@@ -10,8 +10,8 @@ import Menu from '@/components/Menu';
 import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
 import AppLayout from '@/layouts/AppLayout';
-import { dateTime } from '@/lib/format';
-import { useWorkspace } from '@/lib/hooks';
+import { clock, dateTime } from '@/lib/format';
+import { useQuery, useWorkspace } from '@/lib/hooks';
 
 interface Endpoint {
     id: string;
@@ -19,6 +19,8 @@ interface Endpoint {
     event_types: string[];
     enabled: boolean;
     waiting: number;
+    waiting_since: string | null;
+    last_code: number | null;
 }
 
 interface Delivery {
@@ -35,7 +37,7 @@ interface Props {
     endpoints: Endpoint[];
     deliveries: Delivery[];
     success_rates: { endpoint_id: string; delivered: number; total: number }[];
-    has_secret: boolean;
+    secret: string | null;
     rotated_at: string | null;
     event_types: string[];
     can_manage: boolean;
@@ -45,15 +47,13 @@ export default function Index({
     endpoints,
     deliveries,
     success_rates,
-    has_secret,
+    secret,
     rotated_at,
     event_types,
     can_manage,
 }: Props) {
     const { base } = useWorkspace();
-    const page = usePage();
-    const secret = page.flash.signing_secret;
-    const requested = new URLSearchParams(page.url.split('?')[1]).has('add');
+    const requested = useQuery().has('add');
     const [adding, setAdding] = useState(can_manage && requested);
     const post = (path: string) => router.post(`${base}${path}`, {}, { preserveScroll: true });
     const urlOf = (id: string) => endpoints.find((endpoint) => endpoint.id === id)?.url ?? '';
@@ -67,6 +67,17 @@ export default function Index({
             />
 
             <div className="flex flex-col gap-3">
+                {endpoints
+                    .filter((endpoint) => endpoint.enabled && endpoint.waiting > 0)
+                    .map((endpoint) => (
+                        <Failing
+                            key={endpoint.id}
+                            endpoint={endpoint}
+                            onRetry={can_manage ? () => post(`/webhooks/${endpoint.id}/retries`) : undefined}
+                            onTest={can_manage ? () => post(`/webhooks/${endpoint.id}/tests`) : undefined}
+                        />
+                    ))}
+
                 <Card title="Endpoints" flush>
                     <table className="data-table">
                         <thead>
@@ -104,13 +115,6 @@ export default function Index({
                                         {can_manage && (
                                             <td className="text-right whitespace-nowrap">
                                                 <span className="inline-flex gap-1.5">
-                                                    {failing && (
-                                                        <Button
-                                                            onClick={() => post(`/webhooks/${endpoint.id}/retries`)}
-                                                        >
-                                                            Retry now
-                                                        </Button>
-                                                    )}
                                                     <Button
                                                         variant="secondary"
                                                         onClick={() => post(`/webhooks/${endpoint.id}/tests`)}
@@ -157,16 +161,21 @@ export default function Index({
                         <tbody>
                             {deliveries.map((delivery) => (
                                 <tr key={delivery.id}>
-                                    <td className="whitespace-nowrap text-ink-muted">
+                                    <td className="whitespace-nowrap text-ink-muted max-sm:hidden">
                                         {dateTime(delivery.created_at)}
                                     </td>
-                                    <td>{delivery.event_type}</td>
+                                    <td>
+                                        <span className="capitalize">{delivery.event_type.replace('_', ' ')}</span>
+                                        <span className="block text-xs text-ink-muted sm:hidden">
+                                            {dateTime(delivery.created_at)}
+                                        </span>
+                                    </td>
                                     <td className="font-mono text-xs break-all text-ink-muted max-md:hidden">
                                         {urlOf(delivery.endpoint_id)}
                                     </td>
-                                    <td>
+                                    <td className="text-right">
                                         <Pill status={delivery.status}>
-                                            {delivery.response_code ?? delivery.status}
+                                            <span className="capitalize">{delivery.status}</span>
                                             {delivery.attempts > 1 && ` · ${delivery.attempts} tries`}
                                         </Pill>
                                     </td>
@@ -179,27 +188,22 @@ export default function Index({
 
                 <Card
                     title="Signing secret"
+                    description={rotated_at && `Last rotated ${dateTime(rotated_at)}`}
                     actions={
                         can_manage && (
                             <Button variant="secondary" onClick={() => post('/webhook-secret-rotations')}>
-                                {has_secret ? 'Rotate' : 'Create'} secret
+                                {secret ? 'Rotate' : 'Create'} secret
                             </Button>
                         )
                     }
                 >
                     <div className="flex flex-col gap-2.5 text-[13.5px]">
-                        {secret && (
-                            <>
-                                <p className="m-0 font-semibold">Copy it now. It won’t be shown again.</p>
-                                <CopyField value={secret} />
-                            </>
-                        )}
+                        {secret && <CopyField value={secret} masked />}
                         <p className="m-0 text-ink-muted">
                             Each request carries{' '}
                             <code className="font-mono">Sesame-Signature: t=&lt;unix time&gt;,v1=&lt;hex&gt;</code>, an
                             HMAC-SHA256 of <code className="font-mono">&lt;t&gt;.&lt;body&gt;</code> with your secret.
                             After a rotation the old secret also signs for 24 hours.
-                            {rotated_at && ` Last rotated ${dateTime(rotated_at)}.`}
                         </p>
                     </div>
                 </Card>
@@ -207,6 +211,32 @@ export default function Index({
 
             {adding && <AddEndpoint base={base} eventTypes={event_types} onClose={() => setAdding(false)} />}
         </AppLayout>
+    );
+}
+
+function Failing({ endpoint, onRetry, onTest }: { endpoint: Endpoint; onRetry?: () => void; onTest?: () => void }) {
+    return (
+        <Card
+            title={
+                endpoint.last_code
+                    ? `${endpoint.url} is returning HTTP ${endpoint.last_code}`
+                    : `${endpoint.url} can’t be reached`
+            }
+            description="Sesame keeps the events and tries again."
+        >
+            <div className="flex flex-wrap items-center gap-3">
+                <p className="m-0 flex-1 text-[13px] text-ink-muted">
+                    <b className="mr-1.5 text-2xl text-bad">{endpoint.waiting}</b>
+                    waiting{endpoint.waiting_since && ` since ${clock(endpoint.waiting_since)}`}
+                </p>
+                {onRetry && <Button onClick={onRetry}>Retry now</Button>}
+                {onTest && (
+                    <Button variant="secondary" onClick={onTest}>
+                        Send test
+                    </Button>
+                )}
+            </div>
+        </Card>
     );
 }
 

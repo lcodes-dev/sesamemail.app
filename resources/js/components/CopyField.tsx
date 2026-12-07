@@ -1,6 +1,6 @@
 import { useToast } from '@/components/Toast';
 
-export default function CopyField({ value }: { value: string }) {
+export default function CopyField({ value, masked = false }: { value: string; masked?: boolean }) {
     const toast = useToast();
 
     const copy = async () => {
@@ -11,7 +11,7 @@ export default function CopyField({ value }: { value: string }) {
     return (
         <span className="flex min-w-0 items-center gap-1.5">
             <code className="min-w-0 flex-1 truncate rounded-md border border-line bg-fill px-2 py-1 font-mono text-xs">
-                {value}
+                {masked ? `${value.slice(0, 6)}${'•'.repeat(16)}${value.slice(-4)}` : value}
             </code>
             <button
                 type="button"

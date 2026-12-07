@@ -78,6 +78,13 @@ async fn a_failed_delivery_is_retried_by_the_job(app: Application) -> laravel::R
         .await
         .assert_inertia()
         .equals("failing_webhooks.0.waiting", 1);
+    app.get(route!(webhooks::index, &workspace)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("endpoints.0.waiting", 1)
+        .equals("endpoints.0.last_code", 502)
+        .has("endpoints.0.waiting_since");
 
     Ok(())
 }
@@ -95,6 +102,24 @@ async fn after_a_rotation_both_secrets_sign_for_a_day(app: Application) -> larav
     assert_eq!(rotated.len(), 2);
     assert_eq!(rotated[1], first[0]);
     assert_eq!(app::webhooks::signature(&rotated, 1, "{}").matches("v1=").count(), 2);
+    app.get(route!(webhooks::index, &workspace)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("secret", rotated[0].as_str())
+        .has("rotated_at");
+    let manager = app::models::User::factory().create().await?;
+    app::models::Membership::factory()
+        .role(Role::CampaignManager)
+        .for_(app::models::Membership::user, &manager)
+        .for_(app::models::Membership::workspace, &workspace)
+        .create()
+        .await?;
+    app.get(route!(webhooks::index, &workspace)?)
+        .acting_as(&manager)
+        .await
+        .assert_inertia()
+        .equals("secret", serde_json::Value::Null);
 
     app.travel(laravel::time::SignedDuration::from_hours(25));
     assert_eq!(app::models::WebhookSecret::of(workspace.id).await?.signing().len(), 1);

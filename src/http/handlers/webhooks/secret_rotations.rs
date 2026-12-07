@@ -8,14 +8,14 @@ use crate::models::{ActorType, Audit, SendingPolicy, User, WebhookSecret, Worksp
 pub async fn store(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Redirect> {
     user.authorize(SendingPolicy::manage, &workspace).await?;
 
-    let fresh = WebhookSecret::rotate(workspace.id).await?;
+    WebhookSecret::rotate(workspace.id).await?;
     Audit {
         workspace_id: Some(workspace.id),
         ..Audit::new((ActorType::User, Some(user.id)), "webhook_secret.rotated")
     }
     .record()
     .await?;
-    inertia::flash("signing_secret", fresh)?;
+    inertia::flash("toast", "New signing secret. The old one keeps signing for 24 hours.")?;
 
     Ok(redirect!(webhooks::index, &workspace))
 }

@@ -48,6 +48,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
         .get()
         .await?;
     let secret = WebhookSecret::find(workspace.id).await?;
+    let can_manage = user.can(SendingPolicy::manage, &workspace).await?;
 
     Ok(inertia::render(
         "webhooks/Index",
@@ -55,10 +56,10 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
             endpoints,
             deliveries,
             success_rates => success_rates(&workspace).await?,
-            has_secret => secret.is_some(),
-            rotated_at => secret.and_then(|secret| secret.rotated_at),
+            rotated_at => secret.as_ref().and_then(|secret| secret.rotated_at),
+            secret => secret.filter(|_| can_manage).map(|secret| secret.secret.to_string()),
             event_types => EVENT_TYPES,
-            can_manage => user.can(SendingPolicy::manage, &workspace).await?,
+            can_manage,
         },
     ))
 }
