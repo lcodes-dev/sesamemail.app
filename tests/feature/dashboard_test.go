@@ -45,6 +45,7 @@ func TestConnectedWorkspacesSeeACardPerRegion(t *testing.T) {
 	client.ActingAs(&user).Get("/w/"+workspace.Slug).
 		AssertInertia("Dashboard").
 		AssertProp("connection.status", "ready").
+		AssertProp("first_run", true).
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("regions", 1).Etc() }).
 		AssertProp("regions.0.region", "eu-west-1").
 		AssertProp("regions.0.status", "active").
@@ -96,10 +97,12 @@ func TestTheDashboardCountsTheLastDaysEvents(t *testing.T) {
 	check(client.Tick("ses.ingest"))
 
 	client.ActingAs(&user).Get("/w/"+workspace.Slug).
-		AssertProp("stats.sent", 2).
-		AssertProp("stats.delivered", 1).
-		AssertProp("stats.bounced", 1).
-		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("latest_events", 4).Etc() })
+		AssertProp("first_run", false).
+		AssertProp("stats.sent.total", 2).
+		AssertProp("stats.sent.before", 0).
+		AssertProp("stats.delivered.total", 1).
+		AssertProp("stats.bounced.total", 1).
+		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("stats.sent.hourly", 24).Count("latest_events", 4).Etc() })
 }
 
 func TestTheAdminOverviewCountsWorkspacesAndUsers(t *testing.T) {
