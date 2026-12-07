@@ -2,7 +2,7 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useCallback, useState } from 'react';
 
 import CommandPalette, { type Command, usePaletteShortcut } from '@/components/CommandPalette';
-import Icon from '@/components/Icon';
+import Icon, { type IconName } from '@/components/Icon';
 import Logo from '@/components/Logo';
 import { ToastProvider } from '@/components/Toast';
 import { toggleMode, useMode } from '@/lib/mode';
@@ -46,6 +46,7 @@ const sectionColor = (section: Section) => `var(--section-${section})`;
 export default function Shell({ title, parent, nav, card, switcher = [], actions = [], children }: Props) {
     const { url } = usePage();
     const [palette, setPalette] = useState(false);
+    const [menu, setMenu] = useState(false);
     const togglePalette = useCallback(() => setPalette((open) => !open), []);
     const mode = useMode();
     const path = url.split('?')[0];
@@ -72,18 +73,34 @@ export default function Shell({ title, parent, nav, card, switcher = [], actions
         <ToastProvider>
             <Head title={title} />
             <div className="min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)]">
-                <aside className="flex gap-0.5 border-side-line bg-side px-2.5 py-3 text-ink max-md:items-center max-md:overflow-x-auto max-md:p-2 md:sticky md:top-0 md:h-screen md:flex-col md:overflow-auto md:border-r">
-                    <div className="px-2 pt-0.5 pb-2.5 max-md:hidden">
+                <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-side-line bg-side px-4 md:hidden">
+                    <Logo />
+                    <PhoneButton label="Search or do…" icon="search" onClick={togglePalette} className="ml-auto" />
+                    <PhoneButton label="Menu" icon="menu" onClick={() => setMenu(true)} />
+                </header>
+                {menu && <div className="fixed inset-0 z-40 bg-ink/30 md:hidden" onClick={() => setMenu(false)} />}
+                <aside
+                    className={`flex-col gap-0.5 border-r border-side-line bg-side px-2.5 py-3 text-ink md:sticky md:top-0 md:flex md:h-screen md:overflow-auto ${
+                        menu ? 'fixed inset-y-0 left-0 z-50 flex w-[264px] overflow-auto' : 'hidden'
+                    }`}
+                >
+                    <div className="flex items-center px-2 pt-0.5 pb-2.5">
                         <Logo />
+                        <PhoneButton
+                            label="Close menu"
+                            icon="close"
+                            onClick={() => setMenu(false)}
+                            className="ml-auto"
+                        />
                     </div>
                     <WorkspaceCard card={card} switcher={switcher} />
                     <button
                         type="button"
                         onClick={togglePalette}
-                        className="mb-2.5 flex min-h-[34px] flex-none cursor-pointer items-center gap-2 rounded-lg border border-side-line bg-surface px-2.5 py-1.5 text-left text-side-muted max-md:mr-1 max-md:mb-0"
+                        className="mb-2.5 flex min-h-[34px] flex-none cursor-pointer items-center gap-2 rounded-lg border border-side-line bg-surface px-2.5 py-1.5 text-left text-side-muted max-md:hidden"
                     >
                         Search or do…
-                        <kbd className="ml-auto font-mono text-[11px] max-md:hidden">⌘K</kbd>
+                        <kbd className="ml-auto font-mono text-[11px]">⌘K</kbd>
                     </button>
                     <Nav items={nav} current={current} />
                     <Footer mode={mode} />
@@ -128,7 +145,7 @@ function WorkspaceCard({ card, switcher }: { card: Props['card']; switcher: Crum
     const [open, setOpen] = useState(false);
 
     return (
-        <div className="relative mb-2 max-md:hidden">
+        <div className="relative mb-2">
             <button
                 type="button"
                 onClick={() => setOpen(!open)}
@@ -164,7 +181,7 @@ function WorkspaceCard({ card, switcher }: { card: Props['card']; switcher: Crum
 
 function Nav({ items, current }: { items: NavItem[]; current?: NavItem }) {
     return (
-        <nav className="flex gap-0.5 max-md:flex-row md:flex-col">
+        <nav className="flex flex-col gap-0.5">
             {items.map((item) => (
                 <NavLink key={item.href} item={item} active={item === current} />
             ))}
@@ -198,14 +215,37 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
     );
 }
 
+function PhoneButton({
+    label,
+    icon,
+    onClick,
+    className = '',
+}: {
+    label: string;
+    icon: IconName;
+    onClick: () => void;
+    className?: string;
+}) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            aria-label={label}
+            className={`grid size-[38px] flex-none cursor-pointer place-items-center rounded-[10px] border border-side-line bg-surface text-ink md:hidden ${className}`}
+        >
+            <Icon name={icon} className="size-5" />
+        </button>
+    );
+}
+
 function Footer({ mode }: { mode: 'light' | 'dark' }) {
     const { user } = usePage().props;
     const next = mode === 'dark' ? 'light' : 'dark';
 
     return (
-        <div className="flex items-center gap-2 border-side-line px-2 pt-2.5 pb-0.5 md:mt-auto md:border-t">
+        <div className="mt-auto flex items-center gap-2 border-t border-side-line px-2 pt-2.5 pb-0.5">
             {user && (
-                <details className="relative min-w-0 max-md:hidden">
+                <details className="relative min-w-0">
                     <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
                         <span className="grid size-7 flex-none place-items-center rounded-full bg-honey text-[11px] font-bold text-bubble-ink">
                             {initials(user.name)}
