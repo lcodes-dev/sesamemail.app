@@ -49,7 +49,7 @@ export default function Aws({ connection, external_id, regions, can_request }: P
                 <Card
                     title="Connect your AWS account"
                     description="Sesame provisions SES in your own account: identities, DKIM, configuration sets and event delivery."
-                    footer={<ButtonLink href={`${base}/aws-connections/create`}>Start onboarding</ButtonLink>}
+                    footer={<ButtonLink href={`${base}/aws-connections/create`}>Connect AWS</ButtonLink>}
                 />
             </AppLayout>
         );
@@ -71,7 +71,7 @@ export default function Aws({ connection, external_id, regions, can_request }: P
                 actions={
                     <>
                         <ButtonLink href={`${base}/aws-connections/create`} variant="secondary">
-                            Change credentials or regions
+                            Change connection
                         </ButtonLink>
                         <Button onClick={retest}>Re-test connection</Button>
                     </>

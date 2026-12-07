@@ -2,8 +2,9 @@ package awsconnections
 
 import (
 	"context"
-	"fmt"
-	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
@@ -27,7 +28,6 @@ type SaveConnection struct {
 	RoleARN         string                `json:"role_arn"`
 	AccessKeyID     string                `json:"access_key_id"`
 	SecretAccessKey string                `json:"secret_access_key"`
-	Regions         []string              `json:"regions"`
 }
 
 func (f *SaveConnection) Rules() validation.Rules {
@@ -39,7 +39,6 @@ func (f *SaveConnection) Rules() validation.Rules {
 			rule.Regex(`\Aarn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+\z`)).Label("role ARN"),
 		rule.Field(&f.AccessKeyID, rule.When(static, rule.Required), rule.Regex(`\A[A-Z0-9]{16,128}\z`)).Label("access key ID"),
 		rule.Field(&f.SecretAccessKey, rule.When(static, rule.Required), rule.Max(128)).Label("secret access key"),
-		rule.Field(&f.Regions, rule.Required, rule.Each(rule.Distinct)),
 	)
 }
 
@@ -75,11 +74,9 @@ func Create(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	selected := []string{workspace.HomeRegion}
+	var problem *Problem
 	if existing != nil {
-		if selected, err = model.Related[models.ConnectionRegion](existing, "regions").Pluck[string](r, "region"); err != nil {
-			return web.Fail(err)
-		}
+		problem = problemOf(existing)
 	}
 
 	var workloadAccount *string
@@ -95,8 +92,7 @@ func Create(r *web.Request) *web.Response {
 			Static:     models.StaticKeys.Allowed(r, workload != nil),
 			Workload:   models.Workload.Allowed(r, workload != nil),
 		},
-		"regions":    services.From(r).Sesame.OfferedRegions(),
-		"selected":   selected,
+		"problem":    problem,
 		"connection": existing,
 	})
 }
@@ -113,8 +109,12 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := checkChoices(r, &workspace, form); err != nil {
+	workload, err := workloadIdentity(r)
+	if err != nil {
 		return web.Fail(err)
+	}
+	if !form.Method.Allowed(r, workload != nil) {
+		return web.Fail(actions.Invalid("method", "This connection method isn't available on this server."))
 	}
 
 	existing, err := models.ConnectionOf(r, &workspace)
@@ -137,18 +137,29 @@ func Store(r *web.Request) *web.Response {
 		TargetType:  "aws_connection",
 		TargetID:    connection.ID.String(),
 		IP:          r.IP(),
-		Summary:     map[string]any{"credential_mode": form.Method, "regions": form.Regions},
+		Summary:     map[string]any{"credential_mode": form.Method},
 	}.Record(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
 	r.Session().Forget(externalIDKey(&workspace))
-	if err := Connect(r, &workspace, &connection, form.Regions); err != nil {
+	regions, err := model.Related[models.ConnectionRegion](&connection, "regions").OrderBy("region").Pluck[string](r, "region")
+	if err != nil {
+		return web.Fail(err)
+	}
+	discover := len(regions) == 0
+	if discover {
+		regions = services.From(r).Sesame.OfferedRegions()
+	}
+	if err := Connect(r, &workspace, &connection, regions, discover); err != nil {
 		return web.Fail(err)
 	}
 
-	return web.RedirectRoute("aws-connections.show", "workspace", workspace.Slug, "aws_connection", connection.ID)
+	if form.Method == models.Workload {
+		return web.RedirectRoute("dashboard.show", "workspace", workspace.Slug)
+	}
+	return web.RedirectRoute("aws-connections.create", "workspace", workspace.Slug)
 }
 
 func Show(r *web.Request) *web.Response {
@@ -187,7 +198,7 @@ func Show(r *web.Request) *web.Response {
 }
 
 // Connect clears the setup log and starts checking the connection's credentials.
-func Connect(ctx context.Context, workspace *models.Workspace, connection *models.AwsConnection, regions []string) error {
+func Connect(ctx context.Context, workspace *models.Workspace, connection *models.AwsConnection, regions []string, discover bool) error {
 	provisioning, err := model.Related[models.WorkspaceRegion](workspace, "regions").Get(ctx)
 	if err != nil {
 		return err
@@ -200,37 +211,11 @@ func Connect(ctx context.Context, workspace *models.Workspace, connection *model
 		ConnectionID:      connection.ID,
 		CredentialVersion: connection.CredentialVersion,
 		Regions:           regions,
+		Discover:          discover,
 	}
 	_, err = workflow.StartOnce(ctx, connect.Key(), connect)
 
 	return err
-}
-
-func checkChoices(ctx context.Context, workspace *models.Workspace, form SaveConnection) error {
-	workload, err := workloadIdentity(ctx)
-	if err != nil {
-		return err
-	}
-	if !form.Method.Allowed(ctx, workload != nil) {
-		return actions.Invalid("method", "This connection method isn't available on this server.")
-	}
-
-	offered := services.From(ctx).Sesame.OfferedRegions()
-	for _, region := range form.Regions {
-		if !slices.Contains(offered, region) {
-			return actions.Invalid("regions", region+" isn't offered on this server.")
-		}
-	}
-
-	identity, err := model.Related[models.Identity](workspace, "identities").WhereNotIn("region", form.Regions).First(ctx)
-	if db.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-
-	return actions.Invalid("regions", fmt.Sprintf("%s still sends for %s; delete its domains before removing the region.", identity.Region, identity.Name))
 }
 
 func save(ctx context.Context, workspace *models.Workspace, form SaveConnection, externalID string) (models.AwsConnection, error) {
@@ -267,19 +252,6 @@ func save(ctx context.Context, workspace *models.Workspace, form SaveConnection,
 	}
 	if err != nil {
 		return connection, err
-	}
-
-	_, err = model.Related[models.ConnectionRegion](&connection, "regions").WhereNotIn("region", form.Regions).Delete(ctx)
-	if err != nil {
-		return connection, err
-	}
-	for _, region := range form.Regions {
-		_, _, err := model.FirstOrCreate[models.ConnectionRegion](ctx,
-			db.Values{"aws_connection_id": connection.ID, "region": region},
-			db.Values{"status": models.RegionEnabling, "wiring_status": models.WiringPending})
-		if err != nil {
-			return connection, err
-		}
 	}
 
 	return connection, nil
@@ -339,4 +311,55 @@ func viewOf(region models.ConnectionRegion, provisioning []models.WorkspaceRegio
 	}
 
 	return view
+}
+
+// Problem is what went wrong with the last test, in words that point at the likely fix.
+type Problem struct {
+	Title  string  `json:"title"`
+	Detail string  `json:"detail"`
+	Code   *string `json:"code"`
+}
+
+func problemOf(connection *models.AwsConnection) *Problem {
+	if connection.Status != models.ConnectionFailed {
+		return nil
+	}
+	message := ""
+	if connection.LastError != nil {
+		message = *connection.LastError
+	}
+	action, denied := strings.CutPrefix(message, "access denied — add ")
+	action, _ = strings.CutSuffix(action, " to the IAM policy")
+
+	switch {
+	case denied && strings.HasPrefix(action, "sts:") && connection.CredentialMode == models.AssumeRole:
+		return &Problem{
+			Title:  "Sesame couldn’t assume this role",
+			Detail: "The role exists, but its trust policy doesn’t list this server’s external ID, so AWS refused access. Re-run the stack with the external ID shown above, then test again.",
+			Code:   new("AccessDenied · sts:AssumeRole"),
+		}
+	case denied && strings.HasPrefix(action, "sts:"):
+		return &Problem{
+			Title:  "AWS refused these credentials",
+			Detail: "Check that the access keys belong to an active IAM user, then test again.",
+			Code:   new("AccessDenied · " + action),
+		}
+	case denied:
+		return &Problem{
+			Title:  "Sesame can’t manage SES with these credentials",
+			Detail: "They’re missing " + action + ". Re-run the stack, or add it to the IAM policy, then test again.",
+			Code:   new("AccessDenied · " + action),
+		}
+	default:
+		return &Problem{Title: "Sesame couldn’t connect", Detail: upperFirst(message) + "."}
+	}
+}
+
+func upperFirst(text string) string {
+	if text == "" {
+		return text
+	}
+	r, size := utf8.DecodeRuneInString(text)
+
+	return string(unicode.ToUpper(r)) + text[size:]
 }

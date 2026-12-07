@@ -348,3 +348,25 @@ func TestADifferentAccountIsRefusedWhileDomainsRemain(t *testing.T) {
 		t.Errorf("connection = %s, %v", connection.Status, connection.LastError)
 	}
 }
+
+func TestDiscoveryKeepsTheRegionsTheAccountUses(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	workspace := client.Create(factories.Workspace, func(w *models.Workspace) { w.HomeRegion = "ap-south-1" })
+	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) { c.WorkspaceID = &workspace.ID })
+
+	workflowtest.Start(client, workflows.ConnectAws{
+		ConnectionID:      connection.ID,
+		CredentialVersion: connection.CredentialVersion,
+		Regions:           []string{"eu-west-1", "us-east-1", "ap-south-1"},
+		Discover:          true,
+	}).AssertCompleted()
+
+	regions := must(model.Related[models.ConnectionRegion](&connection, "regions").OrderBy("region").Pluck[string](ctx, "region"))
+	if !slices.Equal(regions, []string{"ap-south-1", "eu-west-1"}) {
+		t.Errorf("regions = %v; want [ap-south-1 eu-west-1]", regions)
+	}
+	started.AssertStartedTimes[workflows.WireRegion](2)
+}

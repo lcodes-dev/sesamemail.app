@@ -17,11 +17,10 @@ import (
 	"app/workflows"
 )
 
-func roleForm(regions ...string) map[string]any {
+func roleForm() map[string]any {
 	return map[string]any{
 		"method":   "assume_role",
 		"role_arn": "arn:aws:iam::123456789012:role/SesameAccess",
-		"regions":  regions,
 	}
 }
 
@@ -44,8 +43,7 @@ func TestOwnersSeeEveryConnectionMethod(t *testing.T) {
 		AssertProp("methods.static", true).
 		AssertProp("methods.workload", true).
 		AssertProp("workload_account", "123456789012").
-		AssertProp("regions", []string{"eu-west-1"}).
-		AssertProp("selected", []string{"eu-west-1"})
+		AssertProp("problem", nil)
 
 	if id := response.Prop[string]("external_id"); !strings.HasPrefix(id, "sesame-") {
 		t.Errorf("external_id = %q", id)
@@ -63,7 +61,7 @@ func TestRolesNeedThisServersOwnCredentials(t *testing.T) {
 		AssertProp("methods.workload", false).
 		AssertProp("workload_account", nil)
 
-	as.PostJSON("/w/"+workspace.Slug+"/aws-connections", roleForm("eu-west-1")).
+	as.PostJSON("/w/"+workspace.Slug+"/aws-connections", roleForm()).
 		AssertUnprocessable().
 		AssertInvalid("method")
 }
@@ -74,7 +72,7 @@ func TestDevelopersCannotConnectAWS(t *testing.T) {
 	as := client.ActingAs(&user)
 
 	as.Get("/w/" + workspace.Slug + "/aws-connections/create").AssertForbidden()
-	as.PostJSON("/w/"+workspace.Slug+"/aws-connections", roleForm("eu-west-1")).AssertForbidden()
+	as.PostJSON("/w/"+workspace.Slug+"/aws-connections", roleForm()).AssertForbidden()
 
 	client.AssertDatabaseEmpty("aws_connections")
 }
@@ -93,8 +91,8 @@ func TestSavingARoleStartsTheAccessCheck(t *testing.T) {
 	as := client.ActingAs(&user)
 
 	externalID := as.Get("/w/" + workspace.Slug + "/aws-connections/create").Prop[string]("external_id")
-	as.PostJSON("/w/"+workspace.Slug+"/aws-connections", roleForm("eu-west-1", "us-east-1")).
-		AssertRedirectContains("/w/" + workspace.Slug + "/aws-connections/")
+	as.PostJSON("/w/"+workspace.Slug+"/aws-connections", roleForm()).
+		AssertRedirect("/w/" + workspace.Slug + "/aws-connections/create")
 
 	connection := connectionOf(client, &workspace)
 	if connection.Status != models.ConnectionPending || connection.CredentialMode != models.AssumeRole {
@@ -105,12 +103,8 @@ func TestSavingARoleStartsTheAccessCheck(t *testing.T) {
 	}
 
 	started.AssertStarted(func(w workflows.ConnectAws) bool {
-		return w.ConnectionID == connection.ID && slices.Equal(w.Regions, []string{"eu-west-1", "us-east-1"})
+		return w.ConnectionID == connection.ID && w.Discover && slices.Equal(w.Regions, []string{"eu-west-1", "us-east-1"})
 	})
-	regions := must(connection.SortedRegions(client.Context()))
-	if len(regions) != 2 || slices.ContainsFunc(regions, func(r models.ConnectionRegion) bool { return r.Status != models.RegionEnabling }) {
-		t.Errorf("regions = %+v; want two enabling", regions)
-	}
 }
 
 func TestTheLogPageShowsEachStep(t *testing.T) {
@@ -142,7 +136,6 @@ func TestAccessKeysAreStoredEncrypted(t *testing.T) {
 		"method":            "static",
 		"access_key_id":     "AKIAXQ4Z7N2PLKD3F6WE",
 		"secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-		"regions":           []string{"eu-west-1"},
 	}).AssertRedirectContains("/aws-connections/")
 
 	connection := connectionOf(client, &workspace)
@@ -174,7 +167,6 @@ func TestSaasWorkspacesMustUseARole(t *testing.T) {
 			"method":            method,
 			"access_key_id":     "AKIAXQ4Z7N2PLKD3F6WE",
 			"secret_access_key": "secret",
-			"regions":           []string{"eu-west-1"},
 		}).AssertUnprocessable().AssertInvalid("method")
 	}
 }
@@ -186,13 +178,18 @@ func TestStaticKeysCanBeTurnedOff(t *testing.T) {
 	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/aws-connections/create").AssertProp("methods.static", false)
 }
 
-func TestOnlyOfferedRegionsCanBeChosen(t *testing.T) {
+func TestManagedSendingGoesStraightToOverview(t *testing.T) {
 	client := tests.New(t)
+	started := workflowtest.New(client)
 	user, workspace := tests.Member(client, models.Owner)
 
-	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections", roleForm("ap-south-1")).
-		AssertUnprocessable().
-		AssertInvalid("regions")
+	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections", map[string]any{"method": "workload"}).
+		AssertRedirect("/w/" + workspace.Slug)
+
+	if connection := connectionOf(client, &workspace); connection.CredentialMode != models.Workload {
+		t.Errorf("credential mode = %s", connection.CredentialMode)
+	}
+	started.AssertStarted(func(w workflows.ConnectAws) bool { return w.Discover })
 }
 
 func TestReconnectingReplacesTheCredentials(t *testing.T) {
@@ -200,8 +197,8 @@ func TestReconnectingReplacesTheCredentials(t *testing.T) {
 	started := workflowtest.New(client)
 	user, workspace := tests.Member(client, models.Owner)
 
-	for _, form := range []map[string]any{roleForm("eu-west-1"), {"method": "workload", "regions": []string{"eu-west-1"}}} {
-		client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections", form).AssertRedirectContains("/aws-connections/")
+	for _, form := range []map[string]any{roleForm(), {"method": "workload"}} {
+		client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections", form).AssertRedirectContains("/w/" + workspace.Slug)
 	}
 
 	connections := must(model.Query[models.AwsConnection]().Get(client.Context()))
@@ -223,38 +220,47 @@ func TestOtherWorkspacesConnectionsAreNotFound(t *testing.T) {
 	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/aws-connections/" + other.ID.String()).AssertNotFound()
 }
 
-func TestDeselectedRegionsAreDropped(t *testing.T) {
+func TestSwitchingToYourOwnAccountLaterKeepsTheRegions(t *testing.T) {
 	client := multiRegion(t)
 	ctx := client.Context()
-	workflowtest.New(client)
+	started := workflowtest.New(client)
 	user, workspace := tests.Member(client, models.Owner)
-	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) { c.WorkspaceID = &workspace.ID })
-	for _, region := range []string{"eu-west-1", "us-east-1"} {
-		check(model.Create(ctx, &models.ConnectionRegion{
-			AwsConnectionID: connection.ID,
-			Region:          region,
-			Status:          models.RegionSandbox,
-			WiringStatus:    models.WiringFailed,
-		}))
-	}
+	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) {
+		c.WorkspaceID = &workspace.ID
+		c.CredentialMode = models.Workload
+	})
+	check(model.Create(ctx, &models.ConnectionRegion{
+		AwsConnectionID: connection.ID,
+		Region:          "us-east-1",
+		Status:          models.RegionProduction,
+		WiringStatus:    models.WiringReady,
+	}))
 
-	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections", roleForm("eu-west-1")).AssertRedirectContains("/aws-connections/")
+	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections", roleForm()).AssertRedirectContains("/aws-connections/create")
 
-	regions := must(model.Related[models.ConnectionRegion](&connection, "regions").Pluck[string](ctx, "region"))
-	if !slices.Equal(regions, []string{"eu-west-1"}) {
-		t.Errorf("regions = %v; want [eu-west-1]", regions)
+	if connection := connectionOf(client, &workspace); connection.CredentialMode != models.AssumeRole {
+		t.Errorf("credential mode = %s", connection.CredentialMode)
 	}
+	started.AssertStarted(func(w workflows.ConnectAws) bool {
+		return !w.Discover && slices.Equal(w.Regions, []string{"us-east-1"})
+	})
 }
 
-func TestRegionsWithDomainsCannotBeDropped(t *testing.T) {
-	client := multiRegion(t)
+func TestARefusedRoleIsExplainedWithItsLikelyFix(t *testing.T) {
+	client := tests.New(t)
 	user, workspace := tests.Member(client, models.Owner)
-	region := tests.SendingRegion(client, &workspace, "eu-west-1")
-	tests.Identity(client, &region, models.DomainIdentity, "acme.io")
+	client.Create(factories.AwsConnection, func(c *models.AwsConnection) {
+		c.WorkspaceID = &workspace.ID
+		c.CredentialMode = models.AssumeRole
+		c.RoleARN = new("arn:aws:iam::482109371123:role/SesameAccess")
+		c.Status = models.ConnectionFailed
+		c.LastError = new("access denied — add sts:GetCallerIdentity to the IAM policy")
+	})
 
-	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections", roleForm("us-east-1")).
-		AssertUnprocessable().
-		AssertInvalid("regions")
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/aws-connections/create").
+		AssertProp("connection.role_arn", "arn:aws:iam::482109371123:role/SesameAccess").
+		AssertProp("problem.title", "Sesame couldn’t assume this role").
+		AssertProp("problem.code", "AccessDenied · sts:AssumeRole")
 }
 
 // connected is a member's workspace with a connection in two regions and one line in its setup log.

@@ -27,6 +27,8 @@ type ConnectAws struct {
 	ConnectionID      uuid.UUID `json:"connection_id"`
 	CredentialVersion int32     `json:"credential_version"`
 	Regions           []string  `json:"regions"`
+	// Discover reads every region and keeps only those the account already uses, rather than the ones given.
+	Discover bool `json:"discover"`
 }
 
 func (ConnectAws) WorkflowName() string { return "aws.connect" }
@@ -45,7 +47,14 @@ func (c ConnectAws) Handle(run *workflow.Run) error {
 		}
 	}
 
-	regions, err := run.Step("mark ready", c.markReady)
+	kept := c.Regions
+	if c.Discover {
+		var err error
+		if kept, err = run.Step("keep regions in use", c.keepRegionsInUse); err != nil {
+			return err
+		}
+	}
+	regions, err := run.Step("mark ready", c.markReady(kept))
 	if err != nil {
 		return err
 	}
@@ -153,24 +162,60 @@ func (c ConnectAws) readAccount(region string) func(context.Context) error {
 	}
 }
 
-func (c ConnectAws) markReady(ctx context.Context) ([]uuid.UUID, error) {
+// keepRegionsInUse drops the regions a fresh account would have: in the sandbox, sending nothing, and not the
+// workspace's home region. At least one region always stays.
+func (c ConnectAws) keepRegionsInUse(ctx context.Context) ([]string, error) {
 	connection, err := models.CurrentConnection(ctx, c.ConnectionID, c.CredentialVersion)
 	if err != nil {
 		return nil, err
 	}
-
-	err = model.Update(ctx, &connection, db.Values{
-		"status":           models.ConnectionReady,
-		"last_error":       nil,
-		"last_verified_at": date.Now(ctx),
-	})
+	home := ""
+	if connection.WorkspaceID != nil {
+		workspace, err := model.Find[models.Workspace](ctx, *connection.WorkspaceID)
+		if err != nil {
+			return nil, err
+		}
+		home = workspace.HomeRegion
+	}
+	regions, err := connection.SortedRegions(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return model.Related[models.ConnectionRegion](&connection, "regions").
-		WhereIn("region", c.Regions).
-		Pluck[uuid.UUID](ctx, "id")
+	kept := []string{}
+	for _, region := range regions {
+		if region.Status != models.RegionSandbox || region.Sent24h > 0 || region.Region == home {
+			kept = append(kept, region.Region)
+		}
+	}
+	if len(kept) == 0 && len(regions) > 0 {
+		kept = append(kept, regions[0].Region)
+	}
+	_, err = model.Related[models.ConnectionRegion](&connection, "regions").WhereNotIn("region", kept).Delete(ctx)
+
+	return kept, err
+}
+
+func (c ConnectAws) markReady(kept []string) func(context.Context) ([]uuid.UUID, error) {
+	return func(ctx context.Context) ([]uuid.UUID, error) {
+		connection, err := models.CurrentConnection(ctx, c.ConnectionID, c.CredentialVersion)
+		if err != nil {
+			return nil, err
+		}
+
+		err = model.Update(ctx, &connection, db.Values{
+			"status":           models.ConnectionReady,
+			"last_error":       nil,
+			"last_verified_at": date.Now(ctx),
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		return model.Related[models.ConnectionRegion](&connection, "regions").
+			WhereIn("region", kept).
+			Pluck[uuid.UUID](ctx, "id")
+	}
 }
 
 func (c ConnectAws) watchReviews(regions []uuid.UUID) func(context.Context) error {

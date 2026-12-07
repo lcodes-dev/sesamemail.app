@@ -49,7 +49,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := awsconnections.Connect(r, &workspace, &connection, regions); err != nil {
+	if err := awsconnections.Connect(r, &workspace, &connection, regions, false); err != nil {
 		return web.Fail(err)
 	}
 
