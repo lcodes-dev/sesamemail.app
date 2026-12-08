@@ -37,7 +37,7 @@ pub async fn store(
     }
 
     regions.push(form.region.clone());
-    aws_connections::connect(&workspace, &connection, regions, false).await?;
+    aws_connections::connect(&connection, regions, false).await?;
     inertia::flash("toast", format!("Enabling {}…", form.region))?;
 
     Ok(redirect!(settings::show, &workspace))

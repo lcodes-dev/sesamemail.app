@@ -5,8 +5,8 @@ use serde_json::json;
 use crate::http::handlers::ai_connections;
 use crate::mcp;
 use crate::models::{
-    ApiKey, PersonalAccessToken, SendingPolicy, TemplatePolicy, User, Webhook, Workspace, WorkspaceRegion,
-    WorkspaceRegionStatus,
+    ApiKey, ConnectionRegion, PersonalAccessToken, SendingPolicy, TemplatePolicy, User, Webhook, WiringStatus,
+    Workspace,
 };
 
 pub async fn show(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
@@ -42,8 +42,8 @@ pub async fn show(Authenticated(user): Authenticated<User>, workspace: Workspace
 async fn direct_sending(workspace: &Workspace) -> laravel::Result<Vec<serde_json::Value>> {
     Ok(workspace
         .regions()
-        .filter(WorkspaceRegion::status.eq(WorkspaceRegionStatus::Active))
-        .order_by(WorkspaceRegion::region.asc())
+        .filter(ConnectionRegion::wiring_status.eq(WiringStatus::Ready))
+        .order_by(ConnectionRegion::region.asc())
         .get()
         .await?
         .into_iter()

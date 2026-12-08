@@ -3,7 +3,7 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use laravel::workflow::{self, Started};
 
-use crate::models::{ActorType, Audit, Identity, IdentityKind, IdentityStatus, User, Workspace, WorkspaceRegion};
+use crate::models::{ActorType, Audit, ConnectionRegion, Identity, IdentityKind, IdentityStatus, User, Workspace};
 use crate::services::aws::SesGateway;
 use crate::workflows::{VerifyIdentity, check_now};
 
@@ -14,12 +14,11 @@ pub async fn add(
     name: &str,
     region: &str,
 ) -> laravel::Result<Identity> {
-    let workspace_region = workspace
+    let connection_region = workspace
         .regions()
-        .filter(WorkspaceRegion::region.eq(region))
+        .filter(ConnectionRegion::region.eq(region))
         .first_or_fail()
         .await?;
-    let connection_region = workspace_region.connection_region().first_or_fail().await?;
 
     if let Some(existing) = Identity::taken(connection_region.aws_connection_id, region, name).await? {
         let message = if existing.workspace_id == workspace.id {
@@ -32,7 +31,7 @@ pub async fn add(
 
     let identity = create!(Identity {
         workspace_id: workspace.id,
-        workspace_region_id: workspace_region.id,
+        connection_region_id: connection_region.id,
         aws_connection_id: connection_region.aws_connection_id,
         region: region,
         kind: kind,

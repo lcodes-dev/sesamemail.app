@@ -11,11 +11,7 @@ use serde_json::json;
 
 async fn member(role: Role) -> laravel::Result<(User, Workspace, ConnectionRegion)> {
     let (user, workspace) = app::testing::member(role).await?;
-    let mut region = sending_region(&workspace, "us-east-1")
-        .await?
-        .connection_region()
-        .first_or_fail()
-        .await?;
+    let mut region = sending_region(&workspace, "us-east-1").await?;
     update!(region {
         status: RegionStatus::Sandbox
     })

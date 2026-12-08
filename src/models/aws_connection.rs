@@ -1,6 +1,7 @@
 use laravel::auth::{Access, policy};
 use laravel::crypt::Encrypted;
-use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::db::Builder;
+use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::str::{self, Uuid};
 use laravel::time::Timestamp;
@@ -13,7 +14,7 @@ use crate::services::aws::Target;
 #[model]
 pub struct AwsConnection {
     pub id: Uuid,
-    pub workspace_id: Option<Uuid>,
+    pub workspace_id: Uuid,
     pub credential_mode: CredentialMode,
     pub role_arn: Option<String>,
     #[serde(skip)]
@@ -31,9 +32,7 @@ pub struct AwsConnection {
     pub updated_at: Timestamp,
 
     #[belongs_to]
-    pub workspace: BelongsTo<Option<Workspace>>,
-    #[has_many]
-    pub regions: HasMany<ConnectionRegion>,
+    pub workspace: BelongsTo<Workspace>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -74,6 +73,12 @@ pub fn new_external_id() -> String {
 impl AwsConnection {
     pub async fn of_workspace(workspace: &Workspace) -> laravel::Result<Option<AwsConnection>> {
         AwsConnection::first_where(AwsConnection::workspace_id.eq(workspace.id)).await
+    }
+
+    /// The regions in use; ones left behind by an account change or a discovery are archived.
+    pub fn regions(&self) -> Builder<ConnectionRegion> {
+        ConnectionRegion::query()
+            .filter(ConnectionRegion::aws_connection_id.eq(self.id) & ConnectionRegion::archived_at.is_null())
     }
 
     pub async fn sorted_regions(&self) -> laravel::Result<Vec<ConnectionRegion>> {

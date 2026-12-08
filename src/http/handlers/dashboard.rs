@@ -9,7 +9,7 @@ use crate::billing;
 use crate::models::{
     ApiKey, AwsConnection, AwsConnectionPolicy, CampaignStatus, ConnectionRegion, EmailEvent, EndpointHealth,
     EventType, Identity, RecipientStatus, RegionStatus, SendingStatus, User, VersionSource, Webhook, WiringStatus,
-    Workspace, WorkspaceRegion, WorkspaceRegionStatus,
+    Workspace,
 };
 
 /// A campaign under way, for "Sending now", with how its delivered mail is doing.
@@ -51,7 +51,7 @@ struct AiDraft {
 #[derive(Serialize)]
 struct RegionCard {
     region: String,
-    status: WorkspaceRegionStatus,
+    status: WiringStatus,
     access: RegionStatus,
     max_24h: f64,
     max_rate: f64,
@@ -67,8 +67,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, workspace: Workspace
     };
     let regions = workspace
         .regions()
-        .with(WorkspaceRegion::connection_region)
-        .order_by(WorkspaceRegion::region.asc())
+        .order_by(ConnectionRegion::region.asc())
         .get()
         .await?;
     let identities = workspace
@@ -89,7 +88,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, workspace: Workspace
         "Dashboard",
         props! {
             connection,
-            regions => regions.into_iter().filter_map(RegionCard::new).collect::<Vec<_>>(),
+            regions => regions.into_iter().map(RegionCard::from).collect::<Vec<_>>(),
             problems,
             identities,
             stats => EmailEvent::stats(Some(workspace.id)).await?,
@@ -183,19 +182,16 @@ async fn wiring_problems(connection: &AwsConnection) -> laravel::Result<Vec<Stri
         .collect())
 }
 
-impl RegionCard {
-    fn new(region: WorkspaceRegion) -> Option<Self> {
-        let account: &ConnectionRegion = region.connection_region.try_loaded()?;
-        let (max_24h, max_rate) = (account.max_24h, region.max_rate.unwrap_or(account.max_rate));
-
-        Some(Self {
-            access: account.status,
-            sent_24h: account.sent_24h,
+impl From<ConnectionRegion> for RegionCard {
+    fn from(region: ConnectionRegion) -> Self {
+        Self {
             region: region.region,
-            status: region.status,
-            error: region.provision_error,
-            max_24h,
-            max_rate,
-        })
+            status: region.wiring_status,
+            access: region.status,
+            max_24h: region.max_24h,
+            max_rate: region.max_rate,
+            sent_24h: region.sent_24h,
+            error: region.wiring_error,
+        }
     }
 }

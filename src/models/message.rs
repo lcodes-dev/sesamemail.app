@@ -6,13 +6,13 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{ApiKey, Identity, Workspace, WorkspaceRegion};
+use crate::models::{ApiKey, ConnectionRegion, Identity, Workspace};
 
 #[model]
 pub struct Message {
     pub id: Uuid,
     pub workspace_id: Uuid,
-    pub workspace_region_id: Uuid,
+    pub connection_region_id: Uuid,
     pub identity_id: Option<Uuid>,
     pub region: String,
     pub source: Source,
@@ -42,7 +42,7 @@ pub struct Message {
     #[belongs_to]
     pub workspace: BelongsTo<Workspace>,
     #[belongs_to]
-    pub workspace_region: BelongsTo<WorkspaceRegion>,
+    pub connection_region: BelongsTo<ConnectionRegion>,
     #[belongs_to]
     pub identity: BelongsTo<Option<Identity>>,
     #[belongs_to]

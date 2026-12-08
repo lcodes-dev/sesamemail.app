@@ -1,16 +1,17 @@
-use laravel::model::{BelongsTo, HasMany, model};
+use laravel::model::{BelongsTo, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{AwsConnection, WorkspaceRegion};
+use crate::models::{AwsConnection, Workspace};
 use crate::services::aws::{MailType, ReviewStatus, SesAccount};
 
 #[model]
 pub struct ConnectionRegion {
     pub id: Uuid,
     pub aws_connection_id: Uuid,
+    pub workspace_id: Uuid,
     pub region: String,
     pub status: RegionStatus,
     pub wiring_status: WiringStatus,
@@ -19,6 +20,8 @@ pub struct ConnectionRegion {
     pub queue_url: Option<String>,
     pub queue_arn: Option<String>,
     pub subscription_arn: Option<String>,
+    pub config_set: Option<String>,
+    pub mktg_config_set: Option<String>,
     pub enforcement_status: Option<String>,
     #[default]
     pub sending_enabled: bool,
@@ -36,13 +39,14 @@ pub struct ConnectionRegion {
     pub pa_review_status: Option<ReviewStatus>,
     pub pa_requested_at: Option<Timestamp>,
     pub last_event_at: Option<Timestamp>,
+    pub archived_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
     #[belongs_to]
     pub aws_connection: BelongsTo<AwsConnection>,
-    #[has_many]
-    pub workspace_regions: HasMany<WorkspaceRegion>,
+    #[belongs_to]
+    pub workspace: BelongsTo<Workspace>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]

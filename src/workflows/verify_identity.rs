@@ -80,9 +80,9 @@ impl VerifyIdentity {
             return Ok(());
         };
         let target = identity.target();
-        let Some(configuration_set) = identity.workspace_region().first_or_fail().await?.config_set else {
+        let Some(configuration_set) = identity.connection_region().first_or_fail().await?.config_set else {
             return Err(workflow::fatal(laravel::Error::msg(format!(
-                "{} isn't set up for this workspace yet",
+                "{} isn't wired yet",
                 identity.region
             ))));
         };

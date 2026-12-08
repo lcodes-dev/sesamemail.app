@@ -23,7 +23,6 @@ mod template;
 mod user;
 mod webhook;
 mod workspace;
-mod workspace_region;
 
 pub use api_key::ApiKey;
 pub use audit_log::{ActorType, Audit, AuditLog};
@@ -57,4 +56,3 @@ pub use template::{
 pub use user::{PlatformPolicy, PlatformRole, User, UserFactory};
 pub use webhook::{DeliveryStatus, EndpointHealth, Webhook, WebhookDelivery, WebhookSecret};
 pub use workspace::{SendingStatus, Traffic, Workspace, WorkspaceFactory, WorkspacePolicy};
-pub use workspace_region::{WorkspaceRegion, WorkspaceRegionStatus};

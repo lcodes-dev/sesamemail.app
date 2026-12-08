@@ -12,8 +12,7 @@ use crate::config::Sesame;
 use crate::http::handlers::dashboard;
 use crate::models::{
     ActorType, Audit, AwsConnection, AwsConnectionPolicy, ConnectionRegion, ConnectionStatus, CredentialMode,
-    ProvisionStep, RegionStatus, Subject, User, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
-    new_external_id,
+    ProvisionStep, RegionStatus, User, WiringStatus, Workspace, new_external_id,
 };
 use crate::services::aws::AwsIdentity;
 use crate::workflows::ConnectAws;
@@ -54,8 +53,6 @@ struct RegionView {
     status: RegionStatus,
     wiring_status: WiringStatus,
     wiring_error: Option<String>,
-    provision_status: Option<WorkspaceRegionStatus>,
-    provision_error: Option<String>,
 }
 
 pub async fn create(
@@ -121,7 +118,7 @@ pub async fn store(
     .await?;
 
     session.forget(&external_id_key(&workspace));
-    connect(&workspace, &connection, regions, discover).await?;
+    connect(&connection, regions, discover).await?;
 
     Ok(match form.method {
         CredentialMode::Workload => redirect!(dashboard::show, &workspace),
@@ -129,32 +126,22 @@ pub async fn store(
     })
 }
 
-pub async fn show(workspace: Workspace, connection: AwsConnection) -> laravel::Result<Page> {
+pub async fn show(connection: AwsConnection) -> laravel::Result<Page> {
     let regions = connection.sorted_regions().await?;
-    let provisioning = workspace.regions().get().await?;
-    let steps = ProvisionStep::of(&log_subjects(&connection, &provisioning)).await?;
+    let steps = ProvisionStep::of(&[connection.subject()]).await?;
 
     Ok(inertia::render(
         "aws_connections/Show",
         props! {
-            regions => regions
-                .into_iter()
-                .map(|region| RegionView::new(region, &provisioning))
-                .collect::<Vec<_>>(),
+            regions => regions.into_iter().map(RegionView::from).collect::<Vec<_>>(),
             connection,
             steps,
         },
     ))
 }
 
-pub(super) async fn connect(
-    workspace: &Workspace,
-    connection: &AwsConnection,
-    regions: Vec<String>,
-    discover: bool,
-) -> laravel::Result<()> {
-    let provisioning = workspace.regions().get().await?;
-    ProvisionStep::clear(&log_subjects(connection, &provisioning)).await?;
+pub(super) async fn connect(connection: &AwsConnection, regions: Vec<String>, discover: bool) -> laravel::Result<()> {
+    ProvisionStep::clear(&[connection.subject()]).await?;
 
     let connect = ConnectAws {
         connection_id: connection.id,
@@ -164,12 +151,6 @@ pub(super) async fn connect(
     };
     let key = connect.unique_key();
     connect.start().unique(key).await.map(drop)
-}
-
-fn log_subjects(connection: &AwsConnection, provisioning: &[WorkspaceRegion]) -> Vec<Subject> {
-    std::iter::once(connection.subject())
-        .chain(provisioning.iter().map(WorkspaceRegion::subject))
-        .collect()
 }
 
 async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String) -> laravel::Result<AwsConnection> {
@@ -188,6 +169,7 @@ async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String)
     let secret_access_key = form.secret_access_key.clone().filter(|_| static_keys);
 
     let connection = match existing {
+        // The account stays until the new credentials are checked, so the check can tell an account change.
         Some(mut connection) => {
             let credential_version = connection.credential_version + 1;
             update!(connection {
@@ -197,7 +179,6 @@ async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String)
                 access_key_id: access_key_id,
                 secret_access_key: secret_access_key,
                 credential_version: credential_version,
-                account_id: None::<String>,
                 status: ConnectionStatus::Pending,
                 last_error: None::<String>,
             })
@@ -206,7 +187,7 @@ async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String)
         }
         None => {
             create!(AwsConnection {
-                workspace_id: Some(workspace.id),
+                workspace_id: workspace.id,
                 credential_mode: form.method,
                 role_arn: role_arn,
                 external_id: external_id,
@@ -240,19 +221,13 @@ fn external_id_key(workspace: &Workspace) -> String {
     format!("onboarding.external_id.{}", workspace.id)
 }
 
-impl RegionView {
-    fn new(region: ConnectionRegion, provisioning: &[WorkspaceRegion]) -> Self {
-        let provisioned = provisioning
-            .iter()
-            .find(|workspace_region| workspace_region.connection_region_id == region.id);
-
+impl From<ConnectionRegion> for RegionView {
+    fn from(region: ConnectionRegion) -> Self {
         Self {
             region: region.region,
             status: region.status,
             wiring_status: region.wiring_status,
             wiring_error: region.wiring_error,
-            provision_status: provisioned.map(|workspace_region| workspace_region.status),
-            provision_error: provisioned.and_then(|workspace_region| workspace_region.provision_error.clone()),
         }
     }
 }

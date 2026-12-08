@@ -1,6 +1,6 @@
 use app::models::{
     ApiKey, ConnectionRegion, IdentityKind, IdentityStatus, Message, MessageState, RegionStatus, Role, Suppression,
-    SuppressionReason, TransientPayload, Workspace, WorkspaceRegion,
+    SuppressionReason, TransientPayload, Workspace,
 };
 use app::testing::{identity, member, sending_region};
 use laravel::db;
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 struct Sending {
     workspace: Workspace,
-    region: WorkspaceRegion,
+    region: ConnectionRegion,
     key: String,
 }
 
@@ -24,7 +24,7 @@ async fn sending() -> laravel::Result<Sending> {
     Ok(Sending { workspace, region, key })
 }
 
-async fn verified(region: &WorkspaceRegion, kind: IdentityKind, name: &str) -> laravel::Result<()> {
+async fn verified(region: &ConnectionRegion, kind: IdentityKind, name: &str) -> laravel::Result<()> {
     let mut identity = identity(region, kind, name).await?;
     update!(identity {
         status: IdentityStatus::Verified
@@ -135,8 +135,8 @@ async fn senders_must_be_verified_domains_or_exact_addresses(app: Application) -
 #[laravel::test]
 async fn sandbox_regions_only_send_to_verified_or_simulator_addresses(app: Application) -> laravel::Result<()> {
     let sending = sending().await?;
-    let mut connection_region = sending.region.connection_region().first_or_fail().await?;
-    update!(connection_region {
+    let mut region = sending.region.clone();
+    update!(region {
         status: RegionStatus::Sandbox
     })
     .await?;
@@ -165,8 +165,8 @@ async fn sandbox_regions_only_send_to_verified_or_simulator_addresses(app: Appli
 #[laravel::test]
 async fn regions_aws_has_stopped_cannot_send(app: Application) -> laravel::Result<()> {
     let sending = sending().await?;
-    let mut connection_region: ConnectionRegion = sending.region.connection_region().first_or_fail().await?;
-    update!(connection_region { sending_enabled: false }).await?;
+    let mut region = sending.region.clone();
+    update!(region { sending_enabled: false }).await?;
 
     app.post("/v1/send")
         .token(&sending.key)
@@ -203,7 +203,7 @@ async fn suppressed_recipients_are_refused(app: Application) -> laravel::Result<
 #[laravel::test]
 async fn the_region_quota_counts_recipients(app: Application) -> laravel::Result<()> {
     let sending = sending().await?;
-    let mut region = ConnectionRegion::find_or_fail(sending.region.connection_region_id).await?;
+    let mut region = sending.region.clone();
     update!(region { max_24h: 1.0 }).await?;
     let two =
         json!({ "from": "hello@acme.io", "to": ["a@example.com", "b@example.com"], "subject": "Hi", "text": "Hello" });

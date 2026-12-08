@@ -14,8 +14,8 @@ use serde::Serialize;
 
 use crate::actions;
 use crate::models::{
-    ActorType, Audit, Campaign, CampaignStatus, DnsRecord, Identity, IdentityKind, RegionStatus, Sender, SendingPolicy,
-    User, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
+    ActorType, Audit, Campaign, CampaignStatus, ConnectionRegion, DnsRecord, Identity, IdentityKind, RegionStatus,
+    Sender, SendingPolicy, User, WiringStatus, Workspace,
 };
 use crate::services::aws::SesGateway;
 
@@ -34,9 +34,10 @@ pub struct AddSender {
     #[validate(
         required,
         exists(
-            WorkspaceRegion::region,
-            filter = WorkspaceRegion::workspace_id.eq(route::<Workspace>("workspace"))
-                & WorkspaceRegion::status.eq(WorkspaceRegionStatus::Active)
+            ConnectionRegion::region,
+            filter = ConnectionRegion::workspace_id.eq(route::<Workspace>("workspace"))
+                & ConnectionRegion::wiring_status.eq(WiringStatus::Ready)
+                & ConnectionRegion::archived_at.is_null()
         )
     )]
     region: String,
@@ -63,15 +64,13 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
         .await?;
     let regions = workspace
         .regions()
-        .filter(WorkspaceRegion::status.eq(WorkspaceRegionStatus::Active))
-        .with(WorkspaceRegion::connection_region)
-        .order_by(WorkspaceRegion::region.asc())
+        .filter(ConnectionRegion::wiring_status.eq(WiringStatus::Ready))
+        .order_by(ConnectionRegion::region.asc())
         .get()
         .await?
         .into_iter()
         .map(|region| RegionChoice {
-            production: (region.connection_region.try_loaded())
-                .is_some_and(|account| account.status == RegionStatus::Production),
+            production: region.status == RegionStatus::Production,
             region: region.region,
         })
         .collect::<Vec<_>>();
@@ -99,7 +98,7 @@ pub async fn show(
         .get()
         .await?;
     let senders = identity.senders().order_by(Sender::local_part.asc()).get().await?;
-    let region = identity.workspace_region().first_or_fail().await?;
+    let region = identity.connection_region().first_or_fail().await?;
     let campaigns = waiting_campaigns(&identity).get().await?;
 
     Ok(inertia::render(

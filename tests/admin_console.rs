@@ -80,7 +80,7 @@ async fn owners_replay_dead_letters(app: Application) -> laravel::Result<()> {
     let region = sending_region(&workspace, "eu-west-1").await?;
     let admin = User::factory().platform(PlatformRole::Owner).create().await?;
     let support = User::factory().platform(PlatformRole::Support).create().await?;
-    let replay = json!({ "connection_region_id": region.connection_region_id });
+    let replay = json!({ "connection_region_id": region.id });
 
     app.post(route!(dead_letter_replays::store)?)
         .acting_as(&support)

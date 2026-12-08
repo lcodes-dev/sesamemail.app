@@ -8,8 +8,8 @@ use crate::billing;
 use crate::jobs::SendMessage;
 use crate::models::{
     ApiKey, ConnectionRegion, Identity, IdentityKind, IdentityStatus, Message, MessageState, Payload, PolicyParameter,
-    RegionStatus, SIMULATOR_DOMAIN, Source, Suppression, TransientPayload, WiringStatus, Workspace, WorkspaceRegion,
-    WorkspaceRegionStatus, domain_of, hash_token,
+    RegionStatus, SIMULATOR_DOMAIN, Source, Suppression, TransientPayload, WiringStatus, Workspace, domain_of,
+    hash_token,
 };
 
 /// A send that Sesame refuses, named after the gate that refused it.
@@ -104,8 +104,8 @@ pub async fn admit(
     let payload = outgoing.payload;
     validate(&payload).await?;
     let from = address_of(&payload.from)?;
-    let (identity, workspace_region, connection_region) = sender(workspace, &from, outgoing.region).await?;
-    usable(&workspace_region, &connection_region)?;
+    let (identity, connection_region) = sender(workspace, &from, outgoing.region).await?;
+    usable(&connection_region)?;
     let recipients: Vec<&String> = payload.recipients().collect();
     sandbox(&connection_region, &recipients).await?;
     quota(&connection_region, recipients.len())?;
@@ -114,9 +114,9 @@ pub async fn admit(
     let message = db::transaction(async |_| {
         let message = create!(Message {
             workspace_id: workspace.id,
-            workspace_region_id: workspace_region.id,
+            connection_region_id: connection_region.id,
             identity_id: Some(identity.id),
-            region: workspace_region.region.clone(),
+            region: connection_region.region.clone(),
             source: source,
             api_key_id: api_key_id,
             idempotency_key_digest: idempotency_key_digest.clone(),
@@ -210,7 +210,7 @@ async fn sender(
     workspace: &Workspace,
     from: &str,
     region: Option<String>,
-) -> laravel::Result<(Identity, WorkspaceRegion, ConnectionRegion)> {
+) -> laravel::Result<(Identity, ConnectionRegion)> {
     let mut identities = workspace.identities().filter(Identity::sends_as(from)).get().await?;
 
     if let Some(region) = &region {
@@ -226,17 +226,14 @@ async fn sender(
         return Err(SendError::Sender(message).into());
     };
 
-    let workspace_region = identity.workspace_region().first_or_fail().await?;
-    let connection_region = workspace_region.connection_region().first_or_fail().await?;
+    let connection_region = identity.connection_region().first_or_fail().await?;
 
-    Ok((identity, workspace_region, connection_region))
+    Ok((identity, connection_region))
 }
 
-fn usable(workspace_region: &WorkspaceRegion, connection_region: &ConnectionRegion) -> Result<(), SendError> {
-    let region = &workspace_region.region;
-    let reason = if workspace_region.status != WorkspaceRegionStatus::Active {
-        "isn't set up for this workspace yet"
-    } else if !matches!(
+fn usable(connection_region: &ConnectionRegion) -> Result<(), SendError> {
+    let region = &connection_region.region;
+    let reason = if !matches!(
         connection_region.status,
         RegionStatus::Sandbox | RegionStatus::Review | RegionStatus::Production
     ) || connection_region.wiring_status != WiringStatus::Ready

@@ -1,7 +1,7 @@
 use app::ingest;
 use app::models::{
     ApiKey, AwsConnection, ConnectionRegion, ConnectionStatus, EmailEvent, EventType, IdentityKind, IdentityStatus,
-    Message, Role, Stream, Workspace, WorkspaceRegion,
+    Message, Role, Stream, Workspace,
 };
 use app::services::aws::{ACCOUNT_ID, FakeAws, QueueMessage};
 use app::testing::{identity, member, sending_region};
@@ -10,7 +10,7 @@ use laravel::model::update;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
-async fn workspace() -> laravel::Result<(Workspace, WorkspaceRegion, String)> {
+async fn workspace() -> laravel::Result<(Workspace, ConnectionRegion, String)> {
     let (user, workspace) = member(Role::Owner).await?;
     let region = sending_region(&workspace, "eu-west-1").await?;
     let mut domain = identity(&region, IdentityKind::Domain, "acme.io").await?;
@@ -61,10 +61,6 @@ fn bounce(configuration_set: &str) -> Value {
     })
 }
 
-async fn connection_region(region: &WorkspaceRegion) -> laravel::Result<ConnectionRegion> {
-    region.connection_region().first_or_fail().await
-}
-
 async fn drops(reason: &str) -> laravel::Result<Option<i64>> {
     db::query!("SELECT count FROM ingest_drops WHERE reason = {reason}")
         .scalar::<i64>()
@@ -112,11 +108,7 @@ async fn events_without_a_known_message_are_external_and_sanitised(_app: Applica
     let (workspace, region, _) = workspace().await?;
     let configuration_set = region.config_set.clone().unwrap_or_default();
 
-    ingest::ingest(
-        &connection_region(&region).await?,
-        &notification(&topic(), bounce(&configuration_set)),
-    )
-    .await?;
+    ingest::ingest(&region, &notification(&topic(), bounce(&configuration_set))).await?;
 
     let event = workspace.email_events().first_or_fail().await?;
     assert_eq!(event.stream, Stream::External);
@@ -135,10 +127,9 @@ async fn events_without_a_known_message_are_external_and_sanitised(_app: Applica
 async fn a_repeated_sns_delivery_is_stored_once(_app: Application) -> laravel::Result<()> {
     let (workspace, region, _) = workspace().await?;
     let message = notification(&topic(), bounce(&region.config_set.clone().unwrap_or_default()));
-    let connection_region = connection_region(&region).await?;
 
-    ingest::ingest(&connection_region, &message).await?;
-    ingest::ingest(&connection_region, &message).await?;
+    ingest::ingest(&region, &message).await?;
+    ingest::ingest(&region, &message).await?;
 
     assert_eq!(workspace.email_events().count().await?, 1);
 
@@ -148,17 +139,16 @@ async fn a_repeated_sns_delivery_is_stored_once(_app: Application) -> laravel::R
 #[laravel::test]
 async fn unknown_sources_and_configuration_sets_are_dropped(_app: Application) -> laravel::Result<()> {
     let (workspace, region, _) = workspace().await?;
-    let connection_region = connection_region(&region).await?;
     let configuration_set = region.config_set.clone().unwrap_or_default();
 
     ingest::ingest(
-        &connection_region,
+        &region,
         &notification("arn:aws:sns:eu-west-1:999:other", bounce(&configuration_set)),
     )
     .await?;
-    ingest::ingest(&connection_region, &notification(&topic(), bounce("someone-else"))).await?;
+    ingest::ingest(&region, &notification(&topic(), bounce("someone-else"))).await?;
     ingest::ingest(
-        &connection_region,
+        &region,
         &QueueMessage {
             body: "not json".into(),
             ..notification(&topic(), json!({}))
@@ -190,15 +180,14 @@ async fn a_queue_sesame_cannot_read_degrades_the_connection(app: Application) ->
 #[laravel::test]
 async fn hard_bounces_suppress_the_address_but_simulator_ones_do_not(_app: Application) -> laravel::Result<()> {
     let (workspace, region, _) = workspace().await?;
-    let connection_region = connection_region(&region).await?;
     let configuration_set = region.config_set.clone().unwrap_or_default();
     let mut simulated = bounce(&configuration_set);
     simulated["bounce"]["bouncedRecipients"][0]["emailAddress"] = json!("bounce@simulator.amazonses.com");
     let mut simulated = notification(&topic(), simulated);
     simulated.body = simulated.body.replace("sns-1", "sns-2");
 
-    ingest::ingest(&connection_region, &notification(&topic(), bounce(&configuration_set))).await?;
-    ingest::ingest(&connection_region, &simulated).await?;
+    ingest::ingest(&region, &notification(&topic(), bounce(&configuration_set))).await?;
+    ingest::ingest(&region, &simulated).await?;
 
     let suppressed = workspace.suppressions().get().await?;
     assert_eq!(suppressed.len(), 1);

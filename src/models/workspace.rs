@@ -1,14 +1,14 @@
 use laravel::auth::{Access, policy};
 use laravel::db::{self, Builder};
-use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::model::{Faker, HasMany, HasOne, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::str::{self, Uuid};
 use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::models::{
-    ApiKey, AwsConnection, Campaign, Contact, ContactList, EmailEvent, Identity, McpCall, Membership, Message,
-    SubscriptionStatus, Suppression, Template, TemplateAsset, User, Webhook, WorkspaceRegion,
+    ApiKey, AwsConnection, Campaign, ConnectionRegion, Contact, ContactList, EmailEvent, Identity, McpCall, Membership,
+    Message, SubscriptionStatus, Suppression, Template, TemplateAsset, User, Webhook,
 };
 
 #[model(route_key = "slug")]
@@ -26,10 +26,8 @@ pub struct Workspace {
     pub memberships: HasMany<Membership>,
     #[has_many]
     pub identities: HasMany<Identity>,
-    #[has_many]
-    pub aws_connections: HasMany<AwsConnection>,
-    #[has_many]
-    pub regions: HasMany<WorkspaceRegion>,
+    #[has_one]
+    pub aws_connection: HasOne<Option<AwsConnection>>,
     #[has_many]
     pub api_keys: HasMany<ApiKey>,
     #[has_many]
@@ -84,6 +82,12 @@ impl Workspace {
     }
 
     /// Every workspace, busiest first.
+    /// The regions in use; see `AwsConnection::regions`.
+    pub fn regions(&self) -> Builder<ConnectionRegion> {
+        ConnectionRegion::query()
+            .filter(ConnectionRegion::workspace_id.eq(self.id) & ConnectionRegion::archived_at.is_null())
+    }
+
     pub async fn traffic() -> laravel::Result<Vec<Traffic>> {
         let since = laravel::now().timestamp() - SignedDuration::from_hours(24);
 

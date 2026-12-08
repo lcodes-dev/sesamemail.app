@@ -89,7 +89,7 @@ async fn developers_cannot_connect_aws(app: Application) -> laravel::Result<()> 
 #[laravel::test]
 async fn the_log_page_shows_each_step(app: Application) -> laravel::Result<()> {
     let (user, workspace) = member(Role::CampaignManager).await?;
-    let connection = create!(AwsConnection::factory() { workspace_id: Some(workspace.id) }).await?;
+    let connection = create!(AwsConnection::factory() { workspace_id: workspace.id }).await?;
     ProvisionStep::track(connection.subject(), "sts:GetCallerIdentity", async { Ok(()) }, |_| {
         Some("account 123456789012".to_owned())
     })
@@ -257,12 +257,13 @@ async fn switching_to_your_own_account_later_keeps_the_regions(app: Application)
     let workflows = workflow::fake();
     let (user, workspace) = member(Role::Owner).await?;
     let connection = create!(AwsConnection::factory() {
-        workspace_id: Some(workspace.id),
+        workspace_id: workspace.id,
         credential_mode: CredentialMode::Workload,
     })
     .await?;
     create!(ConnectionRegion {
         aws_connection_id: connection.id,
+        workspace_id: workspace.id,
         region: "us-east-1",
         status: RegionStatus::Production,
         wiring_status: WiringStatus::Ready,
@@ -286,7 +287,7 @@ async fn switching_to_your_own_account_later_keeps_the_regions(app: Application)
 async fn a_refused_role_is_explained_with_its_likely_fix(app: Application) -> laravel::Result<()> {
     let (user, workspace) = member(Role::Owner).await?;
     create!(AwsConnection::factory() {
-        workspace_id: Some(workspace.id),
+        workspace_id: workspace.id,
         credential_mode: CredentialMode::AssumeRole,
         role_arn: "arn:aws:iam::482109371123:role/SesameAccess",
         status: ConnectionStatus::Failed,

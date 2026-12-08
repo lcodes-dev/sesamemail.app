@@ -15,7 +15,7 @@ use crate::actions::pacer;
 use crate::models::{
     AwsConnection, CampaignRecipient, ConnectionRegion, ConnectionStatus, Contact, ContactStatus, EmailEvent,
     EventType, InboundReceipt, Message, Origin, PolicyParameter, RecipientStatus, SIMULATOR_DOMAIN, Stream,
-    Suppression, SuppressionReason, WiringStatus, WorkspaceRegion, domain_of,
+    Suppression, SuppressionReason, WiringStatus, domain_of,
 };
 use crate::services::aws::{AccessDenied, EventQueue, QueueMessage, Target};
 use crate::webhooks;
@@ -52,7 +52,6 @@ pub async fn health(queue: &dyn EventQueue) -> laravel::Result<Vec<RegionHealth>
                 account: connection
                     .workspace
                     .try_loaded()
-                    .and_then(Option::as_ref)
                     .map(|workspace| workspace.name.clone()),
                 account_id: connection.account_id.clone(),
                 readable: connection.status != ConnectionStatus::Degraded,
@@ -130,7 +129,7 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
         return drop_one("malformed").await;
     };
     let configuration_set = tag(&event, "ses:configuration-set").unwrap_or_default();
-    let Some((workspace_region, stream)) = registered(region, &configuration_set).await? else {
+    let Some(stream) = registered(region, &configuration_set) else {
         return drop_one("unregistered_config_set").await;
     };
 
@@ -148,8 +147,8 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
         }
 
         let ses_message_id = event["mail"]["messageId"].as_str().unwrap_or_default().to_owned();
-        let message = attributed(&workspace_region, &event, &ses_message_id).await?;
-        let recipient = campaign_recipient(&workspace_region, &event).await?;
+        let message = attributed(region, &event, &ses_message_id).await?;
+        let recipient = campaign_recipient(region, &event).await?;
         // A transactional config set event with no Sesame message was sent straight through SES.
         let stream = match (stream, &message) {
             (Stream::Transactional, None) => Stream::External,
@@ -157,11 +156,11 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
         };
         let occurred_at = occurred_at(&event, kind);
 
-        let workspace = workspace_region.workspace().first_or_fail().await?;
+        let workspace = region.workspace().first_or_fail().await?;
         let sanitised = sanitised(event.clone());
         for address in recipients(&event, kind) {
             let stored = create!(EmailEvent {
-                workspace_id: workspace_region.workspace_id,
+                workspace_id: region.workspace_id,
                 region: region.region.clone(),
                 message_id: message.as_ref().map(|message| message.id),
                 campaign_id: recipient.as_ref().map(|recipient| recipient.campaign_id),
@@ -179,7 +178,7 @@ pub async fn ingest(region: &ConnectionRegion, message: &QueueMessage) -> larave
             })
             .await?;
             webhooks::notify(&workspace, kind.as_str(), Some(stored.id), stored.webhook_data()).await?;
-            count(&workspace_region, kind).await?;
+            count(region, kind).await?;
             suppress(&stored, &event).await?;
         }
         if let Some(recipient) = recipient {
@@ -215,35 +214,23 @@ fn parse(body: &str) -> Option<(String, String, Value)> {
 }
 
 /// Which workspace an event belongs to comes from our own records, never from the payload.
-async fn registered(
-    region: &ConnectionRegion,
-    configuration_set: &str,
-) -> laravel::Result<Option<(WorkspaceRegion, Stream)>> {
-    let found = region
-        .workspace_regions()
-        .filter(
-            WorkspaceRegion::config_set.eq(configuration_set) | WorkspaceRegion::mktg_config_set.eq(configuration_set),
-        )
-        .first()
-        .await?;
-
-    Ok(found.map(|workspace_region| {
-        let stream = if workspace_region.config_set.as_deref() == Some(configuration_set) {
-            Stream::Transactional
-        } else {
-            Stream::Marketing
-        };
-        (workspace_region, stream)
-    }))
+fn registered(region: &ConnectionRegion, configuration_set: &str) -> Option<Stream> {
+    if region.config_set.as_deref() == Some(configuration_set) {
+        Some(Stream::Transactional)
+    } else if region.mktg_config_set.as_deref() == Some(configuration_set) {
+        Some(Stream::Marketing)
+    } else {
+        None
+    }
 }
 
 async fn attributed(
-    workspace_region: &WorkspaceRegion,
+    region: &ConnectionRegion,
     event: &Value,
     ses_message_id: &str,
 ) -> laravel::Result<Option<Message>> {
     let by_tag = tag(event, "sesame_message_id").and_then(|id| id.parse::<Uuid>().ok());
-    let query = Message::query().filter(Message::workspace_id.eq(workspace_region.workspace_id));
+    let query = Message::query().filter(Message::workspace_id.eq(region.workspace_id));
 
     match by_tag {
         Some(id) => query.filter(Message::id.eq(id)).first().await,
@@ -251,16 +238,13 @@ async fn attributed(
     }
 }
 
-async fn campaign_recipient(
-    workspace_region: &WorkspaceRegion,
-    event: &Value,
-) -> laravel::Result<Option<CampaignRecipient>> {
+async fn campaign_recipient(region: &ConnectionRegion, event: &Value) -> laravel::Result<Option<CampaignRecipient>> {
     let Some(id) = tag(event, "sesame_recipient").and_then(|id| id.parse::<Uuid>().ok()) else {
         return Ok(None);
     };
 
     CampaignRecipient::query()
-        .filter(CampaignRecipient::id.eq(id) & CampaignRecipient::workspace_id.eq(workspace_region.workspace_id))
+        .filter(CampaignRecipient::id.eq(id) & CampaignRecipient::workspace_id.eq(region.workspace_id))
         .first()
         .await
 }
@@ -438,7 +422,7 @@ fn bounce_reason(subtype: Option<&str>) -> &'static str {
     }
 }
 
-async fn count(workspace_region: &WorkspaceRegion, kind: EventType) -> laravel::Result<()> {
+async fn count(region: &ConnectionRegion, kind: EventType) -> laravel::Result<()> {
     let metric = match kind {
         EventType::Send => "sent",
         EventType::Delivery => "delivered",
@@ -449,8 +433,7 @@ async fn count(workspace_region: &WorkspaceRegion, kind: EventType) -> laravel::
         EventType::Reject => "rejected",
         _ => return Ok(()),
     };
-    let workspace_id = workspace_region.workspace_id;
-    let region = &workspace_region.region;
+    let (workspace_id, region) = (region.workspace_id, &region.region);
     let day = laravel::time::today();
 
     db::query!(

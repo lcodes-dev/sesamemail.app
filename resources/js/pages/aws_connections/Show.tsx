@@ -6,10 +6,7 @@ import type { AwsConnection, ConnectionRegion } from '@/types';
 
 interface Props {
     connection: AwsConnection;
-    regions: (Pick<ConnectionRegion, 'region' | 'status' | 'wiring_status' | 'wiring_error'> & {
-        provision_status: 'provisioning' | 'active' | 'review' | 'failed' | null;
-        provision_error: string | null;
-    })[];
+    regions: Pick<ConnectionRegion, 'region' | 'status' | 'wiring_status' | 'wiring_error'>[];
     steps: LogLine[];
 }
 
@@ -17,13 +14,11 @@ const STEPS_PER_REGION = 10;
 
 export default function Show({ connection, regions, steps }: Props) {
     const { base } = useWorkspace();
-    const failed =
-        connection.status === 'failed' ||
-        regions.some((region) => region.wiring_status === 'failed' || region.provision_status === 'failed');
+    const failed = connection.status === 'failed' || regions.some((region) => region.wiring_status === 'failed');
     const done =
         connection.status === 'ready' &&
         regions.length > 0 &&
-        regions.every((region) => region.wiring_status === 'ready' && region.provision_status === 'active');
+        regions.every((region) => region.wiring_status === 'ready');
     const running = !failed && !done;
 
     usePollWhile(running, 1500, ['connection', 'regions', 'steps']);
@@ -33,9 +28,7 @@ export default function Show({ connection, regions, steps }: Props) {
     const progress = done ? 100 : Math.min(95, (finished / expected) * 100);
     const errors = [
         connection.last_error,
-        ...regions.flatMap((region) =>
-            [region.wiring_error, region.provision_error].map((error) => error && `${region.region}: ${error}`),
-        ),
+        ...regions.map((region) => region.wiring_error && `${region.region}: ${region.wiring_error}`),
     ].filter(Boolean);
 
     return (

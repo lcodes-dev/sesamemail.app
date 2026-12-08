@@ -107,6 +107,13 @@ impl ConnectAws {
         )
         .await?;
 
+        if connection
+            .account_id
+            .as_ref()
+            .is_some_and(|account| *account != caller.account_id)
+        {
+            update!(connection.regions() { archived_at: laravel::now() }).await?;
+        }
         update!(connection {
             account_id: Some(caller.account_id.clone()),
         })
@@ -127,8 +134,11 @@ impl ConnectAws {
         .await?;
 
         ConnectionRegion::update_or_create(
-            ConnectionRegion::aws_connection_id.eq(connection.id) & ConnectionRegion::region.eq(region),
+            ConnectionRegion::aws_connection_id.eq(connection.id)
+                & ConnectionRegion::region.eq(region)
+                & ConnectionRegion::archived_at.is_null(),
             create!(ConnectionRegion {
+                workspace_id: connection.workspace_id,
                 status: RegionStatus::of(&account),
                 pa_case_id: account.review.as_ref().map(|review| review.case_id.clone()),
                 pa_review_status: account.review.as_ref().map(|review| review.status),
@@ -169,10 +179,7 @@ impl ConnectAws {
     /// unless it's the workspace's home region.
     async fn keep_regions_in_use(&self) -> laravel::Result<Vec<String>> {
         let connection = AwsConnection::current(self.connection_id, self.credential_version).await?;
-        let home = match connection.workspace_id {
-            Some(id) => Workspace::find_or_fail(id).await?.home_region,
-            None => String::new(),
-        };
+        let home = Workspace::find_or_fail(connection.workspace_id).await?.home_region;
         let regions = connection.sorted_regions().await?;
 
         let mut kept: Vec<_> = regions
@@ -184,11 +191,11 @@ impl ConnectAws {
         }
 
         let ids: Vec<Uuid> = kept.iter().map(|region| region.id).collect();
-        connection
-            .regions()
-            .filter(ConnectionRegion::id.is_not_in(&ids))
-            .delete()
-            .await?;
+        // Archived rather than deleted, so past messages keep their region.
+        update!(connection.regions().filter(ConnectionRegion::id.is_not_in(&ids)) {
+            archived_at: laravel::now(),
+        })
+        .await?;
 
         Ok(kept.into_iter().map(|region| region.region.clone()).collect())
     }

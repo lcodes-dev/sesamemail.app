@@ -1,7 +1,6 @@
 use laravel::container::Registrar;
 use laravel::mail::{Email, SentMessage, Transport};
 
-use crate::config::saas_enabled;
 use crate::models::{AwsConnection, Identity};
 use crate::services::aws::{OutgoingEmail, SendOutcome, SesGateway};
 
@@ -43,16 +42,12 @@ impl Transport for SesameTransport {
     }
 }
 
-/// System mail goes through the platform's own AWS connection. Without SaaS the first connection is the admin's.
+/// System mail goes through the first AWS connection: the one of the workspace made at setup, the platform's own.
 async fn sender(from: &str) -> laravel::Result<Option<Identity>> {
-    let connection = if saas_enabled() {
-        AwsConnection::first_where(AwsConnection::workspace_id.is_null()).await?
-    } else {
-        AwsConnection::query()
-            .order_by(AwsConnection::created_at.asc())
-            .first()
-            .await?
-    };
+    let connection = AwsConnection::query()
+        .order_by(AwsConnection::created_at.asc())
+        .first()
+        .await?;
     let Some(connection) = connection else {
         return Ok(None);
     };

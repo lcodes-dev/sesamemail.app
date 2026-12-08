@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::models::{
     AwsConnection, ConnectionRegion, ConnectionStatus, Identity, IdentityKind, IdentityStatus, Membership,
-    PolicyParameter, RegionStatus, Role, User, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
+    PolicyParameter, RegionStatus, Role, User, WiringStatus, Workspace,
 };
 
 use crate::services::aws::ACCOUNT_ID;
@@ -60,32 +60,30 @@ pub async fn fast_control_plane() -> laravel::Result<()> {
     update!(rate { value: json!(1000) }).await.map(drop)
 }
 
-/// A workspace region as `workspace.provision_region` leaves it: wired, active, with both configuration sets.
-pub async fn sending_region(workspace: &Workspace, region: &str) -> laravel::Result<WorkspaceRegion> {
+/// A region as `aws.wire_region` leaves it: wired, in production, with both configuration sets.
+pub async fn sending_region(workspace: &Workspace, region: &str) -> laravel::Result<ConnectionRegion> {
     let connection = match AwsConnection::of_workspace(workspace).await? {
         Some(connection) => connection,
         None => {
             create!(AwsConnection::factory() {
-                workspace_id: Some(workspace.id),
+                workspace_id: workspace.id,
                 status: ConnectionStatus::Ready,
             })
             .await?
         }
     };
-    let connection_region = wired_region(&connection, region).await?;
 
-    active_region(workspace, &connection_region).await
-}
-
-async fn wired_region(connection: &AwsConnection, region: &str) -> laravel::Result<ConnectionRegion> {
     create!(ConnectionRegion {
         aws_connection_id: connection.id,
+        workspace_id: workspace.id,
         region: region,
         status: RegionStatus::Production,
         wiring_status: WiringStatus::Ready,
         topic_arn: Some(format!("arn:aws:sns:{region}:{ACCOUNT_ID}:sesame-events")),
         queue_url: Some(format!("https://sqs.{region}.amazonaws.com/{ACCOUNT_ID}/sesame-events")),
         queue_arn: Some(format!("arn:aws:sqs:{region}:{ACCOUNT_ID}:sesame-events")),
+        config_set: Some(format!("sesame-{}", workspace.slug)),
+        mktg_config_set: Some(format!("sesame-{}-mktg", workspace.slug)),
         sending_enabled: true,
         max_24h: 50_000.0,
         max_rate: 14.0,
@@ -93,28 +91,11 @@ async fn wired_region(connection: &AwsConnection, region: &str) -> laravel::Resu
     .await
 }
 
-async fn active_region(
-    workspace: &Workspace,
-    connection_region: &ConnectionRegion,
-) -> laravel::Result<WorkspaceRegion> {
-    create!(WorkspaceRegion {
-        workspace_id: workspace.id,
-        connection_region_id: connection_region.id,
-        region: &connection_region.region,
-        status: WorkspaceRegionStatus::Active,
-        config_set: Some(format!("sesame-{}", workspace.slug)),
-        mktg_config_set: Some(format!("sesame-{}-mktg", workspace.slug)),
-    })
-    .await
-}
-
-pub async fn identity(region: &WorkspaceRegion, kind: IdentityKind, name: &str) -> laravel::Result<Identity> {
-    let connection_region = region.connection_region().first_or_fail().await?;
-
+pub async fn identity(region: &ConnectionRegion, kind: IdentityKind, name: &str) -> laravel::Result<Identity> {
     create!(Identity {
         workspace_id: region.workspace_id,
-        workspace_region_id: region.id,
-        aws_connection_id: connection_region.aws_connection_id,
+        connection_region_id: region.id,
+        aws_connection_id: region.aws_connection_id,
         region: &region.region,
         kind: kind,
         name: name,

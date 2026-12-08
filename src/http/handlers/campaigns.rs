@@ -14,8 +14,8 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::models::{
-    Campaign, CampaignRecipient, CampaignStatus, ContactList, ContactStatus, EventType, Identity, MarketingPolicy,
-    MemberStatus, PolicyParameter, RecipientStatus, TemplateKind, TemplateVersion, User, Workspace, WorkspaceRegion,
+    Campaign, CampaignRecipient, CampaignStatus, ConnectionRegion, ContactList, ContactStatus, EventType, Identity,
+    MarketingPolicy, MemberStatus, PolicyParameter, RecipientStatus, TemplateKind, TemplateVersion, User, Workspace,
 };
 
 #[laravel::input]
@@ -276,15 +276,13 @@ async fn audiences(workspace: &Workspace) -> laravel::Result<Vec<Audience>> {
 async fn send_rate(workspace: &Workspace, region: &str) -> laravel::Result<Option<f64>> {
     let Some(region) = workspace
         .regions()
-        .filter(WorkspaceRegion::region.eq(region))
+        .filter(ConnectionRegion::region.eq(region))
         .first()
         .await?
     else {
         return Ok(None);
     };
-    let connection_region = region.connection_region().first_or_fail().await?;
     let fraction: f64 = PolicyParameter::current("send.account_rate_fraction").await?;
-    let account = connection_region.max_rate * fraction;
 
-    Ok(Some(region.max_rate.unwrap_or(account).min(account)))
+    Ok(Some(region.max_rate * fraction))
 }

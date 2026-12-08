@@ -1,7 +1,7 @@
 use app::http::handlers::identities;
 use app::models::{
     DnsRecord, Identity, IdentityKind, IdentityStatus, RecordPurpose, RecordStatus, RecordType, Role, Sender, User,
-    Workspace, WorkspaceRegionStatus,
+    WiringStatus, Workspace,
 };
 use app::services::aws::FakeAws;
 use app::testing::fast_control_plane;
@@ -72,7 +72,7 @@ async fn identities_need_a_region_that_has_finished_setting_up(app: Application)
     let (user, workspace) = member(Role::Owner).await?;
     let mut region = workspace.regions().first().await?.unwrap();
     update!(region {
-        status: WorkspaceRegionStatus::Provisioning
+        wiring_status: WiringStatus::Pending
     })
     .await?;
 

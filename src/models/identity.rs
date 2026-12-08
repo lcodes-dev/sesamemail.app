@@ -5,14 +5,14 @@ use laravel::str::Uuid;
 use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::models::{DnsRecord, PolicyParameter, Sender, Workspace, WorkspaceRegion};
+use crate::models::{ConnectionRegion, DnsRecord, PolicyParameter, Sender, Workspace};
 use crate::services::aws::{DkimStatus, MailFromStatus, Target};
 
 #[model]
 pub struct Identity {
     pub id: Uuid,
     pub workspace_id: Uuid,
-    pub workspace_region_id: Uuid,
+    pub connection_region_id: Uuid,
     pub aws_connection_id: Uuid,
     pub account_id: Option<String>,
     pub region: String,
@@ -36,7 +36,7 @@ pub struct Identity {
     #[belongs_to]
     pub workspace: BelongsTo<Workspace>,
     #[belongs_to]
-    pub workspace_region: BelongsTo<WorkspaceRegion>,
+    pub connection_region: BelongsTo<ConnectionRegion>,
     #[has_many]
     pub dns_records: HasMany<DnsRecord>,
     #[has_many]

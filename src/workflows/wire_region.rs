@@ -1,22 +1,38 @@
 use laravel::container::Inject;
-use laravel::model::{create, update};
+use laravel::model::update;
 use laravel::queue::Queueable;
 use laravel::str::Uuid;
 use laravel::workflow::{Run, workflow};
 
-use crate::models::{
-    AwsConnection, ConnectionRegion, ProvisionStep, WiringStatus, WorkspaceRegion, WorkspaceRegionStatus,
-};
-use crate::services::aws::{EventQueue, QueueRef, QueueSpec, SesGateway, THROTTLED_STEP_TRIES};
-use crate::workflows::{ProvisionWorkspaceRegion, failure_message};
+use crate::models::{AwsConnection, ConnectionRegion, ProvisionStep, WiringStatus, Workspace};
+use crate::services::aws::{EventDestination, EventQueue, QueueRef, QueueSpec, SesGateway, THROTTLED_STEP_TRIES};
+use crate::workflows::failure_message;
 
 const EVENTS: &str = "sesame-events";
 const DEAD_LETTERS: &str = "sesame-events-dlq";
+const TRANSACTIONAL_EVENTS: [&str; 7] = [
+    "SEND",
+    "REJECT",
+    "BOUNCE",
+    "COMPLAINT",
+    "DELIVERY",
+    "DELIVERY_DELAY",
+    "RENDERING_FAILURE",
+];
+const ENGAGEMENT_EVENTS: [&str; 2] = ["OPEN", "CLICK"];
 
+/// Wires a region of the workspace's AWS account: the event topic and queue, account suppression, and the
+/// workspace's two configuration sets, marketing also tracking opens and clicks.
 #[derive(Queueable)]
 pub struct WireRegion {
     pub connection_region_id: Uuid,
     pub credential_version: i32,
+}
+
+#[derive(Clone, Copy)]
+enum Stream {
+    Transactional,
+    Marketing,
 }
 
 #[workflow(name = "aws.wire_region")]
@@ -40,8 +56,21 @@ impl WireRegion {
         run.step("enable account suppression", self.enable_suppression(&*ses))
             .tries(THROTTLED_STEP_TRIES)
             .await?;
+        for stream in [Stream::Transactional, Stream::Marketing] {
+            run.step(
+                format!("create {} configuration set", stream.label()),
+                self.create_configuration_set(&*ses, stream),
+            )
+            .tries(THROTTLED_STEP_TRIES)
+            .await?;
+            run.step(
+                format!("put {} event destination", stream.label()),
+                self.put_event_destination(&*ses, stream, &topic_arn),
+            )
+            .tries(THROTTLED_STEP_TRIES)
+            .await?;
+        }
         run.step("mark wired", self.mark_wired()).await?;
-        run.step("provision workspace", self.provision_workspace()).await?;
 
         Ok(())
     }
@@ -163,6 +192,65 @@ impl WireRegion {
         .await
     }
 
+    async fn create_configuration_set(&self, ses: &dyn SesGateway, stream: Stream) -> laravel::Result<()> {
+        let (mut region, connection) = self.load().await?;
+        let workspace = Workspace::find_or_fail(region.workspace_id).await?;
+        let name = stream.configuration_set(&workspace);
+
+        ProvisionStep::track(
+            connection.subject(),
+            format!("ses:CreateConfigurationSet {name} · {}", region.region),
+            async {
+                ses.create_configuration_set(&connection.target(&region.region), &name)
+                    .await
+            },
+            |_| None,
+        )
+        .await?;
+
+        match stream {
+            Stream::Transactional => update!(region { config_set: Some(name) }).await?,
+            Stream::Marketing => {
+                update!(region {
+                    mktg_config_set: Some(name)
+                })
+                .await?
+            }
+        };
+
+        Ok(())
+    }
+
+    async fn put_event_destination(
+        &self,
+        ses: &dyn SesGateway,
+        stream: Stream,
+        topic_arn: &str,
+    ) -> laravel::Result<()> {
+        let (region, connection) = self.load().await?;
+        let workspace = Workspace::find_or_fail(region.workspace_id).await?;
+        let configuration_set = stream.configuration_set(&workspace);
+        let destination = EventDestination {
+            name: EVENTS.to_owned(),
+            topic_arn: topic_arn.to_owned(),
+            event_types: stream.event_types(),
+        };
+
+        ProvisionStep::track(
+            connection.subject(),
+            format!(
+                "ses:CreateConfigurationSetEventDestination {configuration_set} · {}",
+                region.region
+            ),
+            async {
+                ses.put_event_destination(&connection.target(&region.region), &configuration_set, &destination)
+                    .await
+            },
+            |_| Some(format!("→ {EVENTS}")),
+        )
+        .await
+    }
+
     async fn mark_wired(&self) -> laravel::Result<()> {
         let (mut region, _) = self.load().await?;
 
@@ -173,29 +261,33 @@ impl WireRegion {
         .await
         .map(drop)
     }
+}
 
-    async fn provision_workspace(&self) -> laravel::Result<()> {
-        let (region, connection) = self.load().await?;
-        let Some(workspace_id) = connection.workspace_id else {
-            return Ok(());
+impl Stream {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Transactional => "transactional",
+            Self::Marketing => "marketing",
+        }
+    }
+
+    fn configuration_set(self, workspace: &Workspace) -> String {
+        match self {
+            Self::Transactional => format!("sesame-{}", workspace.slug),
+            Self::Marketing => format!("sesame-{}-mktg", workspace.slug),
+        }
+    }
+
+    fn event_types(self) -> Vec<String> {
+        let engagement: &[&str] = match self {
+            Self::Transactional => &[],
+            Self::Marketing => &ENGAGEMENT_EVENTS,
         };
 
-        let workspace_region = WorkspaceRegion::update_or_create(
-            WorkspaceRegion::workspace_id.eq(workspace_id) & WorkspaceRegion::region.eq(&region.region),
-            create!(WorkspaceRegion {
-                connection_region_id: region.id,
-                status: WorkspaceRegionStatus::Provisioning,
-                provision_error: None::<String>,
-                ..
-            }),
-        )
-        .await?;
-
-        let provision = ProvisionWorkspaceRegion {
-            workspace_region_id: workspace_region.id,
-            credential_version: self.credential_version,
-        };
-        let key = provision.unique_key();
-        provision.start().unique(key).await.map(drop)
+        TRANSACTIONAL_EVENTS
+            .iter()
+            .chain(engagement)
+            .map(|event| (*event).to_owned())
+            .collect()
     }
 }

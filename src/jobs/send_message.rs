@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::models::{
     AttemptOutcome, ConnectionRegion, Message, MessageState, PolicyParameter, RateBucket, SendAttempt, SendingStatus,
-    Suppression, TransientPayload, WorkspaceRegion,
+    Suppression, TransientPayload,
 };
 use crate::services::aws::{OutgoingEmail, SendOutcome, SesGateway, Target};
 use crate::webhooks;
@@ -57,9 +57,8 @@ impl SendMessage {
             return reject(&mut message, "suppressed").await;
         }
 
-        let workspace_region = message.workspace_region().first_or_fail().await?;
-        let connection_region = workspace_region.connection_region().first_or_fail().await?;
-        if !rate_allows(&workspace_region, &connection_region).await? {
+        let connection_region = message.connection_region().first_or_fail().await?;
+        if !rate_allows(&connection_region).await? {
             return requeue(&mut message, attempt, RATE_WAIT).await;
         }
 
@@ -74,7 +73,7 @@ impl SendMessage {
             region: connection_region.region.clone(),
         };
         let email = OutgoingEmail {
-            configuration_set: workspace_region.config_set.clone().unwrap_or_default(),
+            configuration_set: connection_region.config_set.clone().unwrap_or_default(),
             tags: vec![
                 ("sesame_message_id".into(), message.id.to_string()),
                 ("sesame_workspace".into(), workspace.slug.clone()),
@@ -158,29 +157,18 @@ async fn claim(message_id: Uuid) -> laravel::Result<Claim> {
     .await
 }
 
-pub async fn rate_allows(
-    workspace_region: &WorkspaceRegion,
-    connection_region: &ConnectionRegion,
-) -> laravel::Result<bool> {
+/// Sesame keeps to a share of the region's SES sending rate, leaving the rest to anything else in the account.
+pub async fn rate_allows(region: &ConnectionRegion) -> laravel::Result<bool> {
     let fraction: f64 = PolicyParameter::current("send.account_rate_fraction").await?;
-    let account_rate = connection_region.max_rate * fraction;
-    let workspace_rate = workspace_region.max_rate.unwrap_or(account_rate).min(account_rate);
+    let rate = region.max_rate * fraction;
 
-    for (key, rate) in [
-        (format!("send:{}", connection_region.id), account_rate),
-        (format!("send:{}", workspace_region.id), workspace_rate),
-    ] {
-        let bucket = RateBucket {
-            key: &key,
-            rate,
-            burst: rate.max(1.0),
-        };
-        if !bucket.take().await? {
-            return Ok(false);
-        }
+    RateBucket {
+        key: &format!("send:{}", region.id),
+        rate,
+        burst: rate.max(1.0),
     }
-
-    Ok(true)
+    .take()
+    .await
 }
 
 async fn requeue(message: &mut Message, attempt: &Attempt, delay: SignedDuration) -> laravel::Result<()> {
