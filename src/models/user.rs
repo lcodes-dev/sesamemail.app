@@ -42,18 +42,11 @@ pub enum PlatformRole {
     Support,
 }
 
-/// Support staff can look and handle tenants day to day; only owners change how the platform itself runs.
+/// Support staff can look; only owners change how the platform itself runs.
 pub struct PlatformPolicy;
 
 #[policy]
 impl PlatformPolicy {
-    pub fn handle_tenants(user: &User) -> Access {
-        match user.platform_role {
-            Some(_) => Access::allow(),
-            None => Access::deny_as_not_found(),
-        }
-    }
-
     pub fn operate(user: &User) -> Access {
         match user.platform_role {
             Some(PlatformRole::Owner) => Access::allow(),

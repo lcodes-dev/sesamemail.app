@@ -7,15 +7,13 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Sesame, saas_enabled};
-use crate::models::{ConnectionRegion, Identity, Membership, Role, Subject, User, Workspace, WorkspaceMode};
+use crate::models::{ConnectionRegion, Identity, Membership, Role, Subject, User, Workspace};
 use crate::services::aws::Target;
 
 #[model]
 pub struct AwsConnection {
     pub id: Uuid,
     pub workspace_id: Option<Uuid>,
-    #[default]
-    pub serves_tenants: bool,
     pub credential_mode: CredentialMode,
     pub role_arn: Option<String>,
     #[serde(skip)]
@@ -78,11 +76,6 @@ impl AwsConnection {
         AwsConnection::first_where(AwsConnection::workspace_id.eq(workspace.id)).await
     }
 
-    /// The one connection tenant workspaces send through, once an admin has turned it on.
-    pub async fn serving() -> laravel::Result<Option<AwsConnection>> {
-        AwsConnection::first_where(AwsConnection::serves_tenants.eq(true)).await
-    }
-
     pub async fn sorted_regions(&self) -> laravel::Result<Vec<ConnectionRegion>> {
         self.regions().order_by(ConnectionRegion::region.asc()).get().await
     }
@@ -135,10 +128,6 @@ pub struct AwsConnectionPolicy;
 #[policy]
 impl AwsConnectionPolicy {
     pub async fn manage(user: &User, workspace: &Workspace) -> laravel::Result<Access> {
-        if workspace.mode != WorkspaceMode::Byo {
-            return Ok(Access::deny_as_not_found());
-        }
-
         Ok(match Membership::role_of(workspace.id, user.id).await? {
             Some(Role::Owner | Role::Admin) => Access::allow(),
             Some(_) => Access::deny("Only workspace owners and admins can change the AWS connection."),

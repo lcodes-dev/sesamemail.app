@@ -13,12 +13,6 @@ pub struct Creem {
     pub test_mode: bool,
     #[env("CREEM_PRODUCT_OWN_AWS")]
     pub own_aws_product: Option<String>,
-    #[env("CREEM_PRODUCT_MANAGED")]
-    pub managed_product: Option<String>,
-    #[env("CREEM_METER_EVENT", default = "emails_sent")]
-    pub meter_event: String,
-    #[env("CREEM_INCLUDED_EMAILS", default = 1000)]
-    pub included_emails: i64,
 }
 
 impl Creem {

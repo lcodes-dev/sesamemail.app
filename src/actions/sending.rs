@@ -4,21 +4,17 @@ use laravel::model::create;
 use laravel::time::SignedDuration;
 use serde_json::{Value, json};
 
-use crate::billing::{self, Admit};
+use crate::billing;
 use crate::jobs::SendMessage;
 use crate::models::{
     ApiKey, ConnectionRegion, Identity, IdentityKind, IdentityStatus, Message, MessageState, Payload, PolicyParameter,
-    RegionStatus, SIMULATOR_DOMAIN, SendingStatus, Source, Suppression, TransientPayload, WiringStatus, Workspace,
-    WorkspaceRegion, WorkspaceRegionStatus, domain_of, hash_token,
+    RegionStatus, SIMULATOR_DOMAIN, Source, Suppression, TransientPayload, WiringStatus, Workspace, WorkspaceRegion,
+    WorkspaceRegionStatus, domain_of, hash_token,
 };
-use crate::services::aws::TenantSending;
 
 /// A send that Sesame refuses, named after the gate that refused it.
 #[derive(Debug, thiserror::Error, Status)]
 pub enum SendError {
-    #[error("This workspace is suspended.")]
-    #[status(403)]
-    WorkspaceSuspended,
     #[error("{0}")]
     #[status(422)]
     Validation(String),
@@ -48,7 +44,6 @@ pub enum SendError {
 impl SendError {
     pub fn code(&self) -> &'static str {
         match self {
-            Self::WorkspaceSuspended => "workspace_suspended",
             Self::Validation(_) => "validation",
             Self::Sender(_) => "sender",
             Self::Region(_) => "region",
@@ -106,10 +101,6 @@ pub async fn admit(
         return Ok(Admitted::Existing(existing));
     }
 
-    if workspace.sending_status == SendingStatus::Suspended {
-        return Err(SendError::WorkspaceSuspended.into());
-    }
-
     let payload = outgoing.payload;
     validate(&payload).await?;
     let from = address_of(&payload.from)?;
@@ -117,7 +108,7 @@ pub async fn admit(
     usable(&workspace_region, &connection_region)?;
     let recipients: Vec<&String> = payload.recipients().collect();
     sandbox(&connection_region, &recipients).await?;
-    quota(&workspace_region, &connection_region, recipients.len()).await?;
+    quota(&connection_region, recipients.len())?;
     suppressed(workspace, &recipients).await?;
 
     let message = db::transaction(async |_| {
@@ -140,13 +131,12 @@ pub async fn admit(
         })
         .await?;
 
-        let counted = if source == Source::Test {
-            0
-        } else {
-            recipients.len() as u32
-        };
-        if let Admit::Deny { code, message } = billing::admit(workspace, message.id, counted).await? {
-            return Err(SendError::Billing { code, message }.into());
+        if !billing::can_send(workspace).await? {
+            return Err(SendError::Billing {
+                code: "billing_required",
+                message: billing::REQUIRED.to_owned(),
+            }
+            .into());
         }
 
         let ttl: i64 = PolicyParameter::current("send.payload_ttl_seconds").await?;
@@ -252,9 +242,7 @@ fn usable(workspace_region: &WorkspaceRegion, connection_region: &ConnectionRegi
     ) || connection_region.wiring_status != WiringStatus::Ready
     {
         "isn't ready to send yet"
-    } else if connection_region.enforcement_status.as_deref() == Some("SHUTDOWN")
-        || !connection_region.sending_enabled
-        || workspace_region.ses_tenant_aws_status == Some(TenantSending::Disabled)
+    } else if connection_region.enforcement_status.as_deref() == Some("SHUTDOWN") || !connection_region.sending_enabled
     {
         "has sending turned off by AWS"
     } else {
@@ -301,19 +289,9 @@ async fn sandbox(connection_region: &ConnectionRegion, recipients: &[&String]) -
     }
 }
 
-async fn quota(
-    workspace_region: &WorkspaceRegion,
-    connection_region: &ConnectionRegion,
-    sends: usize,
-) -> laravel::Result<()> {
+fn quota(connection_region: &ConnectionRegion, sends: usize) -> Result<(), SendError> {
     if connection_region.sent_24h + sends as f64 > connection_region.max_24h {
-        return Err(SendError::Quota.into());
-    }
-
-    if let Some(daily_quota) = workspace_region.daily_quota
-        && workspace_region.sent_24h().await? + sends as i64 > i64::from(daily_quota)
-    {
-        return Err(SendError::Quota.into());
+        return Err(SendError::Quota);
     }
 
     Ok(())

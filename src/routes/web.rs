@@ -6,9 +6,8 @@ use laravel::routing::resource;
 use crate::http::handlers::{
     access_tokens, admin, ai_connections, api_docs, api_keys, aws_connections, billing_portals, campaigns, checkouts,
     confirmations, connection_regions, contact_lists, dashboard, developers, events, home, identities, invitations,
-    limit_requests, memberships, oauth, password_resets, preferences, production_access_requests, sending_limits,
-    sessions, settings, setup, signed_password_resets, suppressions, template_assets, templates, unsubscribes,
-    webhooks,
+    memberships, oauth, password_resets, preferences, production_access_requests, sending_pause, sessions, settings,
+    setup, signed_password_resets, suppressions, template_assets, templates, unsubscribes, webhooks,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
 
@@ -59,8 +58,7 @@ pub fn routes(route: &mut Router) {
                 resource!(identities::test_sends::{store});
                 resource!(identities::resends::{store});
                 resource!(production_access_requests::{store});
-                resource!(sending_limits::{show}).single();
-                resource!(limit_requests::{store});
+                resource!(sending_pause::{destroy}).single();
                 resource!(developers::{show}).single();
                 resource!(api_keys::{index, store, destroy});
                 resource!(access_tokens::{index, store});
@@ -104,29 +102,12 @@ pub fn routes(route: &mut Router) {
         });
 
         route.middleware(require_platform_role).prefix("/admin").group(|route| {
-            use admin::{
-                dead_letter_replays, impersonation, limit_requests, operator_acceptances, overview, settings, tenants,
-            };
+            use admin::{dead_letter_replays, ingest, overview};
 
             route.get("/", overview::show);
-            resource!(settings::{show}).single();
-            route.redirect("/platform-connection", "/admin/settings");
-            route.redirect("/ingest", "/admin/settings");
-            resource!(operator_acceptances::{store});
+            resource!(ingest::{show}).single();
+            route.redirect("/settings", "/admin/ingest");
             resource!(dead_letter_replays::{store});
-            resource!(tenants::{index, store});
-            route.prefix("/tenants/{workspace}").group(|route| {
-                route.get("/", tenants::show);
-                route.post("/pause", tenants::pause::store);
-                route.delete("/pause", tenants::pause::destroy);
-                route.post("/suspension", tenants::suspension::store);
-                route.delete("/suspension", tenants::suspension::destroy);
-                route.post("/quotas", tenants::quotas::store);
-                route.post("/impersonation", tenants::impersonation::store);
-            });
-            route.delete("/impersonation", impersonation::destroy);
-            resource!(limit_requests::{index});
-            resource!(limit_requests::decisions::{store});
         });
     });
 

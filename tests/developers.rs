@@ -1,5 +1,5 @@
 use app::http::handlers::{developers, settings};
-use app::models::{ApiKey, Membership, Role, User, Webhook, Workspace};
+use app::models::{ApiKey, Role, Webhook};
 use app::testing::{member, sending_region};
 use laravel::db;
 use laravel::http::client;
@@ -41,25 +41,6 @@ async fn keys_direct_sending_and_webhooks_share_one_page(app: Application) -> la
         .equals("webhooks.0.last_code", 502)
         .equals("workspace.failing_webhooks", 1)
         .equals("can_manage", true);
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn tenant_workspaces_have_no_direct_sending(app: Application) -> laravel::Result<()> {
-    let user = User::factory().create().await?;
-    let workspace = Workspace::factory().tenant().create().await?;
-    Membership::factory()
-        .for_(Membership::user, &user)
-        .for_(Membership::workspace, &workspace)
-        .create()
-        .await?;
-
-    app.get(route!(developers::show, &workspace)?)
-        .acting_as(&user)
-        .await
-        .assert_inertia()
-        .has_count("regions", 0);
 
     Ok(())
 }

@@ -1,6 +1,4 @@
-import { router, usePage } from '@inertiajs/react';
-
-import Button from '@/components/Button';
+import { usePage } from '@inertiajs/react';
 
 import Shell, { type Crumb, type NavItem, initials } from '@/components/Shell';
 import type { SharedWorkspace } from '@/types';
@@ -28,7 +26,7 @@ export default function AppLayout({ title, parent, children }: Props) {
             card={{
                 initials: initials(workspace.name),
                 name: workspace.name,
-                context: `${workspace.mode === 'byo' ? 'Own AWS' : 'Shared AWS'} · ${workspace.home_region}`,
+                context: `Own AWS · ${workspace.home_region}`,
             }}
             switcher={[
                 ...workspaces
@@ -41,17 +39,6 @@ export default function AppLayout({ title, parent, children }: Props) {
                 { label: 'Create an API key', href: `${base}/developers?create=1` },
             ]}
         >
-            {workspace.impersonating && (
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warn-bg px-3.5 py-3 text-[13px] text-warn">
-                    <span>
-                        You opened {workspace.name} from the admin area, as {workspace.role}. Everything you change is
-                        logged.
-                    </span>
-                    <Button variant="secondary" onClick={() => router.delete('/admin/impersonation')}>
-                        Leave
-                    </Button>
-                </div>
-            )}
             {children}
         </Shell>
     );
@@ -77,7 +64,7 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavItem[] {
             label: 'Settings',
             href: `${base}/settings`,
             section: 'settings',
-            also: [`${base}/aws-connections`, `${base}/sending-limits`],
+            also: [`${base}/aws-connections`],
         },
     ];
 }

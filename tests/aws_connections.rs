@@ -1,7 +1,6 @@
 use app::http::handlers::{aws_connections, dashboard};
 use app::models::{
-    AwsConnection, ConnectionRegion, ConnectionStatus, CredentialMode, Membership, ProvisionStep, RegionStatus, Role,
-    User, WiringStatus, Workspace,
+    AwsConnection, ConnectionRegion, ConnectionStatus, CredentialMode, ProvisionStep, RegionStatus, Role, WiringStatus,
 };
 use app::services::aws::FakeAws;
 use app::testing::member;
@@ -83,67 +82,6 @@ async fn developers_cannot_connect_aws(app: Application) -> laravel::Result<()> 
         .assert_forbidden();
 
     assert!(!AwsConnection::query().exists().await?);
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn tenant_workspaces_have_no_aws_connection(app: Application) -> laravel::Result<()> {
-    let user = User::factory().create().await?;
-    let workspace = Workspace::factory().tenant().create().await?;
-    Membership::factory()
-        .for_(Membership::user, &user)
-        .for_(Membership::workspace, &workspace)
-        .create()
-        .await?;
-
-    app.get(route!(aws_connections::create, &workspace)?)
-        .acting_as(&user)
-        .await
-        .assert_not_found();
-
-    Ok(())
-}
-
-#[laravel::test(app = multi_region_app)]
-async fn saving_a_role_starts_the_access_check(app: Application) -> laravel::Result<()> {
-    let workflows = workflow::fake();
-    let (user, workspace) = member(Role::Owner).await?;
-
-    let page = app
-        .get(route!(aws_connections::create, &workspace)?)
-        .acting_as(&user)
-        .await;
-    let external_id = page
-        .assert_inertia()
-        .prop("external_id")
-        .unwrap()
-        .as_str()
-        .unwrap()
-        .to_owned();
-
-    app.post(route!(aws_connections::store, &workspace)?)
-        .acting_as(&user)
-        .with_cookies_from(&page)
-        .json(role_form())
-        .await
-        .assert_redirect_to(&route!(aws_connections::create, &workspace)?);
-
-    let connection = AwsConnection::of_workspace(&workspace).await?.unwrap();
-    assert_eq!(connection.status, ConnectionStatus::Pending);
-    assert_eq!(connection.credential_mode, CredentialMode::AssumeRole);
-    assert_eq!(
-        connection.role_arn.as_deref(),
-        Some("arn:aws:iam::123456789012:role/SesameAccess")
-    );
-    assert_eq!(
-        connection.external_id.as_deref().map(String::as_str),
-        Some(external_id.as_str())
-    );
-
-    workflows.assert_started_where::<ConnectAws>(|run| {
-        run.connection_id == connection.id && run.discover && run.regions == ["eu-west-1", "us-east-1"]
-    });
 
     Ok(())
 }

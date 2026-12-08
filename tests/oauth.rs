@@ -263,23 +263,3 @@ async fn apps_can_be_known_by_their_metadata_document(app: Application) -> larav
 
     Ok(())
 }
-
-#[laravel::test]
-async fn support_staff_cannot_connect_apps(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Viewer).await?;
-    let client_id = register(&app).await;
-
-    app.post("/oauth/authorize")
-        .acting_as(&user)
-        .json(json!({
-            "client_id": client_id,
-            "redirect_uri": CALLBACK,
-            "code_challenge": CHALLENGE,
-            "workspace": workspace.slug,
-            "allow": true,
-        }))
-        .await
-        .assert_forbidden();
-
-    Ok(())
-}

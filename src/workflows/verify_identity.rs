@@ -37,9 +37,6 @@ impl VerifyIdentity {
         run.step("create identity", self.create_identity(&*ses))
             .tries(THROTTLED_STEP_TRIES)
             .await?;
-        run.step("associate with tenant", self.associate_with_tenant(&*ses))
-            .tries(THROTTLED_STEP_TRIES)
-            .await?;
         run.step("set mail from", self.set_mail_from(&*ses))
             .tries(THROTTLED_STEP_TRIES)
             .await?;
@@ -143,19 +140,6 @@ impl VerifyIdentity {
         })
         .await
         .map(drop)
-    }
-
-    async fn associate_with_tenant(&self, ses: &dyn SesGateway) -> laravel::Result<()> {
-        let Some(identity) = Identity::find(self.identity_id).await? else {
-            return Ok(());
-        };
-        let Some(tenant) = identity.workspace_region().first_or_fail().await?.ses_tenant_name else {
-            return Ok(());
-        };
-
-        ses.associate_with_tenant(&identity.target(), &tenant, &identity.tenant_resource())
-            .await
-            .map_err(step_error)
     }
 
     async fn set_mail_from(&self, ses: &dyn SesGateway) -> laravel::Result<()> {

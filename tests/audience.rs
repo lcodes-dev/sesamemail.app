@@ -1,7 +1,7 @@
 use app::http::handlers::contact_lists;
-use app::models::{ApiKey, ConsentKind, ConsentRecord, ContactList, MemberStatus, Role, Workspace, WorkspaceMode};
+use app::models::{ApiKey, ConsentKind, ConsentRecord, ContactList, MemberStatus, Role, Workspace};
 use app::testing::{member, verified_domain};
-use laravel::model::{create, update};
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
@@ -48,23 +48,6 @@ async fn campaign_managers_create_lists_with_a_verified_sender(app: Application)
     let list = workspace.contact_lists().first_or_fail().await?;
     assert_eq!(list.from_address.as_deref(), Some("news@acme.io"));
     assert!(list.double_opt_in);
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn tenant_lists_always_ask_to_confirm(app: Application) -> laravel::Result<()> {
-    let (user, mut workspace) = member(Role::Owner).await?;
-    update!(workspace {
-        mode: WorkspaceMode::Tenant
-    })
-    .await?;
-
-    app.post(route!(contact_lists::store, &workspace)?)
-        .acting_as(&user)
-        .json(json!({ "name": "News", "double_opt_in": false }))
-        .await
-        .assert_invalid(&["double_opt_in"]);
 
     Ok(())
 }

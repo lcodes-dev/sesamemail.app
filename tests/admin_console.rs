@@ -1,21 +1,16 @@
-use app::http::handlers::admin::{dead_letter_replays, overview, settings, tenants};
-use app::models::{ApiKey, IdentityKind, IdentityStatus, PlatformRole, Role, SendingStatus, User, WorkspaceMode};
+use app::http::handlers::admin::{dead_letter_replays, ingest, overview};
+use app::models::{ApiKey, IdentityKind, IdentityStatus, PlatformRole, Role, User};
 use app::services::aws::FakeAws;
-use app::testing::{identity, member, sending_region, tenant_region};
+use app::testing::{identity, member, sending_region};
 use app::workflows::VerifyIdentity;
 use laravel::model::update;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
-/// A tenant that sent to two recipients, one of whom bounced.
-async fn busy_tenant(app: &Application) -> laravel::Result<()> {
-    let (user, mut workspace) = member(Role::Owner).await?;
-    update!(workspace {
-        mode: WorkspaceMode::Tenant,
-        sending_status: SendingStatus::Active,
-    })
-    .await?;
-    let region = tenant_region(&workspace, "eu-west-1").await?;
+/// A workspace that sent to two recipients, one of whom bounced.
+async fn busy_workspace(app: &Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::Owner).await?;
+    let region = sending_region(&workspace, "eu-west-1").await?;
     let mut domain = identity(&region, IdentityKind::Domain, "acme.io").await?;
     app.workflow(VerifyIdentity { identity_id: domain.id }).await;
     update!(domain {
@@ -35,8 +30,8 @@ async fn busy_tenant(app: &Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
-async fn the_overview_adds_up_every_tenants_sending(app: Application) -> laravel::Result<()> {
-    busy_tenant(&app).await?;
+async fn the_overview_adds_up_every_workspaces_sending(app: Application) -> laravel::Result<()> {
+    busy_workspace(&app).await?;
     let admin = User::factory().platform(PlatformRole::Owner).create().await?;
 
     app.get(route!(overview::show)?)
@@ -46,9 +41,9 @@ async fn the_overview_adds_up_every_tenants_sending(app: Application) -> laravel
         .component("admin/Overview")
         .equals("stats.sent.total", 2)
         .equals("stats.bounced.total", 1)
-        .has_count("tenants", 1)
-        .equals("tenants.0.sent", 2)
-        .equals("tenants.0.bounced", 1)
+        .has_count("workspaces", 1)
+        .equals("workspaces.0.sent", 2)
+        .equals("workspaces.0.bounced", 1)
         .has_count("ingest", 1)
         .equals("ingest.0.waiting", 0);
     let (member, _) = member(Role::Owner).await?;
@@ -61,36 +56,20 @@ async fn the_overview_adds_up_every_tenants_sending(app: Application) -> laravel
 }
 
 #[laravel::test]
-async fn tenants_show_what_they_sent_against_their_quota(app: Application) -> laravel::Result<()> {
-    busy_tenant(&app).await?;
-    let admin = User::factory().platform(PlatformRole::Owner).create().await?;
-
-    app.get(route!(tenants::index)?)
-        .acting_as(&admin)
-        .await
-        .assert_inertia()
-        .equals("serving", true)
-        .equals("tenants.0.sent", 2)
-        .has("tenants.0.daily_quota");
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn settings_show_ingest_for_every_region(app: Application) -> laravel::Result<()> {
+async fn ingest_shows_every_region(app: Application) -> laravel::Result<()> {
     let (_, workspace) = member(Role::Owner).await?;
     sending_region(&workspace, "eu-west-1").await?;
     let admin = User::factory().platform(PlatformRole::Owner).create().await?;
 
-    app.get(route!(settings::show)?)
+    app.get(route!(ingest::show)?)
         .acting_as(&admin)
         .await
         .assert_inertia()
-        .component("admin/Settings")
+        .component("admin/Ingest")
         .has_count("regions", 1)
         .equals("regions.0.waiting", 0)
         .equals("regions.0.dead_letters", 0);
-    app.get("/admin/ingest").acting_as(&admin).await.assert_redirect();
+    app.get("/admin/settings").acting_as(&admin).await.assert_redirect();
 
     Ok(())
 }
@@ -112,7 +91,7 @@ async fn owners_replay_dead_letters(app: Application) -> laravel::Result<()> {
         .acting_as(&admin)
         .json(replay)
         .await
-        .assert_redirect_to(route!(settings::show)?);
+        .assert_redirect_to(route!(ingest::show)?);
     assert_eq!(app.resolve::<FakeAws>().await.calls_to("sqs:StartMessageMoveTask"), 1);
 
     Ok(())

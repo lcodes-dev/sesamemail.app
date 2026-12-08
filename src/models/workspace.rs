@@ -7,9 +7,8 @@ use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::models::{
-    ApiKey, AwsConnection, Campaign, Contact, ContactList, EmailEvent, Identity, LimitRequest, McpCall, Membership,
-    Message, SubscriptionStatus, Suppression, Template, TemplateAsset, User, Webhook, WorkspaceRegion,
-    WorkspaceRegionStatus,
+    ApiKey, AwsConnection, Campaign, Contact, ContactList, EmailEvent, Identity, McpCall, Membership, Message,
+    SubscriptionStatus, Suppression, Template, TemplateAsset, User, Webhook, WorkspaceRegion,
 };
 
 #[model(route_key = "slug")]
@@ -17,7 +16,6 @@ pub struct Workspace {
     pub id: Uuid,
     pub slug: String,
     pub name: String,
-    pub mode: WorkspaceMode,
     pub sending_status: SendingStatus,
     pub status_note: Option<String>,
     pub home_region: String,
@@ -43,8 +41,6 @@ pub struct Workspace {
     #[has_many]
     pub webhooks: HasMany<Webhook>,
     #[has_many]
-    pub limit_requests: HasMany<LimitRequest>,
-    #[has_many]
     pub contact_lists: HasMany<ContactList>,
     #[has_many]
     pub contacts: HasMany<Contact>,
@@ -60,30 +56,19 @@ pub struct Workspace {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
-pub enum WorkspaceMode {
-    Byo,
-    Tenant,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
-#[serde(rename_all = "snake_case")]
 pub enum SendingStatus {
-    Sandbox,
     Active,
     Paused,
-    Suspended,
 }
 
-/// A tenant with its home region's quota and its last 24 hours of sending.
+/// A workspace with its last 24 hours of sending.
 #[derive(Serialize, db::FromRow)]
-pub struct TenantTraffic {
+pub struct Traffic {
     pub slug: String,
     pub name: String,
     pub sending_status: SendingStatus,
     pub status_note: Option<String>,
     pub home_region: String,
-    pub region_status: Option<WorkspaceRegionStatus>,
-    pub daily_quota: Option<i32>,
     pub sent: i64,
     pub bounced: i64,
     pub complained: i64,
@@ -98,31 +83,26 @@ impl Workspace {
             .order_by(Workspace::name.asc())
     }
 
-    /// Every tenant, busiest first.
-    pub async fn tenant_traffic() -> laravel::Result<Vec<TenantTraffic>> {
-        let tenant = WorkspaceMode::Tenant;
+    /// Every workspace, busiest first.
+    pub async fn traffic() -> laravel::Result<Vec<Traffic>> {
         let since = laravel::now().timestamp() - SignedDuration::from_hours(24);
 
         db::query!(
             "SELECT workspaces.slug, workspaces.name, workspaces.sending_status, workspaces.status_note,
                     workspaces.home_region, workspaces.created_at,
-                    workspace_regions.status AS region_status, workspace_regions.daily_quota,
                     (SELECT COALESCE(SUM(to_count + cc_count + bcc_count), 0)::bigint FROM messages
-                     WHERE workspace_region_id = workspace_regions.id AND created_at >= {since}) AS sent,
+                     WHERE workspace_id = workspaces.id AND created_at >= {since}) AS sent,
                     events.bounced, events.complained, billing_subscriptions.status AS billing_status
              FROM workspaces
              LEFT JOIN billing_subscriptions ON billing_subscriptions.workspace_id = workspaces.id
-             LEFT JOIN workspace_regions ON workspace_regions.workspace_id = workspaces.id
-                 AND workspace_regions.region = workspaces.home_region
              CROSS JOIN LATERAL (
                  SELECT COUNT(*) FILTER (WHERE event_type = 'bounce') AS bounced,
                         COUNT(*) FILTER (WHERE event_type = 'complaint') AS complained
                  FROM email_events WHERE workspace_id = workspaces.id AND occurred_at >= {since}
              ) events
-             WHERE workspaces.mode = {tenant}
              ORDER BY sent DESC, workspaces.name"
         )
-        .select_as::<TenantTraffic>()
+        .select_as::<Traffic>()
         .await
     }
 
@@ -178,17 +158,8 @@ impl WorkspaceFactory {
         create!(Workspace {
             slug: suffixed(&slug_base(&name)),
             name: name,
-            mode: WorkspaceMode::Byo,
             sending_status: SendingStatus::Active,
             home_region: "eu-west-1",
-        })
-    }
-
-    pub fn tenant(self) -> Self {
-        self.state(|workspace, _| {
-            workspace
-                .mode(WorkspaceMode::Tenant)
-                .sending_status(SendingStatus::Sandbox)
         })
     }
 }

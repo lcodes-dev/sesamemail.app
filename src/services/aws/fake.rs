@@ -12,7 +12,7 @@ use super::limiter;
 use super::{
     AccessDenied, AccountReview, AccountSuppression, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity,
     EventDestination, EventQueue, MailFromStatus, OutgoingEmail, ProductionAccessRequest, QueueMessage, QueueRef,
-    QueueSpec, ReviewStatus, SendOutcome, SesAccount, SesGateway, Target, TenantResource, TenantSending, TenantStatus,
+    QueueSpec, ReviewStatus, SendOutcome, SesAccount, SesGateway, Target,
 };
 use crate::models::{ExpectedRecord, Identity, RecordType};
 use crate::services::dns::Dns;
@@ -39,7 +39,6 @@ struct State {
     in_flight: HashMap<String, (String, QueueMessage, Timestamp)>,
     reviews: HashMap<String, FakeReview>,
     account_suppressions: HashMap<String, Vec<AccountSuppression>>,
-    tenants: HashMap<String, FakeTenant>,
     sent: Vec<OutgoingEmail>,
 }
 
@@ -62,74 +61,6 @@ impl State {
             if let Some((region, message, _)) = self.in_flight.remove(&handle) {
                 self.queues.entry(region).or_default().push_back(message);
             }
-        }
-    }
-}
-
-impl State {
-    fn tenant_mut(&mut self, arn: &str) -> laravel::Result<&mut FakeTenant> {
-        self.tenants
-            .get_mut(arn)
-            .ok_or_else(|| laravel::Error::msg(format!("NotFoundException: tenant {arn}")))
-    }
-
-    fn tenant_named(&self, region: &str, name: &str) -> Option<&FakeTenant> {
-        self.tenants.get(&tenant_arn(region, name))
-    }
-
-    /// Mirrors SES: a tenant send needs the tenant enabled and its configuration set and identity associated.
-    fn tenant_refusal(&self, target: &Target, email: &OutgoingEmail) -> Option<SendOutcome> {
-        let name = email.tenant.as_deref()?;
-        let rejected = |message: String| {
-            Some(SendOutcome::Rejected {
-                code: "BadRequestException".to_owned(),
-                message,
-            })
-        };
-        let Some(tenant) = self.tenant_named(&target.region, name) else {
-            return rejected(format!("Tenant {name} does not exist."));
-        };
-        if !tenant.status().sending() {
-            return Some(SendOutcome::Rejected {
-                code: "SendingPausedException".to_owned(),
-                message: format!("Sending is paused for tenant {name}."),
-            });
-        }
-
-        let from = email
-            .from
-            .rsplit_once('<')
-            .map_or(email.from.as_str(), |(_, rest)| rest.trim_end_matches('>'));
-        let identity_associated = [from, crate::models::domain_of(from)].iter().any(|identity| {
-            tenant
-                .associations
-                .contains(&TenantResource::Identity((*identity).to_lowercase()))
-        });
-        let set_associated = tenant
-            .associations
-            .contains(&TenantResource::ConfigurationSet(email.configuration_set.clone()));
-        if !identity_associated || !set_associated {
-            return rejected(format!(
-                "The identity or configuration set isn't associated with tenant {name}."
-            ));
-        }
-
-        None
-    }
-}
-
-struct FakeTenant {
-    associations: Vec<TenantResource>,
-    reputation_policy: String,
-    customer: TenantSending,
-    aws: TenantSending,
-}
-
-impl FakeTenant {
-    fn status(&self) -> TenantStatus {
-        TenantStatus {
-            customer: self.customer,
-            aws: self.aws,
         }
     }
 }
@@ -181,28 +112,6 @@ impl FakeAws {
             .get(&(region.to_owned(), configuration_set.to_owned()))?
             .get(name)
             .cloned()
-    }
-
-    pub fn tenant_associations(&self, region: &str, tenant: &str) -> Vec<TenantResource> {
-        self.state()
-            .tenant_named(region, tenant)
-            .map(|tenant| tenant.associations.clone())
-            .unwrap_or_default()
-    }
-
-    pub fn tenant_reputation_policy(&self, region: &str, tenant: &str) -> Option<String> {
-        Some(self.state().tenant_named(region, tenant)?.reputation_policy.clone())
-    }
-
-    pub fn tenant_status(&self, region: &str, tenant: &str) -> Option<TenantStatus> {
-        Some(self.state().tenant_named(region, tenant)?.status())
-    }
-
-    /// Stands in for AWS pausing a tenant on its own, which only AWS can undo.
-    pub fn disable_tenant_by_aws(&self, region: &str, tenant: &str) {
-        if let Some(tenant) = self.state().tenants.get_mut(&tenant_arn(region, tenant)) {
-            tenant.aws = TenantSending::Disabled;
-        }
     }
 
     /// Every email SES accepted, in order.
@@ -434,17 +343,6 @@ impl SesGateway for FakeAws {
 
     async fn delete_email_identity(&self, target: &Target, identity: &str) -> laravel::Result<()> {
         let mut state = self.call("ses:DeleteEmailIdentity", target).await?;
-        let resource = TenantResource::Identity(identity.to_lowercase());
-        let region_tenants = format!("arn:aws:ses:{}:", target.region);
-        if state
-            .tenants
-            .iter()
-            .any(|(arn, tenant)| arn.starts_with(&region_tenants) && tenant.associations.contains(&resource))
-        {
-            return Err(laravel::Error::msg(format!(
-                "ConflictException: {identity} is still associated with a tenant"
-            )));
-        }
         state
             .identities
             .remove(&(target.region.clone(), identity.to_lowercase()));
@@ -462,81 +360,6 @@ impl SesGateway for FakeAws {
             .unwrap_or_default())
     }
 
-    async fn create_tenant(&self, target: &Target, name: &str) -> laravel::Result<String> {
-        let mut state = self.call("ses:CreateTenant", target).await?;
-        let arn = tenant_arn(&target.region, name);
-        state.tenants.entry(arn.clone()).or_insert_with(|| FakeTenant {
-            associations: Vec::new(),
-            reputation_policy: "standard".to_owned(),
-            customer: TenantSending::Enabled,
-            aws: TenantSending::Enabled,
-        });
-
-        Ok(arn)
-    }
-
-    async fn associate_with_tenant(
-        &self,
-        target: &Target,
-        tenant: &str,
-        resource: &TenantResource,
-    ) -> laravel::Result<()> {
-        let mut state = self.call("ses:CreateTenantResourceAssociation", target).await?;
-        let tenant = state.tenant_mut(&tenant_arn(&target.region, tenant))?;
-        if !tenant.associations.contains(resource) {
-            tenant.associations.push(resource.clone());
-        }
-
-        Ok(())
-    }
-
-    async fn dissociate_from_tenant(
-        &self,
-        target: &Target,
-        tenant: &str,
-        resource: &TenantResource,
-    ) -> laravel::Result<()> {
-        let mut state = self.call("ses:DeleteTenantResourceAssociation", target).await?;
-        state
-            .tenant_mut(&tenant_arn(&target.region, tenant))?
-            .associations
-            .retain(|associated| associated != resource);
-
-        Ok(())
-    }
-
-    async fn put_tenant_reputation_policy(
-        &self,
-        target: &Target,
-        tenant_arn: &str,
-        policy: &str,
-    ) -> laravel::Result<()> {
-        let mut state = self.call("ses:UpdateReputationEntityPolicy", target).await?;
-        state.tenant_mut(tenant_arn)?.reputation_policy = policy.to_owned();
-
-        Ok(())
-    }
-
-    async fn set_tenant_sending(
-        &self,
-        target: &Target,
-        tenant_arn: &str,
-        sending: TenantSending,
-    ) -> laravel::Result<()> {
-        let mut state = self
-            .call("ses:UpdateReputationEntityCustomerManagedStatus", target)
-            .await?;
-        state.tenant_mut(tenant_arn)?.customer = sending;
-
-        Ok(())
-    }
-
-    async fn tenant_status(&self, target: &Target, tenant_arn: &str) -> laravel::Result<TenantStatus> {
-        let mut state = self.call("ses:GetReputationEntity", target).await?;
-
-        Ok(state.tenant_mut(tenant_arn)?.status())
-    }
-
     async fn send_email(&self, target: &Target, email: &OutgoingEmail) -> SendOutcome {
         let mut state = match self.call("ses:SendEmail", target).await {
             Ok(state) => state,
@@ -547,9 +370,6 @@ impl SesGateway for FakeAws {
                 };
             }
         };
-        if let Some(refusal) = state.tenant_refusal(target, email) {
-            return refusal;
-        }
         let first = email.to.first().map(String::as_str).unwrap_or_default();
 
         if first.contains("+timeout") {
@@ -592,14 +412,11 @@ impl SesGateway for FakeAws {
                 reason: reason.to_owned(),
             })
         });
-        // Tenants keep their own suppression list, so their bounces stay off the account-level one.
-        if email.tenant.is_none() {
-            state
-                .account_suppressions
-                .entry(target.region.clone())
-                .or_default()
-                .extend(suppressed);
-        }
+        state
+            .account_suppressions
+            .entry(target.region.clone())
+            .or_default()
+            .extend(suppressed);
 
         state.sent.push(email.clone());
 
@@ -680,10 +497,6 @@ impl EventQueue for FakeAws {
 
 fn case_id(region: &str) -> String {
     hex::encode(&Sha256::digest(format!("case:{region}").as_bytes())[..5])
-}
-
-fn tenant_arn(region: &str, name: &str) -> String {
-    format!("arn:aws:ses:{region}:{ACCOUNT_ID}:tenant/{name}")
 }
 
 fn caller() -> CallerIdentity {

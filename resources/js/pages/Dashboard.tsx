@@ -54,6 +54,8 @@ interface Props {
     has_templates: boolean;
     has_keys: boolean;
     billing: Billing | null;
+    paused: string | null;
+    can_resume: boolean;
 }
 
 const statusPills = {
@@ -79,7 +81,7 @@ export default function Dashboard(props: Props) {
                 title={`${greeting()}, ${user?.name.split(' ')[0]}`}
                 description={
                     starting > 0
-                        ? `${workspace.mode === 'byo' ? 'AWS connected' : 'Ready to send'} · ${starting} thing${starting > 1 ? 's' : ''} before your first send`
+                        ? `AWS connected · ${starting} thing${starting > 1 ? 's' : ''} before your first send`
                         : [
                               count ? `${count} thing${count > 1 ? 's need' : ' needs'} you` : 'Nothing needs you',
                               sending.length > 0 &&
@@ -204,10 +206,22 @@ export default function Dashboard(props: Props) {
 
 function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need[] {
     const { connection, regions, problems, identities, ai_drafts, first_run, has_templates, has_keys, billing } = props;
+    const { paused, can_resume } = props;
     const { base } = workspace;
     const log = connection && { label: 'View progress', href: `${base}/aws-connections/${connection.id}` };
     const needs: Need[] = [];
     const late = billing?.subscription?.past_due_since;
+
+    if (paused !== null) {
+        needs.push({
+            tone: 'bad',
+            title: 'Sending is paused',
+            detail: paused || 'Sesame paused this workspace. Nothing is sent until it’s resumed.',
+            action: can_resume
+                ? { label: 'Resume sending', href: `${base}/sending-pause`, method: 'delete' }
+                : undefined,
+        });
+    }
 
     if (billing && (!billing.can_send || late)) {
         needs.push({
@@ -220,17 +234,11 @@ function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need
         });
     }
 
-    if (workspace.mode === 'tenant' && regions.length === 0) {
-        needs.push({
-            tone: 'info',
-            title: 'Your sending is being set up',
-            detail: 'You can add senders once it finishes.',
-        });
-    } else if (workspace.mode === 'byo' && !connection) {
+    if (!connection) {
         needs.push({
             tone: 'warn',
-            title: 'Choose how Sesame sends',
-            detail: 'Connect your AWS account, or let Sesame manage sending.',
+            title: 'Connect your AWS account',
+            detail: 'Sesame sends through SES in your own AWS account.',
             action: { label: 'Start', href: `${base}/aws-connections/create` },
         });
     } else if (connection?.status === 'failed') {
@@ -284,7 +292,7 @@ function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need
     }
 
     for (const region of regions) {
-        if (region.status !== 'active' || workspace.mode !== 'byo') {
+        if (region.status !== 'active') {
             continue;
         }
         const action = { label: 'Request access', href: `${base}/settings/aws` };
@@ -451,16 +459,13 @@ function Engagement({ label, count, of }: { label: string; count: number; of: nu
 }
 
 function RegionsCard({ regions, firstRun }: { regions: Region[]; firstRun: boolean }) {
-    const { base, mode } = useWorkspace();
-    const sandboxed = mode === 'byo' && regions.some((region) => region.access === 'sandbox');
+    const { base } = useWorkspace();
+    const sandboxed = regions.some((region) => region.access === 'sandbox');
 
     return (
         <Card
             title="Regions"
-            actions={
-                firstRun &&
-                mode === 'byo' && <span className="text-[12.5px] text-ink-muted">Found in your AWS account</span>
-            }
+            actions={firstRun && <span className="text-[12.5px] text-ink-muted">Found in your AWS account</span>}
             flush
         >
             <table className="data-table">

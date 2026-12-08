@@ -7,8 +7,6 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::models::Impersonation;
-
 #[model]
 pub struct AuditLog {
     pub id: Uuid,
@@ -55,12 +53,7 @@ impl Audit {
     }
 
     pub async fn record(self) -> laravel::Result<AuditLog> {
-        let (mut actor_type, actor_id) = self.actor;
-        if actor_type == ActorType::User
-            && Impersonation::current().is_some_and(|impersonation| Some(impersonation.admin_id) == actor_id)
-        {
-            actor_type = ActorType::PlatformAdmin;
-        }
+        let (actor_type, actor_id) = self.actor;
         let (target_type, target_id) = self.target.unzip();
 
         create!(AuditLog {

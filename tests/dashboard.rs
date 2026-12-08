@@ -25,7 +25,6 @@ async fn members_see_their_workspace_dashboard(app: Application) -> laravel::Res
         .component("Dashboard")
         .equals("workspace.slug", workspace.slug.as_str())
         .equals("workspace.role", "developer")
-        .equals("workspace.mode", "byo")
         .equals("first_run", true)
         .has_count("ai_drafts", 0)
         .has_count("workspaces", 1);

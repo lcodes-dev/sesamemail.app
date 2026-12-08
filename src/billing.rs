@@ -2,20 +2,14 @@ use hmac::{Hmac, KeyInit, Mac};
 use laravel::db;
 use laravel::http::client::{self, PendingRequest};
 use laravel::model::{create, update};
-use laravel::str::{self, Uuid};
+use laravel::str;
 use laravel::time::Timestamp;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::Sha256;
 
 use crate::config::Creem;
-use crate::models::{BillingSubscription, Plan, SubscriptionStatus, UsageRecord, User, Workspace, WorkspaceMode};
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Admit {
-    Permit,
-    Deny { code: &'static str, message: String },
-}
+use crate::models::{BillingSubscription, Plan, SubscriptionStatus, User, Workspace};
 
 /// What the owner sees on the Billing card, and what Overview flags.
 #[derive(Serialize)]
@@ -23,8 +17,6 @@ pub struct Summary {
     plan: Plan,
     subscription: Option<BillingSubscription>,
     can_send: bool,
-    emails_this_period: Option<i64>,
-    included_emails: i64,
 }
 
 pub fn config() -> Creem {
@@ -47,60 +39,16 @@ pub async fn can_send(workspace: &Workspace) -> laravel::Result<bool> {
         .is_some_and(|subscription| subscription.allows_sending()))
 }
 
-/// Runs inside the admission transaction: a workspace sends only on a subscription in good standing, and a managed
-/// workspace's sends are counted for its plan. `sends` is 0 for test sends, which don't count.
-pub async fn admit(workspace: &Workspace, reference: Uuid, sends: u32) -> laravel::Result<Admit> {
-    if !enabled() {
-        return Ok(Admit::Permit);
-    }
-    if !can_send(workspace).await? {
-        return Ok(Admit::Deny {
-            code: "billing_required",
-            message: REQUIRED.to_owned(),
-        });
-    }
-
-    let (workspace_id, emails) = (workspace.id, sends as i32);
-    if workspace.mode == WorkspaceMode::Tenant && emails > 0 {
-        let id = str::uuid7();
-        db::query!(
-            "INSERT INTO usage_records (id, workspace_id, reference, emails, created_at)
-             VALUES ({id}, {workspace_id}, {reference}, {emails}, NOW())
-             ON CONFLICT (reference) DO NOTHING"
-        )
-        .statement()
-        .await?;
-    }
-
-    Ok(Admit::Permit)
-}
-
-/// Uncounts a send that never left, unless it was already reported.
-pub async fn release(reference: Uuid) -> laravel::Result<()> {
-    UsageRecord::query()
-        .filter(UsageRecord::reference.eq(reference) & UsageRecord::report_id.is_null())
-        .delete()
-        .await
-        .map(drop)
-}
-
 pub async fn summary(workspace: &Workspace) -> laravel::Result<Option<Summary>> {
     if !enabled() {
         return Ok(None);
     }
     let subscription = BillingSubscription::of(workspace).await?;
-    let plan = plan_of(workspace);
-    let emails_this_period = match (&subscription, plan) {
-        (Some(subscription), Plan::Managed) => Some(emails_since(workspace, subscription.current_period_start).await?),
-        _ => None,
-    };
 
     Ok(Some(Summary {
-        plan,
+        plan: Plan::OwnAws,
         can_send: subscription.as_ref().is_some_and(BillingSubscription::allows_sending),
         subscription,
-        emails_this_period,
-        included_emails: config().included_emails,
     }))
 }
 
@@ -109,7 +57,7 @@ pub async fn checkout(workspace: &Workspace, owner: &User, success_url: &str) ->
     let response: Value = creem()?
         .post("/v1/checkouts")
         .json(json!({
-            "product_id": product(plan_of(workspace))?,
+            "product_id": product()?,
             "request_id": str::uuid7(),
             "customer": { "email": owner.email },
             "success_url": success_url,
@@ -171,82 +119,10 @@ pub async fn handle(event: &Value) -> laravel::Result<()> {
     .await
 }
 
-#[derive(db::FromRow)]
-struct Batch {
-    report_id: Uuid,
-    customer_id: String,
-    emails: i64,
-    last_at: Timestamp,
-}
-
-/// Reports counted sends to the Creem meter. Each batch keeps its id across retries, and Creem records an event id
-/// once, so a retry after a timeout can't bill twice.
-pub async fn report_usage() -> laravel::Result<()> {
-    if !enabled() {
-        return Ok(());
-    }
-    db::query!(
-        "UPDATE usage_records SET report_id = batches.id
-         FROM (SELECT DISTINCT workspace_id, gen_random_uuid() AS id FROM usage_records WHERE report_id IS NULL) batches
-         WHERE usage_records.workspace_id = batches.workspace_id AND usage_records.report_id IS NULL"
-    )
-    .update()
-    .await?;
-    let batches = db::query!(
-        "SELECT usage_records.report_id, billing_subscriptions.creem_customer_id AS customer_id,
-                SUM(usage_records.emails)::bigint AS emails, MAX(usage_records.created_at) AS last_at
-         FROM usage_records
-         JOIN billing_subscriptions ON billing_subscriptions.workspace_id = usage_records.workspace_id
-         WHERE usage_records.reported_at IS NULL AND usage_records.report_id IS NOT NULL
-           AND billing_subscriptions.creem_customer_id IS NOT NULL
-         GROUP BY 1, 2"
-    )
-    .select_as::<Batch>()
-    .await?;
-
-    let meter_event = config().meter_event;
-    for chunk in batches.chunks(100) {
-        let events: Vec<Value> = chunk
-            .iter()
-            .map(|batch| {
-                json!({
-                    "name": meter_event,
-                    "customer_id": batch.customer_id,
-                    "event_id": batch.report_id,
-                    "timestamp": batch.last_at,
-                    "properties": { "emails": batch.emails },
-                })
-            })
-            .collect();
-        creem()?
-            .post("/v1/events/ingest")
-            .json(json!({ "events": events }))
-            .await?;
-
-        let reported: Vec<Uuid> = chunk.iter().map(|batch| batch.report_id).collect();
-        db::query!("UPDATE usage_records SET reported_at = NOW() WHERE report_id IN ({...reported})")
-            .update()
-            .await?;
-    }
-
-    Ok(())
-}
-
-fn plan_of(workspace: &Workspace) -> Plan {
-    match workspace.mode {
-        WorkspaceMode::Byo => Plan::OwnAws,
-        WorkspaceMode::Tenant => Plan::Managed,
-    }
-}
-
-fn product(plan: Plan) -> laravel::Result<String> {
-    let config = config();
-    let product = match plan {
-        Plan::OwnAws => config.own_aws_product,
-        Plan::Managed => config.managed_product,
-    };
-
-    product.ok_or_else(|| laravel::Error::msg("set CREEM_PRODUCT_OWN_AWS and CREEM_PRODUCT_MANAGED to sell plans"))
+fn product() -> laravel::Result<String> {
+    config()
+        .own_aws_product
+        .ok_or_else(|| laravel::Error::msg("set CREEM_PRODUCT_OWN_AWS to sell the plan"))
 }
 
 fn creem() -> laravel::Result<PendingRequest> {
@@ -267,18 +143,6 @@ fn url(response: &Value, field: &str) -> laravel::Result<String> {
         .as_str()
         .map(str::to_owned)
         .ok_or_else(|| laravel::Error::msg(format!("Creem's answer had no {field}")))
-}
-
-async fn emails_since(workspace: &Workspace, since: Option<Timestamp>) -> laravel::Result<i64> {
-    let (workspace_id, since) = (workspace.id, since.unwrap_or(Timestamp::UNIX_EPOCH));
-
-    Ok(db::query!(
-        "SELECT COALESCE(SUM(emails), 0)::bigint FROM usage_records
-         WHERE workspace_id = {workspace_id} AND created_at >= {since}"
-    )
-    .scalar::<i64>()
-    .await?
-    .unwrap_or(0))
 }
 
 /// Brings the workspace's subscription row in line with a Creem subscription object.
@@ -316,11 +180,7 @@ async fn sync(subscription: &Value, metadata: &Value) -> laravel::Result<()> {
         .map(str::to_owned);
     let period_start = timestamp(&subscription["current_period_start_date"]);
     let period_end = timestamp(&subscription["current_period_end_date"]);
-    let plan = if Some(&product_id) == config().managed_product.as_ref() {
-        Plan::Managed
-    } else {
-        Plan::OwnAws
-    };
+    let plan = Plan::OwnAws;
 
     match current {
         Some(mut current) => update!(current {

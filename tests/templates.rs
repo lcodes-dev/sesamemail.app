@@ -301,17 +301,3 @@ async fn images_upload_once_to_the_public_disk(app: Application) -> laravel::Res
 
     Ok(())
 }
-
-#[laravel::test]
-async fn support_staff_cannot_upload_images(app: Application) -> laravel::Result<()> {
-    let _disk = storage::fake("public")?;
-    let (user, workspace) = member(Role::Viewer).await?;
-
-    app.post(route!(template_assets::store, &workspace)?)
-        .acting_as(&user)
-        .attach("image", Attachment::fake_image("logo.png", 120, 40))
-        .await
-        .assert_forbidden();
-
-    Ok(())
-}

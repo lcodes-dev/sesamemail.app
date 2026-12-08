@@ -7,9 +7,8 @@ use crate::models::{
     AwsConnection, ConnectionRegion, ConnectionStatus, Identity, IdentityKind, IdentityStatus, Membership,
     PolicyParameter, RegionStatus, Role, User, WiringStatus, Workspace, WorkspaceRegion, WorkspaceRegionStatus,
 };
-use laravel::str::Uuid;
 
-use crate::services::aws::{ACCOUNT_ID, SesGateway, TenantResource};
+use crate::services::aws::ACCOUNT_ID;
 
 /// Create a fresh application for tests, reading `.env.testing` or `.env` with the overrides below.
 pub fn create() -> Application {
@@ -76,55 +75,6 @@ pub async fn sending_region(workspace: &Workspace, region: &str) -> laravel::Res
     let connection_region = wired_region(&connection, region).await?;
 
     active_region(workspace, &connection_region).await
-}
-
-/// A tenant workspace region on the platform's serving connection, with its SES tenant created in the fake.
-pub async fn tenant_region(workspace: &Workspace, region: &str) -> laravel::Result<WorkspaceRegion> {
-    let connection_region = serving_region(region).await?;
-    let connection = connection_region.aws_connection().first_or_fail().await?;
-    let mut workspace_region = active_region(workspace, &connection_region).await?;
-
-    let ses = laravel::resolve::<dyn SesGateway>().await?;
-    let target = connection.target(region);
-    let name = format!("sesame-{}", workspace.slug);
-    let arn = ses.create_tenant(&target, &name).await?;
-    for set in [&workspace_region.config_set, &workspace_region.mktg_config_set] {
-        let resource = TenantResource::ConfigurationSet(set.clone().unwrap_or_default());
-        ses.associate_with_tenant(&target, &name, &resource).await?;
-    }
-    update!(workspace_region {
-        ses_tenant_name: Some(name),
-        ses_tenant_arn: Some(arn),
-    })
-    .await?;
-
-    Ok(workspace_region)
-}
-
-/// A production region of the platform's serving connection, ready to take tenants.
-pub async fn serving_region(region: &str) -> laravel::Result<ConnectionRegion> {
-    fast_control_plane().await?;
-    let connection = match AwsConnection::serving().await? {
-        Some(connection) => connection,
-        None => {
-            create!(AwsConnection::factory() {
-                workspace_id: None::<Uuid>,
-                serves_tenants: true,
-                status: ConnectionStatus::Ready,
-            })
-            .await?
-        }
-    };
-
-    match connection
-        .regions()
-        .filter(ConnectionRegion::region.eq(region))
-        .first()
-        .await?
-    {
-        Some(connection_region) => Ok(connection_region),
-        None => wired_region(&connection, region).await,
-    }
 }
 
 async fn wired_region(connection: &AwsConnection, region: &str) -> laravel::Result<ConnectionRegion> {

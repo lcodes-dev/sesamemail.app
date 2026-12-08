@@ -5,7 +5,6 @@ export const roleNames: Record<WorkspaceRole, string> = {
     admin: 'Admin',
     developer: 'Developer',
     campaign_manager: 'Campaign manager',
-    viewer: 'Support',
 };
 
 export const invitableRoles = [

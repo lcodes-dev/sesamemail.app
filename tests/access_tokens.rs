@@ -28,28 +28,6 @@ async fn editors_create_workspace_tokens_shown_once(app: Application) -> laravel
 }
 
 #[laravel::test]
-async fn support_staff_only_get_read_tokens(app: Application) -> laravel::Result<()> {
-    let (user, workspace) = member(Role::Viewer).await?;
-
-    app.post(route!(access_tokens::store, &workspace)?)
-        .acting_as(&user)
-        .json(json!({ "name": "Peek", "this_workspace_only": false, "can_edit": true }))
-        .await
-        .assert_forbidden();
-    app.post(route!(access_tokens::store, &workspace)?)
-        .acting_as(&user)
-        .json(json!({ "name": "Peek", "this_workspace_only": false, "can_edit": false }))
-        .await
-        .assert_redirect();
-
-    let token = user.personal_access_tokens().first_or_fail().await?;
-    assert_eq!(token.workspace_id, None);
-    assert_eq!(token.abilities.0, vec![Ability::TemplatesRead]);
-
-    Ok(())
-}
-
-#[laravel::test]
 async fn a_token_is_found_until_it_expires_or_is_revoked(app: Application) -> laravel::Result<()> {
     let (user, workspace) = member(Role::Owner).await?;
     let (mut token, plaintext) = PersonalAccessToken::issue(&user, "CLI", None, vec![Ability::TemplatesRead]).await?;

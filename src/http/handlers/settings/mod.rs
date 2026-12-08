@@ -8,9 +8,7 @@ use serde_json::json;
 use crate::billing;
 use crate::config::Sesame;
 use crate::http::handlers::production_access_requests;
-use crate::models::{
-    AwsConnection, AwsConnectionPolicy, BillingPolicy, Membership, TeamPolicy, User, Workspace, WorkspaceMode,
-};
+use crate::models::{AwsConnection, AwsConnectionPolicy, BillingPolicy, Membership, TeamPolicy, User, Workspace};
 
 /// The AWS connection with its regions and quotas, and the team.
 pub async fn show(
@@ -18,10 +16,7 @@ pub async fn show(
     workspace: Workspace,
     sesame: Section<Sesame>,
 ) -> laravel::Result<Page> {
-    let connection = match workspace.mode {
-        WorkspaceMode::Byo => AwsConnection::of_workspace(&workspace).await?,
-        WorkspaceMode::Tenant => None,
-    };
+    let connection = AwsConnection::of_workspace(&workspace).await?;
     let regions = match &connection {
         Some(connection) => connection.sorted_regions().await?,
         None => Vec::new(),

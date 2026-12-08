@@ -6,7 +6,7 @@ use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::models::{Message, Workspace, WorkspaceMode};
+use crate::models::{Message, Workspace};
 
 #[model]
 pub struct EmailEvent {
@@ -57,9 +57,8 @@ pub enum EventType {
 }
 
 impl EmailEvent {
-    /// The last 48 hours of sends, deliveries, bounces and complaints for one workspace, or for every tenant.
+    /// The last 48 hours of sends, deliveries, bounces and complaints for one workspace, or for all of them.
     pub async fn stats(workspace_id: Option<Uuid>) -> laravel::Result<Stats> {
-        let tenant = WorkspaceMode::Tenant;
         let now = laravel::now().timestamp();
         let since = now - SignedDuration::from_hours(48);
 
@@ -68,8 +67,7 @@ impl EmailEvent {
                     COUNT(*) AS count
              FROM email_events
              WHERE occurred_at > {since}
-               AND workspace_id IN (SELECT id FROM workspaces
-                                    WHERE id = {workspace_id} OR ({workspace_id}::uuid IS NULL AND mode = {tenant}))
+               AND (workspace_id = {workspace_id} OR {workspace_id}::uuid IS NULL)
                AND event_type IN ('send', 'delivery', 'bounce', 'complaint')
              GROUP BY 1, 2"
         )

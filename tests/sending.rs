@@ -1,6 +1,6 @@
 use app::models::{
-    ApiKey, ConnectionRegion, IdentityKind, IdentityStatus, Message, MessageState, RegionStatus, Role, SendingStatus,
-    Suppression, SuppressionReason, TransientPayload, Workspace, WorkspaceRegion,
+    ApiKey, ConnectionRegion, IdentityKind, IdentityStatus, Message, MessageState, RegionStatus, Role, Suppression,
+    SuppressionReason, TransientPayload, Workspace, WorkspaceRegion,
 };
 use app::testing::{identity, member, sending_region};
 use laravel::db;
@@ -201,38 +201,24 @@ async fn suppressed_recipients_are_refused(app: Application) -> laravel::Result<
 }
 
 #[laravel::test]
-async fn the_workspace_daily_quota_counts_recipients(app: Application) -> laravel::Result<()> {
-    let mut sending = sending().await?;
-    update!(sending.region { daily_quota: Some(2) }).await?;
+async fn the_region_quota_counts_recipients(app: Application) -> laravel::Result<()> {
+    let sending = sending().await?;
+    let mut region = ConnectionRegion::find_or_fail(sending.region.connection_region_id).await?;
+    update!(region { max_24h: 1.0 }).await?;
     let two =
         json!({ "from": "hello@acme.io", "to": ["a@example.com", "b@example.com"], "subject": "Hi", "text": "Hello" });
 
     app.post("/v1/send")
         .token(&sending.key)
-        .json(two.clone())
+        .json(email("a@example.com"))
         .await
         .assert_status(202);
     app.post("/v1/send")
         .token(&sending.key)
-        .json(email("c@example.com"))
+        .json(two)
         .await
         .assert_status(429)
         .assert_json_path("error.code", "quota");
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn suspended_workspaces_cannot_send(app: Application) -> laravel::Result<()> {
-    let mut sending = sending().await?;
-    update!(sending.workspace { sending_status: SendingStatus::Suspended }).await?;
-
-    app.post("/v1/send")
-        .token(&sending.key)
-        .json(email("a@example.com"))
-        .await
-        .assert_status(403)
-        .assert_json_path("error.code", "workspace_suspended");
 
     Ok(())
 }

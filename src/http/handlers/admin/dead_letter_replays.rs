@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::validation::invalid;
 
-use crate::http::handlers::admin::settings;
+use crate::http::handlers::admin::ingest;
 use crate::models::{ConnectionRegion, PlatformPolicy};
 use crate::services::aws::{EventQueue, Target};
 
@@ -31,5 +31,5 @@ pub async fn store(queue: Inject<dyn EventQueue>, Valid(form): Valid<Replay>) ->
 
     inertia::flash("toast", format!("Replaying dead letters in {}.", region.region))?;
 
-    Ok(redirect!(settings::show))
+    Ok(redirect!(ingest::show))
 }

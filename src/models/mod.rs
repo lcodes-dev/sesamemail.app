@@ -10,11 +10,9 @@ mod contact_list;
 mod dns_record;
 mod email_event;
 mod identity;
-mod limit_request;
 mod membership;
 mod message;
 mod oauth_client;
-mod operator_acceptance;
 mod personal_access_token;
 mod policy_parameter;
 mod provision_step;
@@ -32,7 +30,7 @@ pub use audit_log::{ActorType, Audit, AuditLog};
 pub use aws_connection::{
     AwsConnection, AwsConnectionFactory, AwsConnectionPolicy, ConnectionStatus, CredentialMode, new_external_id,
 };
-pub use billing_subscription::{BillingPolicy, BillingSubscription, GRACE, Plan, SubscriptionStatus, UsageRecord};
+pub use billing_subscription::{BillingPolicy, BillingSubscription, GRACE, Plan, SubscriptionStatus};
 pub use campaign::{Campaign, CampaignRecipient, CampaignStatus, RecipientStatus};
 pub use connection_region::{ConnectionRegion, RegionStatus, WiringStatus};
 pub use contact::{ConsentKind, ConsentRecord, Contact, ContactStatus};
@@ -41,14 +39,12 @@ pub use contact_list::{ContactList, ListMember, MemberStatus};
 pub use dns_record::{DnsRecord, ExpectedRecord, RecordPurpose, RecordStatus, RecordType};
 pub use email_event::{EmailEvent, EventType, InboundReceipt, Metric, Stats, Stream};
 pub use identity::{Identity, IdentityKind, IdentityStatus, SenderOption, domain_of};
-pub use limit_request::{LimitRequest, LimitRequestKind, LimitRequestPolicy, LimitRequestStatus};
 pub use membership::{
-    INVITATION_LIFETIME, Impersonation, MarketingPolicy, Membership, MembershipFactory, MembershipStatus, Role,
-    SendingPolicy, TeamPolicy, TemplatePolicy, hash_token,
+    INVITATION_LIFETIME, MarketingPolicy, Membership, MembershipFactory, MembershipStatus, Role, SendingPolicy,
+    TeamPolicy, TemplatePolicy, hash_token,
 };
 pub use message::{AttemptOutcome, Message, MessageState, Payload, SendAttempt, Source, TransientPayload};
 pub use oauth_client::{OauthClient, acceptable_redirect};
-pub use operator_acceptance::{OPERATOR_STATEMENT, OPERATOR_STATEMENT_VERSION, OperatorAcceptance};
 pub use personal_access_token::{ACCESS_LIFETIME, Ability, McpCall, PersonalAccessToken};
 pub use policy_parameter::PolicyParameter;
 pub use provision_step::{ProvisionStep, StepStatus, Subject};
@@ -60,5 +56,5 @@ pub use template::{
 };
 pub use user::{PlatformPolicy, PlatformRole, User, UserFactory};
 pub use webhook::{DeliveryStatus, EndpointHealth, Webhook, WebhookDelivery, WebhookSecret};
-pub use workspace::{SendingStatus, TenantTraffic, Workspace, WorkspaceFactory, WorkspaceMode, WorkspacePolicy};
+pub use workspace::{SendingStatus, Traffic, Workspace, WorkspaceFactory, WorkspacePolicy};
 pub use workspace_region::{WorkspaceRegion, WorkspaceRegionStatus};

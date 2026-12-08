@@ -5,8 +5,8 @@ use serde_json::json;
 use crate::http::handlers::ai_connections;
 use crate::mcp;
 use crate::models::{
-    ApiKey, PersonalAccessToken, SendingPolicy, TemplatePolicy, User, Webhook, Workspace, WorkspaceMode,
-    WorkspaceRegion, WorkspaceRegionStatus,
+    ApiKey, PersonalAccessToken, SendingPolicy, TemplatePolicy, User, Webhook, Workspace, WorkspaceRegion,
+    WorkspaceRegionStatus,
 };
 
 pub async fn show(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
@@ -38,12 +38,8 @@ pub async fn show(Authenticated(user): Authenticated<User>, workspace: Workspace
     ))
 }
 
-/// The SMTP hosts and configuration sets for sending straight through SES, which only an own AWS account has.
+/// The SMTP hosts and configuration sets for sending straight through SES.
 async fn direct_sending(workspace: &Workspace) -> laravel::Result<Vec<serde_json::Value>> {
-    if workspace.mode != WorkspaceMode::Byo {
-        return Ok(Vec::new());
-    }
-
     Ok(workspace
         .regions()
         .filter(WorkspaceRegion::status.eq(WorkspaceRegionStatus::Active))

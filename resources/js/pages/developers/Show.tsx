@@ -48,7 +48,7 @@ interface Props {
 
 export default function Show(props: Props) {
     const { keys, regions, webhooks, connections, tokens, ai, can_edit_templates, can_manage } = props;
-    const { base, name, mode } = useWorkspace();
+    const { base, name } = useWorkspace();
     const page = usePage();
     const query = useQuery();
     const [creating, setCreating] = useState(can_manage && query.has('create'));
@@ -106,7 +106,7 @@ export default function Show(props: Props) {
                     {keys.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">No keys yet.</p>}
                 </Card>
 
-                {mode === 'byo' && <SendDirectly regions={regions} />}
+                <SendDirectly regions={regions} />
 
                 <Card
                     title={

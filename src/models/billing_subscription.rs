@@ -33,7 +33,6 @@ pub struct BillingSubscription {
 #[serde(rename_all = "snake_case")]
 pub enum Plan {
     OwnAws,
-    Managed,
 }
 
 /// Creem's subscription statuses, plus `disputed` once a payment is disputed.
@@ -73,18 +72,6 @@ impl BillingSubscription {
             SubscriptionStatus::Paused | SubscriptionStatus::Expired | SubscriptionStatus::Disputed => false,
         }
     }
-}
-
-/// One admitted send of a managed workspace, counted against its plan until it's reported to Creem.
-#[model]
-pub struct UsageRecord {
-    pub id: Uuid,
-    pub workspace_id: Uuid,
-    pub reference: Uuid,
-    pub emails: i32,
-    pub report_id: Option<Uuid>,
-    pub reported_at: Option<Timestamp>,
-    pub created_at: Timestamp,
 }
 
 pub struct BillingPolicy;

@@ -13,7 +13,7 @@ interface Props {
 }
 
 export default function ListForm({ list, senders, onClose }: Props) {
-    const { base, mode } = useWorkspace();
+    const { base } = useWorkspace();
     const form = useForm({
         name: list?.name ?? '',
         description: list?.description ?? '',
@@ -76,15 +76,12 @@ export default function ListForm({ list, senders, onClose }: Props) {
                         type="checkbox"
                         className="mt-1"
                         checked={form.data.double_opt_in}
-                        disabled={mode === 'tenant'}
                         onChange={(event) => form.setData('double_opt_in', event.target.checked)}
                     />
                     <span>
                         <b className="block font-semibold">Ask new contacts to confirm</b>
                         <span className="text-[12.5px] text-ink-muted">
-                            {mode === 'tenant'
-                                ? 'Always on for shared AWS.'
-                                : 'They get an email with a link and join once they click it.'}
+                            They get an email with a link and join once they click it.
                         </span>
                         {form.errors.double_opt_in && (
                             <span className="block text-xs text-bad">{form.errors.double_opt_in}</span>

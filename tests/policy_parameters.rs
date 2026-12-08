@@ -13,10 +13,7 @@ async fn seeded_parameters_are_typed(_app: Application) -> laravel::Result<()> {
         PolicyParameter::current::<f64>("guardrail.bounce_rate_pause").await?,
         0.05
     );
-    assert_eq!(
-        PolicyParameter::current::<String>("tenant.reputation_policy").await?,
-        "standard"
-    );
+    assert_eq!(PolicyParameter::current::<String>("signup.mode").await?, "open");
 
     Ok(())
 }

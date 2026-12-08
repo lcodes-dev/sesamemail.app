@@ -4,7 +4,7 @@ use laravel::str::Uuid;
 use laravel::time::SignedDuration;
 
 use crate::actions::{audience, templates};
-use crate::billing::{self, Admit};
+use crate::billing;
 use crate::jobs::rate_allows;
 use crate::models::{
     Campaign, CampaignRecipient, CampaignStatus, ConnectionRegion, Contact, ContactList, ContactStatus, MemberStatus,
@@ -58,10 +58,7 @@ pub async fn pace() -> laravel::Result<()> {
 
 async fn prepare(mut campaign: Campaign) -> laravel::Result<Option<Run>> {
     let workspace = Workspace::find_or_fail(campaign.workspace_id).await?;
-    if matches!(
-        workspace.sending_status,
-        SendingStatus::Paused | SendingStatus::Suspended
-    ) {
+    if workspace.sending_status == SendingStatus::Paused {
         pause(&mut campaign, "the workspace can't send right now").await?;
         return Ok(None);
     }
@@ -148,19 +145,16 @@ async fn send(run: &Run, mut recipient: CampaignRecipient) -> laravel::Result<Ne
         requeue(&mut recipient, laravel::now().timestamp()).await?;
         return Ok(Next::Stop);
     }
-    if let Admit::Deny { message, .. } = billing::admit(&run.workspace, recipient.id, 1).await? {
+    if !billing::can_send(&run.workspace).await? {
         requeue(&mut recipient, laravel::now().timestamp()).await?;
         let mut campaign = run.campaign.clone();
-        pause(&mut campaign, &message).await?;
+        pause(&mut campaign, billing::REQUIRED).await?;
         return Ok(Next::Stop);
     }
 
     let email = match compose(run, &contact, &recipient) {
         Ok(email) => email,
-        Err(error) => {
-            billing::release(recipient.id).await?;
-            return settle(&mut recipient, RecipientStatus::Failed, Some(&error)).await;
-        }
+        Err(error) => return settle(&mut recipient, RecipientStatus::Failed, Some(&error)).await,
     };
     let ses = laravel::resolve::<dyn SesGateway>().await?;
 
@@ -174,12 +168,10 @@ async fn send(run: &Run, mut recipient: CampaignRecipient) -> laravel::Result<Ne
             settle(&mut recipient, RecipientStatus::Sent, None).await
         }
         SendOutcome::Throttled => {
-            billing::release(recipient.id).await?;
             retry_later(&mut recipient).await?;
             Ok(Next::Stop)
         }
         SendOutcome::Rejected { code, message } => {
-            billing::release(recipient.id).await?;
             settle(
                 &mut recipient,
                 RecipientStatus::Failed,
@@ -232,7 +224,6 @@ fn compose(run: &Run, contact: &Contact, recipient: &CampaignRecipient) -> Resul
         html: Some(rendered.html),
         text: rendered.text,
         configuration_set: run.region.mktg_config_set.clone().unwrap_or_default(),
-        tenant: run.region.ses_tenant_name.clone(),
         tags: vec![
             ("sesame_campaign".into(), run.campaign.id.to_string()),
             ("sesame_recipient".into(), recipient.id.to_string()),

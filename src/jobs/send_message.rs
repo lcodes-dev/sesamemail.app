@@ -6,7 +6,6 @@ use laravel::str::Uuid;
 use laravel::time::SignedDuration;
 use serde_json::json;
 
-use crate::billing;
 use crate::models::{
     AttemptOutcome, ConnectionRegion, Message, MessageState, PolicyParameter, RateBucket, SendAttempt, SendingStatus,
     Suppression, TransientPayload, WorkspaceRegion,
@@ -76,7 +75,6 @@ impl SendMessage {
         };
         let email = OutgoingEmail {
             configuration_set: workspace_region.config_set.clone().unwrap_or_default(),
-            tenant: workspace_region.ses_tenant_name.clone(),
             tags: vec![
                 ("sesame_message_id".into(), message.id.to_string()),
                 ("sesame_workspace".into(), workspace.slug.clone()),
@@ -196,8 +194,6 @@ async fn requeue(message: &mut Message, attempt: &Attempt, delay: SignedDuration
 }
 
 async fn reject(message: &mut Message, reason: &str) -> laravel::Result<()> {
-    billing::release(message.id).await?;
-
     finish(message, MessageState::Rejected, Some(reason)).await
 }
 

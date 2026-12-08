@@ -1,14 +1,15 @@
 use laravel::db;
 use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::billing;
 use crate::models::{
-    ApiKey, AwsConnection, CampaignStatus, ConnectionRegion, EmailEvent, EndpointHealth, EventType, Identity,
-    RecipientStatus, RegionStatus, VersionSource, Webhook, WiringStatus, Workspace, WorkspaceRegion,
-    WorkspaceRegionStatus,
+    ApiKey, AwsConnection, AwsConnectionPolicy, CampaignStatus, ConnectionRegion, EmailEvent, EndpointHealth,
+    EventType, Identity, RecipientStatus, RegionStatus, SendingStatus, User, VersionSource, Webhook, WiringStatus,
+    Workspace, WorkspaceRegion, WorkspaceRegionStatus,
 };
 
 /// A campaign under way, for "Sending now", with how its delivered mail is doing.
@@ -58,7 +59,7 @@ struct RegionCard {
     error: Option<String>,
 }
 
-pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
+pub async fn show(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
     let connection = AwsConnection::of_workspace(&workspace).await?;
     let problems = match &connection {
         Some(connection) => wiring_problems(connection).await?,
@@ -81,6 +82,9 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
         .filter(EndpointHealth::failing)
         .collect();
 
+    let paused =
+        (workspace.sending_status == SendingStatus::Paused).then(|| workspace.status_note.clone().unwrap_or_default());
+
     Ok(inertia::render(
         "Dashboard",
         props! {
@@ -97,6 +101,8 @@ pub async fn show(workspace: Workspace) -> laravel::Result<Page> {
             has_templates => workspace.templates().exists().await?,
             billing => billing::summary(&workspace).await?,
             has_keys => workspace.api_keys().filter(ApiKey::revoked_at.is_null()).exists().await?,
+            paused,
+            can_resume => user.can(AwsConnectionPolicy::manage, &workspace).await?,
         },
     ))
 }
@@ -180,10 +186,7 @@ async fn wiring_problems(connection: &AwsConnection) -> laravel::Result<Vec<Stri
 impl RegionCard {
     fn new(region: WorkspaceRegion) -> Option<Self> {
         let account: &ConnectionRegion = region.connection_region.try_loaded()?;
-        let (max_24h, max_rate) = (
-            region.daily_quota.map_or(account.max_24h, f64::from),
-            region.max_rate.unwrap_or(account.max_rate),
-        );
+        let (max_24h, max_rate) = (account.max_24h, region.max_rate.unwrap_or(account.max_rate));
 
         Some(Self {
             access: account.status,

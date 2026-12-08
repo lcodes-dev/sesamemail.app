@@ -67,30 +67,14 @@ export default function Show({
     const [inviting, setInviting] = useState(false);
     const [enabling, setEnabling] = useState(false);
     const [requesting, setRequesting] = useState<string | null>(null);
-    const byo = workspace?.mode === 'byo';
 
     return (
         <AppLayout title="Settings">
-            <PageHeader
-                title="Settings"
-                description={`${workspace?.name} workspace · ${byo ? 'your own AWS account' : 'sending through Sesame'}`}
-            />
+            <PageHeader title="Settings" description={`${workspace?.name} workspace · your own AWS account`} />
 
             <div className="flex flex-col gap-3">
                 <div className="grid gap-3 lg:grid-cols-2">
-                    {byo ? (
-                        <AwsCard connection={connection} canManage={can_manage_aws} />
-                    ) : (
-                        <Card
-                            title="Sending limits"
-                            description="Your daily quota per region, and requests for more."
-                            footer={
-                                <ButtonLink href={`${base}/sending-limits`} variant="secondary">
-                                    View sending limits
-                                </ButtonLink>
-                            }
-                        />
-                    )}
+                    <AwsCard connection={connection} canManage={can_manage_aws} />
                     <Card
                         title="Team"
                         actions={
@@ -244,7 +228,7 @@ function AwsCard({ connection, canManage }: { connection: AwsConnection | null; 
 function BillingCard({ billing }: { billing: Billing }) {
     const { base } = useWorkspace();
     const [opening, setOpening] = useState(false);
-    const { subscription, emails_this_period: emails, included_emails: included } = billing;
+    const { subscription } = billing;
     const pill = subscription && subscriptionPills[subscription.status];
     const ending = subscription?.status === 'scheduled_cancel' || subscription?.status === 'canceled';
     const late = !!subscription?.past_due_since;
@@ -275,14 +259,6 @@ function BillingCard({ billing }: { billing: Billing }) {
                 <Row label="Plan">{plans[billing.plan]}</Row>
                 {subscription?.current_period_end && (
                     <Row label={ending ? 'Ends' : 'Next charge'}>{day(subscription.current_period_end)}</Row>
-                )}
-                {emails !== null && (
-                    <Row label="Emails this period">
-                        <span className="font-mono text-xs tabular-nums">
-                            {number(emails)} / {number(included)} included
-                        </span>
-                        <ProgressBar percent={Math.min(100, (emails / included) * 100)} />
-                    </Row>
                 )}
             </dl>
             {!subscription && (

@@ -240,17 +240,11 @@ async fn images_upload_once_and_only_as_images(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
-async fn read_tokens_and_support_staff_cannot_change_templates(app: Application) -> laravel::Result<()> {
+async fn read_tokens_cannot_change_templates(app: Application) -> laravel::Result<()> {
     let new = json!({ "name": "Nope", "kind": "marketing", "subject": "Hi", "html": "<p>Hi</p>" });
 
     let (_, read_only) = issue(Role::Developer, vec![Ability::TemplatesRead], true).await?;
-    assert_eq!(
-        call(&app, &read_only, "create_template", new.clone()).await["isError"],
-        true
-    );
-
-    let (_, viewer) = issue(Role::Viewer, EDIT.to_vec(), true).await?;
-    assert_eq!(call(&app, &viewer, "create_template", new).await["isError"], true);
+    assert_eq!(call(&app, &read_only, "create_template", new).await["isError"], true);
 
     assert_eq!(Template::query().count().await?, 0);
 

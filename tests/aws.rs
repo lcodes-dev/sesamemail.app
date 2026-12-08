@@ -1,8 +1,6 @@
 use std::time::Duration;
 
-use app::services::aws::{
-    DkimStatus, EventQueue, FakeAws, OutgoingEmail, SendOutcome, SesGateway, Target, TenantResource, TenantSending,
-};
+use app::services::aws::{DkimStatus, EventQueue, FakeAws, OutgoingEmail, SendOutcome, SesGateway, Target};
 use laravel::Application;
 use laravel::str;
 use laravel::testing::prelude::*;
@@ -146,58 +144,4 @@ fn production_app() -> Application {
 #[laravel::test(app = production_app)]
 async fn the_fake_is_refused_in_production(_app: Application) {
     assert!(laravel::resolve::<dyn SesGateway>().await.is_err());
-}
-
-#[laravel::test]
-async fn tenant_sends_need_the_tenant_enabled_and_its_resources_associated(app: Application) -> laravel::Result<()> {
-    let ses = app.resolve::<dyn SesGateway>().await;
-    let eu = target("eu-west-1");
-    let mut message = email("someone@example.com");
-    message.tenant = Some("sesame-acme".to_owned());
-
-    let refused = |outcome: SendOutcome| matches!(outcome, SendOutcome::Rejected { .. });
-    assert!(refused(ses.send_email(&eu, &message).await));
-
-    let arn = ses.create_tenant(&eu, "sesame-acme").await?;
-    ses.associate_with_tenant(
-        &eu,
-        "sesame-acme",
-        &TenantResource::ConfigurationSet("sesame-acme".into()),
-    )
-    .await?;
-    assert!(refused(ses.send_email(&eu, &message).await));
-
-    ses.associate_with_tenant(&eu, "sesame-acme", &TenantResource::Identity("acme.io".into()))
-        .await?;
-    assert!(matches!(
-        ses.send_email(&eu, &message).await,
-        SendOutcome::Accepted { .. }
-    ));
-
-    ses.set_tenant_sending(&eu, &arn, TenantSending::Disabled).await?;
-    assert!(refused(ses.send_email(&eu, &message).await));
-    assert!(!ses.tenant_status(&eu, &arn).await?.sending());
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn tenant_bounces_stay_off_the_account_suppression_list(app: Application) -> laravel::Result<()> {
-    let ses = app.resolve::<dyn SesGateway>().await;
-    let eu = target("eu-west-1");
-    ses.create_tenant(&eu, "sesame-acme").await?;
-    for resource in [
-        TenantResource::ConfigurationSet("sesame-acme".into()),
-        TenantResource::Identity("acme.io".into()),
-    ] {
-        ses.associate_with_tenant(&eu, "sesame-acme", &resource).await?;
-    }
-
-    let mut message = email("bounce@example.com");
-    message.tenant = Some("sesame-acme".to_owned());
-    ses.send_email(&eu, &message).await;
-
-    assert!(ses.account_suppressions(&eu).await?.is_empty());
-
-    Ok(())
 }

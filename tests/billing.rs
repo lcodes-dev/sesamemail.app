@@ -1,8 +1,8 @@
-use app::billing::{self, Admit};
+use app::billing;
 use app::http::handlers::{billing_portals, checkouts, dashboard, settings};
 use app::models::{
-    ApiKey, BillingSubscription, IdentityKind, IdentityStatus, Membership, Plan, Role, SubscriptionStatus, UsageRecord,
-    User, Workspace,
+    ApiKey, BillingSubscription, IdentityKind, IdentityStatus, Membership, Plan, Role, SubscriptionStatus, User,
+    Workspace,
 };
 use app::testing::{identity, member, sending_region};
 use hmac::{Hmac, KeyInit, Mac};
@@ -24,7 +24,6 @@ fn billed_app() -> Application {
             ("CREEM_API_KEY", "creem_test_key"),
             ("CREEM_WEBHOOK_SECRET", SECRET),
             ("CREEM_PRODUCT_OWN_AWS", "prod_own"),
-            ("CREEM_PRODUCT_MANAGED", "prod_managed"),
         ])
         .create()
 }
@@ -64,11 +63,11 @@ fn subscription_event(id: &str, kind: &str, workspace: &Workspace, status: &str)
 async fn subscribe(workspace: &Workspace, status: SubscriptionStatus) -> laravel::Result<BillingSubscription> {
     create!(BillingSubscription {
         workspace_id: workspace.id,
-        plan: Plan::Managed,
+        plan: Plan::OwnAws,
         status: status,
         creem_subscription_id: Some("sub_1".to_owned()),
         creem_customer_id: Some("cus_1".to_owned()),
-        product_id: "prod_managed",
+        product_id: "prod_own",
         current_period_start: Some(laravel::now().timestamp()),
         current_period_end: None,
         past_due_since: None,
@@ -86,7 +85,7 @@ async fn status_of(workspace: &Workspace) -> laravel::Result<Option<Subscription
 async fn billing_off_shows_nothing_and_never_blocks(app: Application) -> laravel::Result<()> {
     let (owner, workspace) = member(Role::Owner).await?;
 
-    assert_eq!(billing::admit(&workspace, str::uuid7(), 10).await?, Admit::Permit);
+    assert!(billing::can_send(&workspace).await?);
     app.get(route!(settings::show, &workspace)?)
         .acting_as(&owner)
         .await
@@ -257,57 +256,6 @@ async fn an_api_send_without_a_subscription_is_refused(app: Application) -> lara
         .await
         .assert_status(402)
         .assert_json_path("error.code", "billing_required");
-
-    Ok(())
-}
-
-#[laravel::test(app = billed_app)]
-async fn managed_sends_are_counted_once_and_test_sends_not_at_all(_app: Application) -> laravel::Result<()> {
-    let workspace = Workspace::factory().tenant().create().await?;
-    subscribe(&workspace, SubscriptionStatus::Active).await?;
-    let reference = str::uuid7();
-
-    assert_eq!(billing::admit(&workspace, reference, 3).await?, Admit::Permit);
-    billing::admit(&workspace, reference, 3).await?;
-    billing::admit(&workspace, str::uuid7(), 0).await?;
-
-    let records = UsageRecord::all().await?;
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0].emails, 3);
-
-    billing::release(reference).await?;
-    assert_eq!(UsageRecord::all().await?.len(), 0);
-
-    Ok(())
-}
-
-#[laravel::test(app = billed_app)]
-async fn usage_is_reported_under_one_id_across_retries(_app: Application) -> laravel::Result<()> {
-    let http = client::fake().with("api.creem.io/*", client::sequence().push(500).push(202));
-    let workspace = Workspace::factory().tenant().create().await?;
-    subscribe(&workspace, SubscriptionStatus::Active).await?;
-    billing::admit(&workspace, str::uuid7(), 2).await?;
-    billing::admit(&workspace, str::uuid7(), 5).await?;
-
-    assert!(billing::report_usage().await.is_err());
-    billing::report_usage().await?;
-    billing::report_usage().await?;
-
-    let sent = http.sent();
-    assert_eq!(sent.len(), 2);
-    let events: Vec<Value> = sent
-        .iter()
-        .map(|request| request.json::<Value>().unwrap()["events"][0].clone())
-        .collect();
-    assert_eq!(events[0]["event_id"], events[1]["event_id"]);
-    assert_eq!(events[1]["customer_id"], "cus_1");
-    assert_eq!(events[1]["properties"]["emails"], 7);
-    assert!(
-        UsageRecord::all()
-            .await?
-            .iter()
-            .all(|record| record.reported_at.is_some())
-    );
 
     Ok(())
 }

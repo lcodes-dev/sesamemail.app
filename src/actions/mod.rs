@@ -7,4 +7,3 @@ pub mod pacer;
 pub mod sending;
 pub mod setup;
 pub mod templates;
-pub mod tenants;

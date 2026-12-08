@@ -1,4 +1,4 @@
-use app::models::{AuditLog, Membership, PlatformRole, Role, User, Workspace, WorkspaceMode};
+use app::models::{AuditLog, Membership, PlatformRole, Role, User, Workspace};
 use laravel::Application;
 use laravel::testing::prelude::*;
 
@@ -37,7 +37,6 @@ async fn setup_creates_the_owner_and_their_workspace(app: Application) -> larave
 
     let workspace = Workspace::first_where(Workspace::name.eq("Acme")).await?.unwrap();
     assert_eq!(workspace.slug, "acme");
-    assert_eq!(workspace.mode, WorkspaceMode::Byo);
     assert_eq!(workspace.home_region, "eu-west-1");
 
     assert_eq!(Membership::role_of(workspace.id, user.id).await?, Some(Role::Owner));

@@ -11,7 +11,6 @@ use serde::Serialize;
 
 use crate::models::{
     Contact, ContactImport, ContactList, Identity, ListMember, MarketingPolicy, MemberStatus, User, Workspace,
-    WorkspaceMode,
 };
 
 #[laravel::input]
@@ -142,12 +141,7 @@ pub async fn destroy(
     Ok(redirect!(index, &workspace))
 }
 
-/// Tenants share the platform's reputation, so their lists always confirm new members.
 async fn check(workspace: &Workspace, form: &SaveList) -> laravel::Result<()> {
-    if workspace.mode == WorkspaceMode::Tenant && !form.double_opt_in {
-        invalid!(double_opt_in => "Lists on shared AWS always ask new contacts to confirm.");
-    }
-
     match &form.from_address {
         None if form.double_opt_in => invalid!(from_address => "Pick who sends the confirmation email."),
         Some(address)

@@ -2,11 +2,9 @@ use laravel::db;
 use laravel::model::update;
 use laravel::str::Uuid;
 use laravel::time::SignedDuration;
+use serde_json::json;
 
-use crate::actions::tenants;
-use crate::models::{ActorType, PolicyParameter, SendingStatus, Workspace, WorkspaceMode, WorkspaceRegion};
-use crate::services::aws::limiter::Throttled;
-use crate::services::aws::{SesGateway, Target};
+use crate::models::{ActorType, Audit, PolicyParameter, SendingStatus, Workspace};
 
 #[derive(db::FromRow)]
 struct Week {
@@ -21,7 +19,6 @@ pub async fn pause_unhealthy() -> laravel::Result<()> {
     if !PolicyParameter::current::<bool>("guardrail.enabled").await? {
         return Ok(());
     }
-    let applies_to_byo: bool = PolicyParameter::current("guardrail.applies_to_byo").await?;
     let min_volume: i64 = PolicyParameter::current("guardrail.min_volume").await?;
     let bounce_limit: f64 = PolicyParameter::current("guardrail.bounce_rate_pause").await?;
     let complaint_limit: f64 = PolicyParameter::current("guardrail.complaint_rate_pause").await?;
@@ -59,49 +56,21 @@ pub async fn pause_unhealthy() -> laravel::Result<()> {
         };
 
         let mut workspace = Workspace::find_or_fail(week.workspace_id).await?;
-        let sending = matches!(workspace.sending_status, SendingStatus::Sandbox | SendingStatus::Active);
-        if !sending || (workspace.mode == WorkspaceMode::Byo && !applies_to_byo) {
+        if workspace.sending_status == SendingStatus::Paused {
             continue;
         }
         let note = format!("Auto-paused {} · {reason}", laravel::time::today());
-        tenants::change_status(
-            &mut workspace,
-            SendingStatus::Paused,
-            Some(note),
-            (ActorType::System, None),
-        )
-        .await?;
-    }
-
-    Ok(())
-}
-
-/// Reads what AWS itself set on each SES tenant, least recently checked first, until the control plane is busy.
-pub async fn sync_tenant_statuses() -> laravel::Result<()> {
-    let ses = laravel::resolve::<dyn SesGateway>().await?;
-    let regions = WorkspaceRegion::query()
-        .filter(WorkspaceRegion::ses_tenant_arn.is_not_null())
-        .order_by(WorkspaceRegion::updated_at.asc())
-        .get()
-        .await?;
-
-    for mut region in regions {
-        let connection_region = region.connection_region().first_or_fail().await?;
-        let target = Target {
-            connection: connection_region.aws_connection_id,
-            region: region.region.clone(),
-        };
-        let tenant_arn = region.ses_tenant_arn.clone().unwrap_or_default();
-
-        let status = match ses.tenant_status(&target, &tenant_arn).await {
-            Ok(status) => status,
-            Err(error) if error.is::<Throttled>() => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        update!(region {
-            ses_tenant_aws_status: Some(status.aws),
-            updated_at: laravel::now(),
+        update!(workspace {
+            sending_status: SendingStatus::Paused,
+            status_note: Some(note.clone()),
         })
+        .await?;
+        Audit {
+            workspace_id: Some(workspace.id),
+            summary: json!({ "note": note }),
+            ..Audit::new((ActorType::System, None), "workspace.paused")
+        }
+        .record()
         .await?;
     }
 

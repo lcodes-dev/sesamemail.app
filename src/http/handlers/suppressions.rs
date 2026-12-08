@@ -8,9 +8,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::http::handlers::contact_lists;
-use crate::models::{
-    AwsConnection, MarketingPolicy, Origin, Suppression, SuppressionReason, User, Workspace, WorkspaceMode,
-};
+use crate::models::{AwsConnection, MarketingPolicy, Origin, Suppression, SuppressionReason, User, Workspace};
 use crate::services::aws::SesGateway;
 
 #[laravel::input]
@@ -103,11 +101,8 @@ pub async fn destroy(
     Ok(redirect!(index, &workspace))
 }
 
-/// A BYO account's own SES list also blocks sends, including direct ones, so its owners should see it.
+/// The account's own SES list also blocks sends, including direct ones, so its owners should see it.
 async fn account_lists(workspace: &Workspace, ses: &dyn SesGateway) -> laravel::Result<Vec<Value>> {
-    if workspace.mode != WorkspaceMode::Byo {
-        return Ok(Vec::new());
-    }
     let Some(connection) = AwsConnection::of_workspace(workspace).await? else {
         return Ok(Vec::new());
     };

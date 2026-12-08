@@ -68,9 +68,9 @@ pub async fn destroy(
     Ok(redirect!(settings::show, &workspace))
 }
 
-/// The owner comes with the workspace, and viewers are support staff looking in.
+/// The owner comes with the workspace.
 fn assignable(role: Role) -> laravel::Result<()> {
-    if matches!(role, Role::Owner | Role::Viewer) {
+    if role == Role::Owner {
         invalid!(role => "Pick admin, developer or campaign manager.");
     }
 

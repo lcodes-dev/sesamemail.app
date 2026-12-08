@@ -68,35 +68,6 @@ pub trait SesGateway: Send + Sync {
     async fn delete_email_identity(&self, target: &Target, identity: &str) -> laravel::Result<()>;
     /// The account-level suppression list SES keeps for this region.
     async fn account_suppressions(&self, target: &Target) -> laravel::Result<Vec<AccountSuppression>>;
-    /// Returns the tenant's ARN, creating it with its own suppression list when it doesn't exist yet.
-    async fn create_tenant(&self, target: &Target, name: &str) -> laravel::Result<String>;
-    /// Succeeds when the resource is already associated.
-    async fn associate_with_tenant(
-        &self,
-        target: &Target,
-        tenant: &str,
-        resource: &TenantResource,
-    ) -> laravel::Result<()>;
-    /// Succeeds when the resource isn't associated.
-    async fn dissociate_from_tenant(
-        &self,
-        target: &Target,
-        tenant: &str,
-        resource: &TenantResource,
-    ) -> laravel::Result<()>;
-    async fn put_tenant_reputation_policy(
-        &self,
-        target: &Target,
-        tenant_arn: &str,
-        policy: &str,
-    ) -> laravel::Result<()>;
-    async fn set_tenant_sending(
-        &self,
-        target: &Target,
-        tenant_arn: &str,
-        sending: TenantSending,
-    ) -> laravel::Result<()>;
-    async fn tenant_status(&self, target: &Target, tenant_arn: &str) -> laravel::Result<TenantStatus>;
     /// Must never retry: a retried send can deliver the same email twice...
     async fn send_email(&self, target: &Target, email: &OutgoingEmail) -> SendOutcome;
 }
@@ -241,42 +212,6 @@ pub enum DkimStatus {
     NotStarted,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TenantResource {
-    ConfigurationSet(String),
-    Identity(String),
-}
-
-impl TenantResource {
-    pub fn name(&self) -> &str {
-        match self {
-            Self::ConfigurationSet(name) | Self::Identity(name) => name,
-        }
-    }
-}
-
-/// `Reinstated` resumes a tenant while findings are still open; `Enabled` lets the reputation policy pause it again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
-#[serde(rename_all = "snake_case")]
-pub enum TenantSending {
-    Enabled,
-    Disabled,
-    Reinstated,
-}
-
-/// What we set, and what AWS set: a tenant AWS disabled stays disabled whatever we do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TenantStatus {
-    pub customer: TenantSending,
-    pub aws: TenantSending,
-}
-
-impl TenantStatus {
-    pub fn sending(&self) -> bool {
-        self.customer != TenantSending::Disabled && self.aws != TenantSending::Disabled
-    }
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct OutgoingEmail {
     pub from: String,
@@ -288,7 +223,6 @@ pub struct OutgoingEmail {
     pub html: Option<String>,
     pub text: Option<String>,
     pub configuration_set: String,
-    pub tenant: Option<String>,
     pub tags: Vec<(String, String)>,
     pub headers: Vec<(String, String)>,
 }
