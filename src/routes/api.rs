@@ -5,6 +5,7 @@ use laravel::prelude::*;
 use crate::http::guards::ApiKeys;
 use crate::http::handlers::api::{domains, events, lists, messages, sends, suppressions};
 use crate::http::handlers::api_docs;
+use crate::http::middleware::require_marketing_api;
 
 pub fn routes(route: &mut Router) {
     route.get("/openapi.json", api_docs::spec_json);
@@ -21,8 +22,10 @@ pub fn routes(route: &mut Router) {
             route.get("/suppressions", suppressions::index);
             route.post("/suppressions", suppressions::store);
             route.delete("/suppressions/{email}", suppressions::destroy);
-            route.get("/lists", lists::index);
-            route.post("/lists/{contact_list}/contacts", lists::contacts::store);
-            route.delete("/lists/{contact_list}/contacts/{email}", lists::contacts::destroy);
+            route.middleware(require_marketing_api).group(|route| {
+                route.get("/lists", lists::index);
+                route.post("/lists/{contact_list}/contacts", lists::contacts::store);
+                route.delete("/lists/{contact_list}/contacts/{email}", lists::contacts::destroy);
+            });
         });
 }

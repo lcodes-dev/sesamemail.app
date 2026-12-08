@@ -3,12 +3,13 @@ use app::actions::{campaigns, pacer, templates};
 use app::http::handlers::campaigns::{self as campaign_pages, cancellations, discards, launches, pause, retries};
 use app::http::handlers::{dashboard, identities};
 use app::models::{
-    Campaign, CampaignRecipient, CampaignStatus, ConsentKind, Contact, ContactList, ContactStatus, Identity,
-    IdentityStatus, Membership, Origin, RecipientStatus, Role, SendingStatus, Suppression, SuppressionReason, Template,
-    TemplateKind, TemplateVersion, User, Workspace,
+    BillingSubscription, Campaign, CampaignRecipient, CampaignStatus, ConsentKind, Contact, ContactList, ContactStatus,
+    Identity, IdentityStatus, Interval, Membership, Origin, Plan, RecipientStatus, Role, SendingStatus,
+    SubscriptionStatus, Suppression, SuppressionReason, Template, TemplateKind, TemplateVersion, User, Workspace,
 };
 use app::services::aws::FakeAws;
 use app::testing::{member, verified_domain};
+use laravel::Application;
 use laravel::model::{create, update};
 use laravel::queue;
 use laravel::testing::prelude::*;
@@ -511,6 +512,39 @@ async fn a_paused_workspace_pauses_its_campaigns(app: Application) -> laravel::R
         Campaign::find_or_fail(campaign.id).await?.status,
         CampaignStatus::Paused
     );
+
+    Ok(())
+}
+
+fn billed_app() -> Application {
+    app::testing::configure()
+        .with_envs([("BILLING", "creem"), ("CREEM_PRODUCTS", "send_monthly=prod_send")])
+        .create()
+}
+
+#[laravel::test(app = billed_app)]
+async fn losing_marketing_pauses_running_campaigns(app: Application) -> laravel::Result<()> {
+    let mut setup = setup().await?;
+    let campaign = sending(&setup, &[]).await?;
+    update!(setup.workspace {
+        trial_ends_at: Some(laravel::now().timestamp() - 1.hours())
+    })
+    .await?;
+    create!(BillingSubscription {
+        workspace_id: setup.workspace.id,
+        plan: Plan::Send,
+        interval: Interval::Monthly,
+        status: SubscriptionStatus::Active,
+        product_id: "prod_send",
+    })
+    .await?;
+
+    pacer::pace().await?;
+
+    assert_eq!(app.resolve::<FakeAws>().await.calls_to("ses:SendEmail"), 0);
+    let campaign = Campaign::find_or_fail(campaign.id).await?;
+    assert_eq!(campaign.status, CampaignStatus::Paused);
+    assert!(campaign.pause_reason.unwrap().starts_with("Paused: plan changed"));
 
     Ok(())
 }

@@ -32,6 +32,7 @@ pub struct Campaign {
     pub started_at: Option<Timestamp>,
     pub completed_at: Option<Timestamp>,
     pub paused_by: Option<Uuid>,
+    pub pause_reason: Option<String>,
     pub created_by: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

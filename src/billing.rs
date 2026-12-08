@@ -14,7 +14,8 @@ use crate::config::Creem;
 use crate::http::handlers::dashboard;
 use crate::mail::TrialEnding;
 use crate::models::{
-    BillingSubscription, Interval, Membership, MembershipStatus, Plan, Role, SubscriptionStatus, User, Workspace,
+    BillingSubscription, Feature, Interval, Membership, MembershipStatus, Plan, Role, SubscriptionStatus, User,
+    Workspace,
 };
 
 /// What Overview and Settings show about the workspace's plan.
@@ -44,6 +45,8 @@ pub fn enabled() -> bool {
     config().enabled()
 }
 
+pub const MARKETING_REQUIRED: &str = "Campaigns need the Marketing add-on. Its owner can add it in Settings.";
+
 pub const REQUIRED: &str = "This workspace needs an active subscription to send. Its owner can set one up in Settings.";
 
 pub async fn can_send(workspace: &Workspace) -> laravel::Result<bool> {
@@ -54,6 +57,30 @@ pub async fn can_send(workspace: &Workspace) -> laravel::Result<bool> {
     Ok(BillingSubscription::of(workspace)
         .await?
         .is_some_and(|subscription| subscription.allows_sending()))
+}
+
+/// Whether the workspace may use an add-on's feature: always during the trial, and when billing is off.
+pub async fn has(workspace: &Workspace, feature: Feature) -> laravel::Result<bool> {
+    if !enabled() || in_trial(workspace) {
+        return Ok(true);
+    }
+
+    Ok(BillingSubscription::of(workspace)
+        .await?
+        .is_some_and(|subscription| subscription.includes(feature)))
+}
+
+/// The add-ons' features the workspace may not use.
+pub async fn locked(workspace: &Workspace) -> laravel::Result<Vec<Feature>> {
+    if !enabled() || in_trial(workspace) {
+        return Ok(Vec::new());
+    }
+    let subscription = BillingSubscription::of(workspace).await?;
+
+    Ok([Feature::Marketing, Feature::Mailboxes]
+        .into_iter()
+        .filter(|&feature| !subscription.as_ref().is_some_and(|s| s.includes(feature)))
+        .collect())
 }
 
 pub fn in_trial(workspace: &Workspace) -> bool {
@@ -139,10 +166,13 @@ pub async fn change_plan(
         .json(json!({ "product_id": product_id, "update_behavior": behavior }))
         .await?;
 
+    let (previous_plan, previous_plan_until) = subscription.keeps_until_period_end(plan);
     update!(subscription {
         plan: plan,
         interval: interval,
         product_id: product_id,
+        previous_plan: previous_plan,
+        previous_plan_until: previous_plan_until,
     })
     .await
     .map(drop)
@@ -336,19 +366,24 @@ async fn sync(subscription: &Value, metadata: &Value) -> laravel::Result<()> {
     let period_end = timestamp(&subscription["current_period_end_date"]);
 
     match current {
-        Some(mut current) => update!(current {
-            plan: plan,
-            interval: interval,
-            status: status,
-            creem_subscription_id: Some(creem_id.to_owned()),
-            creem_customer_id: customer_id.or(current.creem_customer_id.clone()),
-            product_id: product_id,
-            current_period_start: period_start.or(current.current_period_start),
-            current_period_end: period_end.or(current.current_period_end),
-            past_due_since: past_due_since,
-        })
-        .await
-        .map(drop),
+        Some(mut current) => {
+            let (previous_plan, previous_plan_until) = current.keeps_until_period_end(plan);
+            update!(current {
+                previous_plan: previous_plan,
+                previous_plan_until: previous_plan_until,
+                plan: plan,
+                interval: interval,
+                status: status,
+                creem_subscription_id: Some(creem_id.to_owned()),
+                creem_customer_id: customer_id.or(current.creem_customer_id.clone()),
+                product_id: product_id,
+                current_period_start: period_start.or(current.current_period_start),
+                current_period_end: period_end.or(current.current_period_end),
+                past_due_since: past_due_since,
+            })
+            .await
+            .map(drop)
+        }
         None => create!(BillingSubscription {
             workspace_id: workspace.id,
             plan: plan,

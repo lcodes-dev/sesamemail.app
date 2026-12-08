@@ -30,7 +30,9 @@ pub use aws_connection::{
     AwsConnection, AwsConnectionFactory, AwsConnectionPolicy, ConnectionStatus, CredentialMode, external_id_digest,
     new_external_id,
 };
-pub use billing_subscription::{BillingPolicy, BillingSubscription, GRACE, Interval, Plan, SubscriptionStatus};
+pub use billing_subscription::{
+    BillingPolicy, BillingSubscription, Feature, GRACE, Interval, Plan, SubscriptionStatus,
+};
 pub use campaign::{Campaign, CampaignRecipient, CampaignStatus, RecipientStatus};
 pub use connection_region::{ConnectionRegion, RegionStatus, WiringStatus};
 pub use contact::{ConsentKind, ConsentRecord, Contact, ContactStatus};

@@ -23,6 +23,7 @@ export interface NavItem {
     section: Section;
     badge?: number;
     urgent?: boolean;
+    locked?: boolean;
     also?: string[];
 }
 
@@ -204,6 +205,7 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
                 className={`seed size-6 flex-none bg-(--c) p-[4.5px] text-bubble-ink transition-transform group-hover:-rotate-12 ${active ? '-rotate-12' : ''}`}
             />
             {item.label}
+            {item.locked && <Icon name="lock" className="ml-auto size-3.5 text-ink-muted" />}
             {item.badge ? (
                 <span
                     className={`ml-auto rounded-full px-[7px] text-[11px] leading-[18px] font-semibold ${item.urgent ? 'bg-[#2e2025] text-[#ffd760]' : 'bg-surface text-ink-muted'}`}

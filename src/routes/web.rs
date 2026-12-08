@@ -10,7 +10,9 @@ use crate::http::handlers::{
     registrations, sending_pause, sessions, settings, setup, signed_password_resets, subscription, suppressions,
     template_assets, templates, unsubscribes, webhooks, workspaces,
 };
-use crate::http::middleware::{ensure_setup_pending, require_platform_role, require_saas, resolve_membership};
+use crate::http::middleware::{
+    ensure_setup_pending, require_marketing, require_platform_role, require_saas, resolve_membership,
+};
 
 pub fn routes(route: &mut Router) {
     route.middleware(ensure_setup_pending).group(|route| {
@@ -98,20 +100,22 @@ pub fn routes(route: &mut Router) {
                 resource!(webhooks::{index, store, update, destroy});
                 resource!(webhooks::tests::{store});
                 resource!(webhooks::retries::{store});
-                resource!(contact_lists::{index, show, store, update, destroy});
-                resource!(contact_lists::contacts::{store, destroy});
-                resource!(contact_lists::contact_imports::{store});
                 resource!(templates::{index, show, store, update, destroy});
                 resource!(templates::approvals::{store});
                 resource!(templates::test_sends::{store});
                 resource!(templates::preview_shares::{store});
                 resource!(template_assets::{store, destroy});
-                resource!(campaigns::{index, show, store, update, destroy});
-                resource!(campaigns::launches::{store});
-                resource!(campaigns::pause::{store, destroy}).single();
-                resource!(campaigns::cancellations::{store});
-                resource!(campaigns::retries::{store});
-                resource!(campaigns::discards::{store});
+                route.middleware(require_marketing).group(|route| {
+                    resource!(contact_lists::{index, show, store, update, destroy});
+                    resource!(contact_lists::contacts::{store, destroy});
+                    resource!(contact_lists::contact_imports::{store});
+                    resource!(campaigns::{index, show, store, update, destroy});
+                    resource!(campaigns::launches::{store});
+                    resource!(campaigns::pause::{store, destroy}).single();
+                    resource!(campaigns::cancellations::{store});
+                    resource!(campaigns::retries::{store});
+                    resource!(campaigns::discards::{store});
+                });
                 route.post("/webhook-secret-rotations", webhooks::secret_rotations::store);
 
                 route.get("/settings", settings::show);

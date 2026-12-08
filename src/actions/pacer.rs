@@ -7,10 +7,12 @@ use crate::actions::{audience, templates};
 use crate::billing;
 use crate::jobs::rate_allows;
 use crate::models::{
-    Campaign, CampaignRecipient, CampaignStatus, ConnectionRegion, Contact, ContactList, ContactStatus, MemberStatus,
-    PolicyParameter, RateBucket, RecipientStatus, SendingStatus, Suppression, TemplateVersion, Workspace,
+    Campaign, CampaignRecipient, CampaignStatus, ConnectionRegion, Contact, ContactList, ContactStatus, Feature,
+    MemberStatus, PolicyParameter, RateBucket, RecipientStatus, SendingStatus, Suppression, TemplateVersion, Workspace,
 };
 use crate::services::aws::{OutgoingEmail, SendOutcome, SesGateway, Target};
+
+const PLAN_CHANGED: &str = "Paused: plan changed. Add Marketing to keep sending.";
 
 /// How long a throttled recipient waits before each retry; once these run out it fails.
 const RETRY_DELAYS: [SignedDuration; 3] = [
@@ -141,10 +143,17 @@ async fn send(run: &Run, mut recipient: CampaignRecipient) -> laravel::Result<Ne
         requeue(&mut recipient, laravel::now().timestamp()).await?;
         return Ok(Next::Stop);
     }
-    if !billing::can_send(&run.workspace).await? {
+    let stop = if !billing::can_send(&run.workspace).await? {
+        Some(billing::REQUIRED)
+    } else if !billing::has(&run.workspace, Feature::Marketing).await? {
+        Some(PLAN_CHANGED)
+    } else {
+        None
+    };
+    if let Some(reason) = stop {
         requeue(&mut recipient, laravel::now().timestamp()).await?;
         let mut campaign = run.campaign.clone();
-        pause(&mut campaign, billing::REQUIRED).await?;
+        pause(&mut campaign, reason).await?;
         return Ok(Next::Stop);
     }
 
@@ -277,7 +286,8 @@ async fn pause(campaign: &mut Campaign, reason: &str) -> laravel::Result<()> {
     tracing::warn!(campaign = %campaign.id, %reason, "campaign paused");
 
     update!(campaign {
-        status: CampaignStatus::Paused
+        status: CampaignStatus::Paused,
+        pause_reason: Some(reason.to_owned()),
     })
     .await
     .map(drop)

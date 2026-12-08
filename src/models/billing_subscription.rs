@@ -16,6 +16,9 @@ pub struct BillingSubscription {
     pub workspace_id: Uuid,
     pub plan: Plan,
     pub interval: Interval,
+    /// A cheaper plan takes effect at once on Creem, but what was paid for lasts until the period ends.
+    pub previous_plan: Option<Plan>,
+    pub previous_plan_until: Option<Timestamp>,
     pub status: SubscriptionStatus,
     pub creem_subscription_id: Option<String>,
     pub creem_customer_id: Option<String>,
@@ -51,12 +54,11 @@ impl Plan {
         }
     }
 
-    pub fn inbox(self) -> bool {
-        matches!(self, Plan::SendInbox | Plan::Engage)
-    }
-
-    pub fn marketing(self) -> bool {
-        matches!(self, Plan::SendMarketing | Plan::Engage)
+    pub fn includes(self, feature: Feature) -> bool {
+        match feature {
+            Feature::Mailboxes => matches!(self, Plan::SendInbox | Plan::Engage),
+            Feature::Marketing => matches!(self, Plan::SendMarketing | Plan::Engage),
+        }
     }
 
     /// In whole dollars; Creem's products carry the same prices.
@@ -79,6 +81,14 @@ impl Plan {
             Interval::Yearly => self.price(interval),
         }
     }
+}
+
+/// What the Inbox and Marketing add-ons unlock on top of Send.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Feature {
+    Marketing,
+    Mailboxes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -112,6 +122,32 @@ impl SubscriptionStatus {
 impl BillingSubscription {
     pub async fn of(workspace: &Workspace) -> laravel::Result<Option<Self>> {
         BillingSubscription::first_where(BillingSubscription::workspace_id.eq(workspace.id)).await
+    }
+
+    /// Whether the plan, or one it was downgraded from this period, includes the feature.
+    pub fn includes(&self, feature: Feature) -> bool {
+        let paid_for = self
+            .previous_plan
+            .zip(self.previous_plan_until)
+            .is_some_and(|(plan, until)| plan.includes(feature) && laravel::now().timestamp() < until);
+
+        self.allows_sending() && (self.plan.includes(feature) || paid_for)
+    }
+
+    /// The plan to record when it changes to `plan`: a feature given up stays until the paid period ends.
+    pub fn keeps_until_period_end(&self, plan: Plan) -> (Option<Plan>, Option<Timestamp>) {
+        let loses = [Feature::Marketing, Feature::Mailboxes]
+            .into_iter()
+            .any(|feature| self.includes(feature) && !plan.includes(feature));
+
+        let now = laravel::now().timestamp();
+        let still_paid = self.previous_plan_until.is_some_and(|until| now < until);
+
+        match (loses, self.current_period_end) {
+            (true, Some(end)) if still_paid => (self.previous_plan, Some(end)),
+            (true, Some(end)) => (Some(self.plan), Some(end)),
+            _ => (self.previous_plan, self.previous_plan_until),
+        }
     }
 
     pub fn allows_sending(&self) -> bool {

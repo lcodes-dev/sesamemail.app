@@ -4,7 +4,7 @@ use laravel::model::update;
 use crate::actions::pacer;
 use crate::billing;
 use crate::models::{
-    Campaign, CampaignRecipient, CampaignStatus, ContactStatus, Identity, MemberStatus, RecipientStatus,
+    Campaign, CampaignRecipient, CampaignStatus, ContactStatus, Feature, Identity, MemberStatus, RecipientStatus,
     TemplateApproval, User, Workspace,
 };
 
@@ -18,6 +18,9 @@ pub async fn ready(campaign: &Campaign) -> laravel::Result<Result<Identity, Stri
     let workspace = Workspace::find_or_fail(campaign.workspace_id).await?;
     if !billing::can_send(&workspace).await? {
         return Ok(Err(billing::REQUIRED.into()));
+    }
+    if !billing::has(&workspace, Feature::Marketing).await? {
+        return Ok(Err(billing::MARKETING_REQUIRED.into()));
     }
     let Some(sender) = workspace
         .identities()
@@ -154,6 +157,7 @@ pub async fn pause(campaign: &mut Campaign, user: &User) -> laravel::Result<bool
     update!(campaign {
         status: CampaignStatus::Paused,
         paused_by: Some(user.id),
+        pause_reason: None,
     })
     .await?;
 
@@ -180,6 +184,7 @@ pub async fn resume(campaign: &mut Campaign) -> laravel::Result<Result<(), Strin
         update!(campaign {
             status: CampaignStatus::Sending,
             paused_by: None,
+            pause_reason: None,
         })
         .await?;
         pacer::finish_if_done(campaign.id).await?;
