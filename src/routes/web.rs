@@ -75,6 +75,7 @@ pub fn routes(route: &mut Router) {
 
             route.prefix("/w/{workspace}").scope_bindings().group(|route| {
                 resource!(aws_connections::{create, store, show});
+                route.post("/aws-connections/stacks", aws_connections::stacks::store);
                 resource!(aws_connections::verifications::{store});
                 resource!(identities::{index, show, store, destroy});
                 resource!(identities::dns_checks::{store});

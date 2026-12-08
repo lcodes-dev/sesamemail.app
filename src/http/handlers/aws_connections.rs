@@ -1,6 +1,6 @@
+pub mod stacks;
 pub mod verifications;
 
-use laravel::config::Section;
 use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
@@ -8,12 +8,12 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde::Serialize;
 
-use crate::config::Sesame;
 use crate::http::handlers::dashboard;
 use crate::models::{
     ActorType, Audit, AwsConnection, AwsConnectionPolicy, ConnectionRegion, ConnectionStatus, CredentialMode,
-    ProvisionStep, RegionStatus, User, WiringStatus, Workspace, new_external_id,
+    ProvisionStep, RegionStatus, User, WiringStatus, Workspace, external_id_digest, new_external_id,
 };
+use crate::onboarding::Onboarding;
 use crate::services::aws::AwsIdentity;
 use crate::workflows::ConnectAws;
 
@@ -47,6 +47,13 @@ struct Methods {
     workload: bool,
 }
 
+/// The one-click way in, when this server offers it.
+#[derive(Serialize)]
+struct Stack {
+    launch_url: String,
+    link_expired: bool,
+}
+
 #[derive(Serialize)]
 struct RegionView {
     region: String,
@@ -65,11 +72,17 @@ pub async fn create(
 
     let workload = identity.workload_identity().await?;
     let existing = AwsConnection::of_workspace(&workspace).await?;
+    let external_id = external_id(&session, &workspace, existing.as_ref());
+    let stack = Onboarding::of_server(&*identity).await?.map(|onboarding| Stack {
+        launch_url: onboarding.launch_url(&stack_name(&workspace), &external_id),
+        link_expired: existing.as_ref().is_some_and(AwsConnection::link_expired),
+    });
 
     Ok(inertia::render(
         "aws_connections/Create",
         props! {
-            external_id => external_id(&session, &workspace, existing.as_ref()),
+            external_id,
+            stack,
             workload_account => workload.as_ref().map(|caller| caller.account_id.clone()),
             methods => Methods {
                 assume_role: CredentialMode::AssumeRole.allowed(workload.is_some()),
@@ -87,7 +100,6 @@ pub async fn store(
     workspace: Workspace,
     session: Session,
     identity: Inject<dyn AwsIdentity>,
-    sesame: Section<Sesame>,
     Valid(form): Valid<SaveConnection>,
 ) -> laravel::Result<Redirect> {
     let workload = identity.workload_identity().await?.is_some();
@@ -98,15 +110,6 @@ pub async fn store(
     let existing = AwsConnection::of_workspace(&workspace).await?;
     let external_id = external_id(&session, &workspace, existing.as_ref());
     let connection = db::transaction(async |_| save(&workspace, &form, external_id).await).await?;
-    let mut regions = connection
-        .regions()
-        .order_by(ConnectionRegion::region.asc())
-        .pluck(ConnectionRegion::region)
-        .await?;
-    let discover = regions.is_empty();
-    if discover {
-        regions = sesame.offered_regions();
-    }
 
     Audit {
         workspace_id: Some(workspace.id),
@@ -118,7 +121,7 @@ pub async fn store(
     .await?;
 
     session.forget(&external_id_key(&workspace));
-    connect(&connection, regions, discover).await?;
+    ConnectAws::begin(&connection, connection.region_names().await?).await?;
 
     Ok(match form.method {
         CredentialMode::Workload => redirect!(dashboard::show, &workspace),
@@ -140,19 +143,6 @@ pub async fn show(connection: AwsConnection) -> laravel::Result<Page> {
     ))
 }
 
-pub(super) async fn connect(connection: &AwsConnection, regions: Vec<String>, discover: bool) -> laravel::Result<()> {
-    ProvisionStep::clear(&[connection.subject()]).await?;
-
-    let connect = ConnectAws {
-        connection_id: connection.id,
-        credential_version: connection.credential_version,
-        regions,
-        discover,
-    };
-    let key = connect.unique_key();
-    connect.start().unique(key).await.map(drop)
-}
-
 async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String) -> laravel::Result<AwsConnection> {
     Workspace::query()
         .filter(Workspace::id.eq(workspace.id))
@@ -167,6 +157,8 @@ async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String)
     let external_id = assume_role.then_some(external_id);
     let access_key_id = form.access_key_id.clone().filter(|_| static_keys);
     let secret_access_key = form.secret_access_key.clone().filter(|_| static_keys);
+    let external_id_digest = external_id.as_deref().map(external_id_digest);
+    let credentials_saved_at = (assume_role || static_keys).then(|| laravel::now().timestamp());
 
     let connection = match existing {
         // The account stays until the new credentials are checked, so the check can tell an account change.
@@ -176,8 +168,10 @@ async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String)
                 credential_mode: form.method,
                 role_arn: role_arn,
                 external_id: external_id,
+                external_id_digest: external_id_digest,
                 access_key_id: access_key_id,
                 secret_access_key: secret_access_key,
+                credentials_saved_at: credentials_saved_at,
                 credential_version: credential_version,
                 status: ConnectionStatus::Pending,
                 last_error: None::<String>,
@@ -191,8 +185,10 @@ async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String)
                 credential_mode: form.method,
                 role_arn: role_arn,
                 external_id: external_id,
+                external_id_digest: external_id_digest,
                 access_key_id: access_key_id,
                 secret_access_key: secret_access_key,
+                credentials_saved_at: credentials_saved_at,
                 status: ConnectionStatus::Pending,
             })
             .await?
@@ -204,8 +200,10 @@ async fn save(workspace: &Workspace, form: &SaveConnection, external_id: String)
 
 /// The external ID is shown before the role exists, so it's fixed in the session until the connection saves
 /// it. It must never come from the form: a chosen external ID would let one workspace assume another's role.
+/// An expired console link gets a fresh one, so a stack made from the old link is turned away.
 fn external_id(session: &Session, workspace: &Workspace, existing: Option<&AwsConnection>) -> String {
-    if let Some(external_id) = existing.and_then(|connection| connection.external_id.as_deref()) {
+    let saved = existing.filter(|connection| !connection.link_expired());
+    if let Some(external_id) = saved.and_then(|connection| connection.external_id.as_deref()) {
         return external_id.to_owned();
     }
 
@@ -215,6 +213,10 @@ fn external_id(session: &Session, workspace: &Workspace, existing: Option<&AwsCo
         session.put(&key, &external_id);
         external_id
     })
+}
+
+fn stack_name(workspace: &Workspace) -> String {
+    format!("Sesame-{}", workspace.slug)
 }
 
 fn external_id_key(workspace: &Workspace) -> String {

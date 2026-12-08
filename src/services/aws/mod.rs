@@ -16,12 +16,22 @@ use crate::config::{AwsDriver, Sesame};
 use crate::models::Payload;
 use crate::services::dns::{Dns, SystemDns};
 
-pub use fake::{ACCOUNT_ID, FakeAws};
+pub use fake::{ACCOUNT_ID, FakeAws, queue_url};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub connection: Uuid,
     pub region: String,
+}
+
+impl Target {
+    /// This server's own credentials rather than a customer's connection.
+    pub fn workload(region: &str) -> Self {
+        Self {
+            connection: Uuid::nil(),
+            region: region.to_owned(),
+        }
+    }
 }
 
 #[async_trait]
@@ -75,6 +85,9 @@ pub trait SesGateway: Send + Sync {
 #[async_trait]
 pub trait EventQueue: Send + Sync {
     async fn create_topic(&self, target: &Target, name: &str) -> laravel::Result<String>;
+    /// Lets any AWS account publish to the topic: customers' stacks report to Sesame's onboarding topic, and
+    /// their account ids aren't known in advance. Trust comes from the external ID, never from a message.
+    async fn open_topic(&self, target: &Target, topic_arn: &str) -> laravel::Result<()>;
     async fn create_queue(&self, target: &Target, queue: &QueueSpec) -> laravel::Result<QueueRef>;
     async fn subscribe(&self, target: &Target, topic_arn: &str, queue_arn: &str) -> laravel::Result<String>;
     async fn receive(

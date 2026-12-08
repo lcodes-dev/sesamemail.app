@@ -27,7 +27,8 @@ mod workspace;
 pub use api_key::ApiKey;
 pub use audit_log::{ActorType, Audit, AuditLog};
 pub use aws_connection::{
-    AwsConnection, AwsConnectionFactory, AwsConnectionPolicy, ConnectionStatus, CredentialMode, new_external_id,
+    AwsConnection, AwsConnectionFactory, AwsConnectionPolicy, ConnectionStatus, CredentialMode, external_id_digest,
+    new_external_id,
 };
 pub use billing_subscription::{BillingPolicy, BillingSubscription, GRACE, Plan, SubscriptionStatus};
 pub use campaign::{Campaign, CampaignRecipient, CampaignStatus, RecipientStatus};

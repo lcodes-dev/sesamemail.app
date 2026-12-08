@@ -21,6 +21,7 @@ pub const ACCOUNT_ID: &str = "123456789012";
 const VERIFICATION_DELAY: SignedDuration = SignedDuration::from_secs(20);
 const REVIEW_DELAY: SignedDuration = SignedDuration::from_secs(60);
 const DKIM_ZONE: &str = "dkim.amazonses.com";
+const EVENTS: &str = "sesame-events";
 const VISIBILITY_TIMEOUT: SignedDuration = SignedDuration::from_secs(60);
 
 pub struct FakeAws {
@@ -33,8 +34,10 @@ struct State {
     calls: Vec<&'static str>,
     denied: HashSet<&'static str>,
     without_workload: bool,
+    root: bool,
     identities: HashMap<(String, String), FakeIdentity>,
     configuration_sets: HashMap<(String, String), HashMap<String, EventDestination>>,
+    /// Keyed by queue URL.
     queues: HashMap<String, VecDeque<QueueMessage>>,
     in_flight: HashMap<String, (String, QueueMessage, Timestamp)>,
     reviews: HashMap<String, FakeReview>,
@@ -58,8 +61,8 @@ impl State {
             .collect();
 
         for handle in expired {
-            if let Some((region, message, _)) = self.in_flight.remove(&handle) {
-                self.queues.entry(region).or_default().push_back(message);
+            if let Some((queue_url, message, _)) = self.in_flight.remove(&handle) {
+                self.queues.entry(queue_url).or_default().push_back(message);
             }
         }
     }
@@ -127,6 +130,33 @@ impl FakeAws {
         self.state().without_workload = true;
     }
 
+    /// Credentials from now on belong to the account's root user.
+    pub fn as_root(&self) {
+        self.state().root = true;
+    }
+
+    /// Stands in for SNS delivering a message to one of this account's queues, such as CloudFormation
+    /// posting a custom-resource request to Sesame's onboarding topic.
+    pub fn deliver(&self, region: &str, queue: &str, message: &serde_json::Value) {
+        let body = json!({
+            "Type": "Notification",
+            "MessageId": str::uuid7().to_string(),
+            "TopicArn": format!("arn:aws:sns:{region}:{ACCOUNT_ID}:{queue}"),
+            "Message": message.to_string(),
+        });
+        let message = QueueMessage {
+            message_id: str::uuid7().to_string(),
+            receipt_handle: String::new(),
+            body: body.to_string(),
+        };
+
+        self.state()
+            .queues
+            .entry(queue_url(region, queue))
+            .or_default()
+            .push_back(message);
+    }
+
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -185,9 +215,15 @@ impl FakeAws {
 #[async_trait]
 impl AwsIdentity for FakeAws {
     async fn caller_identity(&self, target: &Target) -> laravel::Result<CallerIdentity> {
-        drop(self.call("sts:GetCallerIdentity", target).await?);
+        let state = self.call("sts:GetCallerIdentity", target).await?;
 
-        Ok(caller())
+        Ok(match state.root {
+            true => CallerIdentity {
+                account_id: ACCOUNT_ID.to_owned(),
+                arn: format!("arn:aws:iam::{ACCOUNT_ID}:root"),
+            },
+            false => caller(),
+        })
     }
 
     async fn workload_identity(&self) -> laravel::Result<Option<CallerIdentity>> {
@@ -394,7 +430,7 @@ impl SesGateway for FakeAws {
         }
 
         let message_id = format!("fake-{}", str::uuid7());
-        let queue = state.queues.entry(target.region.clone()).or_default();
+        let queue = state.queues.entry(queue_url(&target.region, EVENTS)).or_default();
 
         queue.push_back(sns_notification(target, email, &message_id, "Send", json!({})));
         for recipient in email.recipients() {
@@ -432,14 +468,15 @@ impl EventQueue for FakeAws {
         Ok(format!("arn:aws:sns:{}:{ACCOUNT_ID}:{name}", target.region))
     }
 
+    async fn open_topic(&self, target: &Target, _topic_arn: &str) -> laravel::Result<()> {
+        self.call("sns:SetTopicAttributes", target).await.map(drop)
+    }
+
     async fn create_queue(&self, target: &Target, queue: &QueueSpec) -> laravel::Result<QueueRef> {
         drop(self.call("sqs:CreateQueue", target).await?);
 
         Ok(QueueRef {
-            url: format!(
-                "https://sqs.{}.amazonaws.com/{ACCOUNT_ID}/{}",
-                target.region, queue.name
-            ),
+            url: queue_url(&target.region, &queue.name),
             arn: format!("arn:aws:sqs:{}:{ACCOUNT_ID}:{}", target.region, queue.name),
         })
     }
@@ -453,7 +490,7 @@ impl EventQueue for FakeAws {
     async fn receive(
         &self,
         target: &Target,
-        _queue_url: &str,
+        queue_url: &str,
         max: u8,
         _wait: Duration,
     ) -> laravel::Result<Vec<QueueMessage>> {
@@ -461,12 +498,12 @@ impl EventQueue for FakeAws {
         let now = laravel::now().timestamp();
         state.redeliver_expired(now);
 
-        let queue = state.queues.entry(target.region.clone()).or_default();
+        let queue = state.queues.entry(queue_url.to_owned()).or_default();
         let mut messages: Vec<QueueMessage> = (0..max).map_while(|_| queue.pop_front()).collect();
 
         for message in &mut messages {
             message.receipt_handle = str::random(32);
-            let entry = (target.region.clone(), message.clone(), now);
+            let entry = (queue_url.to_owned(), message.clone(), now);
             state.in_flight.insert(message.receipt_handle.clone(), entry);
         }
 
@@ -475,9 +512,9 @@ impl EventQueue for FakeAws {
 
     async fn depth(&self, target: &Target, queue_url: &str) -> laravel::Result<u64> {
         let state = self.call("sqs:GetQueueAttributes", target).await?;
-        let waiting = state.queues.get(&target.region).map_or(0, VecDeque::len);
+        let waiting = state.queues.get(queue_url).map_or(0, VecDeque::len);
 
-        Ok(if queue_url.ends_with("-dlq") { 0 } else { waiting as u64 })
+        Ok(waiting as u64)
     }
 
     async fn redrive(&self, target: &Target, _dead_letter_arn: &str) -> laravel::Result<()> {
@@ -493,6 +530,10 @@ impl EventQueue for FakeAws {
 
         Ok(())
     }
+}
+
+pub fn queue_url(region: &str, name: &str) -> String {
+    format!("https://sqs.{region}.amazonaws.com/{ACCOUNT_ID}/{name}")
 }
 
 fn case_id(region: &str) -> String {

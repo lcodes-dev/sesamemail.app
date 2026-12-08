@@ -50,16 +50,25 @@ pub fn policy(partition: &str) -> Value {
     })
 }
 
-/// `principal` is this server's role, so only Sesame's own credentials (with the external ID) can assume the
-/// customer's role, never the rest of the server's AWS account.
-pub fn cloudformation_template(principal: &str, external_id: &str) -> String {
-    let policy = serde_json::to_string_pretty(&policy(partition(principal)))
+/// Bumped when the policy changes; connections made from an older version are offered "Update permissions".
+pub const TEMPLATE_VERSION: i32 = 1;
+
+pub fn template_name() -> String {
+    format!("sesame-role-v{TEMPLATE_VERSION}.yaml")
+}
+
+/// One template serves every customer: quick-create links fill in the parameters, while a downloaded copy
+/// carries them as defaults. `principal` is this server's role, so only Sesame's own credentials (with the
+/// external ID) can assume the customer's role, never the rest of the server's AWS account. Without a callback
+/// topic the stack only outputs the role ARN, to paste into Sesame.
+pub fn cloudformation_template(partition: &str, principal: &str, external_id: &str, callback_topic: &str) -> String {
+    let policy = serde_json::to_string_pretty(&policy(partition))
         .unwrap_or_default()
         .replace('\n', "\n            ");
 
     format!(
         r#"AWSTemplateFormatVersion: "2010-09-09"
-Description: Role that lets Sesame manage Amazon SES in this account.
+Description: Role that lets Sesame manage Amazon SES in this account (template v{TEMPLATE_VERSION}).
 Parameters:
   SesamePrincipal:
     Type: String
@@ -68,13 +77,18 @@ Parameters:
   ExternalId:
     Type: String
     Default: "{external_id}"
-    NoEcho: true
-    Description: The external ID shown in Sesame's onboarding.
+    Description: The external ID Sesame gave this connection.
+  CallbackTopic:
+    Type: String
+    Default: "{callback_topic}"
+    Description: Where the stack tells Sesame the role is ready. Leave empty to paste the role ARN instead.
+Conditions:
+  HasCallback: !Not [!Equals [!Ref CallbackTopic, ""]]
 Resources:
   SesameAccessRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: SesameAccess
+      RoleName: !Join ["-", ["SesameAccess", !Select [0, !Split ["-", !Select [2, !Split ["/", !Ref AWS::StackId]]]]]]
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -89,6 +103,15 @@ Resources:
         - PolicyName: SesameSes
           PolicyDocument:
             {policy}
+  SesameConnection:
+    Type: Custom::SesameConnection
+    Condition: HasCallback
+    Properties:
+      ServiceToken: !Ref CallbackTopic
+      RoleArn: !GetAtt SesameAccessRole.Arn
+      AccountId: !Ref AWS::AccountId
+      ExternalId: !Ref ExternalId
+      TemplateVersion: "{TEMPLATE_VERSION}"
 Outputs:
   RoleArn:
     Value: !GetAtt SesameAccessRole.Arn

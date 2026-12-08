@@ -16,6 +16,12 @@ pub struct Sesame {
     pub ses_regions: Vec<String>,
     #[env("ALLOW_STATIC_KEYS", default = true)]
     pub allow_static_keys: bool,
+    /// Where `aws:publish-template` puts the CloudFormation template that quick-create links open.
+    #[env("AWS_TEMPLATE_BUCKET")]
+    pub aws_template_bucket: Option<String>,
+    /// IAM is global, so every stack launches here, next to the topic it reports back to.
+    #[env("AWS_ONBOARDING_REGION", default = "us-east-1")]
+    pub aws_onboarding_region: String,
 
     #[env("ADMIN_EMAIL")]
     pub admin_email: Option<String>,
@@ -26,6 +32,18 @@ pub struct Sesame {
 }
 
 impl Sesame {
+    pub fn template_bucket_url(&self) -> Option<String> {
+        let bucket = self
+            .aws_template_bucket
+            .as_deref()
+            .filter(|bucket| !bucket.is_empty())?;
+
+        Some(format!(
+            "https://{bucket}.s3.{}.amazonaws.com",
+            self.aws_onboarding_region
+        ))
+    }
+
     pub fn offered_regions(&self) -> Vec<String> {
         let regions: Vec<String> = self
             .ses_regions

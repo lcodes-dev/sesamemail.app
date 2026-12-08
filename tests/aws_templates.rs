@@ -25,6 +25,8 @@ async fn the_template_trusts_this_servers_role_with_the_external_id(app: Applica
     assert!(template.contains(r#"Default: "sesame-abc123""#));
     assert!(template.contains("sts:ExternalId: !Ref ExternalId"));
     assert!(template.contains("\"ses:GetAccount\""));
+    assert!(template.contains("CallbackTopic:\n    Type: String\n    Default: \"\""));
+    assert!(!template.contains("NoEcho"));
 }
 
 #[laravel::test]

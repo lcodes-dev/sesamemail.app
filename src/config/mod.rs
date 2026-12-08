@@ -1,6 +1,7 @@
 mod cors;
 mod creem;
 mod database;
+mod filesystems;
 pub mod services;
 mod sesame;
 

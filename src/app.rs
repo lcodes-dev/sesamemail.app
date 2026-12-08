@@ -12,7 +12,7 @@ use crate::actions::sending::SendError;
 use crate::http::middleware::HandleInertiaRequests;
 use crate::models::User;
 use crate::routes;
-use crate::{actions, ingest, mcp, services};
+use crate::{actions, ingest, mcp, onboarding, services};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -40,6 +40,10 @@ pub fn configure() -> ApplicationBuilder {
             ticks
                 .every(1.seconds(), ingest::poll)
                 .name("ses.ingest")
+                .when(|host| host.is_worker());
+            ticks
+                .every(1.seconds(), onboarding::poll)
+                .name("onboarding.ingest")
                 .when(|host| host.is_worker());
         })
         .with_routing(|routing, _| {

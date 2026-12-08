@@ -4,8 +4,9 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::config::Sesame;
-use crate::http::handlers::{aws_connections, settings};
+use crate::http::handlers::settings;
 use crate::models::{AwsConnection, AwsConnectionPolicy, Workspace};
+use crate::workflows::ConnectAws;
 
 #[laravel::input]
 #[validate(authorize(AwsConnectionPolicy::manage, route("workspace")))]
@@ -26,18 +27,13 @@ pub async fn store(
     if !sesame.offered_regions().contains(&form.region) {
         invalid!(region => format!("Sesame doesn't send from {}.", form.region));
     }
-    let mut regions: Vec<String> = connection
-        .sorted_regions()
-        .await?
-        .into_iter()
-        .map(|region| region.region)
-        .collect();
+    let mut regions = connection.region_names().await?;
     if regions.contains(&form.region) {
         invalid!(region => format!("{} is already enabled.", form.region));
     }
 
     regions.push(form.region.clone());
-    aws_connections::connect(&connection, regions, false).await?;
+    ConnectAws::begin(&connection, regions).await?;
     inertia::flash("toast", format!("Enabling {}…", form.region))?;
 
     Ok(redirect!(settings::show, &workspace))

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use app::services::aws::{DkimStatus, EventQueue, FakeAws, OutgoingEmail, SendOutcome, SesGateway, Target};
+use app::services::aws::{DkimStatus, EventQueue, FakeAws, OutgoingEmail, SendOutcome, SesGateway, Target, queue_url};
 use laravel::Application;
 use laravel::str;
 use laravel::testing::prelude::*;
@@ -36,6 +36,10 @@ fn event_types(messages: &[app::services::aws::QueueMessage]) -> Vec<String> {
         .collect()
 }
 
+fn events(region: &str) -> String {
+    queue_url(region, "sesame-events")
+}
+
 #[laravel::test]
 async fn sends_publish_events_to_the_region_queue(app: Application) -> laravel::Result<()> {
     let ses = app.resolve::<dyn SesGateway>().await;
@@ -47,11 +51,13 @@ async fn sends_publish_events_to_the_region_queue(app: Application) -> laravel::
     let outcome = ses.send_email(&eu, &message).await;
     assert!(matches!(outcome, SendOutcome::Accepted { .. }));
 
-    let received = queue.receive(&eu, "queue", 10, Duration::from_secs(10)).await?;
+    let received = queue
+        .receive(&eu, &events("eu-west-1"), 10, Duration::from_secs(10))
+        .await?;
     assert_eq!(event_types(&received), ["Send", "Delivery", "Bounce"]);
     assert!(
         queue
-            .receive(&target("us-east-1"), "queue", 10, Duration::ZERO)
+            .receive(&target("us-east-1"), &events("us-east-1"), 10, Duration::ZERO)
             .await?
             .is_empty()
     );
@@ -66,13 +72,20 @@ async fn undeleted_messages_come_back_after_the_visibility_timeout(app: Applicat
     let eu = target("eu-west-1");
     ses.send_email(&eu, &email("someone@example.com")).await;
 
-    let first = queue.receive(&eu, "queue", 10, Duration::ZERO).await?;
-    queue.delete(&eu, "queue", &[first[0].receipt_handle.clone()]).await?;
-    assert!(queue.receive(&eu, "queue", 10, Duration::ZERO).await?.is_empty());
+    let first = queue.receive(&eu, &events("eu-west-1"), 10, Duration::ZERO).await?;
+    queue
+        .delete(&eu, &events("eu-west-1"), &[first[0].receipt_handle.clone()])
+        .await?;
+    assert!(
+        queue
+            .receive(&eu, &events("eu-west-1"), 10, Duration::ZERO)
+            .await?
+            .is_empty()
+    );
 
     app.travel(61.seconds());
 
-    let again = queue.receive(&eu, "queue", 10, Duration::ZERO).await?;
+    let again = queue.receive(&eu, &events("eu-west-1"), 10, Duration::ZERO).await?;
     assert_eq!(event_types(&again), ["Delivery"]);
     assert_ne!(again[0].receipt_handle, first[1].receipt_handle);
 

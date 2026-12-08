@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 
 import Button, { ButtonLink, buttonClass } from '@/components/Button';
 import Card from '@/components/Card';
@@ -13,6 +13,7 @@ import type { AwsConnection, ConnectionRegion } from '@/types';
 interface Props {
     connection: AwsConnection | null;
     external_id: string | null;
+    update_permissions_url: string | null;
     regions: ConnectionRegion[];
 }
 
@@ -35,7 +36,7 @@ const connectionPills = {
     failed: { status: 'failed', label: 'Failed' },
 } as const;
 
-export default function Aws({ connection, external_id, regions }: Props) {
+export default function Aws({ connection, external_id, update_permissions_url, regions }: Props) {
     const { base } = useWorkspace();
 
     if (!connection) {
@@ -73,6 +74,20 @@ export default function Aws({ connection, external_id, regions }: Props) {
                 }
             />
 
+            {update_permissions_url && (
+                <div className="mb-4 flex items-center gap-3 rounded-lg bg-warn-bg px-3.5 py-3 text-[13px]">
+                    <span>Sesame needs a few more AWS permissions for newer features.</span>
+                    <a
+                        href={update_permissions_url}
+                        target="_blank"
+                        rel="noopener"
+                        className={`ml-auto ${buttonClass('secondary')}`}
+                    >
+                        Update permissions ↗
+                    </a>
+                </div>
+            )}
+
             {connection.last_error && (
                 <div className="mb-4 rounded-lg bg-bad-bg px-3.5 py-3 text-[13px] text-bad">
                     {connection.last_error}
@@ -85,13 +100,32 @@ export default function Aws({ connection, external_id, regions }: Props) {
                         <Row label="AWS account">{connection.account_id ?? '—'}</Row>
                         <Row label="Credentials">{modes[connection.credential_mode]}</Row>
                         {connection.role_arn && <Row label="Role ARN">{connection.role_arn}</Row>}
-                        {connection.access_key_id && <Row label="Access key ID">{connection.access_key_id}</Row>}
+                        {connection.access_key_id && (
+                            <Row label="Access key">
+                                <span className="flex items-center gap-3">
+                                    <span>
+                                        …{connection.access_key_id.slice(-4)}
+                                        {connection.credentials_saved_at &&
+                                            ` · added ${dateTime(connection.credentials_saved_at)}`}
+                                    </span>
+                                    <Link
+                                        href={`${base}/aws-connections/create`}
+                                        className="font-sans font-semibold text-ink"
+                                    >
+                                        Replace keys
+                                    </Link>
+                                </span>
+                            </Row>
+                        )}
                         {external_id && (
                             <Row label="External ID">
                                 <CopyField value={external_id} />
                             </Row>
                         )}
                     </dl>
+                    <p className="mt-3 mb-0 text-[12.5px] text-ink-muted">
+                        SES charges for what you send appear on this AWS account’s own bill.
+                    </p>
                 </Card>
 
                 <Card
@@ -134,6 +168,19 @@ export default function Aws({ connection, external_id, regions }: Props) {
                             </tbody>
                         </table>
                     </div>
+                    {regions.some((region) => region.status === 'sandbox') && (
+                        <p className="mt-3 mb-0 text-[12.5px] text-ink-muted">
+                            New SES regions start in the sandbox: 200 emails a day, to verified addresses only.{' '}
+                            <a
+                                href={`https://${regions.find((region) => region.status === 'sandbox')?.region}.console.aws.amazon.com/ses/home#/account`}
+                                target="_blank"
+                                rel="noopener"
+                                className="font-semibold text-ink"
+                            >
+                                Request production access ↗
+                            </a>
+                        </p>
+                    )}
                 </Card>
 
                 <Card

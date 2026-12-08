@@ -1,3 +1,4 @@
+mod aws_publish_template;
 mod run;
 mod user_reset_link;
 

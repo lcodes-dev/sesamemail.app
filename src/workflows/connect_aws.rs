@@ -4,8 +4,10 @@ use laravel::queue::Queueable;
 use laravel::str::Uuid;
 use laravel::workflow::{self, Run, workflow};
 
+use crate::config::Sesame;
 use crate::models::{
-    AwsConnection, ConnectionRegion, ConnectionStatus, ProvisionStep, RegionStatus, WiringStatus, Workspace,
+    AwsConnection, ConnectionRegion, ConnectionStatus, CredentialMode, ProvisionStep, RegionStatus, WiringStatus,
+    Workspace,
 };
 use crate::services::aws::{AwsIdentity, SesAccount, SesGateway, THROTTLED_STEP_TRIES};
 use crate::workflows::{RequestProductionAccess, WireRegion, failure_message};
@@ -23,6 +25,10 @@ pub struct ConnectAws {
 #[derive(Debug, thiserror::Error)]
 #[error("this AWS account is already connected to Sesame")]
 struct AccountTaken;
+
+#[derive(Debug, thiserror::Error)]
+#[error("use an IAM user's keys, not the root account's")]
+struct RootKeys;
 
 #[derive(Debug, thiserror::Error)]
 #[error("this connection has domains in another AWS account; delete them before switching accounts")]
@@ -81,6 +87,24 @@ impl ConnectAws {
         .map(drop)
     }
 
+    /// Checks the connection's credentials, then sets up the given regions; with none, it finds them.
+    pub async fn begin(connection: &AwsConnection, mut regions: Vec<String>) -> laravel::Result<()> {
+        let discover = regions.is_empty();
+        if discover {
+            regions = laravel::config().section::<Sesame>().offered_regions();
+        }
+        ProvisionStep::clear(&[connection.subject()]).await?;
+
+        let connect = ConnectAws {
+            connection_id: connection.id,
+            credential_version: connection.credential_version,
+            regions,
+            discover,
+        };
+        let key = connect.unique_key();
+        connect.start().unique(key).await.map(drop)
+    }
+
     pub fn unique_key(&self) -> String {
         format!("aws.connect.{}.v{}", self.connection_id, self.credential_version)
     }
@@ -95,6 +119,9 @@ impl ConnectAws {
             async {
                 let caller = identity.caller_identity(&target).await?;
 
+                if connection.credential_mode == CredentialMode::Static && caller.arn.ends_with(":root") {
+                    return Err(workflow::fatal(RootKeys));
+                }
                 if connection.account_taken(&caller.account_id).await? {
                     return Err(workflow::fatal(AccountTaken));
                 }

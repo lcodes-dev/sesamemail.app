@@ -8,7 +8,7 @@ use crate::models::{
     PolicyParameter, RegionStatus, Role, User, WiringStatus, Workspace,
 };
 
-use crate::services::aws::ACCOUNT_ID;
+use crate::services::aws::{ACCOUNT_ID, queue_url};
 
 /// Create a fresh application for tests, reading `.env.testing` or `.env` with the overrides below.
 pub fn create() -> Application {
@@ -80,7 +80,7 @@ pub async fn sending_region(workspace: &Workspace, region: &str) -> laravel::Res
         status: RegionStatus::Production,
         wiring_status: WiringStatus::Ready,
         topic_arn: Some(format!("arn:aws:sns:{region}:{ACCOUNT_ID}:sesame-events")),
-        queue_url: Some(format!("https://sqs.{region}.amazonaws.com/{ACCOUNT_ID}/sesame-events")),
+        queue_url: Some(queue_url(region, "sesame-events")),
         queue_arn: Some(format!("arn:aws:sqs:{region}:{ACCOUNT_ID}:sesame-events")),
         config_set: Some(format!("sesame-{}", workspace.slug)),
         mktg_config_set: Some(format!("sesame-{}-mktg", workspace.slug)),

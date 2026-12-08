@@ -18,7 +18,8 @@ pub async fn show(identity: Inject<dyn AwsIdentity>, Query(query): Query<Templat
         );
     };
 
-    let template = iam::cloudformation_template(&iam::principal_arn(&caller.arn), &query.external_id);
+    let principal = iam::principal_arn(&caller.arn);
+    let template = iam::cloudformation_template(iam::partition(&principal), &principal, &query.external_id, "");
 
-    Ok(Download::new("sesame-role.yaml", template))
+    Ok(Download::new(iam::template_name(), template))
 }

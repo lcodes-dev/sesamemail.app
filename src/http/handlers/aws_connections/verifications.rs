@@ -4,6 +4,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::aws_connections;
 use crate::models::{ActorType, Audit, AwsConnection, AwsConnectionPolicy, ConnectionStatus, User, Workspace};
+use crate::workflows::ConnectAws;
 
 pub async fn store(
     Authenticated(user): Authenticated<User>,
@@ -13,12 +14,6 @@ pub async fn store(
     user.authorize(AwsConnectionPolicy::manage, &workspace).await?;
 
     if connection.status != ConnectionStatus::Pending {
-        let regions = connection
-            .sorted_regions()
-            .await?
-            .into_iter()
-            .map(|region| region.region)
-            .collect();
         update!(connection {
             status: ConnectionStatus::Pending,
             last_error: None::<String>,
@@ -33,7 +28,7 @@ pub async fn store(
         .record()
         .await?;
 
-        aws_connections::connect(&connection, regions, false).await?;
+        ConnectAws::begin(&connection, connection.region_names().await?).await?;
         inertia::flash("toast", "Testing the connection again…")?;
     }
 

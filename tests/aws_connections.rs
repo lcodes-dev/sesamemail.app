@@ -3,7 +3,7 @@ use app::models::{
     AwsConnection, ConnectionRegion, ConnectionStatus, CredentialMode, ProvisionStep, RegionStatus, Role, WiringStatus,
 };
 use app::services::aws::FakeAws;
-use app::testing::member;
+use app::testing::{fast_control_plane, member};
 use app::workflows::ConnectAws;
 use laravel::Application;
 use laravel::model::create;
@@ -151,7 +151,9 @@ fn saas_app() -> Application {
 }
 
 #[laravel::test(app = saas_app)]
-async fn saas_workspaces_must_use_a_role(app: Application) -> laravel::Result<()> {
+async fn saas_workspaces_use_a_role_or_access_keys(app: Application) -> laravel::Result<()> {
+    let workflows = workflow::fake();
+    fast_control_plane().await?;
     let (user, workspace) = member(Role::Owner).await?;
 
     app.get(route!(aws_connections::create, &workspace)?)
@@ -159,21 +161,62 @@ async fn saas_workspaces_must_use_a_role(app: Application) -> laravel::Result<()
         .await
         .assert_inertia()
         .equals("methods.assume_role", true)
-        .equals("methods.static", false)
+        .equals("methods.static", true)
         .equals("methods.workload", false);
 
-    for method in ["static", "workload"] {
-        app.post(route!(aws_connections::store, &workspace)?)
-            .acting_as(&user)
-            .json(json!({
-                "method": method,
-                "access_key_id": "AKIAXQ4Z7N2PLKD3F6WE",
-                "secret_access_key": "secret",
-            }))
-            .await
-            .assert_unprocessable()
-            .assert_invalid(&["method"]);
+    app.post(route!(aws_connections::store, &workspace)?)
+        .acting_as(&user)
+        .json(json!({ "method": "workload" }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["method"]);
+
+    app.post(route!(aws_connections::store, &workspace)?)
+        .acting_as(&user)
+        .json(json!({
+            "method": "static",
+            "access_key_id": "AKIAXQ4Z7N2PLKD3F6WE",
+            "secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        }))
+        .await
+        .assert_redirect();
+    for connect in workflows.started::<ConnectAws>() {
+        app.workflow(connect).await.assert_completed();
     }
+
+    let connection = AwsConnection::of_workspace(&workspace).await?.unwrap();
+    assert_eq!(connection.status, ConnectionStatus::Ready);
+    assert!(connection.credentials_saved_at.is_some());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn root_account_keys_are_refused(app: Application) -> laravel::Result<()> {
+    let workflows = workflow::fake();
+    fast_control_plane().await?;
+    let (user, workspace) = member(Role::Owner).await?;
+    app.resolve::<FakeAws>().await.as_root();
+
+    app.post(route!(aws_connections::store, &workspace)?)
+        .acting_as(&user)
+        .json(json!({
+            "method": "static",
+            "access_key_id": "AKIAXQ4Z7N2PLKD3F6WE",
+            "secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        }))
+        .await
+        .assert_redirect();
+    let connect = workflows.started::<ConnectAws>().remove(0);
+    app.workflow(connect).await.assert_failed();
+
+    let connection = AwsConnection::of_workspace(&workspace).await?.unwrap();
+    assert_eq!(connection.status, ConnectionStatus::Failed);
+    app.get(route!(aws_connections::create, &workspace)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("problem.detail", "Use an IAM user's keys, not the root account's.");
 
     Ok(())
 }
