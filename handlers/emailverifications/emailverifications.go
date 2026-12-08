@@ -1,0 +1,60 @@
+// Package emailverifications asks a new account to confirm its email.
+package emailverifications
+
+import (
+	"context"
+	"errors"
+
+	"go.laravel.com/auth"
+	"go.laravel.com/inertia"
+	"go.laravel.com/mail"
+	"go.laravel.com/urls"
+	"go.laravel.com/web"
+
+	"app/mails"
+	"app/models"
+)
+
+func Create(r *web.Request) *web.Response {
+	user := models.CurrentUser(r)
+	if user.EmailVerifiedAt != nil {
+		return auth.RedirectIntended("/")
+	}
+
+	return inertia.Render("auth/VerifyEmail", inertia.Props{"email": user.Email})
+}
+
+func Store(r *web.Request) *web.Response {
+	user := models.CurrentUser(r)
+	if user.EmailVerifiedAt != nil {
+		return auth.RedirectIntended("/")
+	}
+
+	if err := Send(r, user); err != nil {
+		return web.Fail(err)
+	}
+	inertia.Flash(r, "toast", "We've sent you a new link.")
+
+	return web.Back()
+}
+
+func Show(r *web.Request) *web.Response {
+	_, err := auth.VerifyEmail[models.User](r)
+	switch {
+	case errors.Is(err, urls.ErrExpired), errors.Is(err, urls.ErrInvalidSignature),
+		errors.Is(err, auth.ErrInvalidVerificationLink):
+		inertia.Flash(r, "toast", "That link has expired. We can send you a new one.")
+		return web.RedirectRoute("verification.notice")
+	case err != nil:
+		return web.Fail(err)
+	}
+
+	return auth.RedirectIntended("/")
+}
+
+// Send emails the user a link that confirms their address.
+func Send(r *web.Request, user *models.User) error {
+	return auth.SendVerificationLinkWith(r, user, func(ctx context.Context, user *models.User, link string) error {
+		return mail.To(user).Queue(ctx, mails.VerifyEmail{Name: user.Name, URL: link})
+	})
+}

@@ -8,10 +8,11 @@ interface Props {
     lead?: React.ReactNode;
     note?: React.ReactNode;
     wide?: boolean;
+    footer?: React.ReactNode;
     children: React.ReactNode;
 }
 
-export default function AuthLayout({ title, lead, note, wide = false, children }: Props) {
+export default function AuthLayout({ title, lead, note, wide = false, footer, children }: Props) {
     return (
         <ToastProvider>
             <Head title={title} />
@@ -29,6 +30,7 @@ export default function AuthLayout({ title, lead, note, wide = false, children }
                             </div>
                             <div className="flex flex-col gap-4 px-7 pt-5 pb-6">{children}</div>
                         </div>
+                        {footer && <div className="mt-4 text-center text-[13px] text-ink-soft">{footer}</div>}
                     </div>
                 </div>
             </div>

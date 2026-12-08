@@ -14,6 +14,7 @@ import (
 	"app/actions"
 	"app/mcp/oauth"
 	"app/models"
+	"app/services"
 )
 
 // SetupPending hides the setup page once anybody has an account.
@@ -25,6 +26,17 @@ func (SetupPending) Handle(r *web.Request, next web.Next) *web.Response {
 		return web.Fail(err)
 	}
 	if !pending {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	return next(r)
+}
+
+// Saas hides sign-up from self-hosted Sesame, which keeps first-run setup and invitations.
+type Saas struct{}
+
+func (Saas) Handle(r *web.Request, next web.Next) *web.Response {
+	if !services.From(r).Sesame.SaasEnabled {
 		return web.Abort(http.StatusNotFound)
 	}
 

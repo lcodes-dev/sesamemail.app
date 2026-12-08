@@ -33,6 +33,19 @@ func (m ResetPassword) Build() mail.Message {
 	}
 }
 
+type VerifyEmail struct {
+	Name string
+	URL  string
+}
+
+func (m VerifyEmail) Build() mail.Message {
+	return mail.Message{
+		Subject: "Confirm your email for Sesame",
+		View:    "mails.verify-email",
+		Data:    m,
+	}
+}
+
 type ConfirmSubscription struct {
 	List string
 	URL  string

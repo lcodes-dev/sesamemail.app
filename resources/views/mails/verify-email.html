@@ -1,0 +1,14 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>Confirm your email</h1>
+<p>Hi {{.Name}}, open this link to confirm your email and carry on setting up Sesame. It works for 60 minutes.</p>
+
+{{template "mail::button" (dict "Label" "Confirm my email" "URL" .URL)}}
+
+<p>If you didn't sign up for Sesame, ignore this email.</p>
+{{end}}
+
+{{define "subcopy"}}{{template "mail::subcopy" (render "link" .)}}{{end}}
+
+{{define "link"}}If the button doesn't work, open this link: {{.URL}}{{end}}

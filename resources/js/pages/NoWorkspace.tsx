@@ -1,19 +1,30 @@
 import { Link, usePage } from '@inertiajs/react';
 
-import { buttonClass } from '@/components/Button';
+import { ButtonLink, buttonClass } from '@/components/Button';
 import AuthLayout from '@/layouts/AuthLayout';
 
 export default function NoWorkspace() {
-    const { user } = usePage().props;
+    const { user, saas_enabled } = usePage().props;
 
     return (
         <AuthLayout
             title="You're not in a workspace"
-            lead={`${user?.email} isn't a member of any workspace yet. Ask a workspace owner to invite you, then open the link in the invitation email.`}
+            lead={
+                saas_enabled
+                    ? `${user?.email} isn't a member of any workspace yet. Create one, or ask a workspace owner to invite you and open the link in the invitation email.`
+                    : `${user?.email} isn't a member of any workspace yet. Ask a workspace owner to invite you, then open the link in the invitation email.`
+            }
         >
-            <Link href="/logout" method="delete" as="button" className={`${buttonClass('secondary')} w-full`}>
-                Log out
-            </Link>
+            <div className="flex flex-col gap-2">
+                {saas_enabled && (
+                    <ButtonLink href="/workspaces/create" className="w-full">
+                        Create a workspace
+                    </ButtonLink>
+                )}
+                <Link href="/logout" method="delete" as="button" className={`${buttonClass('secondary')} w-full`}>
+                    Log out
+                </Link>
+            </div>
         </AuthLayout>
     );
 }

@@ -84,28 +84,8 @@ func createAdmin(ctx context.Context, admin FirstAdmin) (*models.User, error) {
 			name = admin.Name
 		}
 
-		slug, err := models.UniqueSlug(ctx, name)
+		workspace, err := OpenWorkspace(ctx, &user, name, sesame.AwsRegion)
 		if err != nil {
-			return nil, err
-		}
-
-		workspace := models.Workspace{
-			Slug:          slug,
-			Name:          name,
-			SendingStatus: models.Active,
-			HomeRegion:    sesame.AwsRegion,
-		}
-		if err := model.Create(ctx, &workspace); err != nil {
-			return nil, err
-		}
-
-		membership := models.Membership{
-			WorkspaceID: workspace.ID,
-			UserID:      user.ID,
-			Role:        models.Owner,
-			Status:      models.MembershipActive,
-		}
-		if err := model.Create(ctx, &membership); err != nil {
 			return nil, err
 		}
 

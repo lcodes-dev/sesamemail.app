@@ -6,6 +6,7 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/middleware"
+	"go.laravel.com/rate"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
@@ -35,6 +36,7 @@ import (
 	"app/handlers/dashboard"
 	"app/handlers/developers"
 	"app/handlers/dnschecks"
+	"app/handlers/emailverifications"
 	"app/handlers/events"
 	"app/handlers/home"
 	"app/handlers/identities"
@@ -48,6 +50,7 @@ import (
 	"app/handlers/preferences"
 	"app/handlers/previewshares"
 	"app/handlers/productionaccessrequests"
+	"app/handlers/registrations"
 	"app/handlers/senders"
 	"app/handlers/sendingpauses"
 	"app/handlers/sessions"
@@ -64,6 +67,7 @@ import (
 	"app/handlers/webhooks"
 	"app/handlers/webhooksecretrotations"
 	"app/handlers/webhooktests"
+	"app/handlers/workspaces"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
@@ -79,6 +83,12 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/forgot-password", passwordresets.Store)
 		route.Get("/reset-password/{token}", passwordresets.Edit).Name("password.reset")
 		route.Post("/reset-password", passwordresets.Update)
+
+		route.Middleware(access.Saas{}).Group(func(route *routing.Router) {
+			route.Get("/register", registrations.Create).Name("register")
+			route.Post("/register", registrations.Store).
+				Middleware(middleware.Throttle{Limit: rate.PerHour(10), Bucket: "registrations"})
+		})
 	})
 
 	route.Middleware(middleware.ValidateSignature{}).Group(func(route *routing.Router) {
@@ -100,6 +110,16 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Delete("/logout", sessions.Destroy)
 		route.Get("/oauth/authorize", authorizations.Create).Name("oauth.authorize")
 		route.Post("/oauth/authorize", authorizations.Store)
+
+		route.Get("/verify-email", emailverifications.Create).Name("verification.notice")
+		route.Post("/verify-email", emailverifications.Store).
+			Middleware(middleware.Throttle{Limit: rate.PerMinute(6), Bucket: "verification-resend"})
+		route.Get("/verify-email/{id}/{hash}", emailverifications.Show).Name("verification.verify").
+			Middleware(middleware.Throttle{Limit: rate.PerMinute(6), Bucket: "verification-verify"})
+
+		route.Middleware(access.Saas{}, auth.RequireVerifiedEmail{}).Group(func(route *routing.Router) {
+			route.Resource("workspaces", routing.Resource{Create: workspaces.Create, Store: workspaces.Store})
+		})
 
 		route.Prefix("/w/{workspace}").Middleware(access.Member{}).Group(func(route *routing.Router) {
 			route.Get("/", dashboard.Show).Name("dashboard.show")
