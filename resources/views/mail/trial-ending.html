@@ -1,0 +1,15 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>Your trial ends in 2 days</h1>
+    <p>The {{ workspace }} workspace can use everything in Sesame until its trial ends. Choose a plan from $5 a month to keep sending after that. Nothing is deleted if you don't.</p>
+
+    {{ mail.button("Choose a plan", url) }}
+{% endblock %}
+
+{% block subcopy %}
+    {% call mail.subcopy() %}
+        If the button doesn't work, open this link: {{ url }}
+    {% endcall %}
+{% endblock %}

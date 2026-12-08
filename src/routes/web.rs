@@ -7,8 +7,8 @@ use crate::http::handlers::{
     access_tokens, admin, ai_connections, api_docs, api_keys, aws_connections, billing_portals, campaigns, checkouts,
     confirmations, connection_regions, contact_lists, dashboard, developers, email_verifications, events, home,
     identities, invitations, memberships, oauth, password_resets, preferences, production_access_requests,
-    registrations, sending_pause, sessions, settings, setup, signed_password_resets, suppressions, template_assets,
-    templates, unsubscribes, webhooks, workspaces,
+    registrations, sending_pause, sessions, settings, setup, signed_password_resets, subscription, suppressions,
+    template_assets, templates, unsubscribes, webhooks, workspaces,
 };
 use crate::http::middleware::{ensure_setup_pending, require_platform_role, require_saas, resolve_membership};
 
@@ -120,6 +120,7 @@ pub fn routes(route: &mut Router) {
                 resource!(memberships::{store, update, destroy});
                 resource!(checkouts::{store});
                 resource!(billing_portals::{store});
+                resource!(subscription::{update}).single();
                 route.redirect("/direct-sending", "/w/{workspace}/developers");
                 route.redirect("/ai-connections", "/w/{workspace}/developers");
                 route.redirect("/regions", "/w/{workspace}/settings");

@@ -15,6 +15,7 @@ pub struct BillingSubscription {
     pub id: Uuid,
     pub workspace_id: Uuid,
     pub plan: Plan,
+    pub interval: Interval,
     pub status: SubscriptionStatus,
     pub creem_subscription_id: Option<String>,
     pub creem_customer_id: Option<String>,
@@ -32,7 +33,59 @@ pub struct BillingSubscription {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum Plan {
-    OwnAws,
+    Send,
+    SendInbox,
+    SendMarketing,
+    Engage,
+}
+
+impl Plan {
+    pub const ALL: [Plan; 4] = [Plan::Send, Plan::SendInbox, Plan::SendMarketing, Plan::Engage];
+
+    pub fn with(inbox: bool, marketing: bool) -> Plan {
+        match (inbox, marketing) {
+            (false, false) => Plan::Send,
+            (true, false) => Plan::SendInbox,
+            (false, true) => Plan::SendMarketing,
+            (true, true) => Plan::Engage,
+        }
+    }
+
+    pub fn inbox(self) -> bool {
+        matches!(self, Plan::SendInbox | Plan::Engage)
+    }
+
+    pub fn marketing(self) -> bool {
+        matches!(self, Plan::SendMarketing | Plan::Engage)
+    }
+
+    /// In whole dollars; Creem's products carry the same prices.
+    pub fn price(self, interval: Interval) -> i64 {
+        let monthly = match self {
+            Plan::Send => 5,
+            Plan::SendInbox => 15,
+            Plan::SendMarketing => 25,
+            Plan::Engage => 30,
+        };
+        match interval {
+            Interval::Monthly => monthly,
+            Interval::Yearly => monthly * 10,
+        }
+    }
+
+    pub fn yearly_cost(self, interval: Interval) -> i64 {
+        match interval {
+            Interval::Monthly => self.price(interval) * 12,
+            Interval::Yearly => self.price(interval),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Interval {
+    Monthly,
+    Yearly,
 }
 
 /// Creem's subscription statuses, plus `disputed` once a payment is disputed.

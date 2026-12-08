@@ -5,10 +5,11 @@ interface Props {
     lead?: React.ReactNode;
     onClose: () => void;
     footer: React.ReactNode;
+    wide?: boolean;
     children?: React.ReactNode;
 }
 
-export default function Dialog({ title, lead, onClose, footer, children }: Props) {
+export default function Dialog({ title, lead, onClose, footer, wide = false, children }: Props) {
     useEffect(() => {
         const close = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
         window.addEventListener('keydown', close);
@@ -25,7 +26,7 @@ export default function Dialog({ title, lead, onClose, footer, children }: Props
                 role="alertdialog"
                 aria-modal="true"
                 aria-label={title}
-                className="w-full max-w-[440px] overflow-hidden rounded-[14px] bg-surface shadow-float"
+                className={`w-full ${wide ? 'max-w-[640px]' : 'max-w-[440px]'} overflow-hidden rounded-[14px] bg-surface shadow-float`}
                 onClick={(event) => event.stopPropagation()}
             >
                 <div className="flex flex-col gap-3 p-4">

@@ -19,6 +19,9 @@ pub struct Workspace {
     pub sending_status: SendingStatus,
     pub status_note: Option<String>,
     pub home_region: String,
+    pub trial_ends_at: Option<Timestamp>,
+    #[serde(skip)]
+    pub trial_reminded_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -74,7 +77,14 @@ pub struct Traffic {
     pub created_at: Timestamp,
 }
 
+/// Every new workspace may use everything this long before it needs a plan.
+pub const TRIAL: SignedDuration = SignedDuration::from_hours(7 * 24);
+
 impl Workspace {
+    pub fn trial_end() -> Timestamp {
+        laravel::now().timestamp() + TRIAL
+    }
+
     pub fn of_member(user: &User) -> Builder<Workspace> {
         Workspace::query()
             .has_where(Workspace::memberships, Membership::is_active_for(user))
@@ -164,6 +174,7 @@ impl WorkspaceFactory {
             name: name,
             sending_status: SendingStatus::Active,
             home_region: "eu-west-1",
+            trial_ends_at: Some(Workspace::trial_end()),
         })
     }
 }

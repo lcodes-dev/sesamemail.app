@@ -6,7 +6,7 @@ use laravel::schedule::{self, Schedule};
 
 use crate::actions::{campaigns, pacer};
 use crate::models::McpCall;
-use crate::{guardrails, ingest, jobs, webhooks};
+use crate::{billing, guardrails, ingest, jobs, webhooks};
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
@@ -49,6 +49,11 @@ fn schedule(schedule: &mut Schedule) {
         .call(McpCall::prune)
         .name("mcp_calls.prune")
         .daily()
+        .on_one_runner();
+    schedule
+        .call(billing::remind_trials)
+        .name("billing.remind_trials")
+        .hourly()
         .on_one_runner();
     schedule
         .call(jobs::prune_expired_payloads)

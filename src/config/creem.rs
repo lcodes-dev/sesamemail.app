@@ -11,8 +11,9 @@ pub struct Creem {
     pub webhook_secret: Option<String>,
     #[env("CREEM_TEST_MODE", default = false)]
     pub test_mode: bool,
-    #[env("CREEM_PRODUCT_OWN_AWS")]
-    pub own_aws_product: Option<String>,
+    /// Each plan and interval's product, as `send_monthly=prod_…,send_yearly=prod_…,…`.
+    #[env("CREEM_PRODUCTS", default = "")]
+    pub products: String,
 }
 
 impl Creem {

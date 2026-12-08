@@ -9,6 +9,7 @@ pub async fn open(owner: &User, name: &str, home_region: &str) -> laravel::Resul
         name: name,
         sending_status: SendingStatus::Active,
         home_region: home_region,
+        trial_ends_at: Some(Workspace::trial_end()),
     })
     .await?;
 

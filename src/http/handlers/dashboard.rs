@@ -7,9 +7,9 @@ use serde::Serialize;
 
 use crate::billing;
 use crate::models::{
-    ApiKey, AwsConnection, AwsConnectionPolicy, CampaignStatus, ConnectionRegion, EmailEvent, EndpointHealth,
-    EventType, Identity, RecipientStatus, RegionStatus, SendingStatus, User, VersionSource, Webhook, WiringStatus,
-    Workspace,
+    ApiKey, AwsConnection, AwsConnectionPolicy, BillingPolicy, CampaignStatus, ConnectionRegion, EmailEvent,
+    EndpointHealth, EventType, Identity, RecipientStatus, RegionStatus, SendingStatus, User, VersionSource, Webhook,
+    WiringStatus, Workspace,
 };
 
 /// A campaign under way, for "Sending now", with how its delivered mail is doing.
@@ -99,6 +99,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, workspace: Workspace
             first_run => !workspace.email_events().exists().await?,
             has_templates => workspace.templates().exists().await?,
             billing => billing::summary(&workspace).await?,
+            can_manage_billing => user.can(BillingPolicy::manage, &workspace).await?,
             has_keys => workspace.api_keys().filter(ApiKey::revoked_at.is_null()).exists().await?,
             paused,
             can_resume => user.can(AwsConnectionPolicy::manage, &workspace).await?,

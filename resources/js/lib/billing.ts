@@ -1,7 +1,39 @@
 import type { Tone } from '@/components/Pill';
-import type { SubscriptionStatus } from '@/types';
+import type { BillingInterval, Plan, SubscriptionStatus } from '@/types';
 
-export const plans = { own_aws: 'Own AWS' };
+export const TRIAL_DAYS = 7;
+
+export const planNames: Record<Plan, string> = {
+    send: 'Send',
+    send_inbox: 'Send + Inbox',
+    send_marketing: 'Send + Marketing',
+    engage: 'Engage',
+};
+
+const monthly: Record<Plan, number> = { send: 5, send_inbox: 15, send_marketing: 25, engage: 30 };
+
+export const addOns = {
+    inbox: { name: 'Inbox', price: 10, description: 'Shared inbox for support@ and hello@' },
+    marketing: { name: 'Marketing', price: 20, description: 'Audience and campaigns' },
+};
+
+export function price(plan: Plan, interval: BillingInterval) {
+    return interval === 'yearly' ? monthly[plan] * 10 : monthly[plan];
+}
+
+export const per = (interval: BillingInterval) => (interval === 'yearly' ? '/year' : '/month');
+
+export function planWith(inbox: boolean, marketing: boolean): Plan {
+    if (inbox && marketing) {
+        return 'engage';
+    }
+    return inbox ? 'send_inbox' : marketing ? 'send_marketing' : 'send';
+}
+
+export const includes = (plan: Plan) => ({
+    inbox: plan === 'send_inbox' || plan === 'engage',
+    marketing: plan === 'send_marketing' || plan === 'engage',
+});
 
 export const subscriptionPills: Record<SubscriptionStatus, { tone: Tone; label: string }> = {
     active: { tone: 'ok', label: 'Active' },

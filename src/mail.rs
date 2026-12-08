@@ -29,3 +29,10 @@ pub struct ConfirmSubscription {
     pub list: String,
     pub url: String,
 }
+
+#[derive(Mailable, Serialize)]
+#[mail(subject = "Your Sesame trial ends in 2 days")]
+pub struct TrialEnding {
+    pub workspace: String,
+    pub url: String,
+}

@@ -222,13 +222,20 @@ export type SubscriptionStatus =
     | 'expired'
     | 'disputed';
 
+export type Plan = 'send' | 'send_inbox' | 'send_marketing' | 'engage';
+
+export type BillingInterval = 'monthly' | 'yearly';
+
 export interface Billing {
-    plan: 'own_aws';
     subscription: {
+        plan: Plan;
+        interval: BillingInterval;
         status: SubscriptionStatus;
         creem_customer_id: string | null;
         current_period_end: string | null;
         past_due_since: string | null;
     } | null;
+    trial: { ends_at: string; days_left: number; ended: boolean } | null;
+    subscribed: boolean;
     can_send: boolean;
 }

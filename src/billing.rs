@@ -1,23 +1,40 @@
 use hmac::{Hmac, KeyInit, Mac};
 use laravel::db;
 use laravel::http::client::{self, PendingRequest};
+use laravel::mail;
 use laravel::model::{create, update};
+use laravel::prelude::*;
 use laravel::str;
-use laravel::time::Timestamp;
+use laravel::time::{SignedDuration, Timestamp};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::Sha256;
 
 use crate::config::Creem;
-use crate::models::{BillingSubscription, Plan, SubscriptionStatus, User, Workspace};
+use crate::http::handlers::dashboard;
+use crate::mail::TrialEnding;
+use crate::models::{
+    BillingSubscription, Interval, Membership, MembershipStatus, Plan, Role, SubscriptionStatus, User, Workspace,
+};
 
-/// What the owner sees on the Billing card, and what Overview flags.
+/// What Overview and Settings show about the workspace's plan.
 #[derive(Serialize)]
 pub struct Summary {
-    plan: Plan,
     subscription: Option<BillingSubscription>,
+    trial: Option<Trial>,
+    subscribed: bool,
     can_send: bool,
 }
+
+/// The workspace's free trial, until it first subscribes.
+#[derive(Serialize)]
+pub struct Trial {
+    ends_at: Timestamp,
+    days_left: i64,
+    ended: bool,
+}
+
+pub const TRIAL_DAYS: i64 = 7;
 
 pub fn config() -> Creem {
     laravel::config().section::<Creem>().clone()
@@ -30,7 +47,7 @@ pub fn enabled() -> bool {
 pub const REQUIRED: &str = "This workspace needs an active subscription to send. Its owner can set one up in Settings.";
 
 pub async fn can_send(workspace: &Workspace) -> laravel::Result<bool> {
-    if !enabled() {
+    if !enabled() || in_trial(workspace) {
         return Ok(true);
     }
 
@@ -39,25 +56,56 @@ pub async fn can_send(workspace: &Workspace) -> laravel::Result<bool> {
         .is_some_and(|subscription| subscription.allows_sending()))
 }
 
+pub fn in_trial(workspace: &Workspace) -> bool {
+    workspace
+        .trial_ends_at
+        .is_some_and(|ends_at| laravel::now().timestamp() < ends_at)
+}
+
 pub async fn summary(workspace: &Workspace) -> laravel::Result<Option<Summary>> {
     if !enabled() {
         return Ok(None);
     }
     let subscription = BillingSubscription::of(workspace).await?;
+    let subscribed = subscription.as_ref().is_some_and(BillingSubscription::allows_sending);
+    let trial = match (&subscription, workspace.trial_ends_at) {
+        (None, Some(ends_at)) => Some(Trial::ending(ends_at)),
+        _ => None,
+    };
 
     Ok(Some(Summary {
-        plan: Plan::OwnAws,
-        can_send: subscription.as_ref().is_some_and(BillingSubscription::allows_sending),
+        can_send: subscribed || in_trial(workspace),
         subscription,
+        trial,
+        subscribed,
     }))
 }
 
-/// Starts a Creem checkout for the workspace's plan and returns where to send its owner.
-pub async fn checkout(workspace: &Workspace, owner: &User, success_url: &str) -> laravel::Result<String> {
+impl Trial {
+    fn ending(ends_at: Timestamp) -> Trial {
+        let left = (ends_at - laravel::now().timestamp()).as_secs();
+        let day = 24 * 60 * 60;
+
+        Trial {
+            ends_at,
+            days_left: ((left + day / 2) / day).clamp(0, TRIAL_DAYS),
+            ended: left <= 0,
+        }
+    }
+}
+
+/// Starts a Creem checkout for the plan and returns where to send the owner.
+pub async fn checkout(
+    workspace: &Workspace,
+    owner: &User,
+    plan: Plan,
+    interval: Interval,
+    success_url: &str,
+) -> laravel::Result<String> {
     let response: Value = creem()?
         .post("/v1/checkouts")
         .json(json!({
-            "product_id": product()?,
+            "product_id": product(plan, interval)?,
             "request_id": str::uuid7(),
             "customer": { "email": owner.email },
             "success_url": success_url,
@@ -69,6 +117,37 @@ pub async fn checkout(workspace: &Workspace, owner: &User, success_url: &str) ->
     url(&response, "checkout_url")
 }
 
+/// Moves the subscription to another plan or interval: a dearer one is charged now, prorated, and a cheaper one
+/// from the next charge.
+pub async fn change_plan(
+    subscription: &mut BillingSubscription,
+    plan: Plan,
+    interval: Interval,
+) -> laravel::Result<()> {
+    let Some(creem_id) = subscription.creem_subscription_id.clone() else {
+        return Err(laravel::Error::msg("the subscription isn't on Creem"));
+    };
+    let product_id = product(plan, interval)?;
+    let behavior = if plan.yearly_cost(interval) > subscription.plan.yearly_cost(subscription.interval) {
+        "proration-charge-immediately"
+    } else {
+        "proration-none"
+    };
+
+    creem()?
+        .post(format!("/v1/subscriptions/{creem_id}/upgrade"))
+        .json(json!({ "product_id": product_id, "update_behavior": behavior }))
+        .await?;
+
+    update!(subscription {
+        plan: plan,
+        interval: interval,
+        product_id: product_id,
+    })
+    .await
+    .map(drop)
+}
+
 /// A link into Creem's customer portal, where the owner changes card, cancels or downloads invoices.
 pub async fn portal(customer_id: &str) -> laravel::Result<String> {
     let response: Value = creem()?
@@ -78,6 +157,56 @@ pub async fn portal(customer_id: &str) -> laravel::Result<String> {
         .json()?;
 
     url(&response, "customer_portal_link")
+}
+
+/// Emails each owner once, two days before the trial ends, while the workspace has no plan.
+pub async fn remind_trials() -> laravel::Result<()> {
+    if !enabled() {
+        return Ok(());
+    }
+    let now = laravel::now().timestamp();
+    let workspaces = Workspace::query()
+        .filter(
+            Workspace::trial_reminded_at.is_null()
+                & Workspace::trial_ends_at.gt(now)
+                & Workspace::trial_ends_at.le(now + REMINDER),
+        )
+        .get()
+        .await?;
+
+    for mut workspace in workspaces {
+        if BillingSubscription::of(&workspace)
+            .await?
+            .is_some_and(|subscription| subscription.allows_sending())
+        {
+            continue;
+        }
+        let owners = Membership::query()
+            .filter(
+                Membership::workspace_id.eq(workspace.id)
+                    & Membership::role.eq(Role::Owner)
+                    & Membership::status.eq(MembershipStatus::Active),
+            )
+            .get()
+            .await?;
+        for owner in owners {
+            let Some(owner) = User::find(owner.user_id).await? else {
+                continue;
+            };
+            mail::to(&owner)
+                .queue(TrialEnding {
+                    workspace: workspace.name.clone(),
+                    url: route!(dashboard::show, &workspace)?,
+                })
+                .await?;
+        }
+        update!(workspace {
+            trial_reminded_at: Some(now)
+        })
+        .await?;
+    }
+
+    Ok(())
 }
 
 /// Whether `signature` is Creem's HMAC-SHA256 of the raw body under the webhook secret, compared in constant time.
@@ -119,10 +248,32 @@ pub async fn handle(event: &Value) -> laravel::Result<()> {
     .await
 }
 
-fn product() -> laravel::Result<String> {
+const REMINDER: SignedDuration = SignedDuration::from_hours(48);
+
+fn product(plan: Plan, interval: Interval) -> laravel::Result<String> {
+    let name = format!("{}_{}", enum_name(plan), enum_name(interval));
+
     config()
-        .own_aws_product
-        .ok_or_else(|| laravel::Error::msg("set CREEM_PRODUCT_OWN_AWS to sell the plan"))
+        .products
+        .split(',')
+        .filter_map(|entry| entry.trim().split_once('='))
+        .find(|(key, _)| *key == name)
+        .map(|(_, id)| id.to_owned())
+        .ok_or_else(|| laravel::Error::msg(format!("CREEM_PRODUCTS has no {name}")))
+}
+
+fn plan_of(product_id: &str) -> Option<(Plan, Interval)> {
+    Plan::ALL
+        .into_iter()
+        .flat_map(|plan| [(plan, Interval::Monthly), (plan, Interval::Yearly)])
+        .find(|&(plan, interval)| product(plan, interval).is_ok_and(|id| id == product_id))
+}
+
+fn enum_name(value: impl Serialize) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 fn creem() -> laravel::Result<PendingRequest> {
@@ -174,17 +325,20 @@ async fn sync(subscription: &Value, metadata: &Value) -> laravel::Result<()> {
         .map(str::to_owned)
         .or_else(|| current.as_ref().map(|current| current.product_id.clone()))
         .unwrap_or_default();
+    let Some((plan, interval)) = plan_of(&product_id) else {
+        return Ok(());
+    };
     let customer_id = subscription["customer"]["id"]
         .as_str()
         .or(subscription["customer"].as_str())
         .map(str::to_owned);
     let period_start = timestamp(&subscription["current_period_start_date"]);
     let period_end = timestamp(&subscription["current_period_end_date"]);
-    let plan = Plan::OwnAws;
 
     match current {
         Some(mut current) => update!(current {
             plan: plan,
+            interval: interval,
             status: status,
             creem_subscription_id: Some(creem_id.to_owned()),
             creem_customer_id: customer_id.or(current.creem_customer_id.clone()),
@@ -198,6 +352,7 @@ async fn sync(subscription: &Value, metadata: &Value) -> laravel::Result<()> {
         None => create!(BillingSubscription {
             workspace_id: workspace.id,
             plan: plan,
+            interval: interval,
             status: status,
             creem_subscription_id: Some(creem_id.to_owned()),
             creem_customer_id: customer_id,
