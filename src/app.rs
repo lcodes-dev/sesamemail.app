@@ -1,6 +1,5 @@
 use laravel::config::mail::MailerConfig;
 use laravel::foundation::ApplicationBuilder;
-use laravel::mail::Address;
 use laravel::prelude::*;
 use laravel::validation::InvalidInput;
 use laravel::validation::PasswordRule;
@@ -18,16 +17,12 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
-        .with_config(|config, env| {
-            if let Some(from) = env.get::<String>("SYSTEM_MAIL_FROM").filter(|from| !from.is_empty()) {
-                config.mail.add_mailer("sesame", MailerConfig::custom("sesame"));
-                config.mail.default = "sesame".into();
-                config.mail.from = Address::new(from).with_name(config.app.name.clone());
-            }
+        .with_config(|config, _| {
+            config.mail.add_mailer("smtp", MailerConfig::custom("smtp"));
         })
         .with_services(|app| {
             services::aws::register(app);
-            services::system_mail::register(app);
+            services::smtp::register(app);
             app.instance(PasswordRule::min(12));
             app.singleton(async |app| Ok(mcp::Mcp::new(&app.config().app.url)));
         })
