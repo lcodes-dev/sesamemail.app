@@ -33,12 +33,11 @@ import (
 )
 
 func Options() laravel.Options {
+	smtp := &mails.SMTP{}
+
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {
-			if from := env.String("SYSTEM_MAIL_FROM", ""); from != "" {
-				cfg.Mail.Mailer = "sesame"
-				cfg.Mail.FromAddress = from
-			}
+			*smtp = mails.SMTPFrom(env)
 			if bucket := env.String("AWS_TEMPLATE_BUCKET", ""); bucket != "" {
 				cfg.Filesystems.Disks["aws_templates"] = config.S3Disk{
 					Bucket: bucket,
@@ -46,7 +45,7 @@ func Options() laravel.Options {
 				}
 			}
 		},
-		Mailers: map[string]mail.Transport{"sesame": mails.SystemMail{}},
+		Mailers: map[string]mail.Transport{"smtp": smtp},
 		Routes: laravel.Routes{
 			Web:       routes.Web,
 			API:       routes.API,
