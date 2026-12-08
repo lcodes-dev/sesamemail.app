@@ -21,14 +21,12 @@ type sharedUser struct {
 }
 
 type sharedWorkspace struct {
-	Slug              string               `json:"slug"`
-	Name              string               `json:"name"`
-	Mode              models.WorkspaceMode `json:"mode"`
-	HomeRegion        string               `json:"home_region"`
-	Role              models.Role          `json:"role"`
-	UnverifiedSenders int                  `json:"unverified_senders"`
-	FailingWebhooks   int                  `json:"failing_webhooks"`
-	Impersonating     bool                 `json:"impersonating"`
+	Slug              string      `json:"slug"`
+	Name              string      `json:"name"`
+	HomeRegion        string      `json:"home_region"`
+	Role              models.Role `json:"role"`
+	UnverifiedSenders int         `json:"unverified_senders"`
+	FailingWebhooks   int         `json:"failing_webhooks"`
 }
 
 type workspaceLink struct {
@@ -89,17 +87,14 @@ func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sha
 	if err != nil {
 		return nil, err
 	}
-	impersonation, impersonating := models.CurrentImpersonation(ctx)
 
 	return &sharedWorkspace{
 		Slug:              workspace.Slug,
 		Name:              workspace.Name,
-		Mode:              workspace.Mode,
 		HomeRegion:        workspace.HomeRegion,
 		Role:              role,
 		UnverifiedSenders: unverified,
 		FailingWebhooks:   failing,
-		Impersonating:     impersonating && impersonation.WorkspaceID == workspace.ID,
 	}, nil
 }
 

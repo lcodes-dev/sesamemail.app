@@ -223,17 +223,3 @@ func TestAppsCanBeKnownByTheirMetadataDocument(t *testing.T) {
 		AssertProp("app", "Example")
 	documents.AssertSentCount(1)
 }
-
-func TestSupportStaffCannotConnectApps(t *testing.T) {
-	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Viewer)
-	clientID := register(client)
-
-	client.ActingAs(&user).PostJSON("/oauth/authorize", map[string]any{
-		"client_id":      clientID,
-		"redirect_uri":   callback,
-		"code_challenge": challenge,
-		"workspace":      workspace.Slug,
-		"allow":          true,
-	}).AssertForbidden()
-}

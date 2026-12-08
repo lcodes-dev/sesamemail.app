@@ -5,7 +5,6 @@ import (
 
 	"go.laravel.com/httpclienttest"
 	"go.laravel.com/queuetest"
-	"go.laravel.com/webtest"
 
 	"app/models"
 	"app/tests"
@@ -32,14 +31,6 @@ func TestKeysDirectSendingAndWebhooksShareOnePage(t *testing.T) {
 		AssertProp("webhooks.0.last_code", 502).
 		AssertProp("workspace.failing_webhooks", 1).
 		AssertProp("can_manage", true)
-}
-
-func TestTenantWorkspacesHaveNoDirectSending(t *testing.T) {
-	client := tests.New(t)
-	user, workspace := tests.TenantMember(client, models.Developer)
-
-	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/developers").
-		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("regions", 0).Etc() })
 }
 
 func TestTheOldPagesRedirect(t *testing.T) {

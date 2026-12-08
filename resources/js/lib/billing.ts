@@ -1,7 +1,7 @@
 import type { Tone } from '@/components/Pill';
 import type { SubscriptionStatus } from '@/types';
 
-export const plans = { own_aws: 'Own AWS', managed: 'Managed' };
+export const plans = { own_aws: 'Own AWS' };
 
 export const subscriptionPills: Record<SubscriptionStatus, { tone: Tone; label: string }> = {
     active: { tone: 'ok', label: 'Active' },

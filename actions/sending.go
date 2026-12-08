@@ -15,7 +15,6 @@ import (
 	"go.laravel.com/queue"
 	"uuid"
 
-	"app/aws"
 	"app/billing"
 	"app/dns"
 	"app/jobs"
@@ -82,10 +81,6 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 	if existing, found, err := replayed(ctx, workspace, keyDigest, requestDigest); found || err != nil {
 		return existing, false, err
 	}
-	if workspace.SendingStatus == models.Suspended {
-		return message, false, refuse(http.StatusForbidden, "workspace_suspended", "This workspace is suspended.")
-	}
-
 	payload := outgoing.Payload
 	if err := validate(ctx, payload, request); err != nil {
 		return message, false, err
@@ -113,7 +108,7 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 	if err := sandbox(ctx, &connectionRegion, recipients); err != nil {
 		return message, false, err
 	}
-	if err := quota(ctx, &workspaceRegion, &connectionRegion, len(recipients)); err != nil {
+	if err := quota(&connectionRegion, len(recipients)); err != nil {
 		return message, false, err
 	}
 	if err := suppressed(ctx, workspace, recipients); err != nil {
@@ -141,16 +136,12 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 		if err := model.Create(ctx, &message); err != nil {
 			return err
 		}
-		counted := len(recipients)
-		if source == models.FromTest {
-			counted = 0
-		}
-		denial, err := billing.Admit(ctx, workspace, message.ID, counted)
+		allowed, err := billing.CanSend(ctx, workspace)
 		if err != nil {
 			return err
 		}
-		if denial != "" {
-			return refuse(http.StatusPaymentRequired, "billing_required", denial)
+		if !allowed {
+			return refuse(http.StatusPaymentRequired, "billing_required", billing.Required)
 		}
 
 		ttl, err := models.Policy[int](ctx, "send.payload_ttl_seconds")
@@ -254,8 +245,7 @@ func usable(workspaceRegion *models.WorkspaceRegion, connectionRegion *models.Co
 		connectionRegion.WiringStatus != models.WiringReady:
 		reason = "isn't ready to send yet"
 	case connectionRegion.EnforcementStatus != nil && *connectionRegion.EnforcementStatus == "SHUTDOWN",
-		!connectionRegion.SendingEnabled,
-		workspaceRegion.SesTenantAwsStatus != nil && *workspaceRegion.SesTenantAwsStatus == aws.SendingDisabled:
+		!connectionRegion.SendingEnabled:
 		reason = "has sending turned off by AWS"
 	default:
 		return nil
@@ -300,21 +290,9 @@ func sandbox(ctx context.Context, connectionRegion *models.ConnectionRegion, rec
 	return sandboxed
 }
 
-func quota(ctx context.Context, workspaceRegion *models.WorkspaceRegion, connectionRegion *models.ConnectionRegion, sends int) error {
-	over := refuse(http.StatusTooManyRequests, "quota", "This would go over the region's 24-hour sending quota.")
+func quota(connectionRegion *models.ConnectionRegion, sends int) error {
 	if connectionRegion.Sent24h+float64(sends) > connectionRegion.Max24h {
-		return over
-	}
-	if workspaceRegion.DailyQuota == nil {
-		return nil
-	}
-
-	sent, err := workspaceRegion.Sent24h(ctx)
-	if err != nil {
-		return err
-	}
-	if sent+int64(sends) > int64(*workspaceRegion.DailyQuota) {
-		return over
+		return refuse(http.StatusTooManyRequests, "quota", "This would go over the region's 24-hour sending quota.")
 	}
 
 	return nil

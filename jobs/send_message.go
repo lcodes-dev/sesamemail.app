@@ -11,7 +11,6 @@ import (
 	"uuid"
 
 	"app/aws"
-	"app/billing"
 	"app/models"
 	"app/services"
 	"app/webhooks"
@@ -55,7 +54,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 	}
 	payload, err := model.Find[models.TransientPayload](ctx, message.ID)
 	if db.IsNotFound(err) {
-		return reject(ctx, message, "payload_expired")
+		return finish(ctx, message, models.Rejected, "payload_expired")
 	} else if err != nil {
 		return err
 	}
@@ -65,7 +64,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 		return err
 	}
 	if suppressed {
-		return reject(ctx, message, "suppressed")
+		return finish(ctx, message, models.Rejected, "suppressed")
 	}
 
 	workspaceRegion, err := model.Find[models.WorkspaceRegion](ctx, message.WorkspaceRegionID)
@@ -101,7 +100,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 			return err
 		}
 		if message.ThrottleCount >= maxRetries {
-			return reject(ctx, message, "throttled")
+			return finish(ctx, message, models.Rejected, "throttled")
 		}
 		throttles := message.ThrottleCount + 1
 		if err := model.Update(ctx, message, db.Values{"throttle_count": throttles}); err != nil {
@@ -109,7 +108,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 		}
 		return requeue(ctx, message, time.Second<<min(throttles, 6))
 	case aws.Rejected:
-		return reject(ctx, message, "ses_rejected:"+outcome.Code)
+		return finish(ctx, message, models.Rejected, "ses_rejected:"+outcome.Code)
 	}
 
 	// SES may have the email, so sending again could deliver it twice.
@@ -133,7 +132,6 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 
 	email := content.Outgoing()
 	email.ConfigurationSet = deref(workspaceRegion.ConfigSet)
-	email.Tenant = deref(workspaceRegion.SesTenantName)
 	email.Tags = [][2]string{{"sesame_message_id", message.ID.String()}, {"sesame_workspace", workspace.Slug}}
 	outcome := driver.SendEmail(ctx, connectionRegion.Target(), email)
 
@@ -211,14 +209,6 @@ func requeue(ctx context.Context, message *models.Message, delay time.Duration) 
 	}
 
 	return queue.Release(delay)
-}
-
-func reject(ctx context.Context, message *models.Message, reason string) error {
-	if err := billing.Release(ctx, message.ID); err != nil {
-		return err
-	}
-
-	return finish(ctx, message, models.Rejected, reason)
 }
 
 func finish(ctx context.Context, message *models.Message, state models.MessageState, reason string) error {

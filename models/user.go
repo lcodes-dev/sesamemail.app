@@ -37,17 +37,6 @@ func CurrentUser(ctx context.Context) *User {
 	return auth.User[User](ctx)
 }
 
-// HandleTenants lets platform staff look at and handle tenants day to day.
-func HandleTenants() auth.Ability[User] {
-	return func(_ context.Context, user *User) error {
-		if user.PlatformRole == nil {
-			return auth.DenyAsNotFound()
-		}
-
-		return nil
-	}
-}
-
 // OperatePlatform is for platform owners only: they change how the platform itself runs.
 func OperatePlatform() auth.Ability[User] {
 	return func(_ context.Context, user *User) error {

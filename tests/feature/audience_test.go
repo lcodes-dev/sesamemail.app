@@ -55,14 +55,6 @@ func TestCampaignManagersCreateListsWithAVerifiedSender(t *testing.T) {
 	}
 }
 
-func TestTenantListsAlwaysAskToConfirm(t *testing.T) {
-	client := tests.New(t)
-	user, workspace := tests.TenantMember(client, models.Owner)
-
-	client.ActingAs(&user).PostJSON(listsPath(&workspace), map[string]any{"name": "News", "double_opt_in": false}).
-		AssertInvalid("double_opt_in")
-}
-
 func TestNewMembersOfADoubleOptInListWaitForConfirmation(t *testing.T) {
 	client := tests.New(t)
 	user, workspace := tests.Member(client, models.CampaignManager)

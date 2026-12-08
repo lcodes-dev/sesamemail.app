@@ -42,15 +42,6 @@ type SES interface {
 	DeleteEmailIdentity(ctx context.Context, target Target, identity string) error
 	// AccountSuppressions lists the account-level suppression list SES keeps for this region.
 	AccountSuppressions(ctx context.Context, target Target) ([]AccountSuppression, error)
-	// CreateTenant returns the tenant's ARN, creating it with its own suppression list when it doesn't exist yet.
-	CreateTenant(ctx context.Context, target Target, name string) (string, error)
-	// AssociateWithTenant succeeds when the resource is already associated.
-	AssociateWithTenant(ctx context.Context, target Target, tenant string, resource TenantResource) error
-	// DissociateFromTenant succeeds when the resource isn't associated.
-	DissociateFromTenant(ctx context.Context, target Target, tenant string, resource TenantResource) error
-	PutTenantReputationPolicy(ctx context.Context, target Target, tenantARN, policy string) error
-	SetTenantSending(ctx context.Context, target Target, tenantARN string, sending TenantSending) error
-	TenantStatus(ctx context.Context, target Target, tenantARN string) (TenantStatus, error)
 	// SendEmail must never retry: a retried send can deliver the same email twice...
 	SendEmail(ctx context.Context, target Target, email OutgoingEmail) SendOutcome
 }
@@ -196,39 +187,6 @@ const (
 	DkimNotStarted       DkimStatus = "not_started"
 )
 
-// TenantResource is a configuration set or an identity that belongs to an SES tenant.
-type TenantResource struct {
-	Kind TenantResourceKind
-	Name string
-}
-
-type TenantResourceKind string
-
-const (
-	ConfigurationSet TenantResourceKind = "configuration_set"
-	IdentityResource TenantResourceKind = "identity"
-)
-
-// TenantSending is a tenant's sending status. Reinstated resumes a tenant while findings are still open; Enabled
-// lets the reputation policy pause it again.
-type TenantSending string
-
-const (
-	SendingEnabled    TenantSending = "enabled"
-	SendingDisabled   TenantSending = "disabled"
-	SendingReinstated TenantSending = "reinstated"
-)
-
-// TenantStatus is what we set, and what AWS set: a tenant AWS disabled stays disabled whatever we do.
-type TenantStatus struct {
-	Customer TenantSending
-	AWS      TenantSending
-}
-
-func (s TenantStatus) Sending() bool {
-	return s.Customer != SendingDisabled && s.AWS != SendingDisabled
-}
-
 type OutgoingEmail struct {
 	From             string
 	To               []string
@@ -239,7 +197,6 @@ type OutgoingEmail struct {
 	HTML             *string
 	Text             *string
 	ConfigurationSet string
-	Tenant           string
 	Tags             [][2]string
 	Headers          [][2]string
 }

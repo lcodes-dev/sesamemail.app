@@ -115,7 +115,7 @@ type hourCount struct {
 	Count     int64
 }
 
-// StatsOf is the last 48 hours of sends, deliveries, bounces and complaints for one workspace, or for every tenant
+// StatsOf is the last 48 hours of sends, deliveries, bounces and complaints for one workspace, or for every workspace
 // when workspaceID is nil.
 func StatsOf(ctx context.Context, workspaceID *uuid.UUID) (Stats, error) {
 	now := date.Now(ctx)
@@ -124,10 +124,10 @@ func StatsOf(ctx context.Context, workspaceID *uuid.UUID) (Stats, error) {
 		       count(*) as count
 		from email_events
 		where occurred_at > ?
-		  and workspace_id in (select id from workspaces where id = ? or (?::uuid is null and mode = ?))
+		  and (workspace_id = ? or ?::uuid is null)
 		  and event_type in ('send', 'delivery', 'bounce', 'complaint')
 		group by 1, 2`,
-		now, now.Add(-48*time.Hour), workspaceID, workspaceID, Tenant)
+		now, now.Add(-48*time.Hour), workspaceID, workspaceID)
 	s := Stats{}
 	metrics := map[EventType]*Metric{
 		SendEvent:      &s.Sent,

@@ -1,6 +1,4 @@
-export type WorkspaceMode = 'byo' | 'tenant';
-
-export type WorkspaceRole = 'owner' | 'admin' | 'developer' | 'campaign_manager' | 'viewer';
+export type WorkspaceRole = 'owner' | 'admin' | 'developer' | 'campaign_manager';
 
 export interface SharedUser {
     id: string;
@@ -12,12 +10,10 @@ export interface SharedUser {
 export interface SharedWorkspace {
     slug: string;
     name: string;
-    mode: WorkspaceMode;
     home_region: string;
     role: WorkspaceRole;
     unverified_senders: number;
     failing_webhooks: number;
-    impersonating: boolean;
 }
 
 export interface SharedProps {
@@ -200,14 +196,12 @@ export interface ApprovedEmail {
     approved_at: string | null;
 }
 
-export interface TenantTraffic {
+export interface WorkspaceTraffic {
     slug: string;
     name: string;
-    sending_status: 'sandbox' | 'active' | 'paused' | 'suspended';
+    sending_status: 'active' | 'paused';
     status_note: string | null;
     home_region: string;
-    region_status: string | null;
-    daily_quota: number | null;
     sent: number;
     bounced: number;
     complained: number;
@@ -227,7 +221,7 @@ export type SubscriptionStatus =
     | 'disputed';
 
 export interface Billing {
-    plan: 'own_aws' | 'managed';
+    plan: 'own_aws';
     subscription: {
         status: SubscriptionStatus;
         creem_customer_id: string | null;
@@ -235,6 +229,4 @@ export interface Billing {
         past_due_since: string | null;
     } | null;
     can_send: boolean;
-    emails_this_period: number | null;
-    included_emails: number;
 }

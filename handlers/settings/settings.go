@@ -32,11 +32,9 @@ func Show(r *web.Request) *web.Response {
 	}
 	user := models.CurrentUser(r)
 
-	var connection *models.AwsConnection
-	if workspace.Mode == models.Byo {
-		if connection, err = models.ConnectionOf(r, &workspace); err != nil {
-			return web.Fail(err)
-		}
+	connection, err := models.ConnectionOf(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
 	}
 	regions := []models.ConnectionRegion{}
 	if connection != nil {

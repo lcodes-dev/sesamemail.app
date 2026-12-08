@@ -92,7 +92,6 @@ func createAdmin(ctx context.Context, admin FirstAdmin) (*models.User, error) {
 		workspace := models.Workspace{
 			Slug:          slug,
 			Name:          name,
-			Mode:          models.Byo,
 			SendingStatus: models.Active,
 			HomeRegion:    sesame.AwsRegion,
 		}

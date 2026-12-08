@@ -12,16 +12,8 @@ import (
 	"app/access"
 	"app/handlers/accesstokens"
 	"app/handlers/admin/deadletterreplays"
-	"app/handlers/admin/impersonation"
-	"app/handlers/admin/limitrequestdecisions"
-	adminlimitrequests "app/handlers/admin/limitrequests"
-	"app/handlers/admin/operatoracceptances"
+	"app/handlers/admin/ingest"
 	"app/handlers/admin/overview"
-	adminsettings "app/handlers/admin/settings"
-	"app/handlers/admin/tenantpauses"
-	"app/handlers/admin/tenantquotas"
-	"app/handlers/admin/tenants"
-	"app/handlers/admin/tenantsuspensions"
 	"app/handlers/aiconnections"
 	"app/handlers/apidocs"
 	"app/handlers/apikeys"
@@ -49,7 +41,6 @@ import (
 	"app/handlers/identityresends"
 	"app/handlers/identitytestsends"
 	"app/handlers/invitations"
-	"app/handlers/limitrequests"
 	"app/handlers/listcontacts"
 	"app/handlers/memberships"
 	"app/handlers/oauth/authorizations"
@@ -58,7 +49,7 @@ import (
 	"app/handlers/previewshares"
 	"app/handlers/productionaccessrequests"
 	"app/handlers/senders"
-	"app/handlers/sendinglimits"
+	"app/handlers/sendingpauses"
 	"app/handlers/sessions"
 	"app/handlers/settings"
 	"app/handlers/setup"
@@ -112,6 +103,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		route.Prefix("/w/{workspace}").Middleware(access.Member{}).Group(func(route *routing.Router) {
 			route.Get("/", dashboard.Show).Name("dashboard.show")
+			route.Singleton("sending-pause", routing.Singleton{Destroy: sendingpauses.Destroy})
 
 			route.Resource("aws-connections", routing.Resource{
 				Create: awsconnections.Create,
@@ -224,37 +216,14 @@ func Web(route *routing.Router, cfg *config.Config) {
 				route.Resource("retries", routing.Resource{Store: campaignretries.Store})
 				route.Resource("discards", routing.Resource{Store: campaigndiscards.Store})
 			})
-
-			route.Singleton("sending-limits", routing.Singleton{Show: sendinglimits.Show})
-			route.Resource("limit-requests", routing.Resource{Store: limitrequests.Store})
 		})
 
 		route.Prefix("/admin").Name("admin.").Middleware(access.PlatformStaff{}).Group(func(route *routing.Router) {
 			route.Get("/", overview.Show).Name("overview")
-			route.Singleton("settings", routing.Singleton{Show: adminsettings.Show})
-			route.Redirect("/platform-connection", "/admin/settings")
-			route.Redirect("/ingest", "/admin/settings")
-			route.Resource("operator-acceptances", routing.Resource{Store: operatoracceptances.Store})
+			route.Singleton("ingest", routing.Singleton{Show: ingest.Show})
+			route.Redirect("/settings", "/admin/ingest")
+			route.Redirect("/platform-connection", "/admin/ingest")
 			route.Resource("dead-letter-replays", routing.Resource{Store: deadletterreplays.Store})
-
-			route.Resource("tenants", routing.Resource{
-				Index:     tenants.Index,
-				Store:     tenants.Store,
-				Show:      tenants.Show,
-				Parameter: "workspace",
-			})
-			route.Prefix("/tenants/{workspace}").Name("tenants.").Group(func(route *routing.Router) {
-				route.Singleton("pause", routing.Singleton{Store: tenantpauses.Store, Destroy: tenantpauses.Destroy})
-				route.Singleton("suspension", routing.Singleton{Store: tenantsuspensions.Store, Destroy: tenantsuspensions.Destroy})
-				route.Resource("quotas", routing.Resource{Store: tenantquotas.Store})
-				route.Singleton("impersonation", routing.Singleton{Store: impersonation.Store})
-			})
-			route.Singleton("impersonation", routing.Singleton{Destroy: impersonation.Destroy})
-
-			route.Resource("limit-requests", routing.Resource{Index: adminlimitrequests.Index})
-			route.Prefix("/limit-requests/{limit_request}").Name("limit-requests.").Resource("decisions", routing.Resource{
-				Store: limitrequestdecisions.Store,
-			})
 		})
 	})
 

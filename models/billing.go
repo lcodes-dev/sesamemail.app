@@ -33,8 +33,7 @@ type BillingSubscription struct {
 type Plan string
 
 const (
-	PlanOwnAWS  Plan = "own_aws"
-	PlanManaged Plan = "managed"
+	PlanOwnAWS Plan = "own_aws"
 )
 
 // SubscriptionStatus is Creem's subscription status, plus disputed once a payment is disputed.
@@ -77,17 +76,6 @@ func (s *BillingSubscription) AllowsSending(ctx context.Context) bool {
 	}
 
 	return false
-}
-
-// UsageRecord counts one admitted send of a managed workspace until it's reported to Creem's meter.
-type UsageRecord struct {
-	ID          uuid.UUID  `json:"id"`
-	WorkspaceID uuid.UUID  `json:"workspace_id"`
-	Reference   uuid.UUID  `json:"reference"`
-	Emails      int32      `json:"emails"`
-	ReportID    *uuid.UUID `json:"report_id"`
-	ReportedAt  *time.Time `json:"reported_at"`
-	CreatedAt   time.Time  `json:"created_at"`
 }
 
 // ManageBilling is subscribing, and opening Creem's portal to change the card or cancel.

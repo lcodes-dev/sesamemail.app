@@ -66,7 +66,7 @@ func prepare(ctx context.Context, campaign *models.Campaign) (*pacing, error) {
 	if err != nil {
 		return nil, err
 	}
-	if workspace.SendingStatus == models.Paused || workspace.SendingStatus == models.Suspended {
+	if workspace.SendingStatus == models.Paused {
 		return nil, pause(ctx, campaign, "the workspace can't send right now")
 	}
 	region, err := model.Related[models.WorkspaceRegion](&workspace, "regions").WhereEq("region", campaign.Region).With("connection_region").First(ctx)
@@ -157,22 +157,19 @@ func send(ctx context.Context, r *pacing, recipient *models.CampaignRecipient) (
 	if !allowed {
 		return false, requeue(ctx, recipient, date.Now(ctx))
 	}
-	denial, err := billing.Admit(ctx, &r.workspace, recipient.ID, 1)
+	allowed, err = billing.CanSend(ctx, &r.workspace)
 	if err != nil {
 		return false, err
 	}
-	if denial != "" {
+	if !allowed {
 		if err := requeue(ctx, recipient, date.Now(ctx)); err != nil {
 			return false, err
 		}
-		return false, pause(ctx, &r.campaign, denial)
+		return false, pause(ctx, &r.campaign, billing.Required)
 	}
 
 	email, err := compose(ctx, r, &contact, recipient)
 	if err != nil {
-		if err := billing.Release(ctx, recipient.ID); err != nil {
-			return false, err
-		}
 		return true, settle(ctx, recipient, models.RecipientFailed, err.Error())
 	}
 	driver, err := services.From(ctx).AWS()
@@ -187,14 +184,8 @@ func send(ctx context.Context, r *pacing, recipient *models.CampaignRecipient) (
 			"status": models.RecipientSent, "ses_message_id": outcome.MessageID, "sent_at": date.Now(ctx),
 		})
 	case aws.Throttled:
-		if err := billing.Release(ctx, recipient.ID); err != nil {
-			return false, err
-		}
 		return false, retryLater(ctx, recipient)
 	case aws.Rejected:
-		if err := billing.Release(ctx, recipient.ID); err != nil {
-			return false, err
-		}
 		return true, settle(ctx, recipient, models.RecipientFailed, outcome.Code+": "+outcome.Message)
 	default:
 		// SES may have the email, so sending again could deliver it twice.
@@ -240,11 +231,6 @@ func compose(ctx context.Context, r *pacing, contact *models.Contact, recipient 
 	if err != nil {
 		return aws.OutgoingEmail{}, err
 	}
-	var tenant string
-	if r.region.SesTenantName != nil {
-		tenant = *r.region.SesTenantName
-	}
-
 	return aws.OutgoingEmail{
 		From:             r.campaign.FromAddress,
 		To:               []string{recipient.Email},
@@ -252,7 +238,6 @@ func compose(ctx context.Context, r *pacing, contact *models.Contact, recipient 
 		HTML:             &rendered.HTML,
 		Text:             rendered.Text,
 		ConfigurationSet: *r.region.MktgConfigSet,
-		Tenant:           tenant,
 		Tags: [][2]string{
 			{"sesame_campaign", r.campaign.ID.String()},
 			{"sesame_recipient", recipient.ID.String()},

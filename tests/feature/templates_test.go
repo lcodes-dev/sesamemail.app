@@ -240,11 +240,3 @@ func TestImagesUploadOnceToThePublicDisk(t *testing.T) {
 	as.Delete("/w/" + workspace.Slug + "/template-assets/" + asset.ID.String()).AssertRedirectContains(templatePath(&workspace, &template))
 	client.Disk("public").AssertMissing(asset.Path)
 }
-
-func TestSupportStaffCannotUploadImages(t *testing.T) {
-	client := tests.New(t, laraveltest.FakeDisk("public"))
-	user, workspace := tests.Member(client, models.Viewer)
-
-	client.ActingAs(&user).Upload("/w/"+workspace.Slug+"/template-assets", nil, webtest.FakeImage("image", "logo.png", 120, 40)).
-		AssertForbidden()
-}

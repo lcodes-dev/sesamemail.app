@@ -64,14 +64,9 @@ func Show(r *web.Request) *web.Response {
 	})
 }
 
-// directSending lists the SMTP hosts and configuration sets for sending straight through SES, which only an own AWS
-// account has.
+// directSending lists the SMTP hosts and configuration sets for sending straight through SES.
 func directSending(ctx context.Context, workspace *models.Workspace) ([]map[string]any, error) {
 	regions := []map[string]any{}
-	if workspace.Mode != models.Byo {
-		return regions, nil
-	}
-
 	active, err := model.Related[models.WorkspaceRegion](workspace, "regions").
 		WhereEq("status", models.WorkspaceRegionActive).
 		OrderBy("region").

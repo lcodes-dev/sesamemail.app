@@ -43,7 +43,6 @@ type AWS struct {
 	inFlight            map[string]inFlight
 	reviews             map[string]review
 	accountSuppressions map[string][]aws.AccountSuppression
-	tenants             map[string]*tenant
 	sent                []aws.OutgoingEmail
 }
 
@@ -83,12 +82,6 @@ type inFlight struct {
 	received time.Time
 }
 
-type tenant struct {
-	associations     []aws.TenantResource
-	reputationPolicy string
-	status           aws.TenantStatus
-}
-
 func New(productionRegion string, throttle func(ctx context.Context, target aws.Target) error) *AWS {
 	return &AWS{
 		productionRegion:    productionRegion,
@@ -100,7 +93,6 @@ func New(productionRegion string, throttle func(ctx context.Context, target aws.
 		inFlight:            map[string]inFlight{},
 		reviews:             map[string]review{},
 		accountSuppressions: map[string][]aws.AccountSuppression{},
-		tenants:             map[string]*tenant{},
 	}
 }
 
@@ -133,49 +125,6 @@ func (f *AWS) EventDestination(region, configurationSet, name string) (aws.Event
 	destination, ok := f.configurationSets[key{region, configurationSet}][name]
 
 	return destination, ok
-}
-
-func (f *AWS) TenantAssociations(region, name string) []aws.TenantResource {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	if tenant, ok := f.tenants[tenantARN(region, name)]; ok {
-		return slices.Clone(tenant.associations)
-	}
-
-	return nil
-}
-
-func (f *AWS) TenantReputationPolicy(region, name string) string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	if tenant, ok := f.tenants[tenantARN(region, name)]; ok {
-		return tenant.reputationPolicy
-	}
-
-	return ""
-}
-
-func (f *AWS) TenantSending(region, name string) (aws.TenantStatus, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	if tenant, ok := f.tenants[tenantARN(region, name)]; ok {
-		return tenant.status, true
-	}
-
-	return aws.TenantStatus{}, false
-}
-
-// DisableTenantByAWS stands in for AWS pausing a tenant on its own, which only AWS can undo.
-func (f *AWS) DisableTenantByAWS(region, name string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	if tenant, ok := f.tenants[tenantARN(region, name)]; ok {
-		tenant.status.AWS = aws.SendingDisabled
-	}
 }
 
 func (f *AWS) Deny(operation string) {
@@ -414,14 +363,7 @@ func (f *AWS) DeleteEmailIdentity(ctx context.Context, target aws.Target, name s
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	name = strings.ToLower(name)
-	resource := aws.TenantResource{Kind: aws.IdentityResource, Name: name}
-	for arn, tenant := range f.tenants {
-		if strings.HasPrefix(arn, "arn:aws:ses:"+target.Region+":") && slices.Contains(tenant.associations, resource) {
-			return fmt.Errorf("ConflictException: %s is still associated with a tenant", name)
-		}
-	}
-	delete(f.identities, key{target.Region, name})
+	delete(f.identities, key{target.Region, strings.ToLower(name)})
 
 	return nil
 }
@@ -436,87 +378,12 @@ func (f *AWS) AccountSuppressions(ctx context.Context, target aws.Target) ([]aws
 	return slices.Clone(f.accountSuppressions[target.Region]), nil
 }
 
-func (f *AWS) CreateTenant(ctx context.Context, target aws.Target, name string) (string, error) {
-	if err := f.call(ctx, "ses:CreateTenant", target); err != nil {
-		return "", err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	arn := tenantARN(target.Region, name)
-	if _, ok := f.tenants[arn]; !ok {
-		f.tenants[arn] = &tenant{
-			reputationPolicy: "standard",
-			status:           aws.TenantStatus{Customer: aws.SendingEnabled, AWS: aws.SendingEnabled},
-		}
-	}
-
-	return arn, nil
-}
-
-func (f *AWS) AssociateWithTenant(ctx context.Context, target aws.Target, name string, resource aws.TenantResource) error {
-	return f.updateTenant(ctx, "ses:CreateTenantResourceAssociation", target, tenantARN(target.Region, name), func(tenant *tenant) {
-		if !slices.Contains(tenant.associations, resource) {
-			tenant.associations = append(tenant.associations, resource)
-		}
-	})
-}
-
-func (f *AWS) DissociateFromTenant(ctx context.Context, target aws.Target, name string, resource aws.TenantResource) error {
-	return f.updateTenant(ctx, "ses:DeleteTenantResourceAssociation", target, tenantARN(target.Region, name), func(tenant *tenant) {
-		tenant.associations = slices.DeleteFunc(tenant.associations, func(associated aws.TenantResource) bool {
-			return associated == resource
-		})
-	})
-}
-
-func (f *AWS) PutTenantReputationPolicy(ctx context.Context, target aws.Target, arn, policy string) error {
-	return f.updateTenant(ctx, "ses:UpdateReputationEntityPolicy", target, arn, func(tenant *tenant) {
-		tenant.reputationPolicy = policy
-	})
-}
-
-func (f *AWS) SetTenantSending(ctx context.Context, target aws.Target, arn string, sending aws.TenantSending) error {
-	return f.updateTenant(ctx, "ses:UpdateReputationEntityCustomerManagedStatus", target, arn, func(tenant *tenant) {
-		tenant.status.Customer = sending
-	})
-}
-
-func (f *AWS) TenantStatus(ctx context.Context, target aws.Target, arn string) (aws.TenantStatus, error) {
-	var status aws.TenantStatus
-	err := f.updateTenant(ctx, "ses:GetReputationEntity", target, arn, func(tenant *tenant) {
-		status = tenant.status
-	})
-
-	return status, err
-}
-
-func (f *AWS) updateTenant(ctx context.Context, operation string, target aws.Target, arn string, update func(*tenant)) error {
-	if err := f.call(ctx, operation, target); err != nil {
-		return err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	tenant, ok := f.tenants[arn]
-	if !ok {
-		return fmt.Errorf("NotFoundException: tenant %s", arn)
-	}
-	update(tenant)
-
-	return nil
-}
-
 func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.OutgoingEmail) aws.SendOutcome {
 	if err := f.call(ctx, "ses:SendEmail", target); err != nil {
 		return aws.SendOutcome{Kind: aws.Rejected, Code: "AccessDeniedException", Message: err.Error()}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-
-	if refusal, refused := f.tenantRefusal(target, email); refused {
-		return refusal
-	}
 
 	var first string
 	if len(email.To) > 0 {
@@ -542,8 +409,7 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 		eventType, detail := outcomeFor(now, recipient)
 		queue = append(queue, notification(now, target, email, messageID, eventType, detail))
 
-		// Tenants keep their own suppression list, so their bounces stay off the account-level one.
-		if reason := suppressionReason[eventType]; reason != "" && email.Tenant == "" {
+		if reason := suppressionReason[eventType]; reason != "" {
 			f.accountSuppressions[target.Region] = append(f.accountSuppressions[target.Region], aws.AccountSuppression{Email: recipient, Reason: reason})
 		}
 	}
@@ -554,45 +420,6 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 }
 
 var suppressionReason = map[string]string{"Bounce": "BOUNCE", "Complaint": "COMPLAINT"}
-
-// tenantRefusal mirrors SES: a tenant send needs the tenant enabled and its configuration set and identity associated.
-func (f *AWS) tenantRefusal(target aws.Target, email aws.OutgoingEmail) (aws.SendOutcome, bool) {
-	if email.Tenant == "" {
-		return aws.SendOutcome{}, false
-	}
-
-	tenant, ok := f.tenants[tenantARN(target.Region, email.Tenant)]
-	switch {
-	case !ok:
-		return badRequest("Tenant %s does not exist.", email.Tenant), true
-	case !tenant.status.Sending():
-		return aws.SendOutcome{
-			Kind:    aws.Rejected,
-			Code:    "SendingPausedException",
-			Message: fmt.Sprintf("Sending is paused for tenant %s.", email.Tenant),
-		}, true
-	}
-
-	from := email.From
-	if _, address, ok := strings.Cut(from, "<"); ok {
-		from = strings.TrimSuffix(address, ">")
-	}
-	identityAssociated := false
-	for _, name := range []string{from, dns.DomainOf(from)} {
-		identityAssociated = identityAssociated ||
-			slices.Contains(tenant.associations, aws.TenantResource{Kind: aws.IdentityResource, Name: strings.ToLower(name)})
-	}
-	setAssociated := slices.Contains(tenant.associations, aws.TenantResource{Kind: aws.ConfigurationSet, Name: email.ConfigurationSet})
-	if !identityAssociated || !setAssociated {
-		return badRequest("The identity or configuration set isn't associated with tenant %s.", email.Tenant), true
-	}
-
-	return aws.SendOutcome{}, false
-}
-
-func badRequest(format string, args ...any) aws.SendOutcome {
-	return aws.SendOutcome{Kind: aws.Rejected, Code: "BadRequestException", Message: fmt.Sprintf(format, args...)}
-}
 
 func (f *AWS) CreateTopic(ctx context.Context, target aws.Target, name string) (string, error) {
 	return fmt.Sprintf("arn:aws:sns:%s:%s:%s", target.Region, AccountID, name), f.call(ctx, "sns:CreateTopic", target)
@@ -707,10 +534,6 @@ func sameDestination(a, b aws.EventDestination) bool {
 
 func caseID(region string) string {
 	return hashed("case:"+region, 5)
-}
-
-func tenantARN(region, name string) string {
-	return fmt.Sprintf("arn:aws:ses:%s:%s:tenant/%s", region, AccountID, name)
 }
 
 func caller() aws.CallerIdentity {

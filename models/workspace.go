@@ -17,7 +17,6 @@ type Workspace struct {
 	ID            uuid.UUID     `json:"id"`
 	Slug          string        `json:"slug"`
 	Name          string        `json:"name"`
-	Mode          WorkspaceMode `json:"mode"`
 	SendingStatus SendingStatus `json:"sending_status"`
 	StatusNote    *string       `json:"status_note"`
 	HomeRegion    string        `json:"home_region"`
@@ -33,7 +32,6 @@ type Workspace struct {
 	Suppressions   []Suppression     `json:"suppressions,omitzero" model:"has_many"`
 	EmailEvents    []EmailEvent      `json:"email_events,omitzero" model:"has_many"`
 	Webhooks       []Webhook         `json:"webhooks,omitzero" model:"has_many"`
-	LimitRequests  []LimitRequest    `json:"limit_requests,omitzero" model:"has_many"`
 	ContactLists   []ContactList     `json:"contact_lists,omitzero" model:"has_many"`
 	Contacts       []Contact         `json:"contacts,omitzero" model:"has_many"`
 	Templates      []Template        `json:"templates,omitzero" model:"has_many"`
@@ -42,20 +40,11 @@ type Workspace struct {
 	Campaigns      []Campaign        `json:"campaigns,omitzero" model:"has_many"`
 }
 
-type WorkspaceMode string
-
-const (
-	Byo    WorkspaceMode = "byo"
-	Tenant WorkspaceMode = "tenant"
-)
-
 type SendingStatus string
 
 const (
-	Sandbox   SendingStatus = "sandbox"
-	Active    SendingStatus = "active"
-	Paused    SendingStatus = "paused"
-	Suspended SendingStatus = "suspended"
+	Active SendingStatus = "active"
+	Paused SendingStatus = "paused"
 )
 
 func (Workspace) RouteKeyName() string { return "slug" }
@@ -67,45 +56,39 @@ func WorkspacesOf(user *User) *model.Builder[Workspace] {
 		OrderBy("name")
 }
 
-// TenantTraffic is a tenant with its home region's quota and its last 24 hours of sending.
-type TenantTraffic struct {
-	Slug          string                 `json:"slug"`
-	Name          string                 `json:"name"`
-	SendingStatus SendingStatus          `json:"sending_status"`
-	StatusNote    *string                `json:"status_note"`
-	HomeRegion    string                 `json:"home_region"`
-	RegionStatus  *WorkspaceRegionStatus `json:"region_status"`
-	DailyQuota    *int32                 `json:"daily_quota"`
-	Sent          int64                  `json:"sent"`
-	Bounced       int64                  `json:"bounced"`
-	Complained    int64                  `json:"complained"`
-	BillingStatus *SubscriptionStatus    `json:"billing_status"`
-	CreatedAt     time.Time              `json:"created_at"`
+// Traffic is a workspace with its last 24 hours of sending.
+type Traffic struct {
+	Slug          string              `json:"slug"`
+	Name          string              `json:"name"`
+	SendingStatus SendingStatus       `json:"sending_status"`
+	StatusNote    *string             `json:"status_note"`
+	HomeRegion    string              `json:"home_region"`
+	Sent          int64               `json:"sent"`
+	Bounced       int64               `json:"bounced"`
+	Complained    int64               `json:"complained"`
+	BillingStatus *SubscriptionStatus `json:"billing_status"`
+	CreatedAt     time.Time           `json:"created_at"`
 }
 
-// TenantTrafficOf lists every tenant, busiest first.
-func TenantTrafficOf(ctx context.Context) ([]TenantTraffic, error) {
+// TrafficOf lists every workspace, busiest first.
+func TrafficOf(ctx context.Context) ([]Traffic, error) {
 	since := date.Now(ctx).Add(-24 * time.Hour)
 
-	return db.Select[TenantTraffic](ctx, `
+	return db.Select[Traffic](ctx, `
 		select workspaces.slug, workspaces.name, workspaces.sending_status, workspaces.status_note,
 		       workspaces.home_region, workspaces.created_at,
-		       workspace_regions.status as region_status, workspace_regions.daily_quota,
 		       (select coalesce(sum(to_count + cc_count + bcc_count), 0)::bigint from messages
-		        where workspace_region_id = workspace_regions.id and created_at >= ?) as sent,
+		        where workspace_id = workspaces.id and created_at >= ?) as sent,
 		       events.bounced, events.complained, billing_subscriptions.status as billing_status
 		from workspaces
 		left join billing_subscriptions on billing_subscriptions.workspace_id = workspaces.id
-		left join workspace_regions on workspace_regions.workspace_id = workspaces.id
-		    and workspace_regions.region = workspaces.home_region
 		cross join lateral (
 		    select count(*) filter (where event_type = 'bounce') as bounced,
 		           count(*) filter (where event_type = 'complaint') as complained
 		    from email_events where workspace_id = workspaces.id and occurred_at >= ?
 		) events
-		where workspaces.mode = ?
 		order by sent desc, workspaces.name`,
-		since, since, Tenant)
+		since, since)
 }
 
 func UniqueSlug(ctx context.Context, name string) (string, error) {

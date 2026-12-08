@@ -2,7 +2,6 @@ package workflows
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -17,8 +16,6 @@ import (
 )
 
 var transactionalEvents = []string{"SEND", "REJECT", "BOUNCE", "COMPLAINT", "DELIVERY", "DELIVERY_DELAY", "RENDERING_FAILURE"}
-
-var errNoTenant = errors.New("the SES tenant wasn't created")
 
 // stream is one of a workspace's two configuration sets: marketing mail also tracks opens and clicks.
 type stream struct {
@@ -38,7 +35,7 @@ func (s stream) configurationSet(workspace *models.Workspace) string {
 }
 
 // ProvisionWorkspaceRegion creates a workspace's configuration sets in a region and points their events at the
-// region's topic. A tenant workspace also gets its own SES tenant, with the platform's reputation policy.
+// region's topic.
 type ProvisionWorkspaceRegion struct {
 	WorkspaceRegionID uuid.UUID `json:"workspace_region_id"`
 	CredentialVersion int32     `json:"credential_version"`
@@ -58,24 +55,6 @@ func (w ProvisionWorkspaceRegion) Handle(run *workflow.Run) error {
 			return err
 		}
 		if err := run.Do("put "+stream.label+" event destination", w.putEventDestination(stream), throttled); err != nil {
-			return err
-		}
-	}
-
-	tenant, err := run.Step("read workspace mode", w.servesTenant)
-	if err != nil {
-		return err
-	}
-	if tenant {
-		if err := run.Do("create tenant", w.createTenant, throttled); err != nil {
-			return err
-		}
-		for _, stream := range streams {
-			if err := run.Do("associate "+stream.label+" configuration set", w.associateConfigurationSet(stream), throttled); err != nil {
-				return err
-			}
-		}
-		if err := run.Do("set reputation policy", w.setReputationPolicy, throttled); err != nil {
 			return err
 		}
 	}
@@ -171,75 +150,6 @@ func (w ProvisionWorkspaceRegion) putEventDestination(stream stream) func(contex
 
 		return err
 	}
-}
-
-func (w ProvisionWorkspaceRegion) servesTenant(ctx context.Context) (bool, error) {
-	p, err := w.load(ctx)
-
-	return p.workspace.Mode == models.Tenant, err
-}
-
-func (w ProvisionWorkspaceRegion) createTenant(ctx context.Context) error {
-	p, err := w.load(ctx)
-	if err != nil {
-		return err
-	}
-	name := "sesame-" + p.workspace.Slug
-
-	arn, err := models.Track(ctx, p.region.Subject(), fmt.Sprintf("ses:CreateTenant %s · %s", name, p.region.Region),
-		func() (string, error) { return p.aws.CreateTenant(ctx, p.target, name) },
-		func(string) *string { return detail("with its own suppression list") },
-	)
-	if err != nil {
-		return err
-	}
-
-	return model.Update(ctx, &p.region, db.Values{"ses_tenant_name": name, "ses_tenant_arn": arn})
-}
-
-func (w ProvisionWorkspaceRegion) associateConfigurationSet(stream stream) func(context.Context) error {
-	return func(ctx context.Context) error {
-		p, err := w.load(ctx)
-		if err != nil {
-			return err
-		}
-		if p.region.SesTenantName == nil {
-			return workflow.Fatal(errNoTenant)
-		}
-		tenant := *p.region.SesTenantName
-		resource := aws.TenantResource{Kind: aws.ConfigurationSet, Name: stream.configurationSet(&p.workspace)}
-
-		_, err = models.Track(ctx, p.region.Subject(), fmt.Sprintf("ses:CreateTenantResourceAssociation %s · %s", resource.Name, p.region.Region),
-			func() (struct{}, error) { return done(p.aws.AssociateWithTenant(ctx, p.target, tenant, resource)) },
-			func(struct{}) *string { return detail("→ " + tenant) },
-		)
-
-		return err
-	}
-}
-
-func (w ProvisionWorkspaceRegion) setReputationPolicy(ctx context.Context) error {
-	p, err := w.load(ctx)
-	if err != nil {
-		return err
-	}
-	if p.region.SesTenantARN == nil {
-		return workflow.Fatal(errNoTenant)
-	}
-	policy, err := models.Policy[string](ctx, "tenant.reputation_policy")
-	if err != nil {
-		return err
-	}
-	policyARN := fmt.Sprintf("arn:aws:ses:%s:aws:reputation-policy/%s", p.region.Region, policy)
-
-	_, err = models.Track(ctx, p.region.Subject(), "ses:UpdateReputationEntityPolicy · "+p.region.Region,
-		func() (struct{}, error) {
-			return done(p.aws.PutTenantReputationPolicy(ctx, p.target, *p.region.SesTenantARN, policyARN))
-		},
-		func(struct{}) *string { return detail(policy) },
-	)
-
-	return err
 }
 
 func (w ProvisionWorkspaceRegion) markActive(ctx context.Context) error {

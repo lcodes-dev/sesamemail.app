@@ -121,22 +121,11 @@ func ResendVerification(ctx context.Context, identity *models.Identity) error {
 	return RestartVerification(ctx, identity)
 }
 
-// DeleteFromSES removes the identity from SES. SES won't delete an identity that's still associated with a
-// tenant, so it dissociates it first.
+// DeleteFromSES removes the identity from SES.
 func DeleteFromSES(ctx context.Context, identity *models.Identity) error {
 	ses, err := services.From(ctx).AWS()
 	if err != nil {
 		return err
-	}
-	region, err := model.Find[models.WorkspaceRegion](ctx, identity.WorkspaceRegionID)
-	if err != nil {
-		return err
-	}
-
-	if region.SesTenantName != nil {
-		if err := ses.DissociateFromTenant(ctx, identity.Target(), *region.SesTenantName, identity.TenantResource()); err != nil {
-			return err
-		}
 	}
 
 	return ses.DeleteEmailIdentity(ctx, identity.Target(), identity.Name)

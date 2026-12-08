@@ -50,5 +50,5 @@ func Store(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", "Replaying dead letters in "+region.Region+".")
 
-	return web.RedirectRoute("admin.settings.show")
+	return web.RedirectRoute("admin.ingest.show")
 }

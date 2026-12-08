@@ -77,13 +77,6 @@ func TestDevelopersCannotConnectAWS(t *testing.T) {
 	client.AssertDatabaseEmpty("aws_connections")
 }
 
-func TestTenantWorkspacesHaveNoAWSConnection(t *testing.T) {
-	client := tests.New(t)
-	user, workspace := tests.TenantMember(client, models.Owner)
-
-	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/aws-connections/create").AssertNotFound()
-}
-
 func TestSavingARoleStartsTheAccessCheck(t *testing.T) {
 	client := multiRegion(t)
 	started := workflowtest.New(client)
@@ -344,11 +337,4 @@ func TestDevelopersCannotSeeTheConnection(t *testing.T) {
 	user, workspace := tests.Member(client, models.Developer)
 
 	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/settings/aws").AssertForbidden()
-}
-
-func TestTenantWorkspacesHaveNoAWSSettings(t *testing.T) {
-	client := tests.New(t)
-	user, workspace := tests.TenantMember(client, models.Owner)
-
-	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/settings/aws").AssertNotFound()
 }

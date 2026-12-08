@@ -53,14 +53,11 @@ func New(env *config.Env, app *laravel.App, throttle func(ctx context.Context, t
 		},
 		DNS: dns.System{},
 		Creem: Creem{
-			Enabled:        env.String("BILLING", "") == "creem",
-			APIKey:         env.String("CREEM_API_KEY", ""),
-			WebhookSecret:  env.String("CREEM_WEBHOOK_SECRET", ""),
-			TestMode:       env.Bool("CREEM_TEST_MODE", false),
-			OwnAWSProduct:  env.String("CREEM_PRODUCT_OWN_AWS", ""),
-			ManagedProduct: env.String("CREEM_PRODUCT_MANAGED", ""),
-			MeterEvent:     env.String("CREEM_METER_EVENT", "emails_sent"),
-			IncludedEmails: env.Int("CREEM_INCLUDED_EMAILS", 1000),
+			Enabled:       env.String("BILLING", "") == "creem",
+			APIKey:        env.String("CREEM_API_KEY", ""),
+			WebhookSecret: env.String("CREEM_WEBHOOK_SECRET", ""),
+			TestMode:      env.Bool("CREEM_TEST_MODE", false),
+			OwnAWSProduct: env.String("CREEM_PRODUCT_OWN_AWS", ""),
 		},
 	}
 
@@ -79,14 +76,11 @@ func New(env *config.Env, app *laravel.App, throttle func(ctx context.Context, t
 
 // Creem is billing through Creem. It's off unless BILLING=creem, so a self-hosted install sends without any of it.
 type Creem struct {
-	Enabled        bool
-	APIKey         string
-	WebhookSecret  string
-	TestMode       bool
-	OwnAWSProduct  string
-	ManagedProduct string
-	MeterEvent     string
-	IncludedEmails int
+	Enabled       bool
+	APIKey        string
+	WebhookSecret string
+	TestMode      bool
+	OwnAWSProduct string
 }
 
 func (c Creem) BaseURL() string {

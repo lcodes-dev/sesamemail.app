@@ -48,14 +48,9 @@ type Audit struct {
 }
 
 func (a Audit) Record(ctx context.Context) (AuditLog, error) {
-	actorType := a.ActorType
-	if impersonation, ok := CurrentImpersonation(ctx); ok && actorType == ActorUser && a.ActorID != nil && impersonation.AdminID == *a.ActorID {
-		actorType = ActorPlatformAdmin
-	}
-
 	entry := AuditLog{
 		WorkspaceID: a.WorkspaceID,
-		ActorType:   actorType,
+		ActorType:   a.ActorType,
 		ActorID:     a.ActorID,
 		Action:      a.Action,
 		TargetType:  optional(a.TargetType),

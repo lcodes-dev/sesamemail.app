@@ -4,12 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"go.laravel.com/crypt"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
-	"app/aws"
 	"app/aws/fake"
 	"app/database/factories"
 	"app/models"
@@ -27,15 +25,6 @@ func MemberOf(client *laraveltest.Client, workspace *models.Workspace, role mode
 	membership := client.Create(factories.Membership.For("workspace", workspace).State(factories.WithRole(role)))
 
 	return *membership.User
-}
-
-// TenantMember is a user with role in a new tenant workspace.
-func TenantMember(client *laraveltest.Client, role models.Role) (models.User, models.Workspace) {
-	membership := client.Create(factories.Membership.
-		For("workspace", factories.Workspace.State(factories.TenantWorkspace)).
-		State(factories.WithRole(role)))
-
-	return *membership.User, *membership.Workspace
 }
 
 // PlatformAdmin is a user with role on the platform, in no workspace.
@@ -63,57 +52,6 @@ func SendingRegion(client *laraveltest.Client, workspace *models.Workspace, regi
 	}
 
 	return activeRegion(ctx, workspace, wiredRegion(ctx, connection, region))
-}
-
-// TenantRegion is a tenant workspace region on the platform's serving connection, with its SES tenant created
-// in the fake.
-func TenantRegion(client *laraveltest.Client, workspace *models.Workspace, region string) models.WorkspaceRegion {
-	ctx := client.Context()
-	connectionRegion := ServingRegion(client, region)
-	workspaceRegion := activeRegion(ctx, workspace, connectionRegion)
-
-	ses := FakeAWS(client)
-	target := aws.Target{Connection: connectionRegion.AwsConnectionID, Region: region}
-	name := "sesame-" + workspace.Slug
-	arn := must(ses.CreateTenant(ctx, target, name))
-	for _, set := range []*string{workspaceRegion.ConfigSet, workspaceRegion.MktgConfigSet} {
-		check(ses.AssociateWithTenant(ctx, target, name, aws.TenantResource{Kind: aws.ConfigurationSet, Name: *set}))
-	}
-
-	check(model.Update(ctx, &workspaceRegion, db.Values{"ses_tenant_name": name, "ses_tenant_arn": arn}))
-
-	return workspaceRegion
-}
-
-// ServingRegion is a production region of the platform's serving connection, ready to take tenants.
-func ServingRegion(client *laraveltest.Client, region string) models.ConnectionRegion {
-	FastControlPlane(client)
-	ctx := client.Context()
-
-	connection, err := models.ServingConnection(ctx)
-	if db.IsNotFound(err) {
-		connection = models.AwsConnection{
-			ServesTenants:  true,
-			CredentialMode: models.AssumeRole,
-			RoleARN:        new("arn:aws:iam::123456789012:role/SesameAccess"),
-			ExternalID:     new(crypt.NewEncrypted(models.NewExternalID())),
-			Status:         models.ConnectionReady,
-		}
-		check(model.Create(ctx, &connection))
-	} else {
-		check(err)
-	}
-
-	existing, err := model.Query[models.ConnectionRegion]().
-		WhereEq("aws_connection_id", connection.ID).
-		WhereEq("region", region).
-		First(ctx)
-	if db.IsNotFound(err) {
-		return wiredRegion(ctx, &connection, region)
-	}
-	check(err)
-
-	return existing
 }
 
 func wiredRegion(ctx context.Context, connection *models.AwsConnection, region string) models.ConnectionRegion {

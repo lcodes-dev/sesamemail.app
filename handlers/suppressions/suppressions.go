@@ -132,12 +132,9 @@ type accountList struct {
 	Addresses any    `json:"addresses"`
 }
 
-// accountLists shows a BYO account's own SES list, which also blocks sends, including direct ones.
+// accountLists shows the AWS account's own SES list, which also blocks sends, including direct ones.
 func accountLists(r *web.Request, workspace *models.Workspace) ([]accountList, error) {
 	lists := []accountList{}
-	if workspace.Mode != models.Byo {
-		return lists, nil
-	}
 	connection, err := models.ConnectionOf(r, workspace)
 	if err != nil || connection == nil {
 		return lists, err

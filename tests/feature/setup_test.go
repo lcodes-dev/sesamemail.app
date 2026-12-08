@@ -47,7 +47,7 @@ func TestSetupCreatesTheOwnerAndTheirWorkspace(t *testing.T) {
 	}
 
 	workspace := must(model.Query[models.Workspace]().WhereEq("name", "Acme").First(ctx))
-	if workspace.Slug != "acme" || workspace.Mode != models.Byo || workspace.HomeRegion != "eu-west-1" {
+	if workspace.Slug != "acme" || workspace.HomeRegion != "eu-west-1" {
 		t.Errorf("workspace = %+v", workspace)
 	}
 	if role := must(models.RoleOf(ctx, workspace.ID, user.ID)); role != models.Owner {

@@ -107,10 +107,6 @@ func (i *Identity) Target() aws.Target {
 	return aws.Target{Connection: i.AwsConnectionID, Region: i.Region}
 }
 
-func (i *Identity) TenantResource() aws.TenantResource {
-	return aws.TenantResource{Kind: aws.IdentityResource, Name: i.Name}
-}
-
 func VerifyDeadline(ctx context.Context) (time.Time, error) {
 	hours, err := Policy[int](ctx, "identity.verify_deadline_hours")
 

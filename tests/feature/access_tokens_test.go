@@ -31,21 +31,6 @@ func TestEditorsCreateWorkspaceTokensShownOnce(t *testing.T) {
 	}
 }
 
-func TestSupportStaffOnlyGetReadTokens(t *testing.T) {
-	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Viewer)
-	tokens := "/w/" + workspace.Slug + "/access-tokens"
-	as := client.ActingAs(&user)
-
-	as.PostJSON(tokens, map[string]any{"name": "Peek", "can_edit": true}).AssertForbidden()
-	as.PostJSON(tokens, map[string]any{"name": "Peek", "can_edit": false}).AssertRedirect("/w/" + workspace.Slug + "/developers")
-
-	token := must(model.Related[models.PersonalAccessToken](&user, "personal_access_tokens").First(client.Context()))
-	if token.WorkspaceID != nil || token.Can(models.TemplatesWrite) || !token.Can(models.TemplatesRead) {
-		t.Errorf("token = %v %v", token.WorkspaceID, token.Abilities.V)
-	}
-}
-
 func TestATokenIsFoundUntilItExpiresOrIsRevoked(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()

@@ -45,9 +45,6 @@ func (v VerifyIdentity) Handle(run *workflow.Run) error {
 	if err := run.Do("create identity", v.createIdentity, throttled); err != nil {
 		return err
 	}
-	if err := run.Do("associate with tenant", v.associateWithTenant, throttled); err != nil {
-		return err
-	}
 	if err := run.Do("set mail from", v.setMailFrom, throttled); err != nil {
 		return err
 	}
@@ -147,19 +144,6 @@ func replaceRecords(ctx context.Context, identity *models.Identity, expected []d
 
 		return nil
 	})
-}
-
-func (v VerifyIdentity) associateWithTenant(ctx context.Context) error {
-	identity, ses, err := v.load(ctx)
-	if err != nil || identity == nil {
-		return err
-	}
-	region, err := model.Find[models.WorkspaceRegion](ctx, identity.WorkspaceRegionID)
-	if err != nil || region.SesTenantName == nil {
-		return err
-	}
-
-	return aws.StepError(ses.AssociateWithTenant(ctx, identity.Target(), *region.SesTenantName, identity.TenantResource()))
 }
 
 func (v VerifyIdentity) setMailFrom(ctx context.Context) error {

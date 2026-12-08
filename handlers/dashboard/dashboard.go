@@ -1,10 +1,12 @@
 package dashboard
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -135,6 +137,14 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	canResume, err := auth.Can(r, models.ManageAwsConnection(&workspace))
+	if err != nil {
+		return web.Fail(err)
+	}
+	var paused *string
+	if workspace.SendingStatus == models.Paused {
+		paused = cmp.Or(workspace.StatusNote, new(""))
+	}
 
 	return inertia.Render("Dashboard", inertia.Props{
 		"connection":       connection,
@@ -150,6 +160,8 @@ func Show(r *web.Request) *web.Response {
 		"has_templates":    hasTemplates,
 		"has_keys":         hasKeys,
 		"billing":          summary,
+		"paused":           paused,
+		"can_resume":       canResume,
 	})
 }
 
@@ -202,9 +214,6 @@ func cards(regions []models.WorkspaceRegion) []regionCard {
 			MaxRate: account.MaxRate,
 			Sent24h: account.Sent24h,
 			Error:   region.ProvisionError,
-		}
-		if region.DailyQuota != nil {
-			cards[i].Max24h = float64(*region.DailyQuota)
 		}
 		if region.MaxRate != nil {
 			cards[i].MaxRate = *region.MaxRate

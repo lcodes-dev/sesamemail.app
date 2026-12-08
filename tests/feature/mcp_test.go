@@ -180,16 +180,13 @@ func TestImagesUploadOnceAndOnlyAsImages(t *testing.T) {
 	}
 }
 
-func TestReadTokensAndSupportStaffCannotChangeTemplates(t *testing.T) {
+func TestReadTokensCannotChangeTemplates(t *testing.T) {
 	client := tests.New(t)
 	create := map[string]any{"name": "Nope", "kind": "marketing", "subject": "Hi", "html": "<p>Hi</p>"}
 
 	_, readToken := issueToken(client, models.Developer, readOnly, true)
-	_, viewer := issueToken(client, models.Viewer, edit, true)
-	for _, token := range []string{readToken, viewer} {
-		if result := callTool(client, token, "create_template", create); result["isError"] != true {
-			t.Errorf("create_template = %v", result)
-		}
+	if result := callTool(client, readToken, "create_template", create); result["isError"] != true {
+		t.Errorf("create_template = %v", result)
 	}
 	client.AssertDatabaseCount("templates", 0)
 }

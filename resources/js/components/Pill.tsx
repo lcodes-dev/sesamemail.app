@@ -33,7 +33,6 @@ const statusTones: Record<string, Tone> = {
     bounced: 'bad',
     complaint: 'bad',
     failed: 'bad',
-    suspended: 'bad',
     cancelled: 'bad',
     uncertain: 'warn',
 };

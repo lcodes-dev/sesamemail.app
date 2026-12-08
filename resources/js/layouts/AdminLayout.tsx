@@ -10,9 +10,7 @@ interface Props {
 
 const nav: NavItem[] = [
     { label: 'Overview', href: '/admin', section: 'overview' },
-    { label: 'Tenants', href: '/admin/tenants', section: 'senders' },
-    { label: 'Limit requests', href: '/admin/limit-requests', section: 'templates' },
-    { label: 'Settings', href: '/admin/settings', section: 'settings' },
+    { label: 'Event ingest', href: '/admin/ingest', section: 'events' },
 ];
 
 export default function AdminLayout({ title, parent, children }: Props) {

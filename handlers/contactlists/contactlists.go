@@ -212,8 +212,7 @@ func Destroy(r *web.Request) *web.Response {
 	return web.RedirectRoute("contact-lists.index", "workspace", workspace.Slug)
 }
 
-// validated authorizes the user and checks the sender. Tenants share the platform's reputation, so their lists
-// always confirm new members.
+// validated authorizes the user and checks the sender.
 func validated(r *web.Request) (models.Workspace, SaveList, error) {
 	var form SaveList
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
@@ -227,9 +226,6 @@ func validated(r *web.Request) (models.Workspace, SaveList, error) {
 		return workspace, form, err
 	}
 
-	if workspace.Mode == models.Tenant && !form.DoubleOptIn {
-		return workspace, form, actions.Invalid("double_opt_in", "Lists on shared AWS always ask new contacts to confirm.")
-	}
 	if form.FromAddress == nil {
 		if form.DoubleOptIn {
 			return workspace, form, actions.Invalid("from_address", "Pick who sends the confirmation email.")

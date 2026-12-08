@@ -8,7 +8,7 @@ export interface Need {
     tone: Tone;
     title: string;
     detail: string;
-    action?: { label: string; href: string };
+    action?: { label: string; href: string; method?: 'delete' };
     icon?: IconName;
 }
 
@@ -41,7 +41,12 @@ export function NeedRow({ need }: { need: Need }) {
     const row = 'group flex min-h-11 items-center gap-2.5 border-b border-line px-3.5 py-2 text-ink last:border-b-0';
 
     return need.action ? (
-        <Link href={need.action.href} className={`${row} no-underline hover:bg-fill hover:no-underline`}>
+        <Link
+            href={need.action.href}
+            method={need.action.method}
+            as={need.action.method ? 'button' : 'a'}
+            className={`${row} w-full cursor-pointer text-left no-underline hover:bg-fill hover:no-underline`}
+        >
             {body}
         </Link>
     ) : (

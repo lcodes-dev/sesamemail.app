@@ -14,7 +14,6 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/access"
 	"app/audience"
 	"app/aws/limiter"
 	"app/commands"
@@ -54,7 +53,6 @@ func Options() laravel.Options {
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			m.Replace(middleware.HandleCORS{Paths: []string{"v1/*"}})
 			m.Web.Append(auth.Session[models.User]{})
-			m.Web.Append(access.OpenImpersonation{})
 
 			m.Web.Append(inertia.Middleware{
 				Share:     share,

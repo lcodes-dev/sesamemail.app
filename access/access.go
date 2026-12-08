@@ -10,7 +10,6 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
-	"uuid"
 
 	"app/actions"
 	"app/mcp/oauth"
@@ -43,8 +42,7 @@ func (PlatformStaff) Handle(r *web.Request, next web.Next) *web.Response {
 	return next(r)
 }
 
-// Member lets only the workspace's members in, keeps suspended workspaces read-only, and audits every change an
-// admin makes while opened as the tenant.
+// Member lets only the workspace's members in.
 type Member struct{}
 
 func (Member) Handle(r *web.Request, next web.Next) *web.Response {
@@ -54,45 +52,6 @@ func (Member) Handle(r *web.Request, next web.Next) *web.Response {
 	}
 	if err := auth.Authorize(r, models.ViewWorkspace(&workspace)); err != nil {
 		return web.Fail(err)
-	}
-
-	if safe(r) {
-		return next(r)
-	}
-
-	if workspace.SendingStatus == models.Suspended {
-		return web.Abortf(http.StatusForbidden, "This workspace is suspended, so nothing in it can be changed.")
-	}
-
-	if impersonation, ok := models.CurrentImpersonation(r); ok && impersonation.WorkspaceID == workspace.ID {
-		_, err := models.Audit{
-			ActorType:   models.ActorPlatformAdmin,
-			ActorID:     &impersonation.AdminID,
-			Action:      "impersonation.write",
-			WorkspaceID: &workspace.ID,
-			IP:          r.IP(),
-			Summary:     map[string]any{"method": r.Method, "path": r.URL.Path},
-		}.Record(r)
-		if err != nil {
-			return web.Fail(err)
-		}
-	}
-
-	return next(r)
-}
-
-// OpenImpersonation carries an admin's "Open as tenant" from the session into every role check the request makes.
-type OpenImpersonation struct{}
-
-func (OpenImpersonation) Handle(r *web.Request, next web.Next) *web.Response {
-	workspaceID, ok := r.Session().Value[uuid.UUID](models.ImpersonationSessionKey)
-	user := models.CurrentUser(r)
-	if !ok || user == nil {
-		return next(r)
-	}
-
-	if impersonation, ok := models.NewImpersonation(workspaceID, user); ok {
-		r = r.WithContext(impersonation.Begin(r))
 	}
 
 	return next(r)

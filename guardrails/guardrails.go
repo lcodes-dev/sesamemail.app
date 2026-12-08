@@ -1,9 +1,8 @@
-// Package guardrails stops tenants whose sending puts the shared AWS account at risk.
+// Package guardrails pauses workspaces whose sending puts their AWS account at risk.
 package guardrails
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -12,10 +11,7 @@ import (
 	"go.laravel.com/model"
 	"uuid"
 
-	"app/actions"
-	"app/aws"
 	"app/models"
-	"app/services"
 )
 
 type week struct {
@@ -30,10 +26,6 @@ type week struct {
 func PauseUnhealthy(ctx context.Context) error {
 	enabled, err := models.Policy[bool](ctx, "guardrail.enabled")
 	if err != nil || !enabled {
-		return err
-	}
-	appliesToByo, err := models.Policy[bool](ctx, "guardrail.applies_to_byo")
-	if err != nil {
 		return err
 	}
 	minVolume, err := models.Policy[int64](ctx, "guardrail.min_volume")
@@ -80,43 +72,19 @@ func PauseUnhealthy(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		sending := workspace.SendingStatus == models.Sandbox || workspace.SendingStatus == models.Active
-		if !sending || workspace.Mode == models.Byo && !appliesToByo {
+		if workspace.SendingStatus == models.Paused {
 			continue
 		}
 		note := fmt.Sprintf("Auto-paused %s · %s", today, reason)
-		if err := actions.ChangeTenantStatus(ctx, &workspace, models.Paused, &note, nil); err != nil {
+		if err := model.Update(ctx, &workspace, db.Values{"sending_status": models.Paused, "status_note": note}); err != nil {
 			return err
 		}
-	}
-
-	return nil
-}
-
-// SyncTenantStatuses reads what AWS itself set on each SES tenant, least recently checked first, until the
-// control plane is busy.
-func SyncTenantStatuses(ctx context.Context) error {
-	ses, err := services.From(ctx).AWS()
-	if err != nil {
-		return err
-	}
-	regions, err := model.Query[models.WorkspaceRegion]().
-		WhereNotNull("ses_tenant_arn").
-		With("connection_region").
-		OrderBy("updated_at").
-		Get(ctx)
-	if err != nil {
-		return err
-	}
-
-	for _, region := range regions {
-		status, err := ses.TenantStatus(ctx, region.ConnectionRegion.Target(), *region.SesTenantARN)
-		if _, throttled := errors.AsType[*aws.ThrottledError](err); throttled {
-			return nil
-		} else if err != nil {
-			return err
-		}
-		err = model.Update(ctx, &region, db.Values{"ses_tenant_aws_status": status.AWS, "updated_at": date.Now(ctx)})
+		_, err = models.Audit{
+			ActorType:   models.ActorSystem,
+			Action:      "workspace.paused",
+			WorkspaceID: &workspace.ID,
+			Summary:     map[string]any{"note": note},
+		}.Record(ctx)
 		if err != nil {
 			return err
 		}

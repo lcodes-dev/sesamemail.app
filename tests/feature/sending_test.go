@@ -140,27 +140,16 @@ func TestSuppressedRecipientsAreRefused(t *testing.T) {
 		AssertJSONPath("error.details.suppressed.0", "gone@example.com")
 }
 
-func TestTheWorkspaceDailyQuotaCountsRecipients(t *testing.T) {
+func TestTheRegionQuotaCountsRecipients(t *testing.T) {
 	client := tests.New(t)
 	s := sending(client)
-	check(model.Update(client.Context(), &s.region, db.Values{"daily_quota": 2}))
+	must(model.Query[models.ConnectionRegion]().WhereEq("id", s.region.ConnectionRegionID).Update(client.Context(), db.Values{"max_24h": 1.0}))
 	as := client.WithToken(s.key)
 
-	as.PostJSON("/v1/send", map[string]any{"from": "hello@acme.io", "to": []string{"a@example.com", "b@example.com"}, "subject": "Hi", "text": "Hello"}).
-		AssertAccepted()
-	as.PostJSON("/v1/send", email("c@example.com")).
+	as.PostJSON("/v1/send", email("a@example.com")).AssertAccepted()
+	as.PostJSON("/v1/send", map[string]any{"from": "hello@acme.io", "to": []string{"b@example.com", "c@example.com"}, "subject": "Hi", "text": "Hello"}).
 		AssertTooManyRequests().
 		AssertJSONPath("error.code", "quota")
-}
-
-func TestSuspendedWorkspacesCannotSend(t *testing.T) {
-	client := tests.New(t)
-	s := sending(client)
-	check(model.Update(client.Context(), &s.workspace, db.Values{"sending_status": models.Suspended}))
-
-	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).
-		AssertForbidden().
-		AssertJSONPath("error.code", "workspace_suspended")
 }
 
 func TestAnIdempotencyKeyReplaysTheSameRequestOnce(t *testing.T) {

@@ -21,7 +21,6 @@ import (
 type AwsConnection struct {
 	ID                uuid.UUID                `json:"id"`
 	WorkspaceID       *uuid.UUID               `json:"workspace_id"`
-	ServesTenants     bool                     `json:"serves_tenants" db:",default"`
 	CredentialMode    CredentialMode           `json:"credential_mode"`
 	RoleARN           *string                  `json:"role_arn" db:"role_arn"`
 	ExternalID        *crypt.Encrypted[string] `json:"-"`
@@ -86,11 +85,6 @@ func ConnectionOf(ctx context.Context, workspace *Workspace) (*AwsConnection, er
 	return &connection, err
 }
 
-// ServingConnection is the one connection tenant workspaces send through, once an admin has turned it on.
-func ServingConnection(ctx context.Context) (AwsConnection, error) {
-	return model.Query[AwsConnection]().WhereEq("serves_tenants", true).First(ctx)
-}
-
 // ErrSuperseded stops a workflow run once newer credentials are saved: a later run owns the connection now.
 var ErrSuperseded = errors.New("superseded by newer credentials")
 
@@ -125,17 +119,7 @@ func (c *AwsConnection) HasIdentitiesOutside(ctx context.Context, accountID stri
 }
 
 func ManageAwsConnection(workspace *Workspace) auth.Ability[User] {
-	return byoOnly(workspace, roleAbility(workspace, "Only workspace owners and admins can change the AWS connection.", Owner, Admin))
-}
-
-func byoOnly(workspace *Workspace, ability auth.Ability[User]) auth.Ability[User] {
-	return func(ctx context.Context, user *User) error {
-		if workspace.Mode != Byo {
-			return auth.DenyAsNotFound()
-		}
-
-		return ability(ctx, user)
-	}
+	return roleAbility(workspace, "Only workspace owners and admins can change the AWS connection.", Owner, Admin)
 }
 
 // StepSubjects are the connection and the workspace regions it provisions, whose steps the setup log shows.

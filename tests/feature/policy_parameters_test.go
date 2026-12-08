@@ -20,8 +20,8 @@ func TestSeededParametersAreTyped(t *testing.T) {
 	if got, _ := models.Policy[float64](ctx, "guardrail.bounce_rate_pause"); got != 0.05 {
 		t.Errorf("bounce rate pause = %v", got)
 	}
-	if got, _ := models.Policy[string](ctx, "tenant.reputation_policy"); got != "standard" {
-		t.Errorf("reputation policy = %q", got)
+	if got, _ := models.Policy[string](ctx, "signup.mode"); got != "open" {
+		t.Errorf("signup mode = %q", got)
 	}
 }
 

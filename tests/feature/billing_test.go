@@ -13,10 +13,8 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
-	"uuid"
 
 	"app/billing"
-	"app/database/factories"
 	"app/models"
 	"app/tests"
 )
@@ -29,7 +27,6 @@ func billed(t *testing.T) *laraveltest.Client {
 		"CREEM_API_KEY":         "creem_test_key",
 		"CREEM_WEBHOOK_SECRET":  creemSecret,
 		"CREEM_PRODUCT_OWN_AWS": "prod_own",
-		"CREEM_PRODUCT_MANAGED": "prod_managed",
 	}))
 }
 
@@ -66,11 +63,11 @@ func subscribed(client *laraveltest.Client, workspace *models.Workspace) {
 	customer, subscription, now := "cus_1", "sub_1", client.Now()
 	check(model.Create(client.Context(), &models.BillingSubscription{
 		WorkspaceID:         workspace.ID,
-		Plan:                models.PlanManaged,
+		Plan:                models.PlanOwnAWS,
 		Status:              models.SubscriptionActive,
 		CreemSubscriptionID: &subscription,
 		CreemCustomerID:     &customer,
-		ProductID:           "prod_managed",
+		ProductID:           "prod_own",
 		CurrentPeriodStart:  &now,
 	}))
 }
@@ -93,8 +90,8 @@ func TestBillingOffShowsNothingAndNeverBlocks(t *testing.T) {
 	owner, workspace := tests.Member(client, models.Owner)
 	as := client.ActingAs(&owner)
 
-	if denial := must(billing.Admit(client.Context(), &workspace, uuid.NewV7(), 10)); denial != "" {
-		t.Errorf("denial = %q", denial)
+	if !canSend(client, &workspace) {
+		t.Error("billing off blocked sending")
 	}
 	as.Get("/w/"+workspace.Slug+"/settings").AssertOK().AssertProp("billing", nil)
 	as.Get("/w/"+workspace.Slug).AssertOK().AssertProp("billing", nil)
@@ -216,65 +213,6 @@ func TestAnAPISendWithoutASubscriptionIsRefused(t *testing.T) {
 	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).
 		AssertStatus(402).
 		AssertJSONPath("error.code", "billing_required")
-}
-
-func TestManagedSendsAreCountedOnceAndTestSendsNotAtAll(t *testing.T) {
-	client := billed(t)
-	workspace := client.Create(factories.Workspace.State(factories.TenantWorkspace))
-	subscribed(client, &workspace)
-	ctx, reference := client.Context(), uuid.NewV7()
-
-	if denial := must(billing.Admit(ctx, &workspace, reference, 3)); denial != "" {
-		t.Errorf("denial = %q", denial)
-	}
-	must(billing.Admit(ctx, &workspace, reference, 3))
-	must(billing.Admit(ctx, &workspace, uuid.NewV7(), 0))
-
-	records := must(model.Query[models.UsageRecord]().Get(ctx))
-	if len(records) != 1 || records[0].Emails != 3 {
-		t.Errorf("records = %+v", records)
-	}
-
-	check(billing.Release(ctx, reference))
-	client.AssertDatabaseEmpty("usage_records")
-}
-
-func TestUsageIsReportedUnderOneIDAcrossRetries(t *testing.T) {
-	client := billed(t)
-	creem := httpclienttest.New(client).Respond("api.creem.io/*", httpclienttest.NewSequence(
-		httpclienttest.Status(500), httpclienttest.Status(202),
-	))
-	workspace := client.Create(factories.Workspace.State(factories.TenantWorkspace))
-	subscribed(client, &workspace)
-	ctx := client.Context()
-	must(billing.Admit(ctx, &workspace, uuid.NewV7(), 2))
-	must(billing.Admit(ctx, &workspace, uuid.NewV7(), 5))
-
-	if err := billing.ReportUsage(ctx); err == nil {
-		t.Fatal("a failed report succeeded")
-	}
-	check(billing.ReportUsage(ctx))
-	check(billing.ReportUsage(ctx))
-
-	type report struct {
-		Events []struct {
-			EventID    string         `json:"event_id"`
-			CustomerID string         `json:"customer_id"`
-			Properties map[string]int `json:"properties"`
-		} `json:"events"`
-	}
-	sent := creem.Sent()
-	if len(sent) != 2 {
-		t.Fatalf("sent %d reports", len(sent))
-	}
-	first, second := must(sent[0].JSON[report]()), must(sent[1].JSON[report]())
-	if first.Events[0].EventID != second.Events[0].EventID {
-		t.Errorf("event ids = %s, %s", first.Events[0].EventID, second.Events[0].EventID)
-	}
-	if event := second.Events[0]; event.CustomerID != "cus_1" || event.Properties["emails"] != 7 {
-		t.Errorf("event = %+v", event)
-	}
-	client.AssertDatabaseMissing("usage_records", map[string]any{"reported_at": nil})
 }
 
 func TestOwnersCheckOutAndManageBillingOnCreem(t *testing.T) {

@@ -10,7 +10,6 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
-	"go.laravel.com/log"
 	"go.laravel.com/model"
 	"uuid"
 )
@@ -38,8 +37,6 @@ const (
 	Admin           Role = "admin"
 	Developer       Role = "developer"
 	CampaignManager Role = "campaign_manager"
-	// Viewer is never assigned: support staff look around a tenant's workspace with it.
-	Viewer Role = "viewer"
 )
 
 type MembershipStatus string
@@ -60,10 +57,6 @@ func ActiveFor(user *User) func(*model.Builder[Membership]) *model.Builder[Membe
 type memberKey struct{ workspace, user uuid.UUID }
 
 var roleOf = laravel.OnceFor(func(ctx context.Context, key memberKey) (Role, error) {
-	if impersonation, ok := CurrentImpersonation(ctx); ok && impersonation.WorkspaceID == key.workspace && impersonation.AdminID == key.user {
-		return impersonation.Role, nil
-	}
-
 	roles, err := model.Query[Membership]().
 		WhereEq("workspace_id", key.workspace).
 		WhereEq("user_id", key.user).
@@ -76,8 +69,7 @@ var roleOf = laravel.OnceFor(func(ctx context.Context, key memberKey) (Role, err
 	return roles[0], nil
 })
 
-// RoleOf is the user's role in the workspace: their own active membership, or the one a platform admin acts with
-// while opened as the tenant. It is empty when they have none.
+// RoleOf is the user's role in the workspace, empty when they have none.
 func RoleOf(ctx context.Context, workspaceID, userID uuid.UUID) (Role, error) {
 	return roleOf(ctx, memberKey{workspaceID, userID})
 }
@@ -103,9 +95,9 @@ func ManageSending(workspace *Workspace) auth.Ability[User] {
 	return roleAbility(workspace, "Only owners, admins and developers can change the sending setup.", Owner, Admin, Developer)
 }
 
-// EditTemplates covers editing and approving templates, and connecting AI apps that edit them.
+// EditTemplates covers editing and approving templates, and connecting AI apps that edit them. Every member may.
 func EditTemplates(workspace *Workspace) auth.Ability[User] {
-	return roleAbility(workspace, "Support can only look.", Owner, Admin, Developer, CampaignManager)
+	return ViewWorkspace(workspace)
 }
 
 // ManageMarketing covers campaigns and the audience they go to: lists, contacts, imports and suppressions.
@@ -135,36 +127,4 @@ func roleAbility(workspace *Workspace, message string, allowed ...Role) auth.Abi
 
 		return nil
 	}
-}
-
-// Impersonation is a platform admin who opened a tenant workspace from the admin area, acting in it with a role
-// of their own.
-type Impersonation struct {
-	WorkspaceID uuid.UUID `json:"workspace_id"`
-	AdminID     uuid.UUID `json:"admin_id"`
-	Role        Role      `json:"role"`
-}
-
-const ImpersonationSessionKey = "impersonating"
-
-// NewImpersonation lets owners fix things for a tenant, while support staff can only look.
-func NewImpersonation(workspaceID uuid.UUID, admin *User) (Impersonation, bool) {
-	if admin.PlatformRole == nil {
-		return Impersonation{}, false
-	}
-
-	role := Viewer
-	if *admin.PlatformRole == PlatformOwner {
-		role = Admin
-	}
-
-	return Impersonation{WorkspaceID: workspaceID, AdminID: admin.ID, Role: role}, true
-}
-
-func CurrentImpersonation(ctx context.Context) (Impersonation, bool) {
-	return log.Hidden[Impersonation](ctx, "impersonation")
-}
-
-func (i Impersonation) Begin(ctx context.Context) context.Context {
-	return log.WithHidden(ctx, "impersonation", i)
 }
