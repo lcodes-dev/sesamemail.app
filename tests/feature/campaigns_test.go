@@ -397,6 +397,30 @@ func TestAPausedWorkspacePausesItsCampaigns(t *testing.T) {
 	}
 }
 
+func TestLosingMarketingPausesRunningCampaigns(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{"BILLING": "creem", "CREEM_PRODUCTS": "send_monthly=prod_send"}))
+	s := setupCampaign(client)
+	campaign := s.sending(client)
+	check(model.Update(client.Context(), &s.workspace, db.Values{"trial_ends_at": client.Now().Add(-time.Hour)}))
+	check(model.Create(client.Context(), &models.BillingSubscription{
+		WorkspaceID: s.workspace.ID,
+		Plan:        models.PlanSend,
+		Interval:    models.Monthly,
+		Status:      models.SubscriptionActive,
+		ProductID:   "prod_send",
+	}))
+
+	check(audience.Pace(client.Context()))
+
+	if calls := tests.FakeAWS(client).CallsTo("ses:SendEmail"); calls != 0 {
+		t.Errorf("calls = %d", calls)
+	}
+	paused := reloadCampaign(client, &campaign)
+	if paused.Status != models.CampaignPaused || paused.PauseReason == nil || !strings.HasPrefix(*paused.PauseReason, "Paused: plan changed") {
+		t.Errorf("campaign = %s, %v", paused.Status, paused.PauseReason)
+	}
+}
+
 func TestASendThatNeverSettledBecomesUncertain(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)

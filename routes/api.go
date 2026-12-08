@@ -31,11 +31,13 @@ func API(route *routing.Router, cfg *config.Config) {
 			Destroy:   suppressions.Destroy,
 			Parameter: "email",
 		})
-		route.Resource("lists", routing.Resource{Index: lists.Index})
-		route.Prefix("/lists/{contact_list}").Name("lists.").Resource("contacts", routing.Resource{
-			Store:     listcontacts.Store,
-			Destroy:   listcontacts.Destroy,
-			Parameter: "email",
+		route.Middleware(access.MarketingAPI{}).Group(func(route *routing.Router) {
+			route.Resource("lists", routing.Resource{Index: lists.Index})
+			route.Prefix("/lists/{contact_list}").Name("lists.").Resource("contacts", routing.Resource{
+				Store:     listcontacts.Store,
+				Destroy:   listcontacts.Destroy,
+				Parameter: "email",
+			})
 		})
 	})
 }

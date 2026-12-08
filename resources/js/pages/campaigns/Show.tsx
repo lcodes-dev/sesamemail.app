@@ -65,6 +65,12 @@ export default function Show({ campaign, list, version, recipients, events, fail
                 }
             />
 
+            {campaign.status === 'paused' && campaign.pause_reason && (
+                <p className="mb-3 rounded-lg bg-warn-bg px-3.5 py-2.5 text-[13.5px] text-warn">
+                    {campaign.pause_reason}
+                </p>
+            )}
+
             {errors.campaign && (
                 <p className="mb-3 rounded-lg bg-bad-bg px-3.5 py-2.5 text-[13.5px] text-bad">{errors.campaign}</p>
             )}

@@ -14,7 +14,10 @@ export interface SharedWorkspace {
     role: WorkspaceRole;
     unverified_senders: number;
     failing_webhooks: number;
+    locked: Feature[];
 }
+
+export type Feature = 'marketing' | 'mailboxes';
 
 export interface SharedProps {
     [key: string]: unknown;
@@ -186,6 +189,7 @@ export interface Campaign {
     uncertain: number;
     started_at: string | null;
     completed_at: string | null;
+    pause_reason: string | null;
     created_at: string;
 }
 

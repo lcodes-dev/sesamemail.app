@@ -45,12 +45,20 @@ export default function AppLayout({ title, parent, children }: Props) {
 }
 
 function workspaceNav(workspace: SharedWorkspace, base: string): NavItem[] {
+    const noMarketing = workspace.locked.includes('marketing');
+
     return [
         { label: 'Overview', href: base, section: 'overview' },
         { label: 'Senders', href: `${base}/identities`, section: 'senders', badge: workspace.unverified_senders },
         { label: 'Templates', href: `${base}/templates`, section: 'templates' },
-        { label: 'Campaigns', href: `${base}/campaigns`, section: 'campaigns' },
-        { label: 'Audience', href: `${base}/contact-lists`, section: 'audience', also: [`${base}/suppressions`] },
+        { label: 'Campaigns', href: `${base}/campaigns`, section: 'campaigns', locked: noMarketing },
+        {
+            label: 'Audience',
+            href: `${base}/contact-lists`,
+            section: 'audience',
+            also: [`${base}/suppressions`],
+            locked: noMarketing,
+        },
         { label: 'Events', href: `${base}/events`, section: 'events' },
         {
             label: 'Developers',

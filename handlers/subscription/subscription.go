@@ -37,9 +37,8 @@ func Update(r *web.Request) *web.Response {
 	case subscription == nil || !subscription.AllowsSending(r):
 		return web.Invalid("plan", "Choose a plan first.")
 	}
-	settings := web.RedirectRoute("settings.show", "workspace", workspace.Slug)
 	if subscription.Plan == form.Plan && subscription.Interval == form.Interval {
-		return settings
+		return web.Back()
 	}
 
 	if err := billing.ChangePlan(r, subscription, form.Plan, form.Interval); err != nil {
@@ -47,5 +46,5 @@ func Update(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", "Plan changed.")
 
-	return settings
+	return web.Back()
 }

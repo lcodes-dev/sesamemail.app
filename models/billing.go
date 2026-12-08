@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"go.laravel.com/auth"
@@ -16,10 +17,13 @@ const BillingGrace = 7 * 24 * time.Hour
 
 // BillingSubscription is a workspace's Creem subscription, kept in step by Creem's webhooks.
 type BillingSubscription struct {
-	ID                  uuid.UUID          `json:"id"`
-	WorkspaceID         uuid.UUID          `json:"workspace_id"`
-	Plan                Plan               `json:"plan"`
-	Interval            Interval           `json:"interval"`
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	Plan        Plan      `json:"plan"`
+	Interval    Interval  `json:"interval"`
+	// PreviousPlan is what was paid for until PreviousPlanUntil: a cheaper plan takes effect at once on Creem.
+	PreviousPlan        *Plan              `json:"previous_plan"`
+	PreviousPlanUntil   *time.Time         `json:"previous_plan_until"`
 	Status              SubscriptionStatus `json:"status"`
 	CreemSubscriptionID *string            `json:"creem_subscription_id"`
 	CreemCustomerID     *string            `json:"creem_customer_id"`
@@ -56,8 +60,26 @@ func PlanWith(inbox, marketing bool) Plan {
 	return PlanSend
 }
 
-func (p Plan) Inbox() bool     { return p == PlanSendInbox || p == PlanEngage }
-func (p Plan) Marketing() bool { return p == PlanSendMarketing || p == PlanEngage }
+// Feature is what the Inbox and Marketing add-ons unlock on top of Send.
+type Feature string
+
+const (
+	Marketing Feature = "marketing"
+	Mailboxes Feature = "mailboxes"
+)
+
+var Features = []Feature{Marketing, Mailboxes}
+
+func (p Plan) Includes(feature Feature) bool {
+	switch feature {
+	case Marketing:
+		return p == PlanSendMarketing || p == PlanEngage
+	case Mailboxes:
+		return p == PlanSendInbox || p == PlanEngage
+	}
+
+	return false
+}
 
 // Price is in whole dollars; Creem's products carry the same prices.
 func (p Plan) Price(interval Interval) int {
@@ -110,6 +132,31 @@ func SubscriptionOf(ctx context.Context, workspaceID uuid.UUID) (*BillingSubscri
 	}
 
 	return &subscription, err
+}
+
+// Includes says whether the plan, or one it was downgraded from this period, includes the feature.
+func (s *BillingSubscription) Includes(ctx context.Context, feature Feature) bool {
+	paidFor := s.PreviousPlan != nil && s.PreviousPlanUntil != nil &&
+		s.PreviousPlan.Includes(feature) && date.Now(ctx).Before(*s.PreviousPlanUntil)
+
+	return s.AllowsSending(ctx) && (s.Plan.Includes(feature) || paidFor)
+}
+
+// KeepsUntilPeriodEnd is the previous plan to record when the plan changes to plan: a feature given up stays until
+// the paid period ends.
+func (s *BillingSubscription) KeepsUntilPeriodEnd(ctx context.Context, plan Plan) (*Plan, *time.Time) {
+	loses := slices.ContainsFunc(Features, func(feature Feature) bool {
+		return s.Includes(ctx, feature) && !plan.Includes(feature)
+	})
+	if !loses || s.CurrentPeriodEnd == nil {
+		return s.PreviousPlan, s.PreviousPlanUntil
+	}
+	if s.PreviousPlanUntil != nil && date.Now(ctx).Before(*s.PreviousPlanUntil) {
+		return s.PreviousPlan, s.CurrentPeriodEnd
+	}
+	current := s.Plan
+
+	return &current, s.CurrentPeriodEnd
 }
 
 func (s *BillingSubscription) AllowsSending(ctx context.Context) bool {

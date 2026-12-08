@@ -157,15 +157,15 @@ func send(ctx context.Context, r *pacing, recipient *models.CampaignRecipient) (
 	if !allowed {
 		return false, requeue(ctx, recipient, date.Now(ctx))
 	}
-	allowed, err = billing.CanSend(ctx, &r.workspace)
+	stop, err := stopReason(ctx, &r.workspace)
 	if err != nil {
 		return false, err
 	}
-	if !allowed {
+	if stop != "" {
 		if err := requeue(ctx, recipient, date.Now(ctx)); err != nil {
 			return false, err
 		}
-		return false, pause(ctx, &r.campaign, billing.Required)
+		return false, pause(ctx, &r.campaign, stop)
 	}
 
 	email, err := compose(ctx, r, &contact, recipient)
@@ -278,10 +278,24 @@ func settle(ctx context.Context, recipient *models.CampaignRecipient, status mod
 	return model.Update(ctx, recipient, values)
 }
 
+const planChanged = "Paused: plan changed. Add Marketing to keep sending."
+
+// stopReason is why the workspace's campaigns must stop sending, or "".
+func stopReason(ctx context.Context, workspace *models.Workspace) (string, error) {
+	if allowed, err := billing.CanSend(ctx, workspace); err != nil || !allowed {
+		return billing.Required, err
+	}
+	if has, err := billing.Has(ctx, workspace, models.Marketing); err != nil || !has {
+		return planChanged, err
+	}
+
+	return "", nil
+}
+
 func pause(ctx context.Context, campaign *models.Campaign, reason string) error {
 	slog.WarnContext(ctx, "campaign paused", "campaign", campaign.ID, "reason", reason)
 
-	return model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused})
+	return model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "pause_reason": reason})
 }
 
 // giveUpStale marks recipients claimed long ago and never settled as uncertain: they may or may not have reached

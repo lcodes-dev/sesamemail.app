@@ -8,10 +8,12 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/billing"
 	"app/mcp/oauth"
 	"app/models"
 	"app/services"
@@ -130,4 +132,61 @@ func (OAuthChallenge) Handle(r *web.Request, next web.Next) *web.Response {
 	}
 
 	return res.WithHeader("WWW-Authenticate", `Bearer resource_metadata="`+oauth.Issuer(r)+`/.well-known/oauth-protected-resource/mcp"`)
+}
+
+// Marketing keeps lists, contacts and campaigns to plans with the Marketing add-on; the page offers to add it.
+type Marketing struct{}
+
+func (Marketing) Handle(r *web.Request, next web.Next) *web.Response {
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return web.Fail(err)
+	}
+	has, err := billing.Has(r, &workspace, models.Marketing)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if has {
+		return next(r)
+	}
+
+	summary, err := billing.SummaryOf(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+	canManage, err := auth.Can(r, models.ManageBilling(&workspace))
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return inertia.Render("PlanRequired", inertia.Props{
+		"feature":            models.Marketing,
+		"billing":            summary,
+		"can_manage_billing": canManage,
+	})
+}
+
+// MarketingAPI answers the lists API with 402 plan_required without the Marketing add-on.
+type MarketingAPI struct{}
+
+func (MarketingAPI) Handle(r *web.Request, next web.Next) *web.Response {
+	key := auth.User[models.ApiKey](r)
+	workspace, err := model.Find[models.Workspace](r, key.WorkspaceID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	has, err := billing.Has(r, &workspace, models.Marketing)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if has {
+		return next(r)
+	}
+
+	return web.Fail(&actions.SendError{
+		Status:  http.StatusPaymentRequired,
+		Code:    "plan_required",
+		Message: billing.MarketingRequired,
+		Details: map[string]any{"feature": models.Marketing},
+	})
 }

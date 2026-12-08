@@ -29,6 +29,9 @@ import (
 	"app/services"
 )
 
+// MarketingRequired is why a workspace without the Marketing add-on can't run campaigns.
+const MarketingRequired = "Campaigns need the Marketing add-on. Its owner can add it in Settings."
+
 // Required is why a workspace without a subscription in good standing can't send.
 const Required = "This workspace needs an active subscription to send. Its owner can set one up in Settings."
 
@@ -63,6 +66,32 @@ func CanSend(ctx context.Context, workspace *models.Workspace) (bool, error) {
 	subscription, err := models.SubscriptionOf(ctx, workspace.ID)
 
 	return subscription != nil && subscription.AllowsSending(ctx), err
+}
+
+// Has says whether the workspace may use an add-on's feature: always during the trial, and when billing is off.
+func Has(ctx context.Context, workspace *models.Workspace, feature models.Feature) (bool, error) {
+	locked, err := Locked(ctx, workspace)
+
+	return !slices.Contains(locked, feature), err
+}
+
+// Locked lists the add-ons' features the workspace may not use.
+func Locked(ctx context.Context, workspace *models.Workspace) ([]models.Feature, error) {
+	locked := []models.Feature{}
+	if !Enabled(ctx) || workspace.InTrial(ctx) {
+		return locked, nil
+	}
+	subscription, err := models.SubscriptionOf(ctx, workspace.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, feature := range models.Features {
+		if subscription == nil || !subscription.Includes(ctx, feature) {
+			locked = append(locked, feature)
+		}
+	}
+
+	return locked, nil
 }
 
 func SummaryOf(ctx context.Context, workspace *models.Workspace) (*Summary, error) {
@@ -137,7 +166,15 @@ func ChangePlan(ctx context.Context, subscription *models.BillingSubscription, p
 		return err
 	}
 
-	return model.Update(ctx, subscription, db.Values{"plan": plan, "interval": interval, "product_id": product})
+	previousPlan, previousPlanUntil := subscription.KeepsUntilPeriodEnd(ctx, plan)
+
+	return model.Update(ctx, subscription, db.Values{
+		"plan":                plan,
+		"interval":            interval,
+		"product_id":          product,
+		"previous_plan":       previousPlan,
+		"previous_plan_until": previousPlanUntil,
+	})
 }
 
 // RemindTrials emails each owner once, two days before the trial ends, while the workspace has no plan.
@@ -340,6 +377,7 @@ func sync(ctx context.Context, s subscription) error {
 	current.CreemSubscriptionID = &s.ID
 	current.PastDueSince = pastDueSince(ctx, s.Status, current.PastDueSince)
 	current.ProductID = cmp.Or(string(s.Product), current.ProductID)
+	current.PreviousPlan, current.PreviousPlanUntil = current.KeepsUntilPeriodEnd(ctx, plan)
 	current.Plan, current.Interval = plan, interval
 	if s.Customer != "" {
 		customer := string(s.Customer)

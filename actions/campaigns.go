@@ -30,6 +30,9 @@ func CampaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	if allowed, err := billing.CanSend(ctx, &workspace); err != nil || !allowed {
 		return sender, billing.Required, err
 	}
+	if has, err := billing.Has(ctx, &workspace, models.Marketing); err != nil || !has {
+		return sender, billing.MarketingRequired, err
+	}
 	sender, err = model.Related[models.Identity](&workspace, "identities").Scope(models.SendsAs(campaign.FromAddress)).First(ctx)
 	if db.IsNotFound(err) {
 		return sender, campaign.FromAddress + " isn't a verified sender any more.", nil
@@ -189,7 +192,7 @@ func PauseCampaign(ctx context.Context, campaign *models.Campaign, user *models.
 		return false, nil
 	}
 
-	return true, model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "paused_by": user.ID})
+	return true, model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "paused_by": user.ID, "pause_reason": nil})
 }
 
 // ResumeCampaign picks up where it stopped, after checking it can still send. One paused before it started
@@ -209,7 +212,7 @@ func ResumeCampaign(ctx context.Context, campaign *models.Campaign) (string, err
 		}
 		return "", LaunchCampaign(ctx, campaign, &sender)
 	}
-	if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignSending, "paused_by": nil}); err != nil {
+	if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignSending, "paused_by": nil, "pause_reason": nil}); err != nil {
 		return "", err
 	}
 

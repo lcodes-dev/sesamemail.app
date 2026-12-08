@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/billing"
 	"app/models"
 	"app/services"
 )
@@ -21,12 +22,13 @@ type sharedUser struct {
 }
 
 type sharedWorkspace struct {
-	Slug              string      `json:"slug"`
-	Name              string      `json:"name"`
-	HomeRegion        string      `json:"home_region"`
-	Role              models.Role `json:"role"`
-	UnverifiedSenders int         `json:"unverified_senders"`
-	FailingWebhooks   int         `json:"failing_webhooks"`
+	Slug              string           `json:"slug"`
+	Name              string           `json:"name"`
+	HomeRegion        string           `json:"home_region"`
+	Role              models.Role      `json:"role"`
+	UnverifiedSenders int              `json:"unverified_senders"`
+	FailingWebhooks   int              `json:"failing_webhooks"`
+	Locked            []models.Feature `json:"locked"`
 }
 
 type workspaceLink struct {
@@ -88,7 +90,13 @@ func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sha
 		return nil, err
 	}
 
+	locked, err := billing.Locked(ctx, &workspace)
+	if err != nil {
+		return nil, err
+	}
+
 	return &sharedWorkspace{
+		Locked:            locked,
 		Slug:              workspace.Slug,
 		Name:              workspace.Name,
 		HomeRegion:        workspace.HomeRegion,

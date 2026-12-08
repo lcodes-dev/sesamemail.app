@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -262,7 +263,7 @@ func TestAddingAnAddOnChargesNowAndRemovingOneWaits(t *testing.T) {
 		Respond("api.creem.io/v1/subscriptions/sub_1/upgrade", httpclienttest.JSON(map[string]string{"id": "sub_1"}))
 	owner, workspace := afterTrial(client, models.Owner)
 	subscribed(client, &workspace, models.PlanSend)
-	as := client.ActingAs(&owner)
+	as := client.ActingAs(&owner).WithoutRedirects()
 	upgraded := func(product, behavior string) func(*httpclienttest.Request) bool {
 		return func(req *httpclienttest.Request) bool {
 			return req.Data()["product_id"] == product && req.Data()["update_behavior"] == behavior
@@ -270,14 +271,14 @@ func TestAddingAnAddOnChargesNowAndRemovingOneWaits(t *testing.T) {
 	}
 
 	as.PutJSON("/w/"+workspace.Slug+"/subscription", map[string]string{"plan": "send_inbox", "interval": "monthly"}).
-		AssertRedirect("/w/" + workspace.Slug + "/settings")
+		AssertStatus(http.StatusFound)
 	creem.AssertSent(upgraded("prod_inbox", "proration-charge-immediately"))
 	if row := must(models.SubscriptionOf(client.Context(), workspace.ID)); row.Plan != models.PlanSendInbox || row.ProductID != "prod_inbox" {
 		t.Errorf("subscription = %s %s", row.Plan, row.ProductID)
 	}
 
 	as.PutJSON("/w/"+workspace.Slug+"/subscription", map[string]string{"plan": "send", "interval": "monthly"}).
-		AssertRedirect("/w/" + workspace.Slug + "/settings")
+		AssertStatus(http.StatusFound)
 	creem.AssertSent(upgraded("prod_send", "proration-none"))
 	if row := must(models.SubscriptionOf(client.Context(), workspace.ID)); row.Plan != models.PlanSend {
 		t.Errorf("plan = %s", row.Plan)

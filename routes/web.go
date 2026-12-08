@@ -197,17 +197,6 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Store:   suppressions.Store,
 				Destroy: suppressions.Destroy,
 			})
-			route.Resource("contact-lists", routing.Resource{
-				Index:   contactlists.Index,
-				Show:    contactlists.Show,
-				Store:   contactlists.Store,
-				Update:  contactlists.Update,
-				Destroy: contactlists.Destroy,
-			})
-			route.Prefix("/contact-lists/{contact_list}").Name("contact-lists.").Group(func(route *routing.Router) {
-				route.Resource("contacts", routing.Resource{Store: listcontacts.Store, Destroy: listcontacts.Destroy})
-				route.Resource("contact-imports", routing.Resource{Store: contactimports.Store})
-			})
 
 			route.Resource("templates", routing.Resource{
 				Index:   templates.Index,
@@ -226,19 +215,32 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Destroy: templateassets.Destroy,
 			})
 
-			route.Resource("campaigns", routing.Resource{
-				Index:   campaigns.Index,
-				Show:    campaigns.Show,
-				Store:   campaigns.Store,
-				Update:  campaigns.Update,
-				Destroy: campaigns.Destroy,
-			})
-			route.Prefix("/campaigns/{campaign}").Name("campaigns.").Group(func(route *routing.Router) {
-				route.Resource("launches", routing.Resource{Store: campaignlaunches.Store})
-				route.Singleton("pause", routing.Singleton{Store: campaignpauses.Store, Destroy: campaignpauses.Destroy})
-				route.Resource("cancellations", routing.Resource{Store: campaigncancellations.Store})
-				route.Resource("retries", routing.Resource{Store: campaignretries.Store})
-				route.Resource("discards", routing.Resource{Store: campaigndiscards.Store})
+			route.Middleware(access.Marketing{}).Group(func(route *routing.Router) {
+				route.Resource("contact-lists", routing.Resource{
+					Index:   contactlists.Index,
+					Show:    contactlists.Show,
+					Store:   contactlists.Store,
+					Update:  contactlists.Update,
+					Destroy: contactlists.Destroy,
+				})
+				route.Prefix("/contact-lists/{contact_list}").Name("contact-lists.").Group(func(route *routing.Router) {
+					route.Resource("contacts", routing.Resource{Store: listcontacts.Store, Destroy: listcontacts.Destroy})
+					route.Resource("contact-imports", routing.Resource{Store: contactimports.Store})
+				})
+				route.Resource("campaigns", routing.Resource{
+					Index:   campaigns.Index,
+					Show:    campaigns.Show,
+					Store:   campaigns.Store,
+					Update:  campaigns.Update,
+					Destroy: campaigns.Destroy,
+				})
+				route.Prefix("/campaigns/{campaign}").Name("campaigns.").Group(func(route *routing.Router) {
+					route.Resource("launches", routing.Resource{Store: campaignlaunches.Store})
+					route.Singleton("pause", routing.Singleton{Store: campaignpauses.Store, Destroy: campaignpauses.Destroy})
+					route.Resource("cancellations", routing.Resource{Store: campaigncancellations.Store})
+					route.Resource("retries", routing.Resource{Store: campaignretries.Store})
+					route.Resource("discards", routing.Resource{Store: campaigndiscards.Store})
+				})
 			})
 		})
 
