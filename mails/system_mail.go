@@ -54,15 +54,10 @@ func (SystemMail) Send(ctx context.Context, email *mail.Email) error {
 	return nil
 }
 
-// systemSender finds the identity on the platform's own AWS connection. Without SaaS, the first connection is
-// the admin's.
+// systemSender finds the identity on the first AWS connection: the one of the workspace made at setup, the
+// platform's own.
 func systemSender(ctx context.Context, from string) (models.Identity, error) {
-	connections := model.Query[models.AwsConnection]().OrderBy("created_at")
-	if services.From(ctx).Sesame.SaasEnabled {
-		connections = connections.WhereNull("workspace_id")
-	}
-
-	connection, err := connections.First(ctx)
+	connection, err := model.Query[models.AwsConnection]().OrderBy("created_at").First(ctx)
 	if err != nil {
 		return models.Identity{}, err
 	}

@@ -12,7 +12,7 @@ import (
 type Message struct {
 	ID                   uuid.UUID    `json:"id"`
 	WorkspaceID          uuid.UUID    `json:"workspace_id"`
-	WorkspaceRegionID    uuid.UUID    `json:"workspace_region_id"`
+	ConnectionRegionID   uuid.UUID    `json:"connection_region_id"`
 	IdentityID           *uuid.UUID   `json:"identity_id"`
 	Region               string       `json:"region"`
 	Source               Source       `json:"source"`
@@ -36,11 +36,11 @@ type Message struct {
 	CreatedAt            time.Time    `json:"created_at"`
 	UpdatedAt            time.Time    `json:"updated_at"`
 
-	Workspace       *Workspace       `json:"workspace,omitzero" model:"belongs_to"`
-	WorkspaceRegion *WorkspaceRegion `json:"workspace_region,omitzero" model:"belongs_to"`
-	Identity        *Identity        `json:"identity,omitzero" model:"belongs_to"`
-	ApiKey          *ApiKey          `json:"api_key,omitzero" model:"belongs_to"`
-	SendAttempts    []SendAttempt    `json:"send_attempts,omitzero" model:"has_many"`
+	Workspace        *Workspace        `json:"workspace,omitzero" model:"belongs_to"`
+	ConnectionRegion *ConnectionRegion `json:"connection_region,omitzero" model:"belongs_to"`
+	Identity         *Identity         `json:"identity,omitzero" model:"belongs_to"`
+	ApiKey           *ApiKey           `json:"api_key,omitzero" model:"belongs_to"`
+	SendAttempts     []SendAttempt     `json:"send_attempts,omitzero" model:"has_many"`
 }
 
 type Source string

@@ -100,10 +100,10 @@ func TestAnAWSAccountConnectsToOneWorkspaceOnly(t *testing.T) {
 	client.AssertDatabaseEmpty("connection_regions")
 }
 
-func TestWiringCreatesTheEventPipeline(t *testing.T) {
+func TestWiringCreatesTheEventPipelineAndBothConfigurationSets(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
-	started := workflowtest.New(client)
+	workflowtest.New(client)
 	connection := connect(client, "eu-west-1")
 	region := must(connection.SortedRegions(ctx))[0]
 
@@ -143,11 +143,20 @@ func TestWiringCreatesTheEventPipeline(t *testing.T) {
 		t.Error("no dead-letter queue step")
 	}
 
-	workspaceRegion := must(model.Query[models.WorkspaceRegion]().WhereEq("connection_region_id", region.ID).First(ctx))
-	if workspaceRegion.WorkspaceID != *connection.WorkspaceID || workspaceRegion.Status != models.WorkspaceRegionProvisioning {
-		t.Errorf("workspace region = %s", workspaceRegion.Status)
+	workspace := must(model.Find[models.Workspace](ctx, region.WorkspaceID))
+	transactional, marketing := "sesame-"+workspace.Slug, "sesame-"+workspace.Slug+"-mktg"
+	if *region.ConfigSet != transactional || *region.MktgConfigSet != marketing {
+		t.Errorf("configuration sets = %s, %s", *region.ConfigSet, *region.MktgConfigSet)
 	}
-	started.AssertStarted(func(w workflows.ProvisionWorkspaceRegion) bool { return w.WorkspaceRegionID == workspaceRegion.ID })
+	events, _ := fake.EventDestination("eu-west-1", transactional, "sesame-events")
+	if events.TopicARN != "arn:aws:sns:eu-west-1:123456789012:sesame-events" ||
+		!slices.Contains(events.EventTypes, "BOUNCE") || slices.Contains(events.EventTypes, "OPEN") {
+		t.Errorf("transactional destination = %+v", events)
+	}
+	engagement, _ := fake.EventDestination("eu-west-1", marketing, "sesame-events")
+	if !slices.Contains(engagement.EventTypes, "CLICK") {
+		t.Errorf("marketing destination = %+v", engagement)
+	}
 }
 
 func TestAMissingPermissionFailsTheRegionAndNamesTheAction(t *testing.T) {
@@ -225,63 +234,22 @@ func TestThrottledStepsGetALargerRetryBudget(t *testing.T) {
 	}
 }
 
-// wired connects and wires eu-west-1, leaving its workspace region provisioning.
-func wired(client *laraveltest.Client) (models.AwsConnection, models.WorkspaceRegion) {
-	ctx := client.Context()
+// connectedRegion connects eu-west-1, leaving it to be wired.
+func connectedRegion(client *laraveltest.Client) (models.AwsConnection, models.ConnectionRegion) {
 	workflowtest.New(client)
 	connection := connect(client, "eu-west-1")
-	region := must(connection.SortedRegions(ctx))[0]
 
-	workflowtest.Start(client, workflows.WireRegion{
-		ConnectionRegionID: region.ID,
-		CredentialVersion:  connection.CredentialVersion,
-	}).AssertCompleted()
-
-	return connection, must(model.Query[models.WorkspaceRegion]().WhereEq("connection_region_id", region.ID).First(ctx))
+	return connection, must(connection.SortedRegions(client.Context()))[0]
 }
 
-func TestProvisioningCreatesBothConfigurationSets(t *testing.T) {
+func TestWiringAgainChangesNothing(t *testing.T) {
 	client := tests.New(t)
-	ctx := client.Context()
-	connection, workspaceRegion := wired(client)
-	workspace := must(model.Find[models.Workspace](ctx, workspaceRegion.WorkspaceID))
-
-	workflowtest.Start(client, workflows.ProvisionWorkspaceRegion{
-		WorkspaceRegionID: workspaceRegion.ID,
-		CredentialVersion: connection.CredentialVersion,
-	}).AssertCompleted()
-
-	transactional, marketing := "sesame-"+workspace.Slug, "sesame-"+workspace.Slug+"-mktg"
-	workspaceRegion = must(model.Find[models.WorkspaceRegion](ctx, workspaceRegion.ID))
-	if workspaceRegion.Status != models.WorkspaceRegionActive || *workspaceRegion.ConfigSet != transactional || *workspaceRegion.MktgConfigSet != marketing {
-		t.Errorf("workspace region = %s, %s, %s", workspaceRegion.Status, *workspaceRegion.ConfigSet, *workspaceRegion.MktgConfigSet)
-	}
-
-	fake := tests.FakeAWS(client)
-	events, _ := fake.EventDestination("eu-west-1", transactional, "sesame-events")
-	if events.TopicARN != "arn:aws:sns:eu-west-1:123456789012:sesame-events" ||
-		!slices.Contains(events.EventTypes, "BOUNCE") || slices.Contains(events.EventTypes, "OPEN") {
-		t.Errorf("transactional destination = %+v", events)
-	}
-	engagement, _ := fake.EventDestination("eu-west-1", marketing, "sesame-events")
-	if !slices.Contains(engagement.EventTypes, "CLICK") {
-		t.Errorf("marketing destination = %+v", engagement)
-	}
-
-	log := stepLog(client, workspaceRegion.Subject())
-	if len(log) != 4 || slices.ContainsFunc(log, func(s models.ProvisionStep) bool { return s.Status != models.StepOK }) {
-		t.Errorf("log = %+v; want 4 ok steps", log)
-	}
-}
-
-func TestProvisioningAgainChangesNothing(t *testing.T) {
-	client := tests.New(t)
-	connection, workspaceRegion := wired(client)
+	connection, region := connectedRegion(client)
 
 	for range 2 {
-		workflowtest.Start(client, workflows.ProvisionWorkspaceRegion{
-			WorkspaceRegionID: workspaceRegion.ID,
-			CredentialVersion: connection.CredentialVersion,
+		workflowtest.Start(client, workflows.WireRegion{
+			ConnectionRegionID: region.ID,
+			CredentialVersion:  connection.CredentialVersion,
 		}).AssertCompleted()
 	}
 
@@ -291,38 +259,38 @@ func TestProvisioningAgainChangesNothing(t *testing.T) {
 	}
 }
 
-func TestProvisioningNamesAMissingPermission(t *testing.T) {
+func TestWiringNamesAMissingSesPermission(t *testing.T) {
 	client := tests.New(t)
-	connection, workspaceRegion := wired(client)
+	connection, region := connectedRegion(client)
 	tests.FakeAWS(client).Deny("ses:CreateConfigurationSet")
 
-	workflowtest.Start(client, workflows.ProvisionWorkspaceRegion{
-		WorkspaceRegionID: workspaceRegion.ID,
-		CredentialVersion: connection.CredentialVersion,
+	workflowtest.Start(client, workflows.WireRegion{
+		ConnectionRegionID: region.ID,
+		CredentialVersion:  connection.CredentialVersion,
 	}).AssertFailed().AssertStepTries("create transactional configuration set", 1)
 
-	workspaceRegion = must(model.Find[models.WorkspaceRegion](client.Context(), workspaceRegion.ID))
-	if workspaceRegion.Status != models.WorkspaceRegionFailed ||
-		*workspaceRegion.ProvisionError != "access denied — add ses:CreateConfigurationSet to the IAM policy" {
-		t.Errorf("workspace region = %s, %q", workspaceRegion.Status, *workspaceRegion.ProvisionError)
+	region = must(model.Find[models.ConnectionRegion](client.Context(), region.ID))
+	if region.WiringStatus != models.WiringFailed ||
+		*region.WiringError != "access denied — add ses:CreateConfigurationSet to the IAM policy" {
+		t.Errorf("region = %s, %q", region.WiringStatus, *region.WiringError)
 	}
 }
 
-func TestASupersededProvisioningRunLeavesTheRegionAlone(t *testing.T) {
+func TestASupersededWiringRunLeavesTheRegionAlone(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
-	connection, workspaceRegion := wired(client)
+	connection, region := connectedRegion(client)
 	stale := connection.CredentialVersion
 	check(model.Update(ctx, &connection, db.Values{"credential_version": stale + 1}))
 
-	workflowtest.Start(client, workflows.ProvisionWorkspaceRegion{
-		WorkspaceRegionID: workspaceRegion.ID,
-		CredentialVersion: stale,
+	workflowtest.Start(client, workflows.WireRegion{
+		ConnectionRegionID: region.ID,
+		CredentialVersion:  stale,
 	}).AssertFailed()
 
-	workspaceRegion = must(model.Find[models.WorkspaceRegion](ctx, workspaceRegion.ID))
-	if workspaceRegion.Status != models.WorkspaceRegionProvisioning || workspaceRegion.ProvisionError != nil {
-		t.Errorf("workspace region = %s, %v; want untouched", workspaceRegion.Status, workspaceRegion.ProvisionError)
+	region = must(model.Find[models.ConnectionRegion](ctx, region.ID))
+	if region.WiringStatus != models.WiringPending || region.WiringError != nil {
+		t.Errorf("region = %s, %v; want untouched", region.WiringStatus, region.WiringError)
 	}
 }
 
@@ -355,7 +323,7 @@ func TestDiscoveryKeepsTheRegionsTheAccountUses(t *testing.T) {
 	started := workflowtest.New(client)
 	tests.FastControlPlane(client)
 	workspace := client.Create(factories.Workspace, func(w *models.Workspace) { w.HomeRegion = "ap-south-1" })
-	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) { c.WorkspaceID = &workspace.ID })
+	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) { c.WorkspaceID = workspace.ID })
 
 	workflowtest.Start(client, workflows.ConnectAws{
 		ConnectionID:      connection.ID,
@@ -364,9 +332,38 @@ func TestDiscoveryKeepsTheRegionsTheAccountUses(t *testing.T) {
 		Discover:          true,
 	}).AssertCompleted()
 
-	regions := must(model.Related[models.ConnectionRegion](&connection, "regions").OrderBy("region").Pluck[string](ctx, "region"))
+	regions := must(connection.Regions().OrderBy("region").Pluck[string](ctx, "region"))
 	if !slices.Equal(regions, []string{"ap-south-1", "eu-west-1"}) {
 		t.Errorf("regions = %v; want [ap-south-1 eu-west-1]", regions)
 	}
+	archived := must(model.Query[models.ConnectionRegion]().WhereEq("aws_connection_id", connection.ID).WhereNotNull("archived_at").Count(ctx))
+	if archived != 1 {
+		t.Errorf("archived = %d; want 1", archived)
+	}
 	started.AssertStartedTimes[workflows.WireRegion](2)
+}
+
+func TestSwitchingAccountsArchivesTheOldRegions(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+	workflowtest.New(client)
+	tests.FastControlPlane(client)
+	workspace := client.Create(factories.Workspace)
+	old := tests.SendingRegion(client, &workspace, "eu-west-1")
+	connection := *must(models.ConnectionOf(ctx, &workspace))
+	check(model.Update(ctx, &connection, db.Values{"account_id": "999999999999"}))
+
+	workflowtest.Start(client, workflows.ConnectAws{
+		ConnectionID:      connection.ID,
+		CredentialVersion: connection.CredentialVersion,
+		Regions:           []string{"eu-west-1"},
+	}).AssertCompleted()
+
+	if must(model.Find[models.ConnectionRegion](ctx, old.ID)).ArchivedAt == nil {
+		t.Error("the old region isn't archived")
+	}
+	live := must(workspace.Regions().First(ctx))
+	if live.ID == old.ID || live.Region != "eu-west-1" {
+		t.Errorf("live region = %s %s; want a new eu-west-1", live.ID, live.Region)
+	}
 }

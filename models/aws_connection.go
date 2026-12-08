@@ -20,7 +20,7 @@ import (
 
 type AwsConnection struct {
 	ID                uuid.UUID                `json:"id"`
-	WorkspaceID       *uuid.UUID               `json:"workspace_id"`
+	WorkspaceID       uuid.UUID                `json:"workspace_id"`
 	CredentialMode    CredentialMode           `json:"credential_mode"`
 	RoleARN           *string                  `json:"role_arn" db:"role_arn"`
 	ExternalID        *crypt.Encrypted[string] `json:"-"`
@@ -34,8 +34,7 @@ type AwsConnection struct {
 	CreatedAt         time.Time                `json:"created_at"`
 	UpdatedAt         time.Time                `json:"updated_at"`
 
-	Workspace *Workspace         `json:"workspace,omitzero" model:"belongs_to"`
-	Regions   []ConnectionRegion `json:"regions,omitzero" model:"has_many"`
+	Workspace *Workspace `json:"workspace,omitzero" model:"belongs_to"`
 }
 
 type CredentialMode string
@@ -98,8 +97,14 @@ func CurrentConnection(ctx context.Context, id uuid.UUID, credentialVersion int3
 	return connection, err
 }
 
+// Regions are the regions in use; ones left behind by an account change or a discovery are archived, so past
+// messages keep their region.
+func (c *AwsConnection) Regions() *model.Builder[ConnectionRegion] {
+	return model.Query[ConnectionRegion]().WhereEq("aws_connection_id", c.ID).WhereNull("archived_at")
+}
+
 func (c *AwsConnection) SortedRegions(ctx context.Context) ([]ConnectionRegion, error) {
-	return model.Related[ConnectionRegion](c, "regions").OrderBy("region").Get(ctx)
+	return c.Regions().OrderBy("region").Get(ctx)
 }
 
 func (c *AwsConnection) Target(region string) aws.Target {
@@ -120,14 +125,4 @@ func (c *AwsConnection) HasIdentitiesOutside(ctx context.Context, accountID stri
 
 func ManageAwsConnection(workspace *Workspace) auth.Ability[User] {
 	return roleAbility(workspace, "Only workspace owners and admins can change the AWS connection.", Owner, Admin)
-}
-
-// StepSubjects are the connection and the workspace regions it provisions, whose steps the setup log shows.
-func (c *AwsConnection) StepSubjects(provisioning []WorkspaceRegion) []Subject {
-	subjects := []Subject{c.Subject()}
-	for _, region := range provisioning {
-		subjects = append(subjects, region.Subject())
-	}
-
-	return subjects
 }

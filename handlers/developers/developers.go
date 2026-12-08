@@ -67,8 +67,8 @@ func Show(r *web.Request) *web.Response {
 // directSending lists the SMTP hosts and configuration sets for sending straight through SES.
 func directSending(ctx context.Context, workspace *models.Workspace) ([]map[string]any, error) {
 	regions := []map[string]any{}
-	active, err := model.Related[models.WorkspaceRegion](workspace, "regions").
-		WhereEq("status", models.WorkspaceRegionActive).
+	active, err := workspace.Regions().
+		WhereEq("wiring_status", models.WiringReady).
 		OrderBy("region").
 		Get(ctx)
 	for _, region := range active {

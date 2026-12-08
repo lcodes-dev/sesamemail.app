@@ -93,16 +93,12 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 	if err != nil {
 		return message, false, err
 	}
-	workspaceRegion, err := model.Find[models.WorkspaceRegion](ctx, identity.WorkspaceRegionID)
-	if err != nil {
-		return message, false, err
-	}
-	connectionRegion, err := model.Find[models.ConnectionRegion](ctx, workspaceRegion.ConnectionRegionID)
+	connectionRegion, err := model.Find[models.ConnectionRegion](ctx, identity.ConnectionRegionID)
 	if err != nil {
 		return message, false, err
 	}
 	recipients := payload.Recipients()
-	if err := usable(&workspaceRegion, &connectionRegion); err != nil {
+	if err := usable(&connectionRegion); err != nil {
 		return message, false, err
 	}
 	if err := sandbox(ctx, &connectionRegion, recipients); err != nil {
@@ -117,9 +113,9 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 
 	message = models.Message{
 		WorkspaceID:          workspace.ID,
-		WorkspaceRegionID:    workspaceRegion.ID,
+		ConnectionRegionID:   connectionRegion.ID,
 		IdentityID:           &identity.ID,
-		Region:               workspaceRegion.Region,
+		Region:               connectionRegion.Region,
 		Source:               source,
 		ApiKeyID:             keyID,
 		IdempotencyKeyDigest: keyDigest,
@@ -236,11 +232,9 @@ func sender(ctx context.Context, workspace *models.Workspace, from, region strin
 	return identities[max(home, 0)], nil
 }
 
-func usable(workspaceRegion *models.WorkspaceRegion, connectionRegion *models.ConnectionRegion) error {
+func usable(connectionRegion *models.ConnectionRegion) error {
 	var reason string
 	switch {
-	case workspaceRegion.Status != models.WorkspaceRegionActive:
-		reason = "isn't set up for this workspace yet"
 	case !slices.Contains([]models.RegionStatus{models.RegionSandbox, models.RegionReview, models.RegionProduction}, connectionRegion.Status),
 		connectionRegion.WiringStatus != models.WiringReady:
 		reason = "isn't ready to send yet"
@@ -251,7 +245,7 @@ func usable(workspaceRegion *models.WorkspaceRegion, connectionRegion *models.Co
 		return nil
 	}
 
-	return refuse(http.StatusConflict, "region", workspaceRegion.Region+" "+reason+".")
+	return refuse(http.StatusConflict, "region", connectionRegion.Region+" "+reason+".")
 }
 
 func sandbox(ctx context.Context, connectionRegion *models.ConnectionRegion, recipients []string) error {

@@ -121,7 +121,7 @@ func sandboxRegion(ctx context.Context, workspace *models.Workspace, name string
 		return nil, models.ConnectionRegion{}, actions.Invalid("region", "Connect your AWS account first.")
 	}
 
-	region, err := model.Related[models.ConnectionRegion](connection, "regions").WhereEq("region", name).First(ctx)
+	region, err := connection.Regions().WhereEq("region", name).First(ctx)
 	switch {
 	case db.IsNotFound(err):
 		return nil, region, actions.Invalid("region", name+" isn't enabled for this workspace.")

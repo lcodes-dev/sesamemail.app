@@ -1,7 +1,6 @@
 package tests
 
 import (
-	"context"
 	"fmt"
 
 	"go.laravel.com/db"
@@ -39,69 +38,51 @@ func FastControlPlane(client *laraveltest.Client) {
 		Update(client.Context(), db.Values{"value": db.NewJSON(1000)}))
 }
 
-// SendingRegion is a workspace region as provisioning leaves it: wired, active, with both configuration sets.
-func SendingRegion(client *laraveltest.Client, workspace *models.Workspace, region string) models.WorkspaceRegion {
+// SendingRegion is a region as wiring leaves it: in production, ready, with both configuration sets.
+func SendingRegion(client *laraveltest.Client, workspace *models.Workspace, region string) models.ConnectionRegion {
 	ctx := client.Context()
 
 	connection := must(models.ConnectionOf(ctx, workspace))
 	if connection == nil {
 		connection = new(client.Create(factories.AwsConnection, func(c *models.AwsConnection) {
-			c.WorkspaceID = &workspace.ID
+			c.WorkspaceID = workspace.ID
 			c.Status = models.ConnectionReady
 		}))
 	}
 
-	return activeRegion(ctx, workspace, wiredRegion(ctx, connection, region))
-}
-
-func wiredRegion(ctx context.Context, connection *models.AwsConnection, region string) models.ConnectionRegion {
-	wired := models.ConnectionRegion{
+	sending := models.ConnectionRegion{
 		AwsConnectionID: connection.ID,
+		WorkspaceID:     workspace.ID,
 		Region:          region,
 		Status:          models.RegionProduction,
 		WiringStatus:    models.WiringReady,
 		TopicARN:        new(fmt.Sprintf("arn:aws:sns:%s:%s:sesame-events", region, fake.AccountID)),
 		QueueURL:        new(fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/sesame-events", region, fake.AccountID)),
 		QueueARN:        new(fmt.Sprintf("arn:aws:sqs:%s:%s:sesame-events", region, fake.AccountID)),
+		ConfigSet:       new("sesame-" + workspace.Slug),
+		MktgConfigSet:   new("sesame-" + workspace.Slug + "-mktg"),
 		SendingEnabled:  true,
 		Max24h:          50_000,
 		MaxRate:         14,
 	}
-	check(model.Create(ctx, &wired))
+	check(model.Create(ctx, &sending))
 
-	return wired
-}
-
-func activeRegion(ctx context.Context, workspace *models.Workspace, connectionRegion models.ConnectionRegion) models.WorkspaceRegion {
-	active := models.WorkspaceRegion{
-		WorkspaceID:        workspace.ID,
-		ConnectionRegionID: connectionRegion.ID,
-		Region:             connectionRegion.Region,
-		Status:             models.WorkspaceRegionActive,
-		ConfigSet:          new("sesame-" + workspace.Slug),
-		MktgConfigSet:      new("sesame-" + workspace.Slug + "-mktg"),
-	}
-	check(model.Create(ctx, &active))
-
-	return active
+	return sending
 }
 
 // Identity is a pending identity in the region.
-func Identity(client *laraveltest.Client, region *models.WorkspaceRegion, kind models.IdentityKind, name string) models.Identity {
-	ctx := client.Context()
-	connectionRegion := must(model.Find[models.ConnectionRegion](ctx, region.ConnectionRegionID))
-
+func Identity(client *laraveltest.Client, region *models.ConnectionRegion, kind models.IdentityKind, name string) models.Identity {
 	identity := models.Identity{
-		WorkspaceID:       region.WorkspaceID,
-		WorkspaceRegionID: region.ID,
-		AwsConnectionID:   connectionRegion.AwsConnectionID,
-		Region:            region.Region,
-		Kind:              kind,
-		Name:              name,
-		Status:            models.IdentityPending,
-		VerifyDeadlineAt:  must(models.VerifyDeadline(ctx)),
+		WorkspaceID:        region.WorkspaceID,
+		ConnectionRegionID: region.ID,
+		AwsConnectionID:    region.AwsConnectionID,
+		Region:             region.Region,
+		Kind:               kind,
+		Name:               name,
+		Status:             models.IdentityPending,
+		VerifyDeadlineAt:   must(models.VerifyDeadline(client.Context())),
 	}
-	check(model.Create(ctx, &identity))
+	check(model.Create(client.Context(), &identity))
 
 	return identity
 }

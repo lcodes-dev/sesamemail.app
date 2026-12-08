@@ -104,7 +104,7 @@ func TestTheLogPageShowsEachStep(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
 	user, workspace := tests.Member(client, models.CampaignManager)
-	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) { c.WorkspaceID = &workspace.ID })
+	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) { c.WorkspaceID = workspace.ID })
 	must(models.Track(ctx, connection.Subject(), "sts:GetCallerIdentity",
 		func() (struct{}, error) { return struct{}{}, nil },
 		func(struct{}) *string { return new("account 123456789012") }))
@@ -219,11 +219,12 @@ func TestSwitchingToYourOwnAccountLaterKeepsTheRegions(t *testing.T) {
 	started := workflowtest.New(client)
 	user, workspace := tests.Member(client, models.Owner)
 	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) {
-		c.WorkspaceID = &workspace.ID
+		c.WorkspaceID = workspace.ID
 		c.CredentialMode = models.Workload
 	})
 	check(model.Create(ctx, &models.ConnectionRegion{
 		AwsConnectionID: connection.ID,
+		WorkspaceID:     workspace.ID,
 		Region:          "us-east-1",
 		Status:          models.RegionProduction,
 		WiringStatus:    models.WiringReady,
@@ -243,7 +244,7 @@ func TestARefusedRoleIsExplainedWithItsLikelyFix(t *testing.T) {
 	client := tests.New(t)
 	user, workspace := tests.Member(client, models.Owner)
 	client.Create(factories.AwsConnection, func(c *models.AwsConnection) {
-		c.WorkspaceID = &workspace.ID
+		c.WorkspaceID = workspace.ID
 		c.CredentialMode = models.AssumeRole
 		c.RoleARN = new("arn:aws:iam::482109371123:role/SesameAccess")
 		c.Status = models.ConnectionFailed

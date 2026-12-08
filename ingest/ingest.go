@@ -169,11 +169,9 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 	if !ok {
 		return dropOne(ctx, "malformed")
 	}
-	workspaceRegion, stream, err := registered(ctx, region, text(event, "mail", "tags", "ses:configuration-set", "0"))
-	if db.IsNotFound(err) {
+	stream, ok := registered(region, text(event, "mail", "tags", "ses:configuration-set", "0"))
+	if !ok {
 		return dropOne(ctx, "unregistered_config_set")
-	} else if err != nil {
-		return err
 	}
 
 	return db.Transaction(ctx, func(ctx context.Context) error {
@@ -189,11 +187,11 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 		}
 
 		sesMessageID := text(event, "mail", "messageId")
-		message, err := attributed(ctx, &workspaceRegion, event, sesMessageID)
+		message, err := attributed(ctx, region, event, sesMessageID)
 		if err != nil {
 			return err
 		}
-		recipient, err := campaignRecipient(ctx, &workspaceRegion, event)
+		recipient, err := campaignRecipient(ctx, region, event)
 		if err != nil {
 			return err
 		}
@@ -202,7 +200,7 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 			stream = models.ExternalStream
 		}
 		occurredAt := occurredAt(ctx, event, kind)
-		workspace, err := model.Find[models.Workspace](ctx, workspaceRegion.WorkspaceID)
+		workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
 		if err != nil {
 			return err
 		}
@@ -237,7 +235,7 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 			if err := webhooks.Notify(ctx, &workspace, string(kind), &stored.ID, stored.WebhookData()); err != nil {
 				return err
 			}
-			if err := count(ctx, &workspaceRegion, kind); err != nil {
+			if err := count(ctx, region, kind); err != nil {
 				return err
 			}
 			if err := suppress(ctx, &stored, event); err != nil {
@@ -261,25 +259,20 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 	})
 }
 
-// registered finds the workspace an event belongs to from our own records, never from the payload.
-func registered(ctx context.Context, region *models.ConnectionRegion, configurationSet string) (models.WorkspaceRegion, models.Stream, error) {
-	found, err := model.Related[models.WorkspaceRegion](region, "workspace_regions").
-		WhereGroup(func(q *model.Builder[models.WorkspaceRegion]) *model.Builder[models.WorkspaceRegion] {
-			return q.WhereEq("config_set", configurationSet).OrWhereEq("mktg_config_set", configurationSet)
-		}).
-		First(ctx)
-	if err != nil {
-		return found, "", err
-	}
-	if found.ConfigSet != nil && *found.ConfigSet == configurationSet {
-		return found, models.TransactionalStream, nil
+// registered tells the stream of an event from the region's own configuration sets, never from the payload.
+func registered(region *models.ConnectionRegion, configurationSet string) (models.Stream, bool) {
+	switch {
+	case region.ConfigSet != nil && *region.ConfigSet == configurationSet:
+		return models.TransactionalStream, true
+	case region.MktgConfigSet != nil && *region.MktgConfigSet == configurationSet:
+		return models.MarketingStream, true
 	}
 
-	return found, models.MarketingStream, nil
+	return "", false
 }
 
-func attributed(ctx context.Context, workspaceRegion *models.WorkspaceRegion, event map[string]any, sesMessageID string) (*models.Message, error) {
-	query := model.Query[models.Message]().WhereEq("workspace_id", workspaceRegion.WorkspaceID)
+func attributed(ctx context.Context, region *models.ConnectionRegion, event map[string]any, sesMessageID string) (*models.Message, error) {
+	query := model.Query[models.Message]().WhereEq("workspace_id", region.WorkspaceID)
 	if id, err := uuid.Parse(text(event, "mail", "tags", "sesame_message_id", "0")); err == nil {
 		query = query.WhereEq("id", id)
 	} else {
@@ -294,12 +287,12 @@ func attributed(ctx context.Context, workspaceRegion *models.WorkspaceRegion, ev
 	return &message, err
 }
 
-func campaignRecipient(ctx context.Context, workspaceRegion *models.WorkspaceRegion, event map[string]any) (*models.CampaignRecipient, error) {
+func campaignRecipient(ctx context.Context, region *models.ConnectionRegion, event map[string]any) (*models.CampaignRecipient, error) {
 	id, err := uuid.Parse(text(event, "mail", "tags", "sesame_recipient", "0"))
 	if err != nil {
 		return nil, nil
 	}
-	recipient, err := model.Query[models.CampaignRecipient]().WhereEq("id", id).WhereEq("workspace_id", workspaceRegion.WorkspaceID).First(ctx)
+	recipient, err := model.Query[models.CampaignRecipient]().WhereEq("id", id).WhereEq("workspace_id", region.WorkspaceID).First(ctx)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -489,7 +482,7 @@ var metrics = map[models.EventType]string{
 	models.RejectEvent:    "rejected",
 }
 
-func count(ctx context.Context, workspaceRegion *models.WorkspaceRegion, kind models.EventType) error {
+func count(ctx context.Context, region *models.ConnectionRegion, kind models.EventType) error {
 	metric, ok := metrics[kind]
 	if !ok {
 		return nil
@@ -498,7 +491,7 @@ func count(ctx context.Context, workspaceRegion *models.WorkspaceRegion, kind mo
 	_, err := db.Exec(ctx, `
 		insert into usage_daily (workspace_id, region, day, metric, count) values (?, ?, ?, ?, 1)
 		on conflict (workspace_id, region, day, metric) do update set count = usage_daily.count + 1`,
-		workspaceRegion.WorkspaceID, workspaceRegion.Region, date.Of(date.Now(ctx)), metric)
+		region.WorkspaceID, region.Region, date.Of(date.Now(ctx)), metric)
 
 	return err
 }

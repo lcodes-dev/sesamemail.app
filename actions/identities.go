@@ -15,11 +15,7 @@ import (
 
 // AddIdentity adds a domain or an email address in one of the workspace's regions and starts verifying it.
 func AddIdentity(ctx context.Context, user *models.User, workspace *models.Workspace, kind models.IdentityKind, name, region string) (models.Identity, error) {
-	workspaceRegion, err := model.Related[models.WorkspaceRegion](workspace, "regions").WhereEq("region", region).First(ctx)
-	if err != nil {
-		return models.Identity{}, err
-	}
-	connectionRegion, err := model.Find[models.ConnectionRegion](ctx, workspaceRegion.ConnectionRegionID)
+	connectionRegion, err := workspace.Regions().WhereEq("region", region).First(ctx)
 	if err != nil {
 		return models.Identity{}, err
 	}
@@ -37,14 +33,14 @@ func AddIdentity(ctx context.Context, user *models.User, workspace *models.Works
 		return models.Identity{}, err
 	}
 	identity := models.Identity{
-		WorkspaceID:       workspace.ID,
-		WorkspaceRegionID: workspaceRegion.ID,
-		AwsConnectionID:   connectionRegion.AwsConnectionID,
-		Region:            region,
-		Kind:              kind,
-		Name:              name,
-		Status:            models.IdentityPending,
-		VerifyDeadlineAt:  deadline,
+		WorkspaceID:        workspace.ID,
+		ConnectionRegionID: connectionRegion.ID,
+		AwsConnectionID:    connectionRegion.AwsConnectionID,
+		Region:             region,
+		Kind:               kind,
+		Name:               name,
+		Status:             models.IdentityPending,
+		VerifyDeadlineAt:   deadline,
 	}
 	if err := model.Create(ctx, &identity); err != nil {
 		return identity, err

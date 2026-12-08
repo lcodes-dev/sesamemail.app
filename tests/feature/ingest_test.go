@@ -54,7 +54,7 @@ func bounce(configurationSet string) map[string]any {
 func ingestible(client *laraveltest.Client) (sendingSetup, models.ConnectionRegion) {
 	s := sending(client)
 
-	return s, must(model.Find[models.ConnectionRegion](client.Context(), s.region.ConnectionRegionID))
+	return s, s.region
 }
 
 func events(client *laraveltest.Client, workspace *models.Workspace) []models.EmailEvent {

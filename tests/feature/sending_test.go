@@ -14,7 +14,7 @@ import (
 
 type sendingSetup struct {
 	workspace models.Workspace
-	region    models.WorkspaceRegion
+	region    models.ConnectionRegion
 	key       string
 }
 
@@ -108,7 +108,7 @@ func TestSendersMustBeVerifiedDomainsOrExactAddresses(t *testing.T) {
 func TestSandboxRegionsOnlySendToVerifiedOrSimulatorAddresses(t *testing.T) {
 	client := tests.New(t)
 	s := sending(client)
-	must(db.Table("connection_regions").WhereEq("id", s.region.ConnectionRegionID).Update(client.Context(), db.Values{"status": models.RegionSandbox}))
+	must(db.Table("connection_regions").WhereEq("id", s.region.ID).Update(client.Context(), db.Values{"status": models.RegionSandbox}))
 	as := client.WithToken(s.key)
 
 	as.PostJSON("/v1/send", email("success@simulator.amazonses.com")).AssertAccepted()
@@ -122,7 +122,7 @@ func TestSandboxRegionsOnlySendToVerifiedOrSimulatorAddresses(t *testing.T) {
 func TestRegionsAWSHasStoppedCannotSend(t *testing.T) {
 	client := tests.New(t)
 	s := sending(client)
-	must(db.Table("connection_regions").WhereEq("id", s.region.ConnectionRegionID).Update(client.Context(), db.Values{"sending_enabled": false}))
+	must(db.Table("connection_regions").WhereEq("id", s.region.ID).Update(client.Context(), db.Values{"sending_enabled": false}))
 
 	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).
 		AssertConflict().
@@ -143,7 +143,7 @@ func TestSuppressedRecipientsAreRefused(t *testing.T) {
 func TestTheRegionQuotaCountsRecipients(t *testing.T) {
 	client := tests.New(t)
 	s := sending(client)
-	must(model.Query[models.ConnectionRegion]().WhereEq("id", s.region.ConnectionRegionID).Update(client.Context(), db.Values{"max_24h": 1.0}))
+	must(model.Query[models.ConnectionRegion]().WhereEq("id", s.region.ID).Update(client.Context(), db.Values{"max_24h": 1.0}))
 	as := client.WithToken(s.key)
 
 	as.PostJSON("/v1/send", email("a@example.com")).AssertAccepted()

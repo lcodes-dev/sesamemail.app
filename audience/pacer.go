@@ -27,7 +27,7 @@ type pacing struct {
 	workspace models.Workspace
 	list      models.ContactList
 	version   models.TemplateVersion
-	region    models.WorkspaceRegion
+	region    models.ConnectionRegion
 	target    aws.Target
 }
 
@@ -69,7 +69,7 @@ func prepare(ctx context.Context, campaign *models.Campaign) (*pacing, error) {
 	if workspace.SendingStatus == models.Paused {
 		return nil, pause(ctx, campaign, "the workspace can't send right now")
 	}
-	region, err := model.Related[models.WorkspaceRegion](&workspace, "regions").WhereEq("region", campaign.Region).With("connection_region").First(ctx)
+	region, err := workspace.Regions().WhereEq("region", campaign.Region).First(ctx)
 	if db.IsNotFound(err) || err == nil && region.MktgConfigSet == nil {
 		return nil, pause(ctx, campaign, "the sending region isn't ready")
 	} else if err != nil {
@@ -90,7 +90,7 @@ func prepare(ctx context.Context, campaign *models.Campaign) (*pacing, error) {
 		list:      list,
 		version:   version,
 		region:    region,
-		target:    region.ConnectionRegion.Target(),
+		target:    region.Target(),
 	}, nil
 }
 
@@ -150,7 +150,7 @@ func send(ctx context.Context, r *pacing, recipient *models.CampaignRecipient) (
 	if reason != "" {
 		return true, settle(ctx, recipient, models.RecipientSkipped, reason)
 	}
-	allowed, err := jobs.RateAllows(ctx, &r.region, r.region.ConnectionRegion)
+	allowed, err := jobs.RateAllows(ctx, &r.region)
 	if err != nil {
 		return false, err
 	}

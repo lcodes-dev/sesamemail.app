@@ -100,6 +100,11 @@ func (c ConnectAws) verifyIdentity(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if connection.AccountID != nil && *connection.AccountID != caller.AccountID {
+		if _, err := connection.Regions().Update(ctx, db.Values{"archived_at": date.Now(ctx)}); err != nil {
+			return err
+		}
+	}
 
 	return model.Update(ctx, &connection, db.Values{"account_id": caller.AccountID})
 }
@@ -140,6 +145,7 @@ func (c ConnectAws) readAccount(region string) func(context.Context) error {
 		}
 
 		values := db.Values{
+			"workspace_id":       connection.WorkspaceID,
 			"status":             models.RegionStatusOf(account),
 			"pa_case_id":         nil,
 			"pa_review_status":   nil,
@@ -156,26 +162,22 @@ func (c ConnectAws) readAccount(region string) func(context.Context) error {
 			values["pa_case_id"], values["pa_review_status"] = review.CaseID, review.Status
 		}
 		_, _, err = model.UpdateOrCreate[models.ConnectionRegion](ctx,
-			db.Values{"aws_connection_id": connection.ID, "region": region}, values)
+			db.Values{"aws_connection_id": connection.ID, "region": region, "archived_at": nil}, values)
 
 		return err
 	}
 }
 
-// keepRegionsInUse drops the regions a fresh account would have: in the sandbox, sending nothing, and not the
+// keepRegionsInUse archives the regions a fresh account would have: in the sandbox, sending nothing, and not the
 // workspace's home region. At least one region always stays.
 func (c ConnectAws) keepRegionsInUse(ctx context.Context) ([]string, error) {
 	connection, err := models.CurrentConnection(ctx, c.ConnectionID, c.CredentialVersion)
 	if err != nil {
 		return nil, err
 	}
-	home := ""
-	if connection.WorkspaceID != nil {
-		workspace, err := model.Find[models.Workspace](ctx, *connection.WorkspaceID)
-		if err != nil {
-			return nil, err
-		}
-		home = workspace.HomeRegion
+	workspace, err := model.Find[models.Workspace](ctx, connection.WorkspaceID)
+	if err != nil {
+		return nil, err
 	}
 	regions, err := connection.SortedRegions(ctx)
 	if err != nil {
@@ -184,14 +186,15 @@ func (c ConnectAws) keepRegionsInUse(ctx context.Context) ([]string, error) {
 
 	kept := []string{}
 	for _, region := range regions {
-		if region.Status != models.RegionSandbox || region.Sent24h > 0 || region.Region == home {
+		if region.Status != models.RegionSandbox || region.Sent24h > 0 || region.Region == workspace.HomeRegion {
 			kept = append(kept, region.Region)
 		}
 	}
 	if len(kept) == 0 && len(regions) > 0 {
 		kept = append(kept, regions[0].Region)
 	}
-	_, err = model.Related[models.ConnectionRegion](&connection, "regions").WhereNotIn("region", kept).Delete(ctx)
+	// Archived rather than deleted, so past messages keep their region.
+	_, err = connection.Regions().WhereNotIn("region", kept).Update(ctx, db.Values{"archived_at": date.Now(ctx)})
 
 	return kept, err
 }
@@ -212,7 +215,7 @@ func (c ConnectAws) markReady(kept []string) func(context.Context) ([]uuid.UUID,
 			return nil, err
 		}
 
-		return model.Related[models.ConnectionRegion](&connection, "regions").
+		return connection.Regions().
 			WhereIn("region", kept).
 			Pluck[uuid.UUID](ctx, "id")
 	}

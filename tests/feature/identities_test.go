@@ -18,13 +18,13 @@ import (
 )
 
 // sendingMember is a member of a workspace that's set up to send from eu-west-1.
-func sendingMember(client *laraveltest.Client, role models.Role) (models.User, models.Workspace, models.WorkspaceRegion) {
+func sendingMember(client *laraveltest.Client, role models.Role) (models.User, models.Workspace, models.ConnectionRegion) {
 	user, workspace := tests.Member(client, role)
 
 	return user, workspace, tests.SendingRegion(client, &workspace, "eu-west-1")
 }
 
-func addedDomain(client *laraveltest.Client, region *models.WorkspaceRegion, name string, status models.IdentityStatus) models.Identity {
+func addedDomain(client *laraveltest.Client, region *models.ConnectionRegion, name string, status models.IdentityStatus) models.Identity {
 	identity := tests.Identity(client, region, models.DomainIdentity, name)
 	check(model.Update(client.Context(), &identity, db.Values{"status": status}))
 
@@ -66,7 +66,7 @@ func TestCampaignManagersCannotAddDomains(t *testing.T) {
 func TestIdentitiesNeedARegionThatHasFinishedSettingUp(t *testing.T) {
 	client := tests.New(t)
 	user, workspace, region := sendingMember(client, models.Owner)
-	check(model.Update(client.Context(), &region, db.Values{"status": models.WorkspaceRegionProvisioning}))
+	check(model.Update(client.Context(), &region, db.Values{"wiring_status": models.WiringPending}))
 
 	for _, region := range []string{"eu-west-1", "us-east-1"} {
 		client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/identities", map[string]any{"name": "acme.io", "region": region}).

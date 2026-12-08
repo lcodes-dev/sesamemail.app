@@ -47,12 +47,10 @@ type methods struct {
 }
 
 type regionView struct {
-	Region          string                        `json:"region"`
-	Status          models.RegionStatus           `json:"status"`
-	WiringStatus    models.WiringStatus           `json:"wiring_status"`
-	WiringError     *string                       `json:"wiring_error"`
-	ProvisionStatus *models.WorkspaceRegionStatus `json:"provision_status"`
-	ProvisionError  *string                       `json:"provision_error"`
+	Region       string              `json:"region"`
+	Status       models.RegionStatus `json:"status"`
+	WiringStatus models.WiringStatus `json:"wiring_status"`
+	WiringError  *string             `json:"wiring_error"`
 }
 
 func Create(r *web.Request) *web.Response {
@@ -142,7 +140,7 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	r.Session().Forget(externalIDKey(&workspace))
-	regions, err := model.Related[models.ConnectionRegion](&connection, "regions").OrderBy("region").Pluck[string](r, "region")
+	regions, err := connection.Regions().OrderBy("region").Pluck[string](r, "region")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -150,7 +148,7 @@ func Store(r *web.Request) *web.Response {
 	if discover {
 		regions = services.From(r).Sesame.OfferedRegions()
 	}
-	if err := actions.ConnectAws(r, &workspace, &connection, regions, discover); err != nil {
+	if err := actions.ConnectAws(r, &connection, regions, discover); err != nil {
 		return web.Fail(err)
 	}
 
@@ -165,7 +163,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	connection, err := model.Related[models.AwsConnection](&workspace, "aws_connections").FromRoute(r, "aws_connection")
+	connection, err := model.Related[models.AwsConnection](&workspace, "aws_connection").FromRoute(r, "aws_connection")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -174,18 +172,19 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	provisioning, err := model.Related[models.WorkspaceRegion](&workspace, "regions").Get(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	steps, err := models.StepsOf(r, connection.StepSubjects(provisioning)...)
+	steps, err := models.StepsOf(r, connection.Subject())
 	if err != nil {
 		return web.Fail(err)
 	}
 
 	views := make([]regionView, len(regions))
 	for i, region := range regions {
-		views[i] = viewOf(region, provisioning)
+		views[i] = regionView{
+			Region:       region.Region,
+			Status:       region.Status,
+			WiringStatus: region.WiringStatus,
+			WiringError:  region.WiringError,
+		}
 	}
 
 	return inertia.Render("aws_connections/Show", inertia.Props{
@@ -204,11 +203,11 @@ func save(ctx context.Context, workspace *models.Workspace, form SaveConnection,
 		return models.AwsConnection{}, err
 	}
 
-	connection := models.AwsConnection{WorkspaceID: &workspace.ID}
+	connection := models.AwsConnection{WorkspaceID: workspace.ID}
 	if existing != nil {
 		connection = *existing
+		// The account stays until the new credentials are checked, so the check can tell an account change.
 		connection.CredentialVersion++
-		connection.AccountID = nil
 		connection.LastError = nil
 	}
 	connection.CredentialMode = form.Method
@@ -262,23 +261,6 @@ func workloadIdentity(ctx context.Context) (*aws.CallerIdentity, error) {
 	}
 
 	return driver.WorkloadIdentity(ctx)
-}
-
-func viewOf(region models.ConnectionRegion, provisioning []models.WorkspaceRegion) regionView {
-	view := regionView{
-		Region:       region.Region,
-		Status:       region.Status,
-		WiringStatus: region.WiringStatus,
-		WiringError:  region.WiringError,
-	}
-	for _, workspaceRegion := range provisioning {
-		if workspaceRegion.ConnectionRegionID == region.ID {
-			view.ProvisionStatus = &workspaceRegion.Status
-			view.ProvisionError = workspaceRegion.ProvisionError
-		}
-	}
-
-	return view
 }
 
 // Problem is what went wrong with the last test, in words that point at the likely fix.

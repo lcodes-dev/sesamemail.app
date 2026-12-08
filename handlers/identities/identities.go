@@ -35,7 +35,7 @@ func (f *AddSender) Rules() validation.Rules {
 				rule.Regex(`(?i)\A(?:[a-z0-9.!#$%&'*+/=?^_`+"`"+`{|}~-]+@)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})\.?\z`),
 				"That’s not a domain or an email address.",
 			)),
-		rule.Field(&f.Region, rule.Required, models.ActiveRegion(f.workspace)),
+		rule.Field(&f.Region, rule.Required, models.ReadyRegion(f.workspace)),
 	)
 }
 
@@ -62,9 +62,8 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	active, err := model.Related[models.WorkspaceRegion](&workspace, "regions").
-		WhereEq("status", models.WorkspaceRegionActive).
-		With("connection_region").
+	active, err := workspace.Regions().
+		WhereEq("wiring_status", models.WiringReady).
 		OrderBy("region").
 		Get(r)
 	if err != nil {
@@ -72,7 +71,7 @@ func Index(r *web.Request) *web.Response {
 	}
 	regions := make([]regionChoice, len(active))
 	for i, region := range active {
-		regions[i] = regionChoice{region.Region, region.ConnectionRegion.Status == models.RegionProduction}
+		regions[i] = regionChoice{region.Region, region.Status == models.RegionProduction}
 	}
 	sent, err := sentIn30Days(r, workspace.ID)
 	if err != nil {
@@ -110,7 +109,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	region, err := model.Find[models.WorkspaceRegion](r, identity.WorkspaceRegionID)
+	region, err := model.Find[models.ConnectionRegion](r, identity.ConnectionRegionID)
 	if err != nil {
 		return web.Fail(err)
 	}

@@ -34,13 +34,13 @@ type aiDraft struct {
 }
 
 type regionCard struct {
-	Region  string                       `json:"region"`
-	Status  models.WorkspaceRegionStatus `json:"status"`
-	Access  models.RegionStatus          `json:"access"`
-	Max24h  float64                      `json:"max_24h"`
-	MaxRate float64                      `json:"max_rate"`
-	Sent24h float64                      `json:"sent_24h"`
-	Error   *string                      `json:"error"`
+	Region  string              `json:"region"`
+	Status  models.WiringStatus `json:"status"`
+	Access  models.RegionStatus `json:"access"`
+	Max24h  float64             `json:"max_24h"`
+	MaxRate float64             `json:"max_rate"`
+	Sent24h float64             `json:"sent_24h"`
+	Error   *string             `json:"error"`
 }
 
 // sendingNow is a campaign under way, for "Sending now", with how its delivered mail is doing.
@@ -75,7 +75,7 @@ func Show(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 	}
-	regions, err := model.Related[models.WorkspaceRegion](&workspace, "regions").With("connection_region").OrderBy("region").Get(r)
+	regions, err := workspace.Regions().OrderBy("region").Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -187,7 +187,7 @@ func sendingNowIn(ctx context.Context, workspaceID uuid.UUID) ([]sendingNow, err
 }
 
 func wiringProblems(ctx context.Context, connection *models.AwsConnection) ([]string, error) {
-	failed, err := model.Related[models.ConnectionRegion](connection, "regions").
+	failed, err := connection.Regions().
 		WhereEq("wiring_status", models.WiringFailed).
 		OrderBy("region").
 		Get(ctx)
@@ -202,21 +202,17 @@ func wiringProblems(ctx context.Context, connection *models.AwsConnection) ([]st
 	return problems, err
 }
 
-func cards(regions []models.WorkspaceRegion) []regionCard {
+func cards(regions []models.ConnectionRegion) []regionCard {
 	cards := make([]regionCard, len(regions))
 	for i, region := range regions {
-		account := region.ConnectionRegion
 		cards[i] = regionCard{
 			Region:  region.Region,
-			Status:  region.Status,
-			Access:  account.Status,
-			Max24h:  account.Max24h,
-			MaxRate: account.MaxRate,
-			Sent24h: account.Sent24h,
-			Error:   region.ProvisionError,
-		}
-		if region.MaxRate != nil {
-			cards[i].MaxRate = *region.MaxRate
+			Status:  region.WiringStatus,
+			Access:  region.Status,
+			Max24h:  region.Max24h,
+			MaxRate: region.MaxRate,
+			Sent24h: region.Sent24h,
+			Error:   region.WiringError,
 		}
 	}
 

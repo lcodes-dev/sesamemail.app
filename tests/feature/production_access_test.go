@@ -17,11 +17,9 @@ import (
 
 // sandboxMember is a member whose workspace has us-east-1 in the sandbox.
 func sandboxMember(client *laraveltest.Client, role models.Role) (models.User, models.Workspace, models.ConnectionRegion) {
-	ctx := client.Context()
 	user, workspace := tests.Member(client, role)
-	workspaceRegion := tests.SendingRegion(client, &workspace, "us-east-1")
-	region := must(model.Find[models.ConnectionRegion](ctx, workspaceRegion.ConnectionRegionID))
-	check(model.Update(ctx, &region, db.Values{"status": models.RegionSandbox}))
+	region := tests.SendingRegion(client, &workspace, "us-east-1")
+	check(model.Update(client.Context(), &region, db.Values{"status": models.RegionSandbox}))
 
 	return user, workspace, region
 }

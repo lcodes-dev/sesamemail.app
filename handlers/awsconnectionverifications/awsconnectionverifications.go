@@ -17,7 +17,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	connection, err := model.Related[models.AwsConnection](&workspace, "aws_connections").FromRoute(r, "aws_connection")
+	connection, err := model.Related[models.AwsConnection](&workspace, "aws_connection").FromRoute(r, "aws_connection")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -30,7 +30,7 @@ func Store(r *web.Request) *web.Response {
 		return show
 	}
 
-	regions, err := model.Related[models.ConnectionRegion](&connection, "regions").OrderBy("region").Pluck[string](r, "region")
+	regions, err := connection.Regions().OrderBy("region").Pluck[string](r, "region")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -49,7 +49,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := actions.ConnectAws(r, &workspace, &connection, regions, false); err != nil {
+	if err := actions.ConnectAws(r, &connection, regions, false); err != nil {
 		return web.Fail(err)
 	}
 

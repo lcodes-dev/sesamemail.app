@@ -23,21 +23,20 @@ type Workspace struct {
 	CreatedAt     time.Time     `json:"created_at"`
 	UpdatedAt     time.Time     `json:"updated_at"`
 
-	Memberships    []Membership      `json:"memberships,omitzero" model:"has_many"`
-	Identities     []Identity        `json:"identities,omitzero" model:"has_many"`
-	AwsConnections []AwsConnection   `json:"aws_connections,omitzero" model:"has_many"`
-	Regions        []WorkspaceRegion `json:"regions,omitzero" model:"has_many"`
-	ApiKeys        []ApiKey          `json:"api_keys,omitzero" model:"has_many"`
-	Messages       []Message         `json:"messages,omitzero" model:"has_many"`
-	Suppressions   []Suppression     `json:"suppressions,omitzero" model:"has_many"`
-	EmailEvents    []EmailEvent      `json:"email_events,omitzero" model:"has_many"`
-	Webhooks       []Webhook         `json:"webhooks,omitzero" model:"has_many"`
-	ContactLists   []ContactList     `json:"contact_lists,omitzero" model:"has_many"`
-	Contacts       []Contact         `json:"contacts,omitzero" model:"has_many"`
-	Templates      []Template        `json:"templates,omitzero" model:"has_many"`
-	TemplateAssets []TemplateAsset   `json:"template_assets,omitzero" model:"has_many"`
-	McpCalls       []McpCall         `json:"mcp_calls,omitzero" model:"has_many"`
-	Campaigns      []Campaign        `json:"campaigns,omitzero" model:"has_many"`
+	Memberships    []Membership    `json:"memberships,omitzero" model:"has_many"`
+	Identities     []Identity      `json:"identities,omitzero" model:"has_many"`
+	AwsConnection  *AwsConnection  `json:"aws_connection,omitzero" model:"has_one"`
+	ApiKeys        []ApiKey        `json:"api_keys,omitzero" model:"has_many"`
+	Messages       []Message       `json:"messages,omitzero" model:"has_many"`
+	Suppressions   []Suppression   `json:"suppressions,omitzero" model:"has_many"`
+	EmailEvents    []EmailEvent    `json:"email_events,omitzero" model:"has_many"`
+	Webhooks       []Webhook       `json:"webhooks,omitzero" model:"has_many"`
+	ContactLists   []ContactList   `json:"contact_lists,omitzero" model:"has_many"`
+	Contacts       []Contact       `json:"contacts,omitzero" model:"has_many"`
+	Templates      []Template      `json:"templates,omitzero" model:"has_many"`
+	TemplateAssets []TemplateAsset `json:"template_assets,omitzero" model:"has_many"`
+	McpCalls       []McpCall       `json:"mcp_calls,omitzero" model:"has_many"`
+	Campaigns      []Campaign      `json:"campaigns,omitzero" model:"has_many"`
 }
 
 type SendingStatus string
@@ -48,6 +47,11 @@ const (
 )
 
 func (Workspace) RouteKeyName() string { return "slug" }
+
+// Regions are the regions in use; see AwsConnection.Regions.
+func (w *Workspace) Regions() *model.Builder[ConnectionRegion] {
+	return model.Query[ConnectionRegion]().WhereEq("workspace_id", w.ID).WhereNull("archived_at")
+}
 
 // WorkspacesOf lists the workspaces the user is an active member of, by name.
 func WorkspacesOf(user *User) *model.Builder[Workspace] {

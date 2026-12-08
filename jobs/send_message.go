@@ -67,15 +67,11 @@ func (j SendMessage) Handle(ctx context.Context) error {
 		return finish(ctx, message, models.Rejected, "suppressed")
 	}
 
-	workspaceRegion, err := model.Find[models.WorkspaceRegion](ctx, message.WorkspaceRegionID)
+	region, err := model.Find[models.ConnectionRegion](ctx, message.ConnectionRegionID)
 	if err != nil {
 		return err
 	}
-	connectionRegion, err := model.Find[models.ConnectionRegion](ctx, workspaceRegion.ConnectionRegionID)
-	if err != nil {
-		return err
-	}
-	allowed, err := RateAllows(ctx, &workspaceRegion, &connectionRegion)
+	allowed, err := RateAllows(ctx, &region)
 	if err != nil {
 		return err
 	}
@@ -83,7 +79,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 		return requeue(ctx, message, rateWait)
 	}
 
-	outcome, err := sendOnce(ctx, message, &workspace, &workspaceRegion, &connectionRegion, content)
+	outcome, err := sendOnce(ctx, message, &workspace, &region, content)
 	if err != nil {
 		return err
 	}
@@ -116,7 +112,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 }
 
 // sendOnce calls SES and records the attempt and its outcome.
-func sendOnce(ctx context.Context, message *models.Message, workspace *models.Workspace, workspaceRegion *models.WorkspaceRegion, connectionRegion *models.ConnectionRegion, content models.Payload) (aws.SendOutcome, error) {
+func sendOnce(ctx context.Context, message *models.Message, workspace *models.Workspace, region *models.ConnectionRegion, content models.Payload) (aws.SendOutcome, error) {
 	driver, err := services.From(ctx).AWS()
 	if err != nil {
 		return aws.SendOutcome{}, err
@@ -131,9 +127,9 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	}
 
 	email := content.Outgoing()
-	email.ConfigurationSet = deref(workspaceRegion.ConfigSet)
+	email.ConfigurationSet = deref(region.ConfigSet)
 	email.Tags = [][2]string{{"sesame_message_id", message.ID.String()}, {"sesame_workspace", workspace.Slug}}
-	outcome := driver.SendEmail(ctx, connectionRegion.Target(), email)
+	outcome := driver.SendEmail(ctx, region.Target(), email)
 
 	recorded := map[aws.SendOutcomeKind]models.AttemptOutcome{
 		aws.Accepted:  models.AttemptAccepted,
@@ -178,29 +174,17 @@ func claim(ctx context.Context, id uuid.UUID) (message *models.Message, claimed 
 	return message, claimed, err
 }
 
-// RateAllows takes a token from both the connection region and the workspace region buckets.
-func RateAllows(ctx context.Context, workspaceRegion *models.WorkspaceRegion, connectionRegion *models.ConnectionRegion) (bool, error) {
+// RateAllows keeps Sesame to a share of the region's SES sending rate, leaving the rest to anything else in the
+// account.
+func RateAllows(ctx context.Context, region *models.ConnectionRegion) (bool, error) {
 	fraction, err := models.Policy[float64](ctx, "send.account_rate_fraction")
 	if err != nil {
 		return false, err
 	}
-	accountRate := connectionRegion.MaxRate * fraction
-	workspaceRate := accountRate
-	if workspaceRegion.MaxRate != nil {
-		workspaceRate = min(*workspaceRegion.MaxRate, accountRate)
-	}
+	rate := region.MaxRate * fraction
+	bucket := models.RateBucket{Key: "send:" + region.ID.String(), Rate: rate, Burst: max(rate, 1)}
 
-	for _, bucket := range []models.RateBucket{
-		{Key: "send:" + connectionRegion.ID.String(), Rate: accountRate, Burst: max(accountRate, 1)},
-		{Key: "send:" + workspaceRegion.ID.String(), Rate: workspaceRate, Burst: max(workspaceRate, 1)},
-	} {
-		taken, err := bucket.Take(ctx)
-		if err != nil || !taken {
-			return false, err
-		}
-	}
-
-	return true, nil
+	return bucket.Take(ctx)
 }
 
 func requeue(ctx context.Context, message *models.Message, delay time.Duration) error {

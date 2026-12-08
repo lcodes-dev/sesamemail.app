@@ -48,7 +48,7 @@ func TestConnectedWorkspacesSeeACardPerRegion(t *testing.T) {
 		AssertProp("first_run", true).
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("regions", 1).Etc() }).
 		AssertProp("regions.0.region", "eu-west-1").
-		AssertProp("regions.0.status", "active").
+		AssertProp("regions.0.status", "ready").
 		AssertProp("regions.0.access", "production").
 		AssertProp("regions.0.max_24h", 50_000)
 }
@@ -57,11 +57,12 @@ func TestFailedWiringIsReportedOnTheDashboard(t *testing.T) {
 	client := tests.New(t)
 	user, workspace := tests.Member(client, models.Owner)
 	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) {
-		c.WorkspaceID = &workspace.ID
+		c.WorkspaceID = workspace.ID
 		c.Status = models.ConnectionReady
 	})
 	check(model.Create(client.Context(), &models.ConnectionRegion{
 		AwsConnectionID: connection.ID,
+		WorkspaceID:     workspace.ID,
 		Region:          "eu-west-1",
 		Status:          models.RegionSandbox,
 		WiringStatus:    models.WiringFailed,
@@ -69,7 +70,8 @@ func TestFailedWiringIsReportedOnTheDashboard(t *testing.T) {
 	}))
 
 	client.ActingAs(&user).Get("/w/"+workspace.Slug).
-		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("regions", 0).Etc() }).
+		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("regions", 1).Etc() }).
+		AssertProp("regions.0.status", "failed").
 		AssertProp("problems", []string{"eu-west-1: access denied — add sns:CreateTopic to the IAM policy"})
 }
 

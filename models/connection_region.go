@@ -3,6 +3,7 @@ package models
 import (
 	"time"
 
+	"go.laravel.com/model"
 	"uuid"
 
 	"app/aws"
@@ -11,6 +12,7 @@ import (
 type ConnectionRegion struct {
 	ID                uuid.UUID         `json:"id"`
 	AwsConnectionID   uuid.UUID         `json:"aws_connection_id"`
+	WorkspaceID       uuid.UUID         `json:"workspace_id"`
 	Region            string            `json:"region"`
 	Status            RegionStatus      `json:"status"`
 	WiringStatus      WiringStatus      `json:"wiring_status"`
@@ -19,6 +21,8 @@ type ConnectionRegion struct {
 	QueueURL          *string           `json:"queue_url" db:"queue_url"`
 	QueueARN          *string           `json:"queue_arn" db:"queue_arn"`
 	SubscriptionARN   *string           `json:"subscription_arn" db:"subscription_arn"`
+	ConfigSet         *string           `json:"config_set"`
+	MktgConfigSet     *string           `json:"mktg_config_set"`
 	EnforcementStatus *string           `json:"enforcement_status"`
 	SendingEnabled    bool              `json:"sending_enabled" db:",default"`
 	Max24h            float64           `json:"max_24h" db:"max_24h,default"`
@@ -32,11 +36,12 @@ type ConnectionRegion struct {
 	PaReviewStatus    *aws.ReviewStatus `json:"pa_review_status"`
 	PaRequestedAt     *time.Time        `json:"pa_requested_at"`
 	LastEventAt       *time.Time        `json:"last_event_at"`
+	ArchivedAt        *time.Time        `json:"archived_at"`
 	CreatedAt         time.Time         `json:"created_at"`
 	UpdatedAt         time.Time         `json:"updated_at"`
 
-	AwsConnection    *AwsConnection    `json:"aws_connection,omitzero" model:"belongs_to"`
-	WorkspaceRegions []WorkspaceRegion `json:"workspace_regions,omitzero" model:"has_many"`
+	AwsConnection *AwsConnection `json:"aws_connection,omitzero" model:"belongs_to"`
+	Workspace     *Workspace     `json:"workspace,omitzero" model:"belongs_to"`
 }
 
 type RegionStatus string
@@ -66,6 +71,16 @@ func RegionStatusOf(account aws.SesAccount) RegionStatus {
 	}
 
 	return RegionSandbox
+}
+
+// ReadyRegion accepts only the workspace's regions that are wired and in use.
+func ReadyRegion(workspace *Workspace) model.ExistsRule[ConnectionRegion] {
+	return model.Exists[ConnectionRegion]("region").
+		Where("workspace_id", workspace.ID).
+		Where("wiring_status", WiringReady).
+		WhereGroup(func(q *model.Builder[ConnectionRegion]) *model.Builder[ConnectionRegion] {
+			return q.WhereNull("archived_at")
+		})
 }
 
 func (r *ConnectionRegion) Target() aws.Target {

@@ -16,7 +16,7 @@ import type { AwsConnection, Billing, ConnectionRegion, Identity } from '@/types
 
 interface Region {
     region: string;
-    status: 'provisioning' | 'active' | 'review' | 'failed';
+    status: ConnectionRegion['wiring_status'];
     access: ConnectionRegion['status'];
     max_24h: number;
     max_rate: number;
@@ -59,8 +59,7 @@ interface Props {
 }
 
 const statusPills = {
-    provisioning: { pill: 'checking', label: 'Setting up' },
-    review: { pill: 'review', label: 'Under review' },
+    pending: { pill: 'checking', label: 'Setting up' },
     failed: { pill: 'failed', label: 'Failed' },
 } as const;
 
@@ -72,7 +71,7 @@ export default function Dashboard(props: Props) {
     const workspace = useWorkspace();
     const needs = needsOf(workspace, props).sort((a, b) => severity[a.tone] - severity[b.tone]);
     const count = failing_webhooks.length + needs.length;
-    const ready = regions.some((region) => region.status === 'active');
+    const ready = regions.some((region) => region.status === 'ready');
     const starting = first_run && ready ? needs.filter((need) => need.icon).length : 0;
 
     return (
@@ -255,7 +254,7 @@ function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need
             detail: problems.join(' · '),
             action: log,
         });
-    } else if (log && (regions.length === 0 || regions.some((region) => region.status === 'provisioning'))) {
+    } else if (log && (regions.length === 0 || regions.some((region) => region.status === 'pending'))) {
         needs.push({
             tone: 'info',
             title: 'Setting up SES in your account',
@@ -292,7 +291,7 @@ function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need
     }
 
     for (const region of regions) {
-        if (region.status !== 'active') {
+        if (region.status !== 'ready') {
             continue;
         }
         const action = { label: 'Request access', href: `${base}/settings/aws` };
@@ -324,7 +323,7 @@ function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need
         });
     }
 
-    if (first_run && regions.some((region) => region.status === 'active')) {
+    if (first_run && regions.some((region) => region.status === 'ready')) {
         if (identities.length === 0) {
             needs.push({
                 tone: 'warn',
@@ -476,7 +475,7 @@ function RegionsCard({ regions, firstRun }: { regions: Region[]; firstRun: boole
                                 <code className="font-mono text-[12.5px]">{region.region}</code>
                             </td>
                             <td>
-                                {region.status === 'active' ? (
+                                {region.status === 'ready' ? (
                                     <RegionStatus status={region.access} />
                                 ) : (
                                     <Pill status={statusPills[region.status].pill}>

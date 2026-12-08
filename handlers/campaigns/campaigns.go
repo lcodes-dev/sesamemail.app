@@ -337,7 +337,7 @@ func approvedEmails(ctx context.Context, workspace *models.Workspace) ([]Approve
 
 // sendRate is how many emails a second the campaign's region sends in all, shared with transactional mail.
 func sendRate(ctx context.Context, workspace *models.Workspace, region string) (*float64, error) {
-	found, err := model.Related[models.WorkspaceRegion](workspace, "regions").WhereEq("region", region).With("connection_region").First(ctx)
+	found, err := workspace.Regions().WhereEq("region", region).First(ctx)
 	if db.IsNotFound(err) {
 		return nil, nil
 	} else if err != nil {
@@ -347,10 +347,7 @@ func sendRate(ctx context.Context, workspace *models.Workspace, region string) (
 	if err != nil {
 		return nil, err
 	}
-	rate := found.ConnectionRegion.MaxRate * fraction
-	if found.MaxRate != nil {
-		rate = min(rate, *found.MaxRate)
-	}
+	rate := found.MaxRate * fraction
 
 	return &rate, nil
 }

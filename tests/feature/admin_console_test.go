@@ -64,7 +64,7 @@ func TestOwnersReplayDeadLetters(t *testing.T) {
 	_, _, region := sendingMember(client, models.Owner)
 	admin := tests.PlatformAdmin(client, models.PlatformOwner)
 	support := tests.PlatformAdmin(client, models.PlatformSupport)
-	replay := map[string]any{"connection_region_id": region.ConnectionRegionID}
+	replay := map[string]any{"connection_region_id": region.ID}
 
 	client.ActingAs(&support).PostJSON("/admin/dead-letter-replays", replay).AssertForbidden()
 	client.ActingAs(&admin).PostJSON("/admin/dead-letter-replays", replay).AssertRedirect("/admin/ingest")

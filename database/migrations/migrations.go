@@ -32,4 +32,5 @@ var All = []db.Migration{
 	{Name: "2026_12_07_110000_turn_viewers_into_campaign_managers", Run: turnViewersIntoCampaignManagers},
 	{Name: "2026_12_07_120000_create_billing_tables", Run: createBillingTables},
 	{Name: "2026_12_08_100000_remove_tenant_mode", Run: removeTenantMode},
+	{Name: "2026_12_08_110000_fold_workspace_regions_into_connection_regions", Run: foldWorkspaceRegionsIntoConnectionRegions},
 }

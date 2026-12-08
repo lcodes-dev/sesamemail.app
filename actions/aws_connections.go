@@ -3,7 +3,6 @@ package actions
 import (
 	"context"
 
-	"go.laravel.com/model"
 	"go.laravel.com/workflow"
 
 	"app/models"
@@ -11,12 +10,8 @@ import (
 )
 
 // ConnectAws clears the setup log and starts checking the connection's credentials.
-func ConnectAws(ctx context.Context, workspace *models.Workspace, connection *models.AwsConnection, regions []string, discover bool) error {
-	provisioning, err := model.Related[models.WorkspaceRegion](workspace, "regions").Get(ctx)
-	if err != nil {
-		return err
-	}
-	if err := models.ClearSteps(ctx, connection.StepSubjects(provisioning)...); err != nil {
+func ConnectAws(ctx context.Context, connection *models.AwsConnection, regions []string, discover bool) error {
+	if err := models.ClearSteps(ctx, connection.Subject()); err != nil {
 		return err
 	}
 
@@ -26,7 +21,7 @@ func ConnectAws(ctx context.Context, workspace *models.Workspace, connection *mo
 		Regions:           regions,
 		Discover:          discover,
 	}
-	_, err = workflow.StartOnce(ctx, connect.Key(), connect)
+	_, err := workflow.StartOnce(ctx, connect.Key(), connect)
 
 	return err
 }

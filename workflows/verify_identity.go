@@ -79,12 +79,12 @@ func (v VerifyIdentity) createIdentity(ctx context.Context) error {
 	if err != nil || identity == nil {
 		return err
 	}
-	region, err := model.Find[models.WorkspaceRegion](ctx, identity.WorkspaceRegionID)
+	region, err := model.Find[models.ConnectionRegion](ctx, identity.ConnectionRegionID)
 	if err != nil {
 		return err
 	}
 	if region.ConfigSet == nil {
-		return workflow.Fatal(fmt.Errorf("%s isn't set up for this workspace yet", identity.Region))
+		return workflow.Fatal(fmt.Errorf("%s isn't wired yet", identity.Region))
 	}
 	configurationSet := *region.ConfigSet
 	target := identity.Target()
