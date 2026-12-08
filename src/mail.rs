@@ -17,6 +17,13 @@ pub struct ResetPassword {
 }
 
 #[derive(Mailable, Serialize)]
+#[mail(subject = "Confirm your email for Sesame")]
+pub struct VerifyEmail {
+    pub name: String,
+    pub url: String,
+}
+
+#[derive(Mailable, Serialize)]
 #[mail(subject = "Confirm your subscription to {list}")]
 pub struct ConfirmSubscription {
     pub list: String,

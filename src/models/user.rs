@@ -1,4 +1,4 @@
-use laravel::auth::{Access, Authenticatable, RememberToken, policy};
+use laravel::auth::{Access, Authenticatable, MustVerifyEmail, RememberToken, policy};
 use laravel::hash::PasswordHash;
 use laravel::mail::Address;
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::models::PersonalAccessToken;
 
 #[model]
-#[derive(Authenticatable)]
+#[derive(Authenticatable, MustVerifyEmail)]
 pub struct User {
     pub id: Uuid,
     pub name: String,

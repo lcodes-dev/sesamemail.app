@@ -4,10 +4,9 @@ use laravel::hash::Password;
 use laravel::model::create;
 use laravel::prelude::*;
 
+use crate::actions::workspaces;
 use crate::config::{Sesame, saas_enabled};
-use crate::models::{
-    ActorType, Audit, Membership, MembershipStatus, PlatformRole, Role, SendingStatus, User, Workspace,
-};
+use crate::models::{ActorType, Audit, PlatformRole, User};
 
 pub struct FirstAdmin {
     pub name: String,
@@ -63,21 +62,8 @@ async fn create_admin(admin: &FirstAdmin) -> laravel::Result<User> {
 
     if !saas_enabled() {
         let name = admin.workspace.as_deref().unwrap_or(&admin.name);
-        let workspace = create!(Workspace {
-            slug: Workspace::unique_slug(name).await?,
-            name: name,
-            sending_status: SendingStatus::Active,
-            home_region: laravel::config().section::<Sesame>().aws_region.as_str(),
-        })
-        .await?;
-
-        create!(Membership {
-            workspace_id: workspace.id,
-            user_id: user.id,
-            role: Role::Owner,
-            status: MembershipStatus::Active,
-        })
-        .await?;
+        let region = laravel::config().section::<Sesame>().aws_region.clone();
+        let workspace = workspaces::open(&user, name, &region).await?;
 
         audit.workspace_id = Some(workspace.id);
         audit.target = Some(("workspace", workspace.id.to_string()));

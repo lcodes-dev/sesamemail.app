@@ -1,0 +1,17 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>Confirm your email</h1>
+    <p>Hi {{ name }}, open this link to confirm your email and carry on setting up Sesame. It works for 60 minutes.</p>
+
+    {{ mail.button("Confirm my email", url) }}
+
+    <p>If you didn't sign up for Sesame, ignore this email.</p>
+{% endblock %}
+
+{% block subcopy %}
+    {% call mail.subcopy() %}
+        If the button doesn't work, open this link: {{ url }}
+    {% endcall %}
+{% endblock %}

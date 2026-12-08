@@ -1,12 +1,24 @@
-import { Form, Link } from '@inertiajs/react';
+import { Form, Link, usePage } from '@inertiajs/react';
 
 import Button from '@/components/Button';
 import Field from '@/components/Field';
 import AuthLayout from '@/layouts/AuthLayout';
 
 export default function Login() {
+    const { saas_enabled } = usePage().props;
+
     return (
-        <AuthLayout title="Log in" lead="Welcome back to Sesame.">
+        <AuthLayout
+            title="Log in"
+            lead="Welcome back to Sesame."
+            footer={
+                saas_enabled && (
+                    <>
+                        New to Sesame? <Link href="/register">Create an account</Link>
+                    </>
+                )
+            }
+        >
             <Form action="/login" method="post" resetOnError={['password']} className="flex flex-col gap-3">
                 {({ errors, processing }) => (
                     <>

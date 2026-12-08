@@ -1,15 +1,16 @@
-use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::ValidateSignature;
+use laravel::auth::{Authenticate, RedirectIfAuthenticated, RequireVerifiedEmail};
+use laravel::http::middleware::{Throttle, ValidateSignature};
 use laravel::prelude::*;
 use laravel::routing::resource;
 
 use crate::http::handlers::{
     access_tokens, admin, ai_connections, api_docs, api_keys, aws_connections, billing_portals, campaigns, checkouts,
-    confirmations, connection_regions, contact_lists, dashboard, developers, events, home, identities, invitations,
-    memberships, oauth, password_resets, preferences, production_access_requests, sending_pause, sessions, settings,
-    setup, signed_password_resets, suppressions, template_assets, templates, unsubscribes, webhooks,
+    confirmations, connection_regions, contact_lists, dashboard, developers, email_verifications, events, home,
+    identities, invitations, memberships, oauth, password_resets, preferences, production_access_requests,
+    registrations, sending_pause, sessions, settings, setup, signed_password_resets, suppressions, template_assets,
+    templates, unsubscribes, webhooks, workspaces,
 };
-use crate::http::middleware::{ensure_setup_pending, require_platform_role, resolve_membership};
+use crate::http::middleware::{ensure_setup_pending, require_platform_role, require_saas, resolve_membership};
 
 pub fn routes(route: &mut Router) {
     route.middleware(ensure_setup_pending).group(|route| {
@@ -24,6 +25,13 @@ pub fn routes(route: &mut Router) {
         route.post("/forgot-password", password_resets::store);
         route.get("/reset-password/{token}", password_resets::edit);
         route.post("/reset-password", password_resets::update);
+
+        route.middleware(require_saas).group(|route| {
+            route.get("/register", registrations::create);
+            route
+                .post("/register", registrations::store)
+                .middleware(Throttle::per_hour(10).bucket("registrations"));
+        });
     });
 
     route.middleware(ValidateSignature).group(|route| {
@@ -45,6 +53,22 @@ pub fn routes(route: &mut Router) {
         route.delete("/logout", sessions::destroy);
         route.get("/oauth/authorize", oauth::authorizations::create);
         route.post("/oauth/authorize", oauth::authorizations::store);
+
+        route.get("/verify-email", email_verifications::create);
+        route
+            .post("/verify-email", email_verifications::store)
+            .middleware(Throttle::per_minute(6).bucket("verification-resend"));
+        route
+            .get("/verify-email/{id}/{hash}", email_verifications::show)
+            .middleware(Throttle::per_minute(6).bucket("verification-verify"));
+
+        route
+            .middleware(require_saas)
+            .middleware(RequireVerifiedEmail)
+            .group(|route| {
+                route.get("/workspaces/create", workspaces::create);
+                route.post("/workspaces", workspaces::store);
+            });
 
         route.middleware(resolve_membership).group(|route| {
             route.get("/w/{workspace}", dashboard::show);
