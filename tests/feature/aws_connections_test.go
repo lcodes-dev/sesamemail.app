@@ -145,22 +145,53 @@ func TestAccessKeysAreStoredEncrypted(t *testing.T) {
 	}
 }
 
-func TestSaasWorkspacesMustUseARole(t *testing.T) {
+func TestSaasWorkspacesUseARoleOrAccessKeys(t *testing.T) {
 	client := tests.New(t, laraveltest.Env(map[string]string{"SAAS_ENABLED": "true"}))
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
 	user, workspace := tests.Member(client, models.Owner)
 	as := client.ActingAs(&user)
 
 	as.Get("/w/"+workspace.Slug+"/aws-connections/create").
 		AssertProp("methods.assume_role", true).
-		AssertProp("methods.static", false).
+		AssertProp("methods.static", true).
 		AssertProp("methods.workload", false)
 
-	for _, method := range []string{"static", "workload"} {
-		as.PostJSON("/w/"+workspace.Slug+"/aws-connections", map[string]any{
-			"method":            method,
-			"access_key_id":     "AKIAXQ4Z7N2PLKD3F6WE",
-			"secret_access_key": "secret",
-		}).AssertUnprocessable().AssertInvalid("method")
+	as.PostJSON("/w/"+workspace.Slug+"/aws-connections", map[string]any{"method": "workload"}).
+		AssertUnprocessable().AssertInvalid("method")
+	as.PostJSON("/w/"+workspace.Slug+"/aws-connections", accessKeys()).AssertRedirectContains("/aws-connections/")
+
+	for _, run := range started.Started[workflows.ConnectAws]() {
+		workflowtest.Start(client, run).AssertCompleted()
+	}
+	if connection := connectionOf(client, &workspace); connection.Status != models.ConnectionReady || connection.CredentialsSavedAt == nil {
+		t.Errorf("connection = %s, saved at %v", connection.Status, connection.CredentialsSavedAt)
+	}
+}
+
+func TestRootAccountKeysAreRefused(t *testing.T) {
+	client := tests.New(t)
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	user, workspace := tests.Member(client, models.Owner)
+	tests.FakeAWS(client).AsRoot()
+	as := client.ActingAs(&user)
+
+	as.PostJSON("/w/"+workspace.Slug+"/aws-connections", accessKeys()).AssertRedirectContains("/aws-connections/")
+	workflowtest.Start(client, started.Started[workflows.ConnectAws]()[0]).AssertFailed()
+
+	if connection := connectionOf(client, &workspace); connection.Status != models.ConnectionFailed {
+		t.Errorf("status = %s", connection.Status)
+	}
+	as.Get("/w/"+workspace.Slug+"/aws-connections/create").
+		AssertProp("problem.detail", "Use an IAM user's keys, not the root account's.")
+}
+
+func accessKeys() map[string]any {
+	return map[string]any{
+		"method":            "static",
+		"access_key_id":     "AKIAXQ4Z7N2PLKD3F6WE",
+		"secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
 	}
 }
 

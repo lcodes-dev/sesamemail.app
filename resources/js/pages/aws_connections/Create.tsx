@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import Button, { ButtonLink, buttonClass } from '@/components/Button';
 import CopyField from '@/components/CopyField';
 import Field from '@/components/Field';
-import Tabs from '@/components/Tabs';
 import AuthLayout from '@/layouts/AuthLayout';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
 import type { AwsConnection } from '@/types';
@@ -15,244 +14,284 @@ interface Props {
     external_id: string;
     workload_account: string | null;
     methods: Record<Method, boolean>;
+    stack: { launch_url: string; link_expired: boolean } | null;
     connection: AwsConnection | null;
     problem: { title: string; detail: string; code: string | null } | null;
 }
 
-const ownMethods = { assume_role: 'IAM role via CloudFormation', static: 'Access keys' };
-
-export default function Create({ external_id, workload_account, methods, connection, problem }: Props) {
+export default function Create({ external_id, workload_account, methods, stack, connection, problem }: Props) {
     const { base } = useWorkspace();
-    const own = (['assume_role', 'static'] as const).filter((method) => methods[method]);
-    const initial: Method =
-        connection && methods[connection.credential_mode] ? connection.credential_mode : (own[0] ?? 'workload');
+    const awaitingStack =
+        connection?.credential_mode === 'assume_role' && !connection.role_arn && connection.status === 'pending';
+    const waiting = awaitingStack && !stack?.link_expired;
+    const quickCreate = methods.assume_role && stack !== null;
 
     const form = useForm({
-        method: initial,
+        method: connection?.credential_mode ?? ('assume_role' as Method),
         role_arn: connection?.role_arn ?? '',
         access_key_id: connection?.access_key_id ?? '',
         secret_access_key: '',
     });
-    const managed = form.data.method === 'workload';
-    const [ownMethod, setOwnMethod] = useState<'assume_role' | 'static'>(
-        managed ? (own[0] ?? 'static') : (initial as 'assume_role' | 'static'),
-    );
+    const [open, setOpen] = useState<Method | null>(() => {
+        if (connection && !awaitingStack && methods[connection.credential_mode]) {
+            return connection.credential_mode;
+        }
+        return quickCreate || !methods.assume_role ? null : 'assume_role';
+    });
 
-    const testing = connection?.status === 'pending' && !form.processing;
-    const [waiting] = useState(testing);
-    usePollWhile(testing, 1500, ['connection', 'problem']);
+    const testing = connection?.status === 'pending' && !awaitingStack && !form.processing;
+    const [watching] = useState(testing || waiting);
+    usePollWhile(testing || waiting, waiting ? 3000 : 1500, ['connection', 'problem', 'stack']);
     useEffect(() => {
-        if (waiting && connection?.status === 'ready') {
+        if ((watching || waiting) && connection?.status === 'ready') {
             router.visit(base);
         }
-    }, [waiting, connection?.status, base]);
+    }, [watching, waiting, connection?.status, base]);
 
-    const choose = (method: Method) => {
+    const toggle = (method: Method) => {
+        setOpen(open === method ? null : method);
         form.setData('method', method);
         form.clearErrors();
     };
+    const launch = () => {
+        window.open(stack?.launch_url, '_blank', 'noopener');
+        router.post(`${base}/aws-connections/stacks`, {}, { preserveScroll: true });
+    };
+    const submit = (event: React.FormEvent) => {
+        event.preventDefault();
+        form.post(`${base}/aws-connections`);
+    };
+    const connectButton = (
+        <div className="flex justify-end">
+            <Button type="submit" disabled={form.processing || testing}>
+                {testing ? 'Testing connection…' : 'Connect'}
+            </Button>
+        </div>
+    );
 
     return (
         <AuthLayout
-            title="Choose how Sesame sends"
-            lead={
-                methods.workload && own.length > 0
-                    ? 'Pick one of the two. Bring your own AWS account for the lowest cost, or let Sesame handle sending for you.'
-                    : 'Sesame manages SES in an AWS account you own.'
-            }
-            note="Self-hosted setup"
+            title="Connect your AWS account"
+            lead="Sesame sends through Amazon SES in your own AWS account, and AWS bills you directly for what you send."
             wide
         >
-            <form
-                className="flex flex-col gap-3"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    form.post(`${base}/aws-connections`);
-                }}
-            >
-                {own.length === 0 && !methods.workload && (
-                    <p className="m-0 rounded-lg bg-bad-bg px-3.5 py-3 text-[13px] text-bad">
-                        No connection method is available. Give this server AWS credentials, or allow access keys with
-                        ALLOW_STATIC_KEYS.
-                    </p>
-                )}
-
-                {own.length > 0 && (
-                    <Option
-                        selected={!managed}
-                        onSelect={() => choose(ownMethod)}
-                        title="Use your own AWS account"
-                        description="Sesame manages SES in an AWS account you own. You pay AWS directly for what you send."
-                        chips={['Your AWS account required', 'Lowest cost']}
-                    >
-                        {own.length > 1 && (
-                            <Tabs
-                                options={ownMethods}
-                                value={ownMethod}
-                                onChange={(method) => {
-                                    setOwnMethod(method);
-                                    choose(method);
-                                }}
-                            />
-                        )}
-                        {ownMethod === 'assume_role' ? (
-                            <div className="flex flex-col gap-2.5 rounded-[10px] bg-fill p-3.5">
-                                <p className="m-0 text-[13px] text-ink-soft">
-                                    1 · Launch the stack in your AWS console. It creates a role that trusts this server,
-                                    with this external ID:
-                                </p>
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <div className="min-w-[240px] flex-1">
-                                        <CopyField value={external_id} />
-                                    </div>
-                                    <a
-                                        href={`/aws/cloudformation.yaml?external_id=${encodeURIComponent(external_id)}`}
-                                        className={buttonClass('secondary')}
-                                    >
-                                        Download template
-                                    </a>
+            <form className="flex flex-col gap-3" onSubmit={submit}>
+                {quickCreate && (
+                    <div className="rounded-xl border border-line bg-surface p-[18px]">
+                        {waiting ? (
+                            <>
+                                <div className="flex items-center gap-2.5 text-[14px] font-semibold">
+                                    <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-line border-t-ink" />
+                                    Create the stack in the AWS console. This page updates by itself.
                                 </div>
-                                <CopyField value="aws cloudformation deploy --template-file sesame-role.yaml --stack-name sesame --capabilities CAPABILITY_NAMED_IAM" />
-                                <p className="m-0 text-[13px] text-ink-soft">
-                                    2 · Paste the role ARN from the stack outputs:
-                                </p>
-                                <Field
-                                    label="Role ARN"
-                                    mono
-                                    placeholder="arn:aws:iam::123456789012:role/SesameAccess"
-                                    value={form.data.role_arn}
-                                    onChange={(event) => form.setData('role_arn', event.target.value)}
-                                    error={form.errors.role_arn ?? (problem ? ' ' : undefined)}
-                                />
-                            </div>
+                                <a
+                                    href={stack.launch_url}
+                                    target="_blank"
+                                    rel="noopener"
+                                    className="mt-2 ml-[26px] inline-block text-[12.5px] font-semibold text-ink-soft underline"
+                                >
+                                    Open the AWS console again ↗
+                                </a>
+                            </>
                         ) : (
-                            <div className="flex flex-col gap-2.5 rounded-[10px] bg-fill p-3.5">
-                                <div className="grid gap-2.5 sm:grid-cols-2">
-                                    <Field
-                                        label="Access key ID"
-                                        mono
-                                        autoComplete="off"
-                                        value={form.data.access_key_id}
-                                        onChange={(event) => form.setData('access_key_id', event.target.value)}
-                                        error={form.errors.access_key_id}
-                                    />
-                                    <Field
-                                        label="Secret access key"
-                                        type="password"
-                                        autoComplete="off"
-                                        value={form.data.secret_access_key}
-                                        onChange={(event) => form.setData('secret_access_key', event.target.value)}
-                                        error={form.errors.secret_access_key}
-                                    />
-                                </div>
-                                <p className="m-0 text-[12.5px] text-warn">
-                                    Long-lived keys work, but an assumable role is easier to rotate and audit.
+                            <>
+                                {stack.link_expired && (
+                                    <div
+                                        role="alert"
+                                        className="mb-3.5 rounded-[10px] bg-bad-bg px-3 py-2.5 text-[13.5px]"
+                                    >
+                                        <b>This link has expired.</b>{' '}
+                                        <span className="text-ink-soft">Start again from Sesame.</span>
+                                    </div>
+                                )}
+                                <Button type="button" onClick={launch}>
+                                    Open the AWS console ↗
+                                </Button>
+                                <p className="mt-2 mb-0 text-xs text-ink-muted">
+                                    {stack.link_expired
+                                        ? 'Makes a fresh link and opens it in a new tab.'
+                                        : 'Opens a prefilled CloudFormation page in a new tab.'}
                                 </p>
-                            </div>
+                            </>
                         )}
-                        {problem && !managed && (
-                            <div role="alert" className="flex gap-2.5 rounded-[10px] bg-bad-bg px-3.5 py-3 text-[13px]">
-                                <span className="text-bad">⚠</span>
-                                <div>
-                                    <p className="m-0 font-semibold">{problem.title}</p>
-                                    <p className="mt-0.5 mb-0 text-ink-soft">{problem.detail}</p>
-                                    {problem.code && (
-                                        <p className="mt-1.5 mb-0 font-mono text-xs text-ink-muted">{problem.code}</p>
-                                    )}
-                                </div>
-                            </div>
+                        <ol className="m-0 mt-4 flex list-none flex-col gap-2.5 border-t border-line p-0 pt-4 text-[13.5px]">
+                            <Step n={1}>Sign in to AWS if it asks.</Step>
+                            <Step n={2}>
+                                Tick <b>I acknowledge that AWS CloudFormation might create IAM resources</b>.
+                            </Step>
+                            <Step n={3}>
+                                Press <b>Create stack</b>.
+                            </Step>
+                        </ol>
+                        {!waiting && (
+                            <p className="mt-3.5 mb-0 rounded-[9px] bg-fill px-3 py-2 text-[12.5px] text-ink-soft">
+                                <span className="text-ok">✓</span> Nothing to copy back here: Sesame notices by itself
+                                when the stack is ready.
+                            </p>
                         )}
-                    </Option>
-                )}
-
-                {own.length > 0 && methods.workload && (
-                    <div className="flex items-center gap-3 text-xs text-ink-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
-                        or
                     </div>
                 )}
 
-                {methods.workload && (
-                    <Option
-                        selected={managed}
-                        onSelect={() => choose('workload')}
-                        title="Let Sesame manage sending"
-                        description="No AWS account of your own. Sesame sends with this server’s credentials, so there’s nothing else to set up."
-                        chips={['Fully managed by Sesame', 'No AWS account needed']}
+                {problem && <Problem problem={problem} />}
+
+                {methods.assume_role && (
+                    <Disclosure
+                        open={open === 'assume_role'}
+                        onToggle={() => toggle('assume_role')}
+                        title={quickCreate ? 'Paste the Role ARN instead' : 'Create the role with CloudFormation'}
+                        hint={quickCreate ? 'if you already created the stack' : 'then paste its Role ARN'}
                     >
-                        <p className="m-0 flex gap-2.5 rounded-[10px] bg-fill px-3.5 py-3 text-[13px]">
-                            <span className="text-ok">✓</span>
-                            <span>
-                                <b>Ready to send.</b> This server’s credentials
-                                {workload_account && <> (account {workload_account})</>} are already in place, so
-                                there’s nothing to connect or test. You can switch to your own AWS account later in
-                                Settings.
-                            </span>
+                        <p className="m-0 text-[13px] text-ink-soft">
+                            The stack creates a role that trusts this server, with this external ID:
                         </p>
-                    </Option>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="min-w-[240px] flex-1">
+                                <CopyField value={external_id} />
+                            </div>
+                            <a
+                                href={`/aws/cloudformation.yaml?external_id=${encodeURIComponent(external_id)}`}
+                                className={buttonClass('secondary')}
+                            >
+                                Download the template
+                            </a>
+                        </div>
+                        <Field
+                            label="Role ARN"
+                            mono
+                            placeholder="arn:aws:iam::123456789012:role/SesameAccess"
+                            hint="From the stack's Outputs tab."
+                            value={form.data.role_arn}
+                            onChange={(event) => form.setData('role_arn', event.target.value)}
+                            error={form.errors.role_arn}
+                        />
+                        {connectButton}
+                    </Disclosure>
                 )}
+
+                {methods.static && (
+                    <Disclosure
+                        open={open === 'static'}
+                        onToggle={() => toggle('static')}
+                        title="Use access keys instead"
+                        hint="an IAM user’s key pair"
+                    >
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <Field
+                                label="Access key ID"
+                                mono
+                                autoComplete="off"
+                                value={form.data.access_key_id}
+                                onChange={(event) => form.setData('access_key_id', event.target.value)}
+                                error={form.errors.access_key_id}
+                            />
+                            <Field
+                                label="Secret access key"
+                                type="password"
+                                autoComplete="off"
+                                value={form.data.secret_access_key}
+                                onChange={(event) => form.setData('secret_access_key', event.target.value)}
+                                error={form.errors.secret_access_key}
+                            />
+                        </div>
+                        <div className="flex items-center justify-between gap-2.5 text-[13px]">
+                            <span>Attach the Sesame policy to an IAM user.</span>
+                            <a href="/aws/iam-policy.json" className="font-semibold text-ink underline">
+                                Download the policy
+                            </a>
+                        </div>
+                        <p className="m-0 rounded-[9px] bg-fill px-3 py-2 text-[12.5px] text-ink-soft">
+                            <span className="text-warn">⚠</span> A role is safer: keys don’t expire and are stored
+                            encrypted in Sesame. You can switch to a role later in Settings.
+                        </p>
+                        {connectButton}
+                    </Disclosure>
+                )}
+
+                {methods.workload && (
+                    <Disclosure
+                        open={open === 'workload'}
+                        onToggle={() => toggle('workload')}
+                        title="Use this server’s own AWS credentials"
+                        hint="if it already runs with an AWS role"
+                    >
+                        <p className="m-0 text-[13px] text-ink-soft">
+                            Sesame sends with the credentials this server runs with
+                            {workload_account && <> (account {workload_account})</>}, so there’s nothing to create.
+                        </p>
+                        {connectButton}
+                    </Disclosure>
+                )}
+
                 {form.errors.method && <span className="text-xs text-bad">{form.errors.method}</span>}
 
-                <p className="m-0 text-[13px] text-ink-soft">
-                    {managed
-                        ? 'Next you land on your Overview, where adding a domain is the first step.'
-                        : 'Sesame finds the SES regions in your account by itself. Once connected, you land on your Overview, where adding a domain is the next step.'}
+                <p className="m-0 mt-1 text-[13px] text-ink-soft">
+                    Sesame finds the SES regions in your account by itself. Once connected, you land on your Overview,
+                    where adding a domain is the next step.
                 </p>
 
                 <div className="flex items-center justify-between gap-2">
                     <ButtonLink href={base} variant="secondary">
                         Skip for now
                     </ButtonLink>
-                    <Button type="submit" disabled={form.processing || testing}>
-                        {managed ? 'Continue to Overview →' : testing ? 'Testing connection…' : 'Test connection'}
-                    </Button>
                 </div>
             </form>
         </AuthLayout>
     );
 }
 
-interface OptionProps {
-    selected: boolean;
-    onSelect: () => void;
+function Step({ n, children }: { n: number; children: React.ReactNode }) {
+    return (
+        <li className="flex items-start gap-2.5">
+            <span className="grid size-5 shrink-0 place-items-center rounded-full bg-fill text-[11.5px] font-bold text-ink-soft">
+                {n}
+            </span>
+            <span>{children}</span>
+        </li>
+    );
+}
+
+interface DisclosureProps {
+    open: boolean;
+    onToggle: () => void;
     title: string;
-    description: string;
-    chips: string[];
+    hint: string;
     children: React.ReactNode;
 }
 
-function Option({ selected, onSelect, title, description, chips, children }: OptionProps) {
-    return (
-        <div
-            className={`flex flex-col gap-3 rounded-[14px] border bg-surface p-3.5 ${selected ? 'border-ink shadow-[0_0_0_1px_var(--color-ink)]' : 'border-line'}`}
+function Disclosure({ open, onToggle, title, hint, children }: DisclosureProps) {
+    const heading = (
+        <button
+            type="button"
+            aria-expanded={open}
+            onClick={onToggle}
+            className={`flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-[13px] font-semibold ${open ? 'text-ink' : 'text-ink-soft'}`}
         >
-            <button
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={onSelect}
-                className="flex cursor-pointer gap-3 border-0 bg-transparent p-0 text-left text-ink"
-            >
-                <span
-                    className={`mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full border-[1.5px] ${selected ? 'border-ink' : 'border-field'}`}
-                >
-                    {selected && <span className="size-2 rounded-full bg-ink" />}
-                </span>
-                <span className="flex flex-col gap-1">
-                    <b className="text-[14px]">{title}</b>
-                    <span className="text-[13px] text-ink-soft">{description}</span>
-                    <span className="mt-1 flex flex-wrap gap-1.5">
-                        {chips.map((chip) => (
-                            <span
-                                key={chip}
-                                className="rounded-full bg-fill px-2 py-0.5 text-[11.5px] font-semibold text-ink-muted"
-                            >
-                                {chip}
-                            </span>
-                        ))}
-                    </span>
-                </span>
-            </button>
-            {selected && <div className="flex flex-col gap-3 pl-[30px]">{children}</div>}
+            <span className="w-3 text-ink-muted">{open ? '▾' : '›'}</span>
+            {title} <span className="font-normal text-ink-muted">· {hint}</span>
+        </button>
+    );
+
+    if (!open) {
+        return heading;
+    }
+
+    return (
+        <div className="flex flex-col gap-3.5 rounded-xl border border-ink bg-surface px-[18px] pt-3.5 pb-[18px] shadow-[0_0_0_1px_var(--color-ink)]">
+            {heading}
+            {children}
+        </div>
+    );
+}
+
+function Problem({ problem }: { problem: NonNullable<Props['problem']> }) {
+    return (
+        <div role="alert" className="flex gap-2.5 rounded-[10px] bg-bad-bg px-3.5 py-3 text-[13px]">
+            <span className="text-bad">⚠</span>
+            <div>
+                <p className="m-0 font-semibold">{problem.title}</p>
+                <p className="mt-0.5 mb-0 text-ink-soft">{problem.detail}</p>
+                {problem.code && <p className="mt-1.5 mb-0 font-mono text-xs text-ink-muted">{problem.code}</p>}
+            </div>
         </div>
     );
 }

@@ -1,0 +1,335 @@
+package feature_test
+
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"go.laravel.com/db"
+	"go.laravel.com/httpclienttest"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/workflowtest"
+
+	"app/aws/iam"
+	"app/models"
+	"app/onboarding"
+	"app/tests"
+	"app/workflows"
+)
+
+const (
+	stackID     = "arn:aws:cloudformation:us-east-1:123456789012:stack/Sesame-acme/0b1c2d3e"
+	stackRole   = "arn:aws:iam::123456789012:role/SesameAccess-0b1c2d3e"
+	responseURL = "https://cloudformation-custom-resource-response-useast1.s3.amazonaws.com/answer"
+)
+
+func onboardingClient(t *testing.T, with ...laraveltest.Option) *laraveltest.Client {
+	return tests.New(t, append(with, laraveltest.Env(map[string]string{"AWS_TEMPLATE_BUCKET": "sesame-templates"}))...)
+}
+
+// stackRequest is what CloudFormation posts when a customer's stack creates, updates or deletes the connection
+// resource.
+func stackRequest(requestType, externalID string) map[string]any {
+	request := map[string]any{
+		"RequestType":       requestType,
+		"ResponseURL":       responseURL,
+		"StackId":           stackID,
+		"RequestId":         "request-" + requestType,
+		"LogicalResourceId": "SesameConnection",
+		"ResourceProperties": map[string]any{
+			"ServiceToken":    "arn:aws:sns:us-east-1:123456789012:sesame-onboarding",
+			"RoleArn":         stackRole,
+			"AccountId":       "123456789012",
+			"ExternalId":      externalID,
+			"TemplateVersion": "1",
+		},
+	}
+	if requestType != "Create" {
+		request["PhysicalResourceId"] = stackRole
+	}
+
+	return request
+}
+
+func postStack(client *laraveltest.Client, request map[string]any) {
+	tests.FakeAWS(client).Deliver("us-east-1", onboarding.Topic, request)
+	check(client.Tick("onboarding.ingest"))
+}
+
+// launch opens the console link, as the Connect AWS page does, and returns the external ID the link carries.
+func launch(client *laraveltest.Client) (models.User, models.Workspace, string) {
+	user, workspace := tests.Member(client, models.Owner)
+	client.ActingAs(&user).Post("/w/"+workspace.Slug+"/aws-connections/stacks", nil).
+		AssertRedirect("/w/" + workspace.Slug + "/aws-connections/create")
+
+	return user, workspace, connectionOf(client, &workspace).ExternalID.Value
+}
+
+// finish runs the connection checks the callback started, as the queue worker would.
+func finish(client *laraveltest.Client, started *workflowtest.Fake) {
+	for _, run := range started.Started[workflows.ConnectAws]() {
+		workflowtest.Start(client, run).AssertCompleted()
+	}
+}
+
+func answers(t *testing.T, fake *httpclienttest.Fake) []map[string]string {
+	var answers []map[string]string
+	for _, request := range fake.Sent() {
+		if request.URL != responseURL {
+			continue
+		}
+		if contentType := request.Header.Get("Content-Type"); contentType != "" {
+			t.Errorf("answer sent as %q; the presigned URL is signed without a content type", contentType)
+		}
+		var answer map[string]string
+		check(json.Unmarshal(request.Body, &answer))
+		answers = append(answers, answer)
+	}
+
+	return answers
+}
+
+func TestTheConsoleLinkPrefillsTheStack(t *testing.T) {
+	client := onboardingClient(t)
+	user, workspace := tests.Member(client, models.Owner)
+
+	response := client.ActingAs(&user).Get("/w/" + workspace.Slug + "/aws-connections/create")
+	link := response.Prop[string]("stack.launch_url")
+
+	console, review, _ := strings.Cut(link, "#/stacks/create/review?")
+	if console != "https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1" {
+		t.Errorf("console = %s", console)
+	}
+	params := must(url.ParseQuery(review))
+	want := map[string]string{
+		"templateURL":           "https://sesame-templates.s3.us-east-1.amazonaws.com/sesame-role-v1.yaml",
+		"stackName":             "Sesame-" + workspace.Slug,
+		"param_SesamePrincipal": "arn:aws:iam::123456789012:role/sesame",
+		"param_ExternalId":      response.Prop[string]("external_id"),
+		"param_CallbackTopic":   "arn:aws:sns:us-east-1:123456789012:sesame-onboarding",
+	}
+	for name, value := range want {
+		if got := params.Get(name); got != value {
+			t.Errorf("%s = %q, want %q", name, got, value)
+		}
+	}
+}
+
+func TestACreatedStackConnectsTheWorkspace(t *testing.T) {
+	client := onboardingClient(t)
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	http := httpclienttest.New(client)
+	user, workspace, externalID := launch(client)
+
+	if connection := connectionOf(client, &workspace); !connection.AwaitingStack() {
+		t.Fatalf("connection isn't waiting for the stack: %s", connection.Status)
+	}
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/aws-connections/create").
+		AssertProp("connection.status", "pending").
+		AssertProp("stack.link_expired", false)
+
+	postStack(client, stackRequest("Create", externalID))
+	finish(client, started)
+
+	connection := connectionOf(client, &workspace)
+	if connection.Status != models.ConnectionReady || *connection.RoleARN != stackRole || *connection.StackID != stackID {
+		t.Errorf("connection = %s with role %v and stack %v", connection.Status, connection.RoleARN, connection.StackID)
+	}
+	if connection.TemplateVersion == nil || *connection.TemplateVersion != iam.TemplateVersion {
+		t.Errorf("template version = %v", connection.TemplateVersion)
+	}
+
+	answers := answers(t, http)
+	if len(answers) != 1 {
+		t.Fatalf("answers = %v", answers)
+	}
+	answer := answers[0]
+	if answer["Status"] != "SUCCESS" || answer["PhysicalResourceId"] != stackRole || answer["RequestId"] != "request-Create" || answer["StackId"] != stackID {
+		t.Errorf("answer = %v", answer)
+	}
+}
+
+func TestARepeatedDeliveryIsAnsweredAgainWithoutReconnecting(t *testing.T) {
+	client := onboardingClient(t)
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	http := httpclienttest.New(client)
+	_, workspace, externalID := launch(client)
+	request := stackRequest("Create", externalID)
+
+	postStack(client, request)
+	finish(client, started)
+	first := connectionOf(client, &workspace)
+	postStack(client, request)
+
+	started.AssertStartedTimes[workflows.ConnectAws](1)
+	if second := connectionOf(client, &workspace); second.CredentialVersion != first.CredentialVersion || second.Status != models.ConnectionReady {
+		t.Errorf("connection = %s, version %d (was %d)", second.Status, second.CredentialVersion, first.CredentialVersion)
+	}
+	for _, answer := range answers(t, http) {
+		if answer["Status"] != "SUCCESS" {
+			t.Errorf("answer = %v", answer)
+		}
+	}
+}
+
+func TestAnUnknownExternalIDFailsTheStack(t *testing.T) {
+	client := onboardingClient(t)
+	http := httpclienttest.New(client)
+	launch(client)
+
+	postStack(client, stackRequest("Create", "sesame-someoneelse"))
+
+	answers := answers(t, http)
+	if len(answers) != 1 || answers[0]["Status"] != "FAILED" || answers[0]["Reason"] != "This link has expired. Start again from Sesame." {
+		t.Errorf("answers = %v", answers)
+	}
+}
+
+func TestARoleSesameCannotAssumeFailsTheStack(t *testing.T) {
+	client := onboardingClient(t)
+	http := httpclienttest.New(client)
+	_, workspace, externalID := launch(client)
+	tests.FakeAWS(client).Deny("sts:GetCallerIdentity")
+
+	postStack(client, stackRequest("Create", externalID))
+
+	answers := answers(t, http)
+	if len(answers) != 1 || answers[0]["Status"] != "FAILED" || !strings.HasPrefix(answers[0]["Reason"], "Sesame couldn't assume the role") {
+		t.Errorf("answers = %v", answers)
+	}
+	if connection := connectionOf(client, &workspace); connection.Status != models.ConnectionFailed {
+		t.Errorf("status = %s", connection.Status)
+	}
+}
+
+func TestDeletingTheStackFailsTheConnection(t *testing.T) {
+	client := onboardingClient(t)
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	http := httpclienttest.New(client)
+	user, workspace, externalID := launch(client)
+	postStack(client, stackRequest("Create", externalID))
+	finish(client, started)
+
+	postStack(client, stackRequest("Delete", externalID))
+
+	if connection := connectionOf(client, &workspace); connection.Status != models.ConnectionFailed {
+		t.Errorf("status = %s", connection.Status)
+	}
+	if answers := answers(t, http); answers[len(answers)-1]["Status"] != "SUCCESS" {
+		t.Errorf("answers = %v", answers)
+	}
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/aws-connections/create").
+		AssertProp("problem.detail", "The Sesame role was deleted in AWS.")
+}
+
+func TestAnswersOnlyGoToAWS(t *testing.T) {
+	client := onboardingClient(t)
+	http := httpclienttest.New(client)
+	_, _, externalID := launch(client)
+
+	for _, url := range []string{
+		"https://evil.example.com/amazonaws.com",
+		"https://evil.example.com#.amazonaws.com",
+		"https://evil.example.com@s3.amazonaws.com",
+	} {
+		request := stackRequest("Create", externalID)
+		request["ResponseURL"] = url
+		postStack(client, request)
+	}
+
+	http.AssertNothingSent()
+}
+
+func TestAnExpiredLinkGetsAFreshExternalID(t *testing.T) {
+	client := onboardingClient(t)
+	http := httpclienttest.New(client)
+	user, workspace, oldID := launch(client)
+	client.Travel(25 * time.Hour)
+	as := client.ActingAs(&user)
+
+	freshID := as.Get("/w/"+workspace.Slug+"/aws-connections/create").
+		AssertProp("stack.link_expired", true).
+		Prop[string]("external_id")
+	if freshID == oldID {
+		t.Fatal("the expired link kept its external ID")
+	}
+	as.Post("/w/"+workspace.Slug+"/aws-connections/stacks", nil).AssertRedirect("/w/" + workspace.Slug + "/aws-connections/create")
+	postStack(client, stackRequest("Create", oldID))
+
+	if answers := answers(t, http); answers[0]["Status"] != "FAILED" {
+		t.Errorf("answers = %v", answers)
+	}
+	if connection := connectionOf(client, &workspace); connection.ExternalID.Value != freshID {
+		t.Errorf("external ID = %s, want %s", connection.ExternalID.Value, freshID)
+	}
+}
+
+func TestAnOlderTemplateOffersToUpdatePermissions(t *testing.T) {
+	client := onboardingClient(t)
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	httpclienttest.New(client)
+	user, workspace, externalID := launch(client)
+	postStack(client, stackRequest("Create", externalID))
+	finish(client, started)
+	as := client.ActingAs(&user)
+
+	as.Get("/w/"+workspace.Slug+"/settings/aws").AssertProp("update_permissions_url", nil)
+
+	connection := connectionOf(client, &workspace)
+	check(model.Update(client.Context(), &connection, db.Values{"template_version": 0}))
+	link := as.Get("/w/" + workspace.Slug + "/settings/aws").Prop[string]("update_permissions_url")
+	if !strings.HasPrefix(link, "https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/update/template?stackId=") {
+		t.Errorf("update_permissions_url = %s", link)
+	}
+}
+
+func TestSelfHostedWithoutATemplateBucketOffersTheDownload(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	as := client.ActingAs(&user)
+
+	as.Get("/w/"+workspace.Slug+"/aws-connections/create").
+		AssertProp("stack", nil).
+		AssertProp("methods.assume_role", true)
+	as.Post("/w/"+workspace.Slug+"/aws-connections/stacks", nil).AssertNotFound()
+}
+
+func TestPublishingUploadsTheTemplateAndOpensTheTopic(t *testing.T) {
+	client := onboardingClient(t, laraveltest.FakeDisk("aws_templates"))
+
+	client.Command("aws:publish-template").AssertSuccessful()
+
+	client.Disk("aws_templates").AssertContents("sesame-role-v1.yaml", iam.CloudFormationTemplate("aws", "", "", ""))
+	aws := tests.FakeAWS(client)
+	if aws.CallsTo("sns:SetTopicAttributes") != 1 || aws.CallsTo("sns:Subscribe") != 1 {
+		t.Errorf("topic calls = %d, subscriptions = %d", aws.CallsTo("sns:SetTopicAttributes"), aws.CallsTo("sns:Subscribe"))
+	}
+}
+
+func TestPublishingNeedsATemplateBucket(t *testing.T) {
+	tests.New(t).Command("aws:publish-template").AssertExitCode(1)
+}
+
+func TestTheRoleARNCanStillBePasted(t *testing.T) {
+	client := tests.New(t)
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	user, workspace := tests.Member(client, models.Owner)
+
+	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections", map[string]any{
+		"method":   "assume_role",
+		"role_arn": stackRole,
+	}).AssertRedirect("/w/" + workspace.Slug + "/aws-connections/create")
+	finish(client, started)
+
+	if connection := connectionOf(client, &workspace); connection.CredentialMode != models.AssumeRole || connection.Status != models.ConnectionReady {
+		t.Errorf("connection = %s, %s", connection.CredentialMode, connection.Status)
+	}
+}

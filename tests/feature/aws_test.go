@@ -9,11 +9,16 @@ import (
 	"uuid"
 
 	"app/aws"
+	"app/aws/fake"
 	"app/services"
 	"app/tests"
 )
 
 // target gives each call its own connection, so its own control-plane bucket.
+func eventQueue(region string) string {
+	return fake.QueueURL(region, "sesame-events")
+}
+
 func target(region string) aws.Target {
 	return aws.Target{Connection: uuid.NewV7(), Region: region}
 }
@@ -52,11 +57,11 @@ func TestSendsPublishEventsToTheRegionQueue(t *testing.T) {
 		t.Fatalf("outcome = %+v", outcome)
 	}
 
-	received := must(fake.Receive(ctx, eu, "queue", 10, 10*time.Second))
+	received := must(fake.Receive(ctx, eu, eventQueue("eu-west-1"), 10, 10*time.Second))
 	if got := eventTypes(received); len(got) != 3 || got[0] != "Send" || got[1] != "Delivery" || got[2] != "Bounce" {
 		t.Errorf("event types = %v", got)
 	}
-	if others := must(fake.Receive(ctx, target("us-east-1"), "queue", 10, 0)); len(others) != 0 {
+	if others := must(fake.Receive(ctx, target("us-east-1"), eventQueue("us-east-1"), 10, 0)); len(others) != 0 {
 		t.Errorf("us-east-1 received %d messages", len(others))
 	}
 }
@@ -67,15 +72,15 @@ func TestUndeletedMessagesComeBackAfterTheVisibilityTimeout(t *testing.T) {
 	eu := target("eu-west-1")
 	fake.SendEmail(ctx, eu, outgoing("someone@example.com"))
 
-	first := must(fake.Receive(ctx, eu, "queue", 10, 0))
-	check(fake.Delete(ctx, eu, "queue", []string{first[0].ReceiptHandle}))
-	if again := must(fake.Receive(ctx, eu, "queue", 10, 0)); len(again) != 0 {
+	first := must(fake.Receive(ctx, eu, eventQueue("eu-west-1"), 10, 0))
+	check(fake.Delete(ctx, eu, eventQueue("eu-west-1"), []string{first[0].ReceiptHandle}))
+	if again := must(fake.Receive(ctx, eu, eventQueue("eu-west-1"), 10, 0)); len(again) != 0 {
 		t.Fatalf("received %d messages before the timeout", len(again))
 	}
 
 	client.Travel(61 * time.Second)
 
-	again := must(fake.Receive(ctx, eu, "queue", 10, 0))
+	again := must(fake.Receive(ctx, eu, eventQueue("eu-west-1"), 10, 0))
 	if got := eventTypes(again); len(got) != 1 || got[0] != "Delivery" {
 		t.Errorf("event types = %v", got)
 	}

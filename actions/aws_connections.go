@@ -6,11 +6,17 @@ import (
 	"go.laravel.com/workflow"
 
 	"app/models"
+	"app/services"
 	"app/workflows"
 )
 
-// ConnectAws clears the setup log and starts checking the connection's credentials.
-func ConnectAws(ctx context.Context, connection *models.AwsConnection, regions []string, discover bool) error {
+// ConnectAws clears the setup log, checks the connection's credentials and sets up the given regions; with none,
+// it finds the regions the account already uses.
+func ConnectAws(ctx context.Context, connection *models.AwsConnection, regions []string) error {
+	discover := len(regions) == 0
+	if discover {
+		regions = services.From(ctx).Sesame.OfferedRegions()
+	}
 	if err := models.ClearSteps(ctx, connection.Subject()); err != nil {
 		return err
 	}

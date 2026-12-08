@@ -49,7 +49,9 @@ func CloudFormation(r *web.Request) *web.Response {
 		return web.Abortf(http.StatusNotFound, "This server has no AWS credentials of its own, so it can't assume a role.")
 	}
 
-	return download("sesame-role.yaml", iam.CloudFormationTemplate(iam.PrincipalARN(caller), query.ExternalID))
+	principal := iam.PrincipalARN(caller)
+
+	return download(iam.TemplateName(), iam.CloudFormationTemplate(iam.Partition(principal), principal, query.ExternalID, ""))
 }
 
 // workloadIdentity is the ARN this server runs as, or "" when it has no AWS credentials of its own.

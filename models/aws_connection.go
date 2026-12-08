@@ -2,12 +2,15 @@ package models
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
@@ -15,24 +18,30 @@ import (
 	"uuid"
 
 	"app/aws"
+	"app/aws/iam"
 	"app/services"
 )
 
 type AwsConnection struct {
-	ID                uuid.UUID                `json:"id"`
-	WorkspaceID       uuid.UUID                `json:"workspace_id"`
-	CredentialMode    CredentialMode           `json:"credential_mode"`
-	RoleARN           *string                  `json:"role_arn" db:"role_arn"`
-	ExternalID        *crypt.Encrypted[string] `json:"-"`
-	AccessKeyID       *string                  `json:"access_key_id"`
-	SecretAccessKey   *crypt.Encrypted[string] `json:"-"`
-	AccountID         *string                  `json:"account_id"`
-	CredentialVersion int32                    `json:"credential_version" db:",default"`
-	Status            ConnectionStatus         `json:"status"`
-	LastError         *string                  `json:"last_error"`
-	LastVerifiedAt    *time.Time               `json:"last_verified_at"`
-	CreatedAt         time.Time                `json:"created_at"`
-	UpdatedAt         time.Time                `json:"updated_at"`
+	ID             uuid.UUID                `json:"id"`
+	WorkspaceID    uuid.UUID                `json:"workspace_id"`
+	CredentialMode CredentialMode           `json:"credential_mode"`
+	RoleARN        *string                  `json:"role_arn" db:"role_arn"`
+	ExternalID     *crypt.Encrypted[string] `json:"-"`
+	// ExternalIDDigest finds the connection a CloudFormation callback is for, since the external ID is encrypted.
+	ExternalIDDigest   *string                  `json:"-"`
+	StackID            *string                  `json:"-"`
+	TemplateVersion    *int32                   `json:"template_version"`
+	AccessKeyID        *string                  `json:"access_key_id"`
+	SecretAccessKey    *crypt.Encrypted[string] `json:"-"`
+	CredentialsSavedAt *time.Time               `json:"credentials_saved_at"`
+	AccountID          *string                  `json:"account_id"`
+	CredentialVersion  int32                    `json:"credential_version" db:",default"`
+	Status             ConnectionStatus         `json:"status"`
+	LastError          *string                  `json:"last_error"`
+	LastVerifiedAt     *time.Time               `json:"last_verified_at"`
+	CreatedAt          time.Time                `json:"created_at"`
+	UpdatedAt          time.Time                `json:"updated_at"`
 
 	Workspace *Workspace `json:"workspace,omitzero" model:"belongs_to"`
 }
@@ -64,7 +73,7 @@ func (m CredentialMode) Allowed(ctx context.Context, workloadAvailable bool) boo
 	case Workload:
 		return workloadAvailable && !sesame.SaasEnabled
 	case StaticKeys:
-		return sesame.AllowStaticKeys && !sesame.SaasEnabled
+		return sesame.AllowStaticKeys
 	}
 
 	return false
@@ -72,6 +81,40 @@ func (m CredentialMode) Allowed(ctx context.Context, workloadAvailable bool) boo
 
 func NewExternalID() string {
 	return "sesame-" + strings.ToLower(str.Random(24))
+}
+
+func ExternalIDDigest(externalID string) string {
+	sum := sha256.Sum256([]byte(externalID))
+
+	return hex.EncodeToString(sum[:])
+}
+
+// ConnectionByExternalID is the connection the external ID was given to, or nil when none has it.
+func ConnectionByExternalID(ctx context.Context, externalID string) (*AwsConnection, error) {
+	connection, err := model.Query[AwsConnection]().WhereEq("external_id_digest", ExternalIDDigest(externalID)).First(ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+
+	return &connection, err
+}
+
+// linkLifetime is how long a console link stays open: after it the page offers a fresh one.
+const linkLifetime = 24 * time.Hour
+
+// AwaitingStack is a connection waiting for the customer to create the CloudFormation stack, which reports its
+// role by itself.
+func (c *AwsConnection) AwaitingStack() bool {
+	return c.CredentialMode == AssumeRole && c.RoleARN == nil && c.Status == ConnectionPending
+}
+
+func (c *AwsConnection) LinkExpired(ctx context.Context) bool {
+	return c.AwaitingStack() && date.Now(ctx).Sub(c.UpdatedAt) >= linkLifetime
+}
+
+// PermissionsOutdated says the role was made from an older template, so it lacks permissions newer features need.
+func (c *AwsConnection) PermissionsOutdated() bool {
+	return c.StackID != nil && c.TemplateVersion != nil && *c.TemplateVersion < iam.TemplateVersion
 }
 
 // ConnectionOf is the workspace's own connection, or nil before it has one.
@@ -101,6 +144,10 @@ func CurrentConnection(ctx context.Context, id uuid.UUID, credentialVersion int3
 // messages keep their region.
 func (c *AwsConnection) Regions() *model.Builder[ConnectionRegion] {
 	return model.Query[ConnectionRegion]().WhereEq("aws_connection_id", c.ID).WhereNull("archived_at")
+}
+
+func (c *AwsConnection) RegionNames(ctx context.Context) ([]string, error) {
+	return c.Regions().OrderBy("region").Pluck[string](ctx, "region")
 }
 
 func (c *AwsConnection) SortedRegions(ctx context.Context) ([]ConnectionRegion, error) {

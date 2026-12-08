@@ -64,6 +64,8 @@ export interface AwsConnection {
     status: 'pending' | 'ready' | 'degraded' | 'failed';
     last_error: string | null;
     last_verified_at: string | null;
+    template_version: number | null;
+    credentials_saved_at: string | null;
 }
 
 export interface ApiKey {

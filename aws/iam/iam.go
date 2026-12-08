@@ -75,28 +75,43 @@ func (p Policy) JSON() string {
 	return string(encoded)
 }
 
-// CloudFormationTemplate trusts principal, this server's role, so only Sesame's own credentials (with the
-// external ID) can assume the customer's role, never the rest of the server's AWS account.
-func CloudFormationTemplate(principal, externalID string) string {
-	policy := strings.ReplaceAll(NewPolicy(Partition(principal)).JSON(), "\n", "\n            ")
+// TemplateVersion is bumped when the policy changes; connections made from an older version are offered
+// "Update permissions".
+const TemplateVersion = 1
+
+func TemplateName() string {
+	return fmt.Sprintf("sesame-role-v%d.yaml", TemplateVersion)
+}
+
+// CloudFormationTemplate serves every customer: quick-create links fill in the parameters, while a downloaded
+// copy carries them as defaults. principal is this server's role, so only Sesame's own credentials (with the
+// external ID) can assume the customer's role, never the rest of the server's AWS account. Without a callback
+// topic the stack only outputs the role ARN, to paste into Sesame.
+func CloudFormationTemplate(partition, principal, externalID, callbackTopic string) string {
+	policy := strings.ReplaceAll(NewPolicy(partition).JSON(), "\n", "\n            ")
 
 	return fmt.Sprintf(`AWSTemplateFormatVersion: "2010-09-09"
-Description: Role that lets Sesame manage Amazon SES in this account.
+Description: Role that lets Sesame manage Amazon SES in this account (template v%[5]d).
 Parameters:
   SesamePrincipal:
     Type: String
-    Default: "%s"
+    Default: "%[1]s"
     Description: The IAM role Sesame runs as.
   ExternalId:
     Type: String
-    Default: "%s"
-    NoEcho: true
-    Description: The external ID shown in Sesame's onboarding.
+    Default: "%[2]s"
+    Description: The external ID Sesame gave this connection.
+  CallbackTopic:
+    Type: String
+    Default: "%[3]s"
+    Description: Where the stack tells Sesame the role is ready. Leave empty to paste the role ARN instead.
+Conditions:
+  HasCallback: !Not [!Equals [!Ref CallbackTopic, ""]]
 Resources:
   SesameAccessRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: SesameAccess
+      RoleName: !Join ["-", ["SesameAccess", !Select [0, !Split ["-", !Select [2, !Split ["/", !Ref AWS::StackId]]]]]]
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -110,11 +125,20 @@ Resources:
       Policies:
         - PolicyName: SesameSes
           PolicyDocument:
-            %s
+            %[4]s
+  SesameConnection:
+    Type: Custom::SesameConnection
+    Condition: HasCallback
+    Properties:
+      ServiceToken: !Ref CallbackTopic
+      RoleArn: !GetAtt SesameAccessRole.Arn
+      AccountId: !Ref AWS::AccountId
+      ExternalId: !Ref ExternalId
+      TemplateVersion: "%[5]d"
 Outputs:
   RoleArn:
     Value: !GetAtt SesameAccessRole.Arn
-`, principal, externalID, policy)
+`, principal, externalID, callbackTopic, policy, TemplateVersion)
 }
 
 // PrincipalARN turns an assumed-role session (arn:<partition>:sts::<account>:assumed-role/<name>/<session>)

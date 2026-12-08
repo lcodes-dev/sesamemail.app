@@ -17,6 +17,11 @@ type Target struct {
 	Region     string
 }
 
+// Workload is this server's own credentials rather than a customer's connection.
+func Workload(region string) Target {
+	return Target{Region: region}
+}
+
 type Identity interface {
 	CallerIdentity(ctx context.Context, target Target) (CallerIdentity, error)
 	// WorkloadIdentity is the identity the server itself runs as, or nil when it has none.
@@ -48,6 +53,9 @@ type SES interface {
 
 type EventQueue interface {
 	CreateTopic(ctx context.Context, target Target, name string) (string, error)
+	// OpenTopic lets any AWS account publish to the topic: customers' stacks report to Sesame's onboarding topic,
+	// and their account ids aren't known in advance. Trust comes from the external ID, never from a message.
+	OpenTopic(ctx context.Context, target Target, topicARN string) error
 	CreateQueue(ctx context.Context, target Target, queue QueueSpec) (QueueRef, error)
 	Subscribe(ctx context.Context, target Target, topicARN, queueARN string) (string, error)
 	Receive(ctx context.Context, target Target, queueURL string, max int, wait time.Duration) ([]QueueMessage, error)

@@ -19,6 +19,7 @@ import (
 	"app/handlers/apidocs"
 	"app/handlers/apikeys"
 	"app/handlers/awsconnections"
+	"app/handlers/awsconnectionstacks"
 	"app/handlers/awsconnectionverifications"
 	"app/handlers/awssettings"
 	"app/handlers/billingportals"
@@ -130,6 +131,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Store:  awsconnections.Store,
 				Show:   awsconnections.Show,
 			})
+			route.Post("/aws-connections/stacks", awsconnectionstacks.Store).Name("aws-connections.stacks.store")
 			route.Prefix("/aws-connections/{aws_connection}").Name("aws-connections.").Resource("verifications", routing.Resource{
 				Store: awsconnectionverifications.Store,
 			})

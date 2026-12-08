@@ -8,6 +8,7 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -18,6 +19,7 @@ import (
 	"app/actions"
 	"app/aws"
 	"app/models"
+	"app/onboarding"
 	"app/services"
 )
 
@@ -44,6 +46,12 @@ type methods struct {
 	AssumeRole bool `json:"assume_role"`
 	Static     bool `json:"static"`
 	Workload   bool `json:"workload"`
+}
+
+// stack is the one-click way in, when this server offers it.
+type stack struct {
+	LaunchURL   string `json:"launch_url"`
+	LinkExpired bool   `json:"link_expired"`
 }
 
 type regionView struct {
@@ -79,9 +87,22 @@ func Create(r *web.Request) *web.Response {
 	if workload != nil {
 		workloadAccount = &workload.AccountID
 	}
+	externalID := ExternalID(r, &workspace, existing)
+	setup, err := onboarding.OfServer(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	var quickCreate *stack
+	if setup != nil {
+		quickCreate = &stack{
+			LaunchURL:   setup.LaunchURL("Sesame-"+workspace.Slug, externalID),
+			LinkExpired: existing != nil && existing.LinkExpired(r),
+		}
+	}
 
 	return inertia.Render("aws_connections/Create", inertia.Props{
-		"external_id":      externalID(r, &workspace, existing),
+		"external_id":      externalID,
+		"stack":            quickCreate,
 		"workload_account": workloadAccount,
 		"methods": methods{
 			AssumeRole: models.AssumeRole.Allowed(r, workload != nil),
@@ -117,9 +138,9 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	externalID := externalID(r, &workspace, existing)
+	externalID := ExternalID(r, &workspace, existing)
 	connection, err := db.TransactionValue(r, func(ctx context.Context) (models.AwsConnection, error) {
-		return save(ctx, &workspace, form, externalID)
+		return Save(ctx, &workspace, form, externalID)
 	})
 	if err != nil {
 		return web.Fail(err)
@@ -139,16 +160,12 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	r.Session().Forget(externalIDKey(&workspace))
-	regions, err := connection.Regions().OrderBy("region").Pluck[string](r, "region")
+	ForgetExternalID(r, &workspace)
+	regions, err := connection.RegionNames(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	discover := len(regions) == 0
-	if discover {
-		regions = services.From(r).Sesame.OfferedRegions()
-	}
-	if err := actions.ConnectAws(r, &connection, regions, discover); err != nil {
+	if err := actions.ConnectAws(r, &connection, regions); err != nil {
 		return web.Fail(err)
 	}
 
@@ -194,7 +211,8 @@ func Show(r *web.Request) *web.Response {
 	})
 }
 
-func save(ctx context.Context, workspace *models.Workspace, form SaveConnection, externalID string) (models.AwsConnection, error) {
+// Save stores the workspace's credentials, replacing any it had.
+func Save(ctx context.Context, workspace *models.Workspace, form SaveConnection, externalID string) (models.AwsConnection, error) {
 	if _, err := model.Query[models.Workspace]().WhereEq("id", workspace.ID).LockForUpdate().First(ctx); err != nil {
 		return models.AwsConnection{}, err
 	}
@@ -212,14 +230,20 @@ func save(ctx context.Context, workspace *models.Workspace, form SaveConnection,
 	}
 	connection.CredentialMode = form.Method
 	connection.Status = models.ConnectionPending
-	connection.RoleARN, connection.ExternalID, connection.AccessKeyID, connection.SecretAccessKey = nil, nil, nil, nil
+	connection.RoleARN, connection.ExternalID, connection.ExternalIDDigest = nil, nil, nil
+	connection.AccessKeyID, connection.SecretAccessKey, connection.CredentialsSavedAt = nil, nil, nil
 	switch form.Method {
 	case models.AssumeRole:
-		connection.RoleARN = &form.RoleARN
+		if form.RoleARN != "" {
+			connection.RoleARN = &form.RoleARN
+		}
 		connection.ExternalID = new(crypt.NewEncrypted(externalID))
+		connection.ExternalIDDigest = new(models.ExternalIDDigest(externalID))
+		connection.CredentialsSavedAt = new(date.Now(ctx))
 	case models.StaticKeys:
 		connection.AccessKeyID = &form.AccessKeyID
 		connection.SecretAccessKey = new(crypt.NewEncrypted(form.SecretAccessKey))
+		connection.CredentialsSavedAt = new(date.Now(ctx))
 	}
 	if existing != nil {
 		err = model.Save(ctx, &connection)
@@ -233,10 +257,11 @@ func save(ctx context.Context, workspace *models.Workspace, form SaveConnection,
 	return connection, nil
 }
 
-// externalID is shown before the role exists, so it's fixed in the session until the connection saves it. It
-// must never come from the form: a chosen external ID would let one workspace assume another's role.
-func externalID(r *web.Request, workspace *models.Workspace, existing *models.AwsConnection) string {
-	if existing != nil && existing.ExternalID != nil {
+// ExternalID is shown before the role exists, so it's fixed in the session until the connection saves it. It
+// must never come from the form: a chosen external ID would let one workspace assume another's role. An expired
+// console link gets a fresh one, so a stack made from the old link is turned away.
+func ExternalID(r *web.Request, workspace *models.Workspace, existing *models.AwsConnection) string {
+	if existing != nil && existing.ExternalID != nil && !existing.LinkExpired(r) {
 		return existing.ExternalID.Value
 	}
 
@@ -248,6 +273,11 @@ func externalID(r *web.Request, workspace *models.Workspace, existing *models.Aw
 	r.Session().Put(key, id)
 
 	return id
+}
+
+// ForgetExternalID drops the session's external ID once a connection has saved it.
+func ForgetExternalID(r *web.Request, workspace *models.Workspace) {
+	r.Session().Forget(externalIDKey(workspace))
 }
 
 func externalIDKey(workspace *models.Workspace) string {

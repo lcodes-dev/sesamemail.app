@@ -25,6 +25,7 @@ import (
 	"app/listeners"
 	"app/mails"
 	"app/models"
+	"app/onboarding"
 	"app/resources"
 	"app/routes"
 	"app/services"
@@ -37,6 +38,12 @@ func Options() laravel.Options {
 			if from := env.String("SYSTEM_MAIL_FROM", ""); from != "" {
 				cfg.Mail.Mailer = "sesame"
 				cfg.Mail.FromAddress = from
+			}
+			if bucket := env.String("AWS_TEMPLATE_BUCKET", ""); bucket != "" {
+				cfg.Filesystems.Disks["aws_templates"] = config.S3Disk{
+					Bucket: bucket,
+					Region: env.String("AWS_ONBOARDING_REGION", "us-east-1"),
+				}
 			}
 		},
 		Mailers: map[string]mail.Transport{"sesame": mails.SystemMail{}},
@@ -76,6 +83,11 @@ func Options() laravel.Options {
 			Every: time.Second,
 			When:  func(host laravel.Host) bool { return host.IsWorker() },
 			Run:   ingest.Poll,
+		}, {
+			Name:  "onboarding.ingest",
+			Every: time.Second,
+			When:  func(host laravel.Host) bool { return host.IsWorker() },
+			Run:   onboarding.Poll,
 		}},
 
 		Services: laravel.BuildServices(func(env *config.Env, app *laravel.App) services.Services {

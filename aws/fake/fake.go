@@ -25,6 +25,7 @@ const (
 	reviewDelay       = time.Minute
 	dkimZone          = "dkim.amazonses.com"
 	visibilityTimeout = time.Minute
+	events            = "sesame-events"
 )
 
 // AWS keeps everything it was asked to create in memory. Throttle stands in front of SES control-plane calls, as
@@ -37,9 +38,10 @@ type AWS struct {
 	calls               []string
 	denied              map[string]bool
 	withoutWorkload     bool
+	root                bool
 	identities          map[key]*identity
 	configurationSets   map[key]map[string]aws.EventDestination
-	queues              map[string][]aws.QueueMessage
+	queues              map[string][]aws.QueueMessage // keyed by queue URL
 	inFlight            map[string]inFlight
 	reviews             map[string]review
 	accountSuppressions map[string][]aws.AccountSuppression
@@ -77,7 +79,7 @@ func (r review) status(now time.Time) aws.ReviewStatus {
 }
 
 type inFlight struct {
-	region   string
+	queueURL string
 	message  aws.QueueMessage
 	received time.Time
 }
@@ -141,6 +143,36 @@ func (f *AWS) WithoutWorkloadCredentials() {
 	f.withoutWorkload = true
 }
 
+// AsRoot makes the credentials from now on belong to the account's root user.
+func (f *AWS) AsRoot() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.root = true
+}
+
+// Deliver stands in for SNS delivering a message to one of this account's queues, such as CloudFormation
+// posting a custom-resource request to Sesame's onboarding topic.
+func (f *AWS) Deliver(region, queue string, message any) {
+	body := map[string]any{
+		"Type":      "Notification",
+		"MessageId": str.UUID7(),
+		"TopicArn":  fmt.Sprintf("arn:aws:sns:%s:%s:%s", region, AccountID, queue),
+		"Message":   string(must(json.Marshal(message))),
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	url := QueueURL(region, queue)
+	f.queues[url] = append(f.queues[url], aws.QueueMessage{MessageID: str.UUID7(), Body: string(must(json.Marshal(body)))})
+}
+
+// QueueURL is where the fake keeps a queue's messages.
+func QueueURL(region, name string) string {
+	return fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/%s", region, AccountID, name)
+}
+
 // call throttles, records and authorizes an operation. The caller locks f afterwards for its own state.
 func (f *AWS) call(ctx context.Context, operation string, target aws.Target) error {
 	if strings.HasPrefix(operation, "ses:") && operation != "ses:SendEmail" {
@@ -194,7 +226,17 @@ func (f *AWS) identity(now time.Time, target aws.Target, name string) *aws.Email
 }
 
 func (f *AWS) CallerIdentity(ctx context.Context, target aws.Target) (aws.CallerIdentity, error) {
-	return caller(), f.call(ctx, "sts:GetCallerIdentity", target)
+	if err := f.call(ctx, "sts:GetCallerIdentity", target); err != nil {
+		return aws.CallerIdentity{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.root {
+		return aws.CallerIdentity{AccountID: AccountID, ARN: "arn:aws:iam::" + AccountID + ":root"}, nil
+	}
+
+	return caller(), nil
 }
 
 func (f *AWS) WorkloadIdentity(context.Context) (*aws.CallerIdentity, error) {
@@ -404,7 +446,8 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 
 	now := date.Now(ctx)
 	messageID := "fake-" + str.UUID7()
-	queue := append(f.queues[target.Region], notification(now, target, email, messageID, "Send", nil))
+	url := QueueURL(target.Region, events)
+	queue := append(f.queues[url], notification(now, target, email, messageID, "Send", nil))
 	for _, recipient := range email.Recipients() {
 		eventType, detail := outcomeFor(now, recipient)
 		queue = append(queue, notification(now, target, email, messageID, eventType, detail))
@@ -413,7 +456,7 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 			f.accountSuppressions[target.Region] = append(f.accountSuppressions[target.Region], aws.AccountSuppression{Email: recipient, Reason: reason})
 		}
 	}
-	f.queues[target.Region] = queue
+	f.queues[url] = queue
 	f.sent = append(f.sent, email)
 
 	return aws.SendOutcome{Kind: aws.Accepted, MessageID: messageID}
@@ -425,9 +468,13 @@ func (f *AWS) CreateTopic(ctx context.Context, target aws.Target, name string) (
 	return fmt.Sprintf("arn:aws:sns:%s:%s:%s", target.Region, AccountID, name), f.call(ctx, "sns:CreateTopic", target)
 }
 
+func (f *AWS) OpenTopic(ctx context.Context, target aws.Target, _ string) error {
+	return f.call(ctx, "sns:SetTopicAttributes", target)
+}
+
 func (f *AWS) CreateQueue(ctx context.Context, target aws.Target, queue aws.QueueSpec) (aws.QueueRef, error) {
 	return aws.QueueRef{
-		URL: fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/%s", target.Region, AccountID, queue.Name),
+		URL: QueueURL(target.Region, queue.Name),
 		ARN: fmt.Sprintf("arn:aws:sqs:%s:%s:%s", target.Region, AccountID, queue.Name),
 	}, f.call(ctx, "sqs:CreateQueue", target)
 }
@@ -436,7 +483,7 @@ func (f *AWS) Subscribe(ctx context.Context, target aws.Target, topicARN, _ stri
 	return topicARN + ":" + str.UUID7(), f.call(ctx, "sns:Subscribe", target)
 }
 
-func (f *AWS) Receive(ctx context.Context, target aws.Target, _ string, max int, _ time.Duration) ([]aws.QueueMessage, error) {
+func (f *AWS) Receive(ctx context.Context, target aws.Target, queueURL string, max int, _ time.Duration) ([]aws.QueueMessage, error) {
 	if err := f.call(ctx, "sqs:ReceiveMessage", target); err != nil {
 		return nil, err
 	}
@@ -447,17 +494,17 @@ func (f *AWS) Receive(ctx context.Context, target aws.Target, _ string, max int,
 	for handle, message := range f.inFlight {
 		if now.Sub(message.received) >= visibilityTimeout {
 			delete(f.inFlight, handle)
-			f.queues[message.region] = append(f.queues[message.region], message.message)
+			f.queues[message.queueURL] = append(f.queues[message.queueURL], message.message)
 		}
 	}
 
-	queue := f.queues[target.Region]
+	queue := f.queues[queueURL]
 	messages := slices.Clone(queue[:min(max, len(queue))])
-	f.queues[target.Region] = queue[len(messages):]
+	f.queues[queueURL] = queue[len(messages):]
 
 	for i := range messages {
 		messages[i].ReceiptHandle = str.Random(32)
-		f.inFlight[messages[i].ReceiptHandle] = inFlight{region: target.Region, message: messages[i], received: now}
+		f.inFlight[messages[i].ReceiptHandle] = inFlight{queueURL: queueURL, message: messages[i], received: now}
 	}
 
 	return messages, nil
@@ -470,11 +517,7 @@ func (f *AWS) Depth(ctx context.Context, target aws.Target, queueURL string) (in
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	if strings.HasSuffix(queueURL, "-dlq") {
-		return 0, nil
-	}
-
-	return int64(len(f.queues[target.Region])), nil
+	return int64(len(f.queues[queueURL])), nil
 }
 
 func (f *AWS) Redrive(ctx context.Context, target aws.Target, _ string) error {

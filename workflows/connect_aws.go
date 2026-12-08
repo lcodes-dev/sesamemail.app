@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -20,6 +21,7 @@ import (
 var (
 	errAccountTaken   = errors.New("this AWS account is already connected to Sesame")
 	errAccountChanged = errors.New("this connection has domains in another AWS account; delete them before switching accounts")
+	errRootKeys       = errors.New("use an IAM user's keys, not the root account's")
 )
 
 // ConnectAws checks a connection's credentials, reads the SES account in each region, then wires the regions.
@@ -92,6 +94,9 @@ func (c ConnectAws) verifyIdentity(ctx context.Context) error {
 			caller, err := driver.CallerIdentity(ctx, target)
 			if err != nil {
 				return caller, err
+			}
+			if connection.CredentialMode == models.StaticKeys && strings.HasSuffix(caller.ARN, ":root") {
+				return caller, workflow.Fatal(errRootKeys)
 			}
 			return caller, c.checkAccount(ctx, &connection, caller.AccountID)
 		},

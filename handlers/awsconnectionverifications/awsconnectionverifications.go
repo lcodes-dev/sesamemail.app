@@ -30,7 +30,7 @@ func Store(r *web.Request) *web.Response {
 		return show
 	}
 
-	regions, err := connection.Regions().OrderBy("region").Pluck[string](r, "region")
+	regions, err := connection.RegionNames(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -49,7 +49,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := actions.ConnectAws(r, &connection, regions, false); err != nil {
+	if err := actions.ConnectAws(r, &connection, regions); err != nil {
 		return web.Fail(err)
 	}
 

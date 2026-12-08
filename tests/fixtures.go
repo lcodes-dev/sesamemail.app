@@ -57,7 +57,7 @@ func SendingRegion(client *laraveltest.Client, workspace *models.Workspace, regi
 		Status:          models.RegionProduction,
 		WiringStatus:    models.WiringReady,
 		TopicARN:        new(fmt.Sprintf("arn:aws:sns:%s:%s:sesame-events", region, fake.AccountID)),
-		QueueURL:        new(fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/sesame-events", region, fake.AccountID)),
+		QueueURL:        new(fake.QueueURL(region, "sesame-events")),
 		QueueARN:        new(fmt.Sprintf("arn:aws:sqs:%s:%s:sesame-events", region, fake.AccountID)),
 		ConfigSet:       new("sesame-" + workspace.Slug),
 		MktgConfigSet:   new("sesame-" + workspace.Slug + "-mktg"),

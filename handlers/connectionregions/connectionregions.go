@@ -47,19 +47,15 @@ func Store(r *web.Request) *web.Response {
 	case !slices.Contains(services.From(r).Sesame.OfferedRegions(), form.Region):
 		return web.Invalid("region", "Sesame doesn't send from "+form.Region+".")
 	}
-	enabled, err := connection.SortedRegions(r)
+	regions, err := connection.RegionNames(r)
 	if err != nil {
 		return web.Fail(err)
-	}
-	regions := make([]string, len(enabled))
-	for i, region := range enabled {
-		regions[i] = region.Region
 	}
 	if slices.Contains(regions, form.Region) {
 		return web.Invalid("region", form.Region+" is already enabled.")
 	}
 
-	if err := actions.ConnectAws(r, connection, append(regions, form.Region), false); err != nil {
+	if err := actions.ConnectAws(r, connection, append(regions, form.Region)); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", "Enabling "+form.Region+"…")

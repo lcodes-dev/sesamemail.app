@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/models"
+	"app/onboarding"
 )
 
 func Show(r *web.Request) *web.Response {
@@ -34,9 +35,19 @@ func Show(r *web.Request) *web.Response {
 		}
 	}
 
+	setup, err := onboarding.OfServer(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	var updatePermissionsURL *string
+	if setup != nil && connection != nil && connection.PermissionsOutdated() {
+		updatePermissionsURL = new(setup.UpdateURL(*connection.StackID))
+	}
+
 	return inertia.Render("settings/Aws", inertia.Props{
-		"connection":  connection,
-		"external_id": externalID,
-		"regions":     regions,
+		"connection":             connection,
+		"external_id":            externalID,
+		"update_permissions_url": updatePermissionsURL,
+		"regions":                regions,
 	})
 }

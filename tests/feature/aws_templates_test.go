@@ -33,10 +33,14 @@ func TestTheTemplateTrustsThisServersRoleWithTheExternalID(t *testing.T) {
 		`Default: "sesame-abc123"`,
 		"sts:ExternalId: !Ref ExternalId",
 		`"ses:GetAccount"`,
+		"CallbackTopic:\n    Type: String\n    Default: \"\"",
 	} {
 		if !strings.Contains(template, want) {
 			t.Errorf("template lacks %q", want)
 		}
+	}
+	if strings.Contains(template, "NoEcho") {
+		t.Error("the external ID is hidden from the console")
 	}
 }
 

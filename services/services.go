@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	laravel "go.laravel.com"
@@ -30,6 +31,10 @@ type Sesame struct {
 	AllowFakeAws    bool
 	SesRegions      []string
 	AllowStaticKeys bool
+	// AwsTemplateBucket is where aws:publish-template puts the template that quick-create links open.
+	AwsTemplateBucket string
+	// AwsOnboardingRegion is where every stack launches: IAM is global, and the stack reports to a topic there.
+	AwsOnboardingRegion string
 
 	AdminEmail     string
 	AdminPassword  string
@@ -41,15 +46,17 @@ type Sesame struct {
 func New(env *config.Env, app *laravel.App, throttle func(ctx context.Context, target aws.Target) error) Services {
 	s := Services{
 		Sesame: Sesame{
-			SaasEnabled:     env.Bool("SAAS_ENABLED", false),
-			AwsRegion:       env.String("AWS_REGION", "eu-west-1"),
-			AwsDriver:       env.String("AWS_DRIVER", "real"),
-			AllowFakeAws:    env.Bool("ALLOW_FAKE_AWS", false),
-			SesRegions:      env.List("SES_REGIONS"),
-			AllowStaticKeys: env.Bool("ALLOW_STATIC_KEYS", true),
-			AdminEmail:      env.String("ADMIN_EMAIL", ""),
-			AdminPassword:   env.String("ADMIN_PASSWORD", ""),
-			AdminWorkspace:  env.String("ADMIN_WORKSPACE", ""),
+			SaasEnabled:         env.Bool("SAAS_ENABLED", false),
+			AwsRegion:           env.String("AWS_REGION", "eu-west-1"),
+			AwsDriver:           env.String("AWS_DRIVER", "real"),
+			AllowFakeAws:        env.Bool("ALLOW_FAKE_AWS", false),
+			SesRegions:          env.List("SES_REGIONS"),
+			AllowStaticKeys:     env.Bool("ALLOW_STATIC_KEYS", true),
+			AwsTemplateBucket:   env.String("AWS_TEMPLATE_BUCKET", ""),
+			AwsOnboardingRegion: env.String("AWS_ONBOARDING_REGION", "us-east-1"),
+			AdminEmail:          env.String("ADMIN_EMAIL", ""),
+			AdminPassword:       env.String("ADMIN_PASSWORD", ""),
+			AdminWorkspace:      env.String("ADMIN_WORKSPACE", ""),
 		},
 		DNS: dns.System{},
 		Creem: Creem{
@@ -98,6 +105,15 @@ func (s *Services) AWS() (aws.Driver, error) {
 
 func From(ctx context.Context) *Services {
 	return laravel.ServicesOf[*Services](ctx)
+}
+
+// TemplateBucketURL is the template bucket's address, or "" when templates aren't published.
+func (s Sesame) TemplateBucketURL() string {
+	if s.AwsTemplateBucket == "" {
+		return ""
+	}
+
+	return fmt.Sprintf("https://%s.s3.%s.amazonaws.com", s.AwsTemplateBucket, s.AwsOnboardingRegion)
 }
 
 // OfferedRegions are the SES regions workspaces may use: SES_REGIONS, or the home region alone.
