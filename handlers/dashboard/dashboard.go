@@ -141,27 +141,32 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	canManageBilling, err := auth.Can(r, models.ManageBilling(&workspace))
+	if err != nil {
+		return web.Fail(err)
+	}
 	var paused *string
 	if workspace.SendingStatus == models.Paused {
 		paused = cmp.Or(workspace.StatusNote, new(""))
 	}
 
 	return inertia.Render("Dashboard", inertia.Props{
-		"connection":       connection,
-		"regions":          cards(regions),
-		"problems":         problems,
-		"identities":       identities,
-		"stats":            stats,
-		"failing_webhooks": failing,
-		"sending":          sending,
-		"latest_events":    latestEvents,
-		"ai_drafts":        aiDrafts,
-		"first_run":        !hasEvents,
-		"has_templates":    hasTemplates,
-		"has_keys":         hasKeys,
-		"billing":          summary,
-		"paused":           paused,
-		"can_resume":       canResume,
+		"connection":         connection,
+		"regions":            cards(regions),
+		"problems":           problems,
+		"identities":         identities,
+		"stats":              stats,
+		"failing_webhooks":   failing,
+		"sending":            sending,
+		"latest_events":      latestEvents,
+		"ai_drafts":          aiDrafts,
+		"first_run":          !hasEvents,
+		"has_templates":      hasTemplates,
+		"has_keys":           hasKeys,
+		"billing":            summary,
+		"can_manage_billing": canManageBilling,
+		"paused":             paused,
+		"can_resume":         canResume,
 	})
 }
 

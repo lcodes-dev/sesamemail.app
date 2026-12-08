@@ -58,3 +58,16 @@ func (m ConfirmSubscription) Build() mail.Message {
 		Data:    m,
 	}
 }
+
+type TrialEnding struct {
+	Workspace string
+	URL       string
+}
+
+func (m TrialEnding) Build() mail.Message {
+	return mail.Message{
+		Subject: "Your Sesame trial ends in 2 days",
+		View:    "mails.trial-ending",
+		Data:    m,
+	}
+}

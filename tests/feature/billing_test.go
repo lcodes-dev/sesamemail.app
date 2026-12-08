@@ -9,12 +9,16 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/db"
 	"go.laravel.com/httpclienttest"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/mail"
+	"go.laravel.com/mailtest"
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
 
 	"app/billing"
+	"app/mails"
 	"app/models"
 	"app/tests"
 )
@@ -23,10 +27,11 @@ const creemSecret = "whsec_test"
 
 func billed(t *testing.T) *laraveltest.Client {
 	return tests.New(t, laraveltest.Env(map[string]string{
-		"BILLING":               "creem",
-		"CREEM_API_KEY":         "creem_test_key",
-		"CREEM_WEBHOOK_SECRET":  creemSecret,
-		"CREEM_PRODUCT_OWN_AWS": "prod_own",
+		"BILLING":              "creem",
+		"CREEM_API_KEY":        "creem_test_key",
+		"CREEM_WEBHOOK_SECRET": creemSecret,
+		"CREEM_PRODUCTS": "send_monthly=prod_send,send_yearly=prod_send_y,send_inbox_monthly=prod_inbox," +
+			"send_marketing_monthly=prod_marketing,engage_monthly=prod_engage,engage_yearly=prod_engage_y",
 	}))
 }
 
@@ -50,7 +55,7 @@ func subscriptionEvent(id, kind string, workspace *models.Workspace, status stri
 		"object": map[string]any{
 			"id":                        "sub_1",
 			"status":                    status,
-			"product":                   map[string]any{"id": "prod_own"},
+			"product":                   map[string]any{"id": "prod_send"},
 			"customer":                  map[string]any{"id": "cus_1"},
 			"current_period_start_date": "2026-12-01T00:00:00Z",
 			"current_period_end_date":   "2099-01-01T00:00:00Z",
@@ -59,15 +64,24 @@ func subscriptionEvent(id, kind string, workspace *models.Workspace, status stri
 	}
 }
 
-func subscribed(client *laraveltest.Client, workspace *models.Workspace) {
+// afterTrial is a member's workspace whose trial is over, so only a subscription lets it send.
+func afterTrial(client *laraveltest.Client, role models.Role) (models.User, models.Workspace) {
+	user, workspace := tests.Member(client, role)
+	check(model.Update(client.Context(), &workspace, db.Values{"trial_ends_at": client.Now().Add(-time.Hour)}))
+
+	return user, workspace
+}
+
+func subscribed(client *laraveltest.Client, workspace *models.Workspace, plan models.Plan) {
 	customer, subscription, now := "cus_1", "sub_1", client.Now()
 	check(model.Create(client.Context(), &models.BillingSubscription{
 		WorkspaceID:         workspace.ID,
-		Plan:                models.PlanOwnAWS,
+		Plan:                plan,
+		Interval:            models.Monthly,
 		Status:              models.SubscriptionActive,
 		CreemSubscriptionID: &subscription,
 		CreemCustomerID:     &customer,
-		ProductID:           "prod_own",
+		ProductID:           "prod_send",
 		CurrentPeriodStart:  &now,
 	}))
 }
@@ -96,12 +110,12 @@ func TestBillingOffShowsNothingAndNeverBlocks(t *testing.T) {
 	as.Get("/w/"+workspace.Slug+"/settings").AssertOK().AssertProp("billing", nil)
 	as.Get("/w/"+workspace.Slug).AssertOK().AssertProp("billing", nil)
 	client.PostBody("/webhooks/creem", "application/json", []byte("{}")).AssertNotFound()
-	as.Post("/w/"+workspace.Slug+"/checkouts", nil).AssertNotFound()
+	as.PostJSON("/w/"+workspace.Slug+"/checkouts", map[string]string{"plan": "send", "interval": "monthly"}).AssertNotFound()
 }
 
 func TestWebhooksNeedCreemsSignature(t *testing.T) {
 	client := billed(t)
-	_, workspace := tests.Member(client, models.Owner)
+	_, workspace := afterTrial(client, models.Owner)
 	body := must(json.Marshal(subscriptionEvent("evt_1", "subscription.active", &workspace, "active")))
 
 	client.WithHeader("creem-signature", sign([]byte(strings.ReplaceAll(string(body), "active", "paused")))).
@@ -115,7 +129,7 @@ func TestWebhooksNeedCreemsSignature(t *testing.T) {
 
 func TestACompletedCheckoutLetsTheWorkspaceSend(t *testing.T) {
 	client := billed(t)
-	_, workspace := tests.Member(client, models.Owner)
+	_, workspace := afterTrial(client, models.Owner)
 	if canSend(client, &workspace) {
 		t.Fatal("a workspace without a subscription can send")
 	}
@@ -130,8 +144,8 @@ func TestACompletedCheckoutLetsTheWorkspaceSend(t *testing.T) {
 	}).AssertOK()
 
 	row := must(models.SubscriptionOf(client.Context(), workspace.ID))
-	if row.Status != models.SubscriptionActive || row.Plan != models.PlanOwnAWS || *row.CreemCustomerID != "cus_1" {
-		t.Errorf("subscription = %s %s %v", row.Status, row.Plan, row.CreemCustomerID)
+	if row.Status != models.SubscriptionActive || row.Plan != models.PlanSend || row.Interval != models.Monthly || *row.CreemCustomerID != "cus_1" {
+		t.Errorf("subscription = %s %s %s %v", row.Status, row.Plan, row.Interval, row.CreemCustomerID)
 	}
 	if !canSend(client, &workspace) {
 		t.Error("an active subscription can't send")
@@ -140,7 +154,7 @@ func TestACompletedCheckoutLetsTheWorkspaceSend(t *testing.T) {
 
 func TestSubscriptionEventsMoveTheWorkspaceBetweenStates(t *testing.T) {
 	client := billed(t)
-	_, workspace := tests.Member(client, models.Owner)
+	_, workspace := afterTrial(client, models.Owner)
 	steps := []struct {
 		kind, status string
 		want         models.SubscriptionStatus
@@ -172,7 +186,7 @@ func TestSubscriptionEventsMoveTheWorkspaceBetweenStates(t *testing.T) {
 
 func TestAFailedPaymentLeavesAWeekOfGrace(t *testing.T) {
 	client := billed(t)
-	owner, workspace := tests.Member(client, models.Owner)
+	owner, workspace := afterTrial(client, models.Owner)
 	deliver(client, subscriptionEvent("evt_1", "subscription.active", &workspace, "active"))
 
 	deliver(client, subscriptionEvent("evt_2", "subscription.update", &workspace, "past_due")).AssertOK()
@@ -195,7 +209,7 @@ func TestAFailedPaymentLeavesAWeekOfGrace(t *testing.T) {
 
 func TestARedeliveredEventChangesNothing(t *testing.T) {
 	client := billed(t)
-	_, workspace := tests.Member(client, models.Owner)
+	_, workspace := afterTrial(client, models.Owner)
 	deliver(client, subscriptionEvent("evt_1", "subscription.active", &workspace, "active"))
 	deliver(client, subscriptionEvent("evt_2", "subscription.paused", &workspace, "paused"))
 
@@ -209,43 +223,173 @@ func TestARedeliveredEventChangesNothing(t *testing.T) {
 func TestAnAPISendWithoutASubscriptionIsRefused(t *testing.T) {
 	client := billed(t)
 	s := sending(client)
+	client.Travel(8 * 24 * time.Hour)
 
 	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).
 		AssertStatus(402).
 		AssertJSONPath("error.code", "billing_required")
 }
 
-func TestOwnersCheckOutAndManageBillingOnCreem(t *testing.T) {
+func TestOwnersCheckOutThePlanTheyPick(t *testing.T) {
 	client := billed(t)
 	creem := httpclienttest.New(client).
 		Respond("api.creem.io/v1/checkouts", httpclienttest.JSON(map[string]string{"checkout_url": "https://checkout.creem.io/ch_1"})).
 		Respond("api.creem.io/v1/customers/billing", httpclienttest.JSON(map[string]string{"customer_portal_link": "https://creem.io/portal/cus_1"}))
-	owner, workspace := tests.Member(client, models.Owner)
+	owner, workspace := afterTrial(client, models.Owner)
 	as := client.ActingAs(&owner)
 
 	as.Get("/w/"+workspace.Slug+"/settings").
 		AssertOK().
-		AssertProp("billing.plan", "own_aws").
+		AssertProp("billing.subscribed", false).
 		AssertProp("billing.can_send", false)
-	as.Post("/w/"+workspace.Slug+"/checkouts", nil).AssertRedirect("https://checkout.creem.io/ch_1")
+	as.PostJSON("/w/"+workspace.Slug+"/checkouts", map[string]string{"plan": "engage", "interval": "yearly"}).
+		AssertRedirect("https://checkout.creem.io/ch_1")
 	creem.AssertSent(func(req *httpclienttest.Request) bool {
 		data := req.Data()
 		metadata, _ := data["metadata"].(map[string]any)
 		return req.HasHeader("x-api-key", "creem_test_key") &&
-			data["product_id"] == "prod_own" &&
+			data["product_id"] == "prod_engage_y" &&
 			metadata["workspace_id"] == workspace.ID.String()
 	})
 
-	subscribed(client, &workspace)
+	subscribed(client, &workspace, models.PlanSend)
 	as.Post("/w/"+workspace.Slug+"/billing-portals", nil).AssertRedirect("https://creem.io/portal/cus_1")
+}
+
+func TestAddingAnAddOnChargesNowAndRemovingOneWaits(t *testing.T) {
+	client := billed(t)
+	creem := httpclienttest.New(client).
+		Respond("api.creem.io/v1/subscriptions/sub_1/upgrade", httpclienttest.JSON(map[string]string{"id": "sub_1"}))
+	owner, workspace := afterTrial(client, models.Owner)
+	subscribed(client, &workspace, models.PlanSend)
+	as := client.ActingAs(&owner)
+	upgraded := func(product, behavior string) func(*httpclienttest.Request) bool {
+		return func(req *httpclienttest.Request) bool {
+			return req.Data()["product_id"] == product && req.Data()["update_behavior"] == behavior
+		}
+	}
+
+	as.PutJSON("/w/"+workspace.Slug+"/subscription", map[string]string{"plan": "send_inbox", "interval": "monthly"}).
+		AssertRedirect("/w/" + workspace.Slug + "/settings")
+	creem.AssertSent(upgraded("prod_inbox", "proration-charge-immediately"))
+	if row := must(models.SubscriptionOf(client.Context(), workspace.ID)); row.Plan != models.PlanSendInbox || row.ProductID != "prod_inbox" {
+		t.Errorf("subscription = %s %s", row.Plan, row.ProductID)
+	}
+
+	as.PutJSON("/w/"+workspace.Slug+"/subscription", map[string]string{"plan": "send", "interval": "monthly"}).
+		AssertRedirect("/w/" + workspace.Slug + "/settings")
+	creem.AssertSent(upgraded("prod_send", "proration-none"))
+	if row := must(models.SubscriptionOf(client.Context(), workspace.ID)); row.Plan != models.PlanSend {
+		t.Errorf("plan = %s", row.Plan)
+	}
+}
+
+func TestAPlanChangeNeedsASubscription(t *testing.T) {
+	client := billed(t)
+	creem := httpclienttest.New(client)
+	owner, workspace := afterTrial(client, models.Owner)
+
+	client.ActingAs(&owner).
+		PutJSON("/w/"+workspace.Slug+"/subscription", map[string]string{"plan": "engage", "interval": "monthly"}).
+		AssertInvalid("plan")
+	creem.AssertNothingSent()
+}
+
+func TestWebhooksRecordThePlanOfTheProduct(t *testing.T) {
+	client := billed(t)
+	_, workspace := afterTrial(client, models.Owner)
+	event := subscriptionEvent("evt_1", "subscription.active", &workspace, "active")
+	event["object"].(map[string]any)["product"] = map[string]any{"id": "prod_marketing"}
+
+	deliver(client, event).AssertOK()
+
+	if row := must(models.SubscriptionOf(client.Context(), workspace.ID)); row.Plan != models.PlanSendMarketing || row.Interval != models.Monthly {
+		t.Errorf("subscription = %s %s", row.Plan, row.Interval)
+	}
+}
+
+func TestANewWorkspaceSendsThroughItsSevenDayTrial(t *testing.T) {
+	client := billed(t)
+	owner, workspace := tests.Member(client, models.Owner)
+	as := client.ActingAs(&owner)
+
+	if !canSend(client, &workspace) {
+		t.Error("a new workspace can't send")
+	}
+	as.Get("/w/"+workspace.Slug).
+		AssertProp("billing.trial.days_left", 7).
+		AssertProp("billing.trial.ended", false).
+		AssertProp("can_manage_billing", true)
+
+	client.Travel(5 * 24 * time.Hour)
+	as.Get("/w/"+workspace.Slug).AssertProp("billing.trial.days_left", 2)
+
+	client.Travel(49 * time.Hour)
+	if canSend(client, &workspace) {
+		t.Error("the workspace still sends after its trial")
+	}
+	as.Get("/w/"+workspace.Slug).
+		AssertProp("billing.trial.ended", true).
+		AssertProp("billing.can_send", false)
+}
+
+func TestSendsAreRefusedOnceTheTrialEnds(t *testing.T) {
+	client := billed(t)
+	s := sending(client)
+
+	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).AssertStatus(202)
+
+	client.Travel(8 * 24 * time.Hour)
+	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).
+		AssertStatus(402).
+		AssertJSONPath("error.code", "billing_required")
+}
+
+func TestSubscribingEndsTheTrialBox(t *testing.T) {
+	client := billed(t)
+	owner, workspace := tests.Member(client, models.Owner)
+	subscribed(client, &workspace, models.PlanEngage)
+
+	client.ActingAs(&owner).Get("/w/"+workspace.Slug).
+		AssertProp("billing.subscribed", true).
+		AssertProp("billing.trial", nil)
+}
+
+func TestOtherRolesOnlySeeTheTrial(t *testing.T) {
+	client := billed(t)
+	developer, workspace := tests.Member(client, models.Developer)
+
+	client.ActingAs(&developer).Get("/w/"+workspace.Slug).
+		AssertProp("can_manage_billing", false).
+		AssertProp("billing.trial.ended", false)
+}
+
+func TestOwnersHearTwoDaysBeforeTheTrialEndsOnce(t *testing.T) {
+	client := billed(t)
+	emails := mailtest.New(client)
+	owner, workspace := tests.Member(client, models.Owner)
+	_, paying := tests.Member(client, models.Owner)
+	subscribed(client, &paying, models.PlanSend)
+
+	check(billing.RemindTrials(client.Context()))
+	emails.AssertNothingSent()
+
+	client.Travel(121 * time.Hour)
+	check(billing.RemindTrials(client.Context()))
+	check(billing.RemindTrials(client.Context()))
+
+	emails.AssertQueuedTimes[mails.TrialEnding](1)
+	emails.AssertQueued(func(m mails.TrialEnding, email mail.QueuedEmail) bool {
+		return email.HasTo(owner.Email) && m.Workspace == workspace.Name
+	})
 }
 
 func TestOnlyTheOwnerSeesBilling(t *testing.T) {
 	client := billed(t)
-	_, workspace := tests.Member(client, models.Owner)
+	_, workspace := afterTrial(client, models.Owner)
 	admin := tests.MemberOf(client, &workspace, models.Admin)
 	as := client.ActingAs(&admin)
 
 	as.Get("/w/"+workspace.Slug+"/settings").AssertOK().AssertProp("billing", nil)
-	as.Post("/w/"+workspace.Slug+"/checkouts", nil).AssertForbidden()
+	as.PostJSON("/w/"+workspace.Slug+"/checkouts", map[string]string{"plan": "send", "interval": "monthly"}).AssertForbidden()
 }

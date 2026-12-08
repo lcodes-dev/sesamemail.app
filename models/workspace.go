@@ -14,14 +14,16 @@ import (
 )
 
 type Workspace struct {
-	ID            uuid.UUID     `json:"id"`
-	Slug          string        `json:"slug"`
-	Name          string        `json:"name"`
-	SendingStatus SendingStatus `json:"sending_status"`
-	StatusNote    *string       `json:"status_note"`
-	HomeRegion    string        `json:"home_region"`
-	CreatedAt     time.Time     `json:"created_at"`
-	UpdatedAt     time.Time     `json:"updated_at"`
+	ID              uuid.UUID     `json:"id"`
+	Slug            string        `json:"slug"`
+	Name            string        `json:"name"`
+	SendingStatus   SendingStatus `json:"sending_status"`
+	StatusNote      *string       `json:"status_note"`
+	HomeRegion      string        `json:"home_region"`
+	TrialEndsAt     *time.Time    `json:"trial_ends_at"`
+	TrialRemindedAt *time.Time    `json:"-"`
+	CreatedAt       time.Time     `json:"created_at"`
+	UpdatedAt       time.Time     `json:"updated_at"`
 
 	Memberships    []Membership    `json:"memberships,omitzero" model:"has_many"`
 	Identities     []Identity      `json:"identities,omitzero" model:"has_many"`
@@ -46,7 +48,15 @@ const (
 	Paused SendingStatus = "paused"
 )
 
+// Trial is how long every new workspace may use everything before it needs a plan.
+const Trial = 7 * 24 * time.Hour
+
 func (Workspace) RouteKeyName() string { return "slug" }
+
+// InTrial says whether the workspace is still in its free trial.
+func (w *Workspace) InTrial(ctx context.Context) bool {
+	return w.TrialEndsAt != nil && date.Now(ctx).Before(*w.TrialEndsAt)
+}
 
 // Regions are the regions in use; see AwsConnection.Regions.
 func (w *Workspace) Regions() *model.Builder[ConnectionRegion] {

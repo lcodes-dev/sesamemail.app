@@ -58,6 +58,7 @@ import (
 	"app/handlers/settings"
 	"app/handlers/setup"
 	"app/handlers/signedpasswordresets"
+	"app/handlers/subscription"
 	"app/handlers/suppressions"
 	"app/handlers/templateapprovals"
 	"app/handlers/templateassets"
@@ -148,6 +149,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 			})
 			route.Resource("checkouts", routing.Resource{Store: checkouts.Store})
 			route.Resource("billing-portals", routing.Resource{Store: billingportals.Store})
+			route.Singleton("subscription", routing.Singleton{Update: subscription.Update})
 
 			route.Resource("identities", routing.Resource{
 				Index:   identities.Index,

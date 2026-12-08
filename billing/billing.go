@@ -9,6 +9,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -16,10 +18,13 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/httpclient"
+	"go.laravel.com/mail"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
+	"go.laravel.com/urls"
 	"uuid"
 
+	"app/mails"
 	"app/models"
 	"app/services"
 )
@@ -27,11 +32,24 @@ import (
 // Required is why a workspace without a subscription in good standing can't send.
 const Required = "This workspace needs an active subscription to send. Its owner can set one up in Settings."
 
-// Summary is what the owner sees on the Billing card, and what Overview flags.
+// TrialDays is the length of the free trial, in days.
+const TrialDays = 7
+
+const reminder = 48 * time.Hour
+
+// Summary is what Overview and Settings show about the workspace's plan.
 type Summary struct {
-	Plan         models.Plan                 `json:"plan"`
 	Subscription *models.BillingSubscription `json:"subscription"`
+	Trial        *Trial                      `json:"trial"`
+	Subscribed   bool                        `json:"subscribed"`
 	CanSend      bool                        `json:"can_send"`
+}
+
+// Trial is the workspace's free trial, until it first subscribes.
+type Trial struct {
+	EndsAt   time.Time `json:"ends_at"`
+	DaysLeft int       `json:"days_left"`
+	Ended    bool      `json:"ended"`
 }
 
 func Enabled(ctx context.Context) bool {
@@ -39,7 +57,7 @@ func Enabled(ctx context.Context) bool {
 }
 
 func CanSend(ctx context.Context, workspace *models.Workspace) (bool, error) {
-	if !Enabled(ctx) {
+	if !Enabled(ctx) || workspace.InTrial(ctx) {
 		return true, nil
 	}
 	subscription, err := models.SubscriptionOf(ctx, workspace.ID)
@@ -55,19 +73,35 @@ func SummaryOf(ctx context.Context, workspace *models.Workspace) (*Summary, erro
 	if err != nil {
 		return nil, err
 	}
+	subscribed := subscription != nil && subscription.AllowsSending(ctx)
+	var trial *Trial
+	if subscription == nil && workspace.TrialEndsAt != nil {
+		trial = trialEnding(ctx, *workspace.TrialEndsAt)
+	}
 
 	return &Summary{
-		Plan:         models.PlanOwnAWS,
 		Subscription: subscription,
-		CanSend:      subscription != nil && subscription.AllowsSending(ctx),
+		Trial:        trial,
+		Subscribed:   subscribed,
+		CanSend:      subscribed || workspace.InTrial(ctx),
 	}, nil
 }
 
-// Checkout starts a Creem checkout for the workspace's plan and returns where to send its owner.
-func Checkout(ctx context.Context, workspace *models.Workspace, owner *models.User, successURL string) (string, error) {
-	product := services.From(ctx).Creem.OwnAWSProduct
-	if product == "" {
-		return "", errors.New("set CREEM_PRODUCT_OWN_AWS to sell the plan")
+func trialEnding(ctx context.Context, endsAt time.Time) *Trial {
+	left := endsAt.Sub(date.Now(ctx))
+	days := int((left + 12*time.Hour) / (24 * time.Hour))
+
+	return &Trial{EndsAt: endsAt, DaysLeft: min(max(days, 0), TrialDays), Ended: left <= 0}
+}
+
+// Checkout starts a Creem checkout for the plan and returns where to send the owner.
+func Checkout(
+	ctx context.Context, workspace *models.Workspace, owner *models.User, plan models.Plan, interval models.Interval,
+	successURL string,
+) (string, error) {
+	product, err := productFor(ctx, plan, interval)
+	if err != nil {
+		return "", err
 	}
 
 	response, err := client(ctx).JSON(map[string]any{
@@ -81,6 +115,82 @@ func Checkout(ctx context.Context, workspace *models.Workspace, owner *models.Us
 	}](ctx, "/v1/checkouts")
 
 	return response.URL, err
+}
+
+// ChangePlan moves the subscription to another plan or interval: a dearer one is charged now, prorated, and a
+// cheaper one from the next charge.
+func ChangePlan(ctx context.Context, subscription *models.BillingSubscription, plan models.Plan, interval models.Interval) error {
+	if subscription.CreemSubscriptionID == nil {
+		return errors.New("the subscription isn't on Creem")
+	}
+	product, err := productFor(ctx, plan, interval)
+	if err != nil {
+		return err
+	}
+	behavior := "proration-none"
+	if plan.YearlyCost(interval) > subscription.Plan.YearlyCost(subscription.Interval) {
+		behavior = "proration-charge-immediately"
+	}
+
+	path := "/v1/subscriptions/" + url.PathEscape(*subscription.CreemSubscriptionID) + "/upgrade"
+	if _, err := client(ctx).JSON(map[string]string{"product_id": product, "update_behavior": behavior}).Post(ctx, path); err != nil {
+		return err
+	}
+
+	return model.Update(ctx, subscription, db.Values{"plan": plan, "interval": interval, "product_id": product})
+}
+
+// RemindTrials emails each owner once, two days before the trial ends, while the workspace has no plan.
+func RemindTrials(ctx context.Context) error {
+	if !Enabled(ctx) {
+		return nil
+	}
+	now := date.Now(ctx)
+	workspaces, err := model.Query[models.Workspace]().
+		WhereNull("trial_reminded_at").
+		Where("trial_ends_at", ">", now).
+		Where("trial_ends_at", "<=", now.Add(reminder)).
+		Get(ctx)
+	if err != nil {
+		return err
+	}
+
+	for _, workspace := range workspaces {
+		subscription, err := models.SubscriptionOf(ctx, workspace.ID)
+		if err != nil {
+			return err
+		}
+		if subscription != nil && subscription.AllowsSending(ctx) {
+			continue
+		}
+		if err := remind(ctx, &workspace); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func remind(ctx context.Context, workspace *models.Workspace) error {
+	owners, err := model.Related[models.Membership](workspace, "memberships").
+		WhereEq("role", models.Owner).
+		WhereEq("status", models.MembershipActive).
+		With("user").
+		Get(ctx)
+	if err != nil {
+		return err
+	}
+	overview, err := urls.Route(ctx, "dashboard.show", "workspace", workspace.Slug)
+	if err != nil {
+		return err
+	}
+	for _, owner := range owners {
+		if err := mail.To(owner.User).Queue(ctx, mails.TrialEnding{Workspace: workspace.Name, URL: overview}); err != nil {
+			return err
+		}
+	}
+
+	return model.Update(ctx, workspace, db.Values{"trial_reminded_at": date.Now(ctx)})
 }
 
 // Portal is a link into Creem's customer portal, where the owner changes card, cancels or downloads invoices.
@@ -203,6 +313,10 @@ func sync(ctx context.Context, s subscription) error {
 	if s.ID == "" || !slices.Contains(statuses, s.Status) {
 		return nil
 	}
+	plan, interval, known := planOf(ctx, string(s.Product))
+	if !known {
+		return nil
+	}
 	current, err := model.Query[models.BillingSubscription]().WhereEq("creem_subscription_id", s.ID).First(ctx)
 	if db.IsNotFound(err) {
 		workspaceID, parseErr := uuid.Parse(s.Metadata.WorkspaceID)
@@ -226,7 +340,7 @@ func sync(ctx context.Context, s subscription) error {
 	current.CreemSubscriptionID = &s.ID
 	current.PastDueSince = pastDueSince(ctx, s.Status, current.PastDueSince)
 	current.ProductID = cmp.Or(string(s.Product), current.ProductID)
-	current.Plan = models.PlanOwnAWS
+	current.Plan, current.Interval = plan, interval
 	if s.Customer != "" {
 		customer := string(s.Customer)
 		current.CreemCustomerID = &customer
@@ -255,6 +369,30 @@ func pastDueSince(ctx context.Context, status models.SubscriptionStatus, since *
 	now := date.Now(ctx)
 
 	return &now
+}
+
+// productFor reads the plan and interval's product from CREEM_PRODUCTS.
+func productFor(ctx context.Context, plan models.Plan, interval models.Interval) (string, error) {
+	name := string(plan) + "_" + string(interval)
+	for entry := range strings.SplitSeq(services.From(ctx).Creem.Products, ",") {
+		if key, id, ok := strings.Cut(strings.TrimSpace(entry), "="); ok && key == name {
+			return id, nil
+		}
+	}
+
+	return "", fmt.Errorf("CREEM_PRODUCTS has no %s", name)
+}
+
+func planOf(ctx context.Context, productID string) (models.Plan, models.Interval, bool) {
+	for _, plan := range models.Plans {
+		for _, interval := range []models.Interval{models.Monthly, models.Yearly} {
+			if id, err := productFor(ctx, plan, interval); err == nil && id == productID {
+				return plan, interval, true
+			}
+		}
+	}
+
+	return "", "", false
 }
 
 func client(ctx context.Context) *httpclient.Client {

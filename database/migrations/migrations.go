@@ -34,4 +34,5 @@ var All = []db.Migration{
 	{Name: "2026_12_08_100000_remove_tenant_mode", Run: removeTenantMode},
 	{Name: "2026_12_08_110000_fold_workspace_regions_into_connection_regions", Run: foldWorkspaceRegionsIntoConnectionRegions},
 	{Name: "2026_12_08_120000_add_stack_columns_to_aws_connections", Run: addStackColumnsToAwsConnections},
+	{Name: "2026_12_08_130000_sell_send_and_engage", Run: sellSendAndEngage},
 }

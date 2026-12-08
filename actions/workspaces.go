@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 
+	"go.laravel.com/date"
 	"go.laravel.com/model"
 
 	"app/models"
@@ -15,7 +16,14 @@ func OpenWorkspace(ctx context.Context, owner *models.User, name, homeRegion str
 		return models.Workspace{}, err
 	}
 
-	workspace := models.Workspace{Slug: slug, Name: name, SendingStatus: models.Active, HomeRegion: homeRegion}
+	trialEndsAt := date.Now(ctx).Add(models.Trial)
+	workspace := models.Workspace{
+		Slug:          slug,
+		Name:          name,
+		SendingStatus: models.Active,
+		HomeRegion:    homeRegion,
+		TrialEndsAt:   &trialEndsAt,
+	}
 	if err := model.Create(ctx, &workspace); err != nil {
 		return workspace, err
 	}

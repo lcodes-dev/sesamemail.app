@@ -19,6 +19,7 @@ type BillingSubscription struct {
 	ID                  uuid.UUID          `json:"id"`
 	WorkspaceID         uuid.UUID          `json:"workspace_id"`
 	Plan                Plan               `json:"plan"`
+	Interval            Interval           `json:"interval"`
 	Status              SubscriptionStatus `json:"status"`
 	CreemSubscriptionID *string            `json:"creem_subscription_id"`
 	CreemCustomerID     *string            `json:"creem_customer_id"`
@@ -30,10 +31,57 @@ type BillingSubscription struct {
 	UpdatedAt           time.Time          `json:"updated_at"`
 }
 
+// Plan is Send with any of the Inbox and Marketing add-ons; both together are Engage.
 type Plan string
 
 const (
-	PlanOwnAWS Plan = "own_aws"
+	PlanSend          Plan = "send"
+	PlanSendInbox     Plan = "send_inbox"
+	PlanSendMarketing Plan = "send_marketing"
+	PlanEngage        Plan = "engage"
+)
+
+var Plans = []Plan{PlanSend, PlanSendInbox, PlanSendMarketing, PlanEngage}
+
+func PlanWith(inbox, marketing bool) Plan {
+	switch {
+	case inbox && marketing:
+		return PlanEngage
+	case inbox:
+		return PlanSendInbox
+	case marketing:
+		return PlanSendMarketing
+	}
+
+	return PlanSend
+}
+
+func (p Plan) Inbox() bool     { return p == PlanSendInbox || p == PlanEngage }
+func (p Plan) Marketing() bool { return p == PlanSendMarketing || p == PlanEngage }
+
+// Price is in whole dollars; Creem's products carry the same prices.
+func (p Plan) Price(interval Interval) int {
+	monthly := map[Plan]int{PlanSend: 5, PlanSendInbox: 15, PlanSendMarketing: 25, PlanEngage: 30}[p]
+	if interval == Yearly {
+		return monthly * 10
+	}
+
+	return monthly
+}
+
+func (p Plan) YearlyCost(interval Interval) int {
+	if interval == Monthly {
+		return p.Price(interval) * 12
+	}
+
+	return p.Price(interval)
+}
+
+type Interval string
+
+const (
+	Monthly Interval = "monthly"
+	Yearly  Interval = "yearly"
 )
 
 // SubscriptionStatus is Creem's subscription status, plus disputed once a payment is disputed.

@@ -7,6 +7,7 @@ import (
 
 	"app/actions"
 	"app/audience"
+	"app/billing"
 	"app/guardrails"
 	"app/ingest"
 	"app/jobs"
@@ -24,4 +25,5 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("events.prune", ingest.Prune).Daily().OnOneRunner()
 	s.Call("webhooks.prune", webhooks.Prune).Daily().OnOneRunner()
 	s.Call("mcp_calls.prune", models.PruneMcpCalls).Daily().OnOneRunner()
+	s.Call("billing.remind_trials", billing.RemindTrials).Hourly().OnOneRunner()
 }

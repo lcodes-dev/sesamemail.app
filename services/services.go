@@ -64,7 +64,7 @@ func New(env *config.Env, app *laravel.App, throttle func(ctx context.Context, t
 			APIKey:        env.String("CREEM_API_KEY", ""),
 			WebhookSecret: env.String("CREEM_WEBHOOK_SECRET", ""),
 			TestMode:      env.Bool("CREEM_TEST_MODE", false),
-			OwnAWSProduct: env.String("CREEM_PRODUCT_OWN_AWS", ""),
+			Products:      env.String("CREEM_PRODUCTS", ""),
 		},
 	}
 
@@ -87,7 +87,8 @@ type Creem struct {
 	APIKey        string
 	WebhookSecret string
 	TestMode      bool
-	OwnAWSProduct string
+	// Products holds each plan and interval's product, as "send_monthly=prod_…,send_yearly=prod_…,…".
+	Products string
 }
 
 func (c Creem) BaseURL() string {
