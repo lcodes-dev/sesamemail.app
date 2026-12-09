@@ -11,7 +11,7 @@ import (
 	"go.laravel.com/storage"
 	"go.laravel.com/webtest"
 
-	"app/audience"
+	"app/internal/audience"
 	"app/models"
 	"app/tests"
 )

@@ -9,8 +9,8 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
-	"app/billing"
 	"app/handlers/checkouts"
+	"app/internal/billing"
 	"app/models"
 )
 

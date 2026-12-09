@@ -12,7 +12,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/billing"
+	"app/internal/billing"
 	"app/models"
 )
 

@@ -11,8 +11,8 @@ import (
 	"uuid"
 
 	"app/actions"
-	"app/aws"
-	"app/billing"
+	"app/internal/aws"
+	"app/internal/billing"
 	"app/jobs"
 	"app/models"
 	"app/services"

@@ -12,7 +12,7 @@ import (
 	sestypes "github.com/aws/aws-sdk-go-v2/service/ses/types"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 
-	"app/aws"
+	"app/internal/aws"
 )
 
 func (a *AWS) receipts(ctx context.Context, target aws.Target) (*ses.Client, error) {

@@ -18,7 +18,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
 
-	"app/billing"
+	"app/internal/billing"
 	"app/mails"
 	"app/models"
 	"app/tests"

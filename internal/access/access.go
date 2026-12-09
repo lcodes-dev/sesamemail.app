@@ -13,8 +13,8 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
-	"app/billing"
-	"app/mcp/oauth"
+	"app/internal/billing"
+	"app/internal/mcp/oauth"
 	"app/models"
 	"app/services"
 )

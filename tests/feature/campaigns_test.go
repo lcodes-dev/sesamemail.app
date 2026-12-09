@@ -14,7 +14,7 @@ import (
 	"go.laravel.com/webtest"
 
 	"app/actions"
-	"app/audience"
+	"app/internal/audience"
 	"app/models"
 	"app/tests"
 )

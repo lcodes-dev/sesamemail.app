@@ -8,8 +8,8 @@ import (
 	"go.laravel.com/model"
 	"uuid"
 
-	"app/aws"
-	"app/dns"
+	"app/internal/aws"
+	"app/internal/dns"
 )
 
 type Identity struct {

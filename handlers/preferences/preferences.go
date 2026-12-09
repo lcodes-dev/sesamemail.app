@@ -6,7 +6,7 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/audience"
+	"app/internal/audience"
 	"app/models"
 )
 

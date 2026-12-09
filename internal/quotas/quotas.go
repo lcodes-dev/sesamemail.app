@@ -10,7 +10,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
-	"app/aws"
+	"app/internal/aws"
 	"app/models"
 	"app/services"
 )

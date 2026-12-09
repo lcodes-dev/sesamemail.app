@@ -5,8 +5,8 @@ import (
 
 	"go.laravel.com/laraveltest"
 
-	"app/aws/fake"
 	"app/bootstrap"
+	"app/internal/aws/fake"
 	"app/services"
 )
 

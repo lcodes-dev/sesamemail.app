@@ -8,8 +8,8 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
-	"app/aws"
-	"app/aws/limiter"
+	"app/internal/aws"
+	"app/internal/aws/limiter"
 	"app/models"
 	"app/tests"
 )

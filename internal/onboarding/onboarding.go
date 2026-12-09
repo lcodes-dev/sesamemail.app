@@ -21,8 +21,8 @@ import (
 	"go.laravel.com/model"
 
 	"app/actions"
-	"app/aws"
-	"app/aws/iam"
+	"app/internal/aws"
+	"app/internal/aws/iam"
 	"app/models"
 	"app/services"
 )

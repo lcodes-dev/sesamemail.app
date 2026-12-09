@@ -8,7 +8,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/audience"
+	"app/internal/audience"
 	"app/models"
 )
 

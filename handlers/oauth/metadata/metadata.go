@@ -7,7 +7,7 @@ import (
 	"go.laravel.com/urls"
 	"go.laravel.com/web"
 
-	"app/mcp/oauth"
+	"app/internal/mcp/oauth"
 )
 
 func ProtectedResource(r *web.Request) *web.Response {

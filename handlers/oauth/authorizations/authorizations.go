@@ -11,7 +11,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/mcp/oauth"
+	"app/internal/mcp/oauth"
 	"app/models"
 )
 

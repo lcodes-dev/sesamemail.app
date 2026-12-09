@@ -4,7 +4,7 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
-	"app/audience"
+	"app/internal/audience"
 	"app/models"
 )
 

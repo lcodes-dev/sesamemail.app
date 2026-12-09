@@ -14,9 +14,9 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/workflowtest"
 
-	"app/aws/iam"
+	"app/internal/aws/iam"
+	"app/internal/onboarding"
 	"app/models"
-	"app/onboarding"
 	"app/tests"
 	"app/workflows"
 )

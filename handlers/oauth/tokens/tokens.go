@@ -4,7 +4,7 @@ package tokens
 import (
 	"go.laravel.com/web"
 
-	"app/mcp/oauth"
+	"app/internal/mcp/oauth"
 	"app/models"
 )
 

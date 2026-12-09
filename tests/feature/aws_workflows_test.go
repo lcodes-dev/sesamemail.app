@@ -11,8 +11,8 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/workflowtest"
 
-	"app/aws/limiter"
 	"app/database/factories"
+	"app/internal/aws/limiter"
 	"app/models"
 	"app/tests"
 	"app/workflows"

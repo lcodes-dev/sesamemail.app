@@ -8,7 +8,7 @@ import (
 
 	"go.laravel.com/web"
 
-	"app/billing"
+	"app/internal/billing"
 )
 
 func Store(r *web.Request) *web.Response {

@@ -16,8 +16,8 @@ import (
 
 	"app/actions"
 	"app/handlers/awsconnections"
+	"app/internal/onboarding"
 	"app/models"
-	"app/onboarding"
 )
 
 // LaunchStack names the region the customer sends from, where the stack goes.

@@ -6,9 +6,9 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
-	"app/aws"
+	"app/internal/aws"
+	"app/internal/quotas"
 	"app/models"
-	"app/quotas"
 	"app/tests"
 )
 

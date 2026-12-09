@@ -15,8 +15,8 @@ import (
 	"go.laravel.com/queue"
 	"uuid"
 
-	"app/billing"
-	"app/dns"
+	"app/internal/billing"
+	"app/internal/dns"
 	"app/jobs"
 	"app/models"
 )

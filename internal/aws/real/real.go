@@ -29,7 +29,7 @@ import (
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"uuid"
 
-	"app/aws"
+	"app/internal/aws"
 )
 
 type AWS struct {

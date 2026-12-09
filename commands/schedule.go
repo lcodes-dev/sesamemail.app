@@ -6,14 +6,14 @@ import (
 	"go.laravel.com/schedule"
 
 	"app/actions"
-	"app/audience"
-	"app/billing"
-	"app/guardrails"
-	"app/ingest"
+	"app/internal/audience"
+	"app/internal/billing"
+	"app/internal/guardrails"
+	"app/internal/ingest"
+	"app/internal/quotas"
+	"app/internal/webhooks"
 	"app/jobs"
 	"app/models"
-	"app/quotas"
-	"app/webhooks"
 )
 
 func Schedule(ctx context.Context, s *schedule.Schedule) {

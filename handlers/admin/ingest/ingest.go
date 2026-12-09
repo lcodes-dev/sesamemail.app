@@ -9,7 +9,7 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
-	"app/ingest"
+	"app/internal/ingest"
 	"app/models"
 )
 

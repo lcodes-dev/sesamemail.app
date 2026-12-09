@@ -9,7 +9,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
-	"app/mcp"
+	"app/internal/mcp"
 	"app/models"
 )
 

@@ -11,7 +11,7 @@ import (
 	"go.laravel.com/webtest"
 
 	"app/database/factories"
-	"app/guardrails"
+	"app/internal/guardrails"
 	"app/models"
 	"app/tests"
 )

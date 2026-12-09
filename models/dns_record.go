@@ -5,7 +5,7 @@ import (
 
 	"uuid"
 
-	"app/dns"
+	"app/internal/dns"
 )
 
 type DnsRecord struct {

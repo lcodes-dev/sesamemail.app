@@ -6,8 +6,8 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/internal/webhooks"
 	"app/models"
-	"app/webhooks"
 )
 
 func Store(r *web.Request) *web.Response {

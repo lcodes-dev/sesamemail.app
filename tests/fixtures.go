@@ -7,8 +7,8 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
-	"app/aws/fake"
 	"app/database/factories"
+	"app/internal/aws/fake"
 	"app/models"
 )
 

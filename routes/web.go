@@ -10,7 +10,6 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
-	"app/access"
 	"app/handlers/accesstokens"
 	"app/handlers/admin/deadletterreplays"
 	"app/handlers/admin/ingest"
@@ -80,6 +79,7 @@ import (
 	"app/handlers/webhooksecretrotations"
 	"app/handlers/webhooktests"
 	"app/handlers/workspaces"
+	"app/internal/access"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {

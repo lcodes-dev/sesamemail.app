@@ -8,7 +8,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
-	"app/mcp/oauth"
+	"app/internal/mcp/oauth"
 	"app/models"
 )
 

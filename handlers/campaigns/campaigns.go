@@ -17,7 +17,7 @@ import (
 	"uuid"
 
 	"app/actions"
-	"app/billing"
+	"app/internal/billing"
 	"app/models"
 )
 

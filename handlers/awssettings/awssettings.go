@@ -9,8 +9,8 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/internal/onboarding"
 	"app/models"
-	"app/onboarding"
 	"app/services"
 )
 

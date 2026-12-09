@@ -13,9 +13,9 @@ import (
 	"go.laravel.com/queuetest"
 	"go.laravel.com/webtest"
 
+	"app/internal/webhooks"
 	"app/models"
 	"app/tests"
-	"app/webhooks"
 )
 
 func endpoint(client *laraveltest.Client, workspace *models.Workspace, url string, eventTypes ...string) models.Webhook {
