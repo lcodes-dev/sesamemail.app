@@ -117,6 +117,7 @@ pub async fn show(
 pub async fn store(
     Authenticated(user): Authenticated<User>,
     workspace: Workspace,
+    ses: Inject<dyn SesGateway>,
     Valid(form): Valid<AddSender>,
 ) -> laravel::Result<Redirect> {
     let name = form.name.trim_end_matches('.');
@@ -125,7 +126,7 @@ pub async fn store(
     } else {
         IdentityKind::Domain
     };
-    let identity = actions::identities::add(&user, &workspace, kind, name, &form.region).await?;
+    let identity = actions::identities::add(&user, &workspace, kind, name, &form.region, &*ses).await?;
 
     Ok(redirect!(show, &workspace, &identity))
 }
@@ -152,9 +153,11 @@ pub async fn destroy(
     }
 
     inertia::flash("toast", format!("{} was deleted.", identity.name))?;
-    let (target, name) = (identity.target(), identity.name.clone());
+    let (target, name, imported) = (identity.target(), identity.name.clone(), identity.imported);
     identity.delete().await?;
-    ses.delete_email_identity(&target, &name).await?;
+    if !imported {
+        ses.delete_email_identity(&target, &name).await?;
+    }
 
     Ok(redirect!(index, &workspace))
 }

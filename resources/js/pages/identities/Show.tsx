@@ -56,7 +56,7 @@ export default function Show({ identity, records, senders, campaigns, configurat
                         <Button onClick={sendTest}>Send a test</Button>
                     ) : (
                         <>
-                            {!isDomain && (
+                            {!isDomain && !identity.imported && (
                                 <Button variant="secondary" onClick={resend}>
                                     Resend email
                                 </Button>
@@ -73,12 +73,22 @@ export default function Show({ identity, records, senders, campaigns, configurat
                 }
             />
 
+            {identity.imported && (
+                <div className="mb-4 rounded-lg bg-fill px-3.5 py-3 text-[13px] text-ink-muted">
+                    Imported from your AWS account. Sesame sends from it and follows its status, but never changes or
+                    deletes it in AWS.
+                </div>
+            )}
             {identity.status === 'failed' && identity.last_error && (
                 <div className="mb-4 rounded-lg bg-bad-bg px-3.5 py-3 text-[13px] text-bad">{identity.last_error}</div>
             )}
             {waiting && (
                 <div className="mb-4 flex flex-wrap gap-x-2 rounded-lg bg-warn-bg px-3.5 py-3 text-[13px] text-warn">
-                    {isDomain && records.length === 0 ? (
+                    {identity.imported ? (
+                        <span>
+                            SES hasn’t verified it yet. Finish its setup in the AWS console; Sesame keeps checking.
+                        </span>
+                    ) : isDomain && records.length === 0 ? (
                         <span>Setting up the identity in SES…</span>
                     ) : isDomain ? (
                         <>
@@ -113,7 +123,7 @@ export default function Show({ identity, records, senders, campaigns, configurat
             )}
 
             <div className="flex flex-col gap-3">
-                {isDomain && (
+                {isDomain && !identity.imported && (
                     <Card
                         title="DNS records"
                         actions={
@@ -292,8 +302,17 @@ function DeleteIdentity({
             title={`Delete ${identity.name}?`}
             lead={
                 <>
-                    Sesame stops sending from this {what} and removes its identity from{' '}
-                    <code className="font-mono">{identity.region}</code>. This can’t be undone.
+                    {identity.imported ? (
+                        <>
+                            Sesame stops sending from this {what}. It stays in SES in{' '}
+                            <code className="font-mono">{identity.region}</code>, untouched.
+                        </>
+                    ) : (
+                        <>
+                            Sesame stops sending from this {what} and removes its identity from{' '}
+                            <code className="font-mono">{identity.region}</code>. This can’t be undone.
+                        </>
+                    )}
                 </>
             }
             onClose={onClose}

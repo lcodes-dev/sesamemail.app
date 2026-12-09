@@ -1,9 +1,9 @@
 use app::models::{DnsRecord, Identity, IdentityKind, IdentityStatus, RecordPurpose, RecordStatus, Workspace};
-use app::services::aws::{FakeAws, MailFromStatus, SesGateway, Target};
+use app::services::aws::{FakeAws, MailFromStatus, SesGateway};
 use app::testing::{fast_control_plane, sending_region};
 use app::workflows::{VerifyIdentity, check_now};
 use laravel::Application;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 
 async fn identity(kind: IdentityKind, name: &str) -> laravel::Result<Identity> {
@@ -107,21 +107,21 @@ async fn an_email_address_verifies_without_dns(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
-async fn an_identity_already_in_the_account_is_adopted(app: Application) -> laravel::Result<()> {
-    let domain = identity(IdentityKind::Domain, "acme.io").await?;
-    let elsewhere = Target {
-        connection: laravel::str::uuid7(),
-        region: "eu-west-1".to_owned(),
-    };
+async fn an_imported_identity_is_read_but_never_changed(app: Application) -> laravel::Result<()> {
+    let mut domain = identity(IdentityKind::Domain, "acme.io").await?;
+    update!(domain { imported: true }).await?;
     let ses = app.resolve::<dyn SesGateway>().await;
-    ses.create_email_identity(&elsewhere, "acme.io", None).await?;
+    ses.create_email_identity(&domain.target(), "acme.io", None).await?;
 
     let run = app.workflow(VerifyIdentity { identity_id: domain.id }).await;
     app.travel(61.seconds());
     run.advance().await.assert_completed();
 
     let fake = app.resolve::<FakeAws>().await;
-    assert_eq!(fake.calls_to("ses:PutEmailIdentityConfigurationSetAttributes"), 1);
+    assert_eq!(fake.calls_to("ses:CreateEmailIdentity"), 1);
+    assert_eq!(fake.calls_to("ses:PutEmailIdentityMailFromAttributes"), 0);
+    assert_eq!(fake.calls_to("ses:PutEmailIdentityConfigurationSetAttributes"), 0);
+    assert!(domain.dns_records().get().await?.is_empty());
     assert_eq!(
         Identity::find_or_fail(domain.id).await?.status,
         IdentityStatus::Verified

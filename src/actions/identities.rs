@@ -4,7 +4,7 @@ use laravel::validation::invalid;
 use laravel::workflow::{self, Started};
 
 use crate::models::{ActorType, Audit, ConnectionRegion, Identity, IdentityKind, IdentityStatus, User, Workspace};
-use crate::services::aws::SesGateway;
+use crate::services::aws::{SesGateway, Target};
 use crate::workflows::{VerifyIdentity, check_now};
 
 pub async fn add(
@@ -13,6 +13,7 @@ pub async fn add(
     kind: IdentityKind,
     name: &str,
     region: &str,
+    ses: &dyn SesGateway,
 ) -> laravel::Result<Identity> {
     let connection_region = workspace
         .regions()
@@ -29,6 +30,12 @@ pub async fn add(
         invalid!(name => message);
     }
 
+    let target = Target {
+        connection: connection_region.aws_connection_id,
+        region: region.to_owned(),
+    };
+    let imported = ses.email_identity(&target, name).await?.is_some();
+
     let identity = create!(Identity {
         workspace_id: workspace.id,
         connection_region_id: connection_region.id,
@@ -36,6 +43,7 @@ pub async fn add(
         region: region,
         kind: kind,
         name: name,
+        imported: imported,
         status: IdentityStatus::Pending,
         verify_deadline_at: Identity::verify_deadline().await?,
     })
@@ -68,9 +76,12 @@ pub async fn restart(identity: &mut Identity) -> laravel::Result<()> {
     verify(identity).await
 }
 
-/// SES can't resend a verification email, but creating the identity again sends a fresh link.
+/// SES can't resend a verification email, but creating the identity again sends a fresh link. An imported
+/// identity isn't Sesame's to delete, so it's only checked again.
 pub async fn resend(identity: &mut Identity, ses: &dyn SesGateway) -> laravel::Result<()> {
-    ses.delete_email_identity(&identity.target(), &identity.name).await?;
+    if !identity.imported {
+        ses.delete_email_identity(&identity.target(), &identity.name).await?;
+    }
 
     let run = VerifyIdentity {
         identity_id: identity.id,

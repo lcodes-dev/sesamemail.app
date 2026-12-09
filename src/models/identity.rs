@@ -18,6 +18,9 @@ pub struct Identity {
     pub region: String,
     pub kind: IdentityKind,
     pub name: String,
+    /// Already in SES when it was added: Sesame sends from it but never changes or deletes it in AWS.
+    #[default]
+    pub imported: bool,
     pub status: IdentityStatus,
     pub dkim_status: Option<DkimStatus>,
     pub mail_from_domain: Option<String>,

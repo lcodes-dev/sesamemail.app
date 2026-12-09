@@ -3,7 +3,7 @@ use app::models::{
     DnsRecord, Identity, IdentityKind, IdentityStatus, RecordPurpose, RecordStatus, RecordType, Role, Sender, User,
     WiringStatus, Workspace,
 };
-use app::services::aws::FakeAws;
+use app::services::aws::{FakeAws, SesGateway, Target};
 use app::testing::fast_control_plane;
 use app::workflows::{VerifyIdentity, check_now};
 use laravel::Application;
@@ -268,6 +268,40 @@ async fn deleting_a_domain_removes_it_from_ses(app: Application) -> laravel::Res
 
     assert!(Identity::find(domain.id).await?.is_none());
     assert_eq!(app.resolve::<FakeAws>().await.calls_to("ses:DeleteEmailIdentity"), 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_domain_already_in_ses_is_imported_and_left_there(app: Application) -> laravel::Result<()> {
+    app::testing::fast_control_plane().await?;
+    let workflows = workflow::fake();
+    let (user, workspace) = member(Role::Admin).await?;
+    let region = workspace.regions().first_or_fail().await?;
+    let target = Target {
+        connection: region.aws_connection_id,
+        region: "eu-west-1".to_owned(),
+    };
+    let ses = app.resolve::<dyn SesGateway>().await;
+    ses.create_email_identity(&target, "acme.io", None).await?;
+
+    app.post(route!(identities::store, &workspace)?)
+        .acting_as(&user)
+        .json(json!({ "name": "acme.io", "region": "eu-west-1" }))
+        .await
+        .assert_redirect();
+    let domain = workspace.identities().first_or_fail().await?;
+    assert!(domain.imported);
+    workflows.assert_started_where::<VerifyIdentity>(|run| run.identity_id == domain.id);
+
+    app.delete(route!(identities::destroy, &workspace, &domain)?)
+        .acting_as(&user)
+        .await
+        .assert_redirect();
+
+    assert!(Identity::find(domain.id).await?.is_none());
+    assert_eq!(app.resolve::<FakeAws>().await.calls_to("ses:DeleteEmailIdentity"), 0);
+    assert!(ses.email_identity(&target, "acme.io").await?.is_some());
 
     Ok(())
 }

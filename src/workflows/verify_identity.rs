@@ -87,6 +87,10 @@ impl VerifyIdentity {
             ))));
         };
 
+        if identity.imported {
+            return import(identity, ses).await;
+        }
+
         let created = ses
             .create_email_identity(&target, &identity.name, Some(&configuration_set))
             .await
@@ -146,7 +150,7 @@ impl VerifyIdentity {
         let Some(mut identity) = Identity::find(self.identity_id).await? else {
             return Ok(());
         };
-        if identity.kind != IdentityKind::Domain {
+        if identity.kind != IdentityKind::Domain || identity.imported {
             return Ok(());
         }
         let mail_from = Identity::mail_from_for(&identity.name);
@@ -169,8 +173,8 @@ impl VerifyIdentity {
         let now = laravel::now().timestamp();
 
         let dns_ready = match identity.kind {
-            IdentityKind::Domain => check_records(&identity, dns, now).await?,
-            IdentityKind::Email => true,
+            IdentityKind::Domain if !identity.imported => check_records(&identity, dns, now).await?,
+            _ => true,
         };
         if !dns_ready && !ses_poll_due(&identity, now).await? {
             return waiting(identity, attempt, now).await;
@@ -212,6 +216,32 @@ impl VerifyIdentity {
 
         waiting(identity, attempt, now).await
     }
+}
+
+/// An identity already in SES stays as its owner set it up: Sesame only reads its status, and sends name the
+/// configuration set themselves.
+async fn import(mut identity: Identity, ses: &dyn SesGateway) -> laravel::Result<()> {
+    let Some(found) = ses
+        .email_identity(&identity.target(), &identity.name)
+        .await
+        .map_err(step_error)?
+    else {
+        return Err(workflow::fatal(laravel::Error::msg(
+            "the identity was deleted in SES; delete it here and add it again",
+        )));
+    };
+    let account_id = AwsConnection::find_or_fail(identity.aws_connection_id)
+        .await?
+        .account_id;
+
+    update!(identity {
+        status: IdentityStatus::Verifying,
+        account_id: account_id,
+        dkim_status: Some(found.dkim_status),
+        mail_from_domain: found.mail_from_domain,
+    })
+    .await
+    .map(drop)
 }
 
 async fn check_records(identity: &Identity, dns: &dyn Dns, now: Timestamp) -> laravel::Result<bool> {

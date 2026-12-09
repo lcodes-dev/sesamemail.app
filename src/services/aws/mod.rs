@@ -60,8 +60,8 @@ pub trait SesGateway: Send + Sync {
         configuration_set: &str,
         destination: &EventDestination,
     ) -> laravel::Result<()>;
-    /// Returns the existing identity when the account already has one by that name: a domain verified by hand,
-    /// or one created by an earlier try, is adopted rather than refused.
+    /// Returns the existing identity when the account already has one by that name, as after an earlier try.
+    /// Identities that were in SES before Sesame are imported instead, and never passed here.
     async fn create_email_identity(
         &self,
         target: &Target,

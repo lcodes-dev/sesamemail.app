@@ -32,6 +32,7 @@ export interface Identity {
     name: string;
     kind: 'domain' | 'email';
     region: string;
+    imported: boolean;
     status: 'pending' | 'verifying' | 'verified' | 'failed';
     dkim_status: string | null;
     mail_from_domain: string | null;

@@ -144,6 +144,7 @@ function Senders({
                                     <IdentityStatus status={identity.status} />
                                     {waiting &&
                                         canManage &&
+                                        !identity.imported &&
                                         (isDomain ? (
                                             <Link href={href} className="text-[13px] font-semibold text-ink">
                                                 View DNS records
@@ -175,7 +176,7 @@ function Senders({
                                                 label: isDomain ? 'View DNS records' : 'View details',
                                                 onSelect: () => router.visit(href),
                                             },
-                                            ...(waiting && !isDomain
+                                            ...(waiting && !isDomain && !identity.imported
                                                 ? [{ label: 'Resend email', onSelect: resend }]
                                                 : []),
                                             {
