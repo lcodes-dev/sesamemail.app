@@ -90,7 +90,7 @@ func Options() laravel.Options {
 		}},
 
 		Services: laravel.BuildServices(func(env *config.Env, app *laravel.App) services.Services {
-			return services.New(env, app, limiter.ControlPlane)
+			return services.New(env, app, limiter.ControlPlane, models.CredentialsOf)
 		}),
 	}
 }

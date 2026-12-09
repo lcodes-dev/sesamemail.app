@@ -8,9 +8,11 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+	"uuid"
 
 	"app/aws"
 	"app/aws/fake"
+	"app/aws/real"
 	"app/dns"
 )
 
@@ -25,8 +27,10 @@ type Services struct {
 
 // Sesame holds the settings that shape how this installation runs.
 type Sesame struct {
-	SaasEnabled     bool
-	AwsRegion       string
+	SaasEnabled bool
+	AwsRegion   string
+	// AwsProfile names a profile in ~/.aws for the server's own credentials; empty, the SDK's usual chain finds them.
+	AwsProfile      string
 	AwsDriver       string
 	AllowFakeAws    bool
 	SesRegions      []string
@@ -41,13 +45,19 @@ type Sesame struct {
 	AdminWorkspace string
 }
 
-// New builds the services. throttle guards SES control-plane calls; it comes from the caller because it reads
-// policy parameters, which live in models.
-func New(env *config.Env, app *laravel.App, throttle func(ctx context.Context, target aws.Target) error) Services {
+// New builds the services. throttle guards SES control-plane calls and credentials looks up how a connection signs
+// in; both come from the caller because they read models.
+func New(
+	env *config.Env,
+	app *laravel.App,
+	throttle func(ctx context.Context, target aws.Target) error,
+	credentials func(ctx context.Context, connection uuid.UUID) (aws.Credentials, error),
+) Services {
 	s := Services{
 		Sesame: Sesame{
 			SaasEnabled:         env.Bool("SAAS_ENABLED", false),
 			AwsRegion:           env.String("AWS_REGION", "eu-west-1"),
+			AwsProfile:          env.String("AWS_PROFILE", ""),
 			AwsDriver:           env.String("AWS_DRIVER", "real"),
 			AllowFakeAws:        env.Bool("ALLOW_FAKE_AWS", false),
 			SesRegions:          env.List("SES_REGIONS"),
@@ -70,7 +80,8 @@ func New(env *config.Env, app *laravel.App, throttle func(ctx context.Context, t
 
 	switch environment := app.Config().App.Env; {
 	case s.Sesame.AwsDriver != "fake":
-		s.awsErr = errors.New("the real AWS driver isn't available yet; set AWS_DRIVER=fake")
+		driver, err := real.New(context.Background(), s.Sesame.AwsProfile, throttle, credentials)
+		s.aws, s.awsErr = driver, err
 	case !s.Sesame.AllowFakeAws && environment != config.Local && environment != config.Testing:
 		s.awsErr = errors.New("AWS_DRIVER=fake only runs in the local and testing environments; set ALLOW_FAKE_AWS=true to use it anyway")
 	default:

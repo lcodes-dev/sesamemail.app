@@ -243,6 +243,16 @@ type QueueMessage struct {
 	Body          string
 }
 
+// Credentials are how a connection signs in: a role to assume, access keys, or neither for the server's own.
+type Credentials struct {
+	// Version changes whenever the credentials do, so a driver knows to sign in again.
+	Version         int32
+	RoleARN         string
+	ExternalID      string
+	AccessKeyID     string
+	SecretAccessKey string
+}
+
 // Driver is everything Sesame asks of AWS.
 type Driver interface {
 	Identity

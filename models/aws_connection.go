@@ -158,6 +158,29 @@ func (c *AwsConnection) Target(region string) aws.Target {
 	return aws.Target{Connection: c.ID, Region: region}
 }
 
+// CredentialsOf is how the connection signs in to AWS, for the real driver.
+func CredentialsOf(ctx context.Context, id uuid.UUID) (aws.Credentials, error) {
+	connection, err := model.Find[AwsConnection](ctx, id)
+	if err != nil {
+		return aws.Credentials{}, err
+	}
+	credentials := aws.Credentials{Version: connection.CredentialVersion}
+	switch connection.CredentialMode {
+	case AssumeRole:
+		if connection.RoleARN == nil || connection.ExternalID == nil {
+			return credentials, errors.New("the connection has no role")
+		}
+		credentials.RoleARN, credentials.ExternalID = *connection.RoleARN, connection.ExternalID.Value
+	case StaticKeys:
+		if connection.AccessKeyID == nil || connection.SecretAccessKey == nil {
+			return credentials, errors.New("the connection has no access keys")
+		}
+		credentials.AccessKeyID, credentials.SecretAccessKey = *connection.AccessKeyID, connection.SecretAccessKey.Value
+	}
+
+	return credentials, nil
+}
+
 func (c *AwsConnection) Subject() Subject {
 	return Subject{Kind: "aws_connection", ID: c.ID}
 }
