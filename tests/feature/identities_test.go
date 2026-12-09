@@ -117,14 +117,14 @@ func TestTheDetailPageListsRecordsAndSenders(t *testing.T) {
 
 	as.Get(identityPath(&workspace, &domain)).
 		AssertOK().
-		AssertInertia("identities/Show").
-		AssertProp("identity.status", "verifying").
-		AssertProp("configuration_set", "sesame-"+workspace.Slug).
+		AssertInertia("identities/Index").
+		AssertProp("selected.identity.status", "verifying").
+		AssertProp("addresses.0.address", "hello@acme.io").
 		AssertInertiaMatches(func(props *webtest.JSON) {
-			props.First("records", func(record *webtest.JSON) {
+			props.First("selected.records", func(record *webtest.JSON) {
 				record.Equals("record_type", "MX").Equals("priority", 10).Equals("status", "pending").Etc()
 			})
-			props.First("senders", func(sender *webtest.JSON) { sender.Equals("local_part", "hello").Etc() })
+			props.First("selected.senders", func(sender *webtest.JSON) { sender.Equals("local_part", "hello").Etc() })
 		})
 
 	as.Get("/w/"+workspace.Slug+"/identities").
@@ -155,7 +155,7 @@ func TestSendersAreAddedOnce(t *testing.T) {
 	ctx := client.Context()
 	user, workspace, region := sendingMember(client, models.Developer)
 	domain := addedDomain(client, &region, "acme.io", models.IdentityVerified)
-	as := client.ActingAs(&user)
+	as := client.ActingAs(&user).WithHeader("Referer", identityPath(&workspace, &domain))
 	senders := identityPath(&workspace, &domain) + "/senders"
 
 	as.PostJSON(senders, map[string]any{"local_part": "Support", "reply_to": "help@acme.io"}).AssertRedirect(identityPath(&workspace, &domain))
@@ -178,7 +178,7 @@ func TestCheckingAFailedDomainStartsOver(t *testing.T) {
 	domain := addedDomain(client, &region, "acme.io", models.IdentityFailed)
 	check(model.Update(ctx, &domain, db.Values{"last_error": "the DNS records weren't found in time", "check_attempts": 40}))
 
-	client.ActingAs(&user).Post(identityPath(&workspace, &domain)+"/dns-checks", nil).AssertRedirect(identityPath(&workspace, &domain))
+	client.ActingAs(&user).WithHeader("Referer", identityPath(&workspace, &domain)).Post(identityPath(&workspace, &domain)+"/dns-checks", nil).AssertRedirect(identityPath(&workspace, &domain))
 
 	domain = identityNow(client, domain)
 	if domain.Status != models.IdentityPending || domain.LastError != nil || domain.CheckAttempts != 0 {
@@ -276,7 +276,7 @@ func TestCheckingRestartsARunThatWasLost(t *testing.T) {
 	user, workspace, region := sendingMember(client, models.Owner)
 	domain := addedDomain(client, &region, "acme.io", models.IdentityVerifying)
 
-	client.ActingAs(&user).Post(identityPath(&workspace, &domain)+"/dns-checks", nil).AssertRedirect(identityPath(&workspace, &domain))
+	client.ActingAs(&user).WithHeader("Referer", identityPath(&workspace, &domain)).Post(identityPath(&workspace, &domain)+"/dns-checks", nil).AssertRedirect(identityPath(&workspace, &domain))
 
 	started.AssertStarted(func(w workflows.VerifyIdentity) bool { return w.IdentityID == domain.ID })
 }
@@ -309,7 +309,7 @@ func TestCheckingARunningVerificationWakesItUp(t *testing.T) {
 	domain := addedDomain(client, &region, "acme.io", models.IdentityPending)
 	workflowtest.Start(client, workflows.VerifyIdentity{IdentityID: domain.ID}).AssertWaitingFor(workflows.CheckNow(domain.ID))
 
-	client.ActingAs(&user).Post(identityPath(&workspace, &domain)+"/dns-checks", nil).AssertRedirect(identityPath(&workspace, &domain))
+	client.ActingAs(&user).WithHeader("Referer", identityPath(&workspace, &domain)).Post(identityPath(&workspace, &domain)+"/dns-checks", nil).AssertRedirect(identityPath(&workspace, &domain))
 
 	if calls := tests.FakeAWS(client).CallsTo("ses:CreateEmailIdentity"); calls != 1 {
 		t.Errorf("CreateEmailIdentity calls = %d; want 1", calls)

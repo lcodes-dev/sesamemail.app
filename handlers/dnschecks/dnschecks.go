@@ -33,7 +33,7 @@ func Store(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", toast)
 
-	return web.RedirectRoute("identities.show", "workspace", &workspace, "identity", &identity)
+	return web.Back()
 }
 
 // check wakes the identity's run, or starts over when it failed or its run was lost.

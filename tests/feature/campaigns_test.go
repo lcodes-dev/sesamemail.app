@@ -559,8 +559,8 @@ func TestDeletingASenderPausesTheCampaignsWaitingOnIt(t *testing.T) {
 	path := "/w/" + s.workspace.Slug + "/identities/" + s.sender.ID.String()
 
 	client.ActingAs(&s.owner).Get(path).
-		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("campaigns", 1).Etc() }).
-		AssertProp("campaigns.0.name", "Spring sale")
+		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("selected.campaigns", 1).Etc() }).
+		AssertProp("selected.campaigns.0.name", "Spring sale")
 	client.ActingAs(&s.owner).DeleteJSON(path, nil).AssertRedirectContains("/identities")
 
 	if status := reloadCampaign(client, &campaign).Status; status != models.CampaignPaused {

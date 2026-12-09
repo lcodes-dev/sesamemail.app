@@ -59,7 +59,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.RedirectRoute("identities.show", "workspace", &workspace, "identity", &identity)
+	return web.Back()
 }
 
 func Destroy(r *web.Request) *web.Response {
@@ -85,5 +85,5 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.RedirectRoute("identities.show", "workspace", &workspace, "identity", &identity)
+	return web.Back()
 }

@@ -3,7 +3,6 @@ package receivings
 
 import (
 	"go.laravel.com/auth"
-	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
@@ -30,7 +29,6 @@ func Store(r *web.Request) *web.Response {
 	if _, err := actions.Receive(r, models.CurrentUser(r), &workspace, &identity); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Setting up receiving for "+identity.Name+"…")
 
 	return web.RedirectRoute("identities.index", "workspace", &workspace)
 }

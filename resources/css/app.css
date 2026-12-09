@@ -96,6 +96,7 @@
     :root {
         --section-overview: #f6d58a;
         --section-senders: #b7dcd3;
+        --section-inbox: #bfd4ef;
         --section-templates: #f8c6a6;
         --section-events: #cddfb4;
         --section-developers: #dccbe8;

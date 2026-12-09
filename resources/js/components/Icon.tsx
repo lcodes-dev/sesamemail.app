@@ -11,6 +11,13 @@ const paths = {
             <path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" />
         </>
     ),
+    inbox: (
+        <>
+            <path d="M3 14h5l2 3h4l2-3h5v6H3z" />
+            <path d="M12 3v9M8.5 8.5 12 12l3.5-3.5" />
+        </>
+    ),
+    plus: <path d="M12 5v14M5 12h14" />,
     events: <path d="M3 12h4l3-8 4 16 3-8h4" />,
     developers: <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16" />,
     settings: (
