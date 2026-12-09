@@ -8,10 +8,10 @@ import (
 	"app/actions"
 	"app/audience"
 	"app/billing"
-	"app/ingest"
 	"app/jobs"
 	"app/models"
-	"app/sending"
+	"app/ses/ingest"
+	"app/ses/sending"
 	"app/webhooks"
 )
 

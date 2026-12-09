@@ -9,8 +9,8 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
-	"app/ingest"
 	"app/models"
+	"app/ses/ingest"
 )
 
 type droppedEvents struct {

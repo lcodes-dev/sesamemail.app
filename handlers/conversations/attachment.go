@@ -11,9 +11,9 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/inbound"
 	"app/models"
 	"app/services"
+	"app/ses/inbound"
 )
 
 // Attachment reads an attachment back out of the original email in the account's bucket.

@@ -18,8 +18,8 @@ import (
 
 	"app/actions"
 	"app/aws"
+	"app/aws/onboarding"
 	"app/models"
-	"app/onboarding"
 	"app/services"
 )
 

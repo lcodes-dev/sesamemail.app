@@ -9,7 +9,7 @@ This is a full-stack Laravel for Go application with an Inertia + React + TypeSc
 - `handlers/` — One handler package per area of the app (`campaigns`, `identities`, `templates`, `accounts`, `public`, `subscriptions`…). The area's main resource is plain functions (`campaigns.Index`), and each sub-resource is a type with CRUD methods in its own file (`campaigns/launches.go` → `campaigns.Launches{}.Store`). Only `admin/`, `api/` and `oauth/` hold packages of their own.
 - `models/` — Database models (and `CurrentUser`).
 - `actions/` — Multi-step domain operations shared by handlers, jobs and commands.
-- Domain and integration packages live at the root, one per concern: `access` (middleware and guards), `audience`, `aws` (with `fake`, `real`, `iam`, `limiter`), `billing`, `dns`, `inbound`, `ingest`, `mcp`, `onboarding`, `sending` (quotas and guardrails), `webhooks`.
+- Domain and integration packages live at the root, one per concern: `access` (middleware and guards), `audience`, `aws` (the AWS driver with `fake`, `real`, `iam`, `limiter`, and `onboarding` for connecting accounts), `billing`, `dns`, `mcp`, `ses` (`ingest` for delivery events, `inbound` for received mail, `sending` for quotas and guardrails), `webhooks`.
 - `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`.
 - `commands/` — Console commands and scheduled tasks.
 - `jobs/` — Queued jobs. Every job and workflow names itself (`JobName`, `WorkflowName`), so moving its package never strands queued work.

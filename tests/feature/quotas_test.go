@@ -8,7 +8,7 @@ import (
 
 	"app/aws"
 	"app/models"
-	"app/sending"
+	"app/ses/sending"
 	"app/tests"
 )
 

@@ -8,8 +8,8 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/aws/onboarding"
 	"app/models"
-	"app/onboarding"
 	"app/services"
 )
 

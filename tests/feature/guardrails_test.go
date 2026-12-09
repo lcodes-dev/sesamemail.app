@@ -12,7 +12,7 @@ import (
 
 	"app/database/factories"
 	"app/models"
-	"app/sending"
+	"app/ses/sending"
 	"app/tests"
 )
 

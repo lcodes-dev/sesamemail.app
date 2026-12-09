@@ -12,8 +12,8 @@ import (
 	"go.laravel.com/web"
 
 	"app/aws"
+	"app/aws/onboarding"
 	"app/models"
-	"app/onboarding"
 	"app/services"
 )
 

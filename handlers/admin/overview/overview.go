@@ -8,8 +8,8 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
-	"app/ingest"
 	"app/models"
+	"app/ses/ingest"
 )
 
 // Show is sending across every workspace, and what needs a platform admin: noisy workspaces and ingest.

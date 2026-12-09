@@ -12,8 +12,8 @@ import (
 
 	"app/aws"
 	"app/aws/fake"
-	"app/ingest"
 	"app/models"
+	"app/ses/ingest"
 	"app/tests"
 )
 

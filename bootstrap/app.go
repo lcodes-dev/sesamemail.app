@@ -16,19 +16,19 @@ import (
 
 	"app/audience"
 	"app/aws/limiter"
+	"app/aws/onboarding"
 	"app/commands"
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
-	"app/inbound"
-	"app/ingest"
 	"app/jobs"
 	"app/mails"
 	"app/models"
-	"app/onboarding"
 	"app/resources"
 	"app/routes"
 	"app/services"
+	"app/ses/inbound"
+	"app/ses/ingest"
 	"app/workflows"
 )
 

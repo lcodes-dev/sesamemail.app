@@ -13,8 +13,8 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/aws/onboarding"
 	"app/models"
-	"app/onboarding"
 )
 
 // Stacks records that a customer opened the console link, so the connection waits for their
