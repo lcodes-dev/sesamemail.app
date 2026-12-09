@@ -196,7 +196,7 @@ func TestAForwardingConfirmationIsCapturedForTheOwner(t *testing.T) {
 	}
 }
 
-func TestANewConversationGetsTheAutomaticReplyButRobotsDoNot(t *testing.T) {
+func TestANewConversationGetsOneAutomaticReplyAnHourAndRobotsNone(t *testing.T) {
 	client := tests.New(t)
 	_, workspace := tests.Member(client, models.Owner)
 	inbox := receivingInbox(client, &workspace)
@@ -207,6 +207,8 @@ func TestANewConversationGetsTheAutomaticReplyButRobotsDoNot(t *testing.T) {
 
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", ""))
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Away", "Auto-Submitted: auto-replied\r\n"))
+	check(client.Tick("ses.inbound"))
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Another", ""))
 	check(client.Tick("ses.inbound"))
 
 	sent := fake.Sent()

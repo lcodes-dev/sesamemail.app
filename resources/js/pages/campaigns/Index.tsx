@@ -38,10 +38,12 @@ interface Props {
     lists: Audience[];
     senders: SenderOption[];
     emails: ApprovedEmail[];
+    inboxes: { id: string; name: string }[];
+    reply_inbox_id: string | null;
     can_manage: boolean;
 }
 
-export default function Index({ campaigns, lists, senders, emails, can_manage }: Props) {
+export default function Index({ campaigns, lists, senders, emails, inboxes, reply_inbox_id, can_manage }: Props) {
     const { base } = useWorkspace();
     const [creating, setCreating] = useState(useQuery().has('new'));
 
@@ -113,7 +115,15 @@ export default function Index({ campaigns, lists, senders, emails, can_manage }:
             </Card>
 
             {creating && (
-                <NewCampaign lists={lists} senders={senders} emails={emails} onClose={() => setCreating(false)} />
+                <NewCampaign
+                    lists={lists}
+                    senders={senders}
+                    emails={emails}
+                    inboxes={inboxes}
+                    reply_inbox_id={reply_inbox_id}
+                    remembered={campaigns.length > 0}
+                    onClose={() => setCreating(false)}
+                />
             )}
         </AppLayout>
     );
@@ -136,8 +146,14 @@ function NewCampaign({
     lists,
     senders,
     emails,
+    inboxes,
+    reply_inbox_id,
+    remembered,
     onClose,
-}: Pick<Props, 'lists' | 'senders' | 'emails'> & { onClose: () => void }) {
+}: Pick<Props, 'lists' | 'senders' | 'emails' | 'inboxes' | 'reply_inbox_id'> & {
+    remembered: boolean;
+    onClose: () => void;
+}) {
     const { base } = useWorkspace();
     const addresses = senders
         .filter((sender) => sender.verified)
@@ -150,7 +166,9 @@ function NewCampaign({
         list_id: lists[0]?.id ?? '',
         from_address: fromFor(lists[0]),
         template_version_id: emails[0]?.version_id ?? '',
+        reply_inbox_id: remembered ? reply_inbox_id : (inboxes[0]?.id ?? null),
     });
+    const replyInbox = inboxes.find((inbox) => inbox.id === form.data.reply_inbox_id);
     const errors: Partial<Record<string, string>> = form.errors;
     const list = lists.find((list) => list.id === form.data.list_id);
     const email = emails.find((email) => email.version_id === form.data.template_version_id);
@@ -245,6 +263,58 @@ function NewCampaign({
                         />
                     )}
                 </Section>
+
+                {inboxes.length > 0 && (
+                    <Section
+                        title="When people reply to this campaign"
+                        note="Remembered for next time"
+                        error={errors.reply_inbox_id}
+                    >
+                        <div className="overflow-hidden rounded-[10px] border border-line">
+                            <label className="flex cursor-pointer items-center gap-3 border-b border-line bg-surface px-3 py-2.5 has-checked:bg-primary/10">
+                                <input
+                                    type="radio"
+                                    name="replies"
+                                    checked={replyInbox !== undefined}
+                                    onChange={() => form.setData('reply_inbox_id', inboxes[0].id)}
+                                />
+                                <b className="flex-1 text-[13.5px]">Collect them in an inbox</b>
+                                {inboxes.length > 1 && replyInbox && (
+                                    <select
+                                        aria-label="Inbox"
+                                        value={replyInbox.id}
+                                        onChange={(event) => form.setData('reply_inbox_id', event.target.value)}
+                                        className="h-8 cursor-pointer rounded-lg border border-line bg-surface px-2 text-[13px] font-semibold"
+                                    >
+                                        {inboxes.map((inbox) => (
+                                            <option key={inbox.id} value={inbox.id}>
+                                                {inbox.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                )}
+                            </label>
+                            <label className="flex cursor-pointer items-center gap-3 bg-surface px-3 py-2.5 has-checked:bg-primary/10">
+                                <input
+                                    type="radio"
+                                    name="replies"
+                                    checked={replyInbox === undefined}
+                                    onChange={() => form.setData('reply_inbox_id', null)}
+                                />
+                                <b className="text-[13.5px]">Don’t collect them</b>
+                                <span className="text-xs text-ink-muted">
+                                    They go straight to {form.data.from_address || 'the From address'}
+                                </span>
+                            </label>
+                        </div>
+                        {replyInbox && (
+                            <span className="text-xs text-ink-muted">
+                                Replies come back to Sesame and appear in the <b>{replyInbox.name}</b> inbox, tagged
+                                with this campaign. Sets the Reply-To header.
+                            </span>
+                        )}
+                    </Section>
+                )}
 
                 <Section title="Email" note="Approved templates only" error={errors.template_version_id}>
                     {emails.length === 0 ? (

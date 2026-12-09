@@ -18,19 +18,21 @@ type Campaign struct {
 	IdentityID        *uuid.UUID     `json:"identity_id"`
 	Region            string         `json:"region"`
 	SubjectOverride   *string        `json:"subject_override"`
-	ScheduledAt       *time.Time     `json:"scheduled_at"`
-	Rate              float64        `json:"rate" db:",default"`
-	Total             int            `json:"total"`
-	Sent              int            `json:"sent"`
-	Failed            int            `json:"failed"`
-	Uncertain         int            `json:"uncertain"`
-	StartedAt         *time.Time     `json:"started_at"`
-	CompletedAt       *time.Time     `json:"completed_at"`
-	PausedBy          *uuid.UUID     `json:"paused_by"`
-	PauseReason       *string        `json:"pause_reason"`
-	CreatedBy         *uuid.UUID     `json:"created_by"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
+	// ReplyInboxID is the inbox that collects replies; without one they go to the From address.
+	ReplyInboxID *uuid.UUID `json:"reply_inbox_id"`
+	ScheduledAt  *time.Time `json:"scheduled_at"`
+	Rate         float64    `json:"rate" db:",default"`
+	Total        int        `json:"total"`
+	Sent         int        `json:"sent"`
+	Failed       int        `json:"failed"`
+	Uncertain    int        `json:"uncertain"`
+	StartedAt    *time.Time `json:"started_at"`
+	CompletedAt  *time.Time `json:"completed_at"`
+	PausedBy     *uuid.UUID `json:"paused_by"`
+	PauseReason  *string    `json:"pause_reason"`
+	CreatedBy    *uuid.UUID `json:"created_by"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
 
 	Workspace  *Workspace          `json:"workspace,omitzero" model:"belongs_to"`
 	Recipients []CampaignRecipient `json:"recipients,omitzero" model:"has_many"`

@@ -29,6 +29,7 @@ type pacing struct {
 	version   models.TemplateVersion
 	region    models.ConnectionRegion
 	target    aws.Target
+	replyTo   []string
 }
 
 // Pace is one tick: each sending campaign sends what its rate allows since the last tick, then finishes if nothing
@@ -83,8 +84,18 @@ func prepare(ctx context.Context, campaign *models.Campaign) (*pacing, error) {
 	if err != nil {
 		return nil, err
 	}
+	var replyTo []string
+	if campaign.ReplyInboxID != nil {
+		inbox, err := model.Query[models.Inbox]().With("identity").WhereEq("id", *campaign.ReplyInboxID).First(ctx)
+		if err == nil {
+			replyTo = []string{models.ReplyAddress(&inbox, inbox.Identity.Name, models.ReplyToken{Campaign: campaign.ID})}
+		} else if !db.IsNotFound(err) {
+			return nil, err
+		}
+	}
 
 	return &pacing{
+		replyTo:   replyTo,
 		campaign:  *campaign,
 		workspace: workspace,
 		list:      list,
@@ -234,6 +245,7 @@ func compose(ctx context.Context, r *pacing, contact *models.Contact, recipient 
 	return aws.OutgoingEmail{
 		From:             r.campaign.FromAddress,
 		To:               []string{recipient.Email},
+		ReplyTo:          r.replyTo,
 		Subject:          rendered.Subject,
 		HTML:             &rendered.HTML,
 		Text:             rendered.Text,

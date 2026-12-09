@@ -17,6 +17,7 @@ import (
 	"uuid"
 
 	"app/actions"
+	"app/billing"
 	"app/models"
 )
 
@@ -26,6 +27,7 @@ type NewCampaign struct {
 	FromAddress       string     `json:"from_address" transform:"lowercase"`
 	TemplateVersionID uuid.UUID  `json:"template_version_id"`
 	SubjectOverride   *string    `json:"subject_override"`
+	ReplyInboxID      *uuid.UUID `json:"reply_inbox_id"`
 	ScheduledAt       *time.Time `json:"scheduled_at"`
 	// Launch starts it as soon as it's saved, rather than leaving a draft.
 	Launch bool `json:"launch"`
@@ -132,13 +134,26 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	inboxes, err := replyInboxes(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+	var replyInboxID *uuid.UUID
+	last, err := model.Related[models.Campaign](&workspace, "campaigns").OrderByDesc("created_at").First(r)
+	if err == nil {
+		replyInboxID = last.ReplyInboxID
+	} else if !db.IsNotFound(err) {
+		return web.Fail(err)
+	}
 
 	return inertia.Render("campaigns/Index", inertia.Props{
-		"campaigns":  campaigns,
-		"lists":      lists,
-		"senders":    senders,
-		"emails":     emails,
-		"can_manage": canManage,
+		"inboxes":        inboxes,
+		"reply_inbox_id": replyInboxID,
+		"campaigns":      campaigns,
+		"lists":          lists,
+		"senders":        senders,
+		"emails":         emails,
+		"can_manage":     canManage,
 	})
 }
 
@@ -241,6 +256,15 @@ func Store(r *web.Request) *web.Response {
 	} else if err != nil {
 		return web.Fail(err)
 	}
+	if form.ReplyInboxID != nil {
+		inboxes, err := replyInboxes(r, &workspace)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if !slices.ContainsFunc(inboxes, func(inbox replyInbox) bool { return inbox.ID == *form.ReplyInboxID }) {
+			return web.Invalid("reply_inbox_id", "Pick one of this workspace's inboxes.")
+		}
+	}
 	if form.ScheduledAt != nil && !form.ScheduledAt.After(date.Now(r)) {
 		return web.Invalid("scheduled_at", "Pick a time in the future, or send it now.")
 	}
@@ -257,6 +281,7 @@ func Store(r *web.Request) *web.Response {
 		IdentityID:        &sender.ID,
 		Region:            sender.Region,
 		SubjectOverride:   form.SubjectOverride,
+		ReplyInboxID:      form.ReplyInboxID,
 		ScheduledAt:       form.ScheduledAt,
 		CreatedBy:         &auth.User[models.User](r).ID,
 	}
@@ -350,4 +375,24 @@ func sendRate(ctx context.Context, workspace *models.Workspace, region string) (
 	rate := found.MaxRate * fraction
 
 	return &rate, nil
+}
+
+type replyInbox struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// replyInboxes can collect a campaign's replies, if the plan includes them.
+func replyInboxes(ctx context.Context, workspace *models.Workspace) ([]replyInbox, error) {
+	has, err := billing.Has(ctx, workspace, models.Mailboxes)
+	if err != nil || !has {
+		return []replyInbox{}, err
+	}
+	inboxes, err := model.Related[models.Inbox](workspace, "inboxes").OrderBy("name").Get(ctx)
+	choices := make([]replyInbox, len(inboxes))
+	for i, inbox := range inboxes {
+		choices[i] = replyInbox{inbox.ID, inbox.Name}
+	}
+
+	return choices, err
 }

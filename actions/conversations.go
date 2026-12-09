@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -124,13 +125,24 @@ func Note(ctx context.Context, conversation *models.Conversation, user *models.U
 	return note, model.Create(ctx, &note)
 }
 
-// AutoReply is the inbox's automatic reply to a new conversation.
+// AutoReply is the inbox's automatic reply to a new conversation, at most once an hour per customer.
 func AutoReply(ctx context.Context, conversation *models.Conversation, inbox *models.Inbox) error {
 	if !inbox.AutoReply || inbox.AutoReplyText == nil {
 		return nil
 	}
+	answeredLately, err := db.Select[bool](ctx, `
+		select exists (
+			select 1 from conversation_messages
+			join conversations on conversations.id = conversation_messages.conversation_id
+			where conversations.inbox_id = ? and conversations.customer_email = ?
+			  and conversation_messages.kind = 'outbound' and conversation_messages.author_id is null
+			  and conversation_messages.created_at > ?)`,
+		inbox.ID, conversation.CustomerEmail, date.Now(ctx).Add(-time.Hour))
+	if err != nil || answeredLately[0] {
+		return err
+	}
 	body := strings.ReplaceAll(*inbox.AutoReplyText, "{{conversation.number}}", strconv.Itoa(int(conversation.Number)))
-	_, err := Reply(ctx, conversation, nil, body)
+	_, err = Reply(ctx, conversation, nil, body)
 
 	return err
 }

@@ -39,4 +39,5 @@ var All = []db.Migration{
 	{Name: "2026_12_09_100000_import_existing_identities", Run: importExistingIdentities},
 	{Name: "2026_12_10_100000_receive_email", Run: receiveEmail},
 	{Name: "2026_12_10_110000_create_inbox_tables", Run: createInboxTables},
+	{Name: "2026_12_10_120000_collect_campaign_replies", Run: collectCampaignReplies},
 }

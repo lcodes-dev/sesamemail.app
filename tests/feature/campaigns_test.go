@@ -583,3 +583,35 @@ func TestCampaignManagersLaunchACampaignAsTheySaveIt(t *testing.T) {
 		t.Errorf("campaign = %s %d", campaign.Status, campaign.Total)
 	}
 }
+
+func TestRepliesToACampaignComeBackToTheChosenInbox(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	ctx := client.Context()
+	inbox := models.Inbox{WorkspaceID: s.workspace.ID, IdentityID: s.sender.ID, Name: "Hello", LocalPart: "hello"}
+	check(model.Create(ctx, &inbox))
+	_, other := tests.Member(client, models.Owner)
+	theirs := models.Inbox{WorkspaceID: other.ID, IdentityID: tests.VerifiedDomain(client, &other, "other.io").ID, Name: "Theirs", LocalPart: "hello"}
+	check(model.Create(ctx, &theirs))
+	as := client.ActingAs(&s.owner)
+	form := s.wizard()
+
+	form["reply_inbox_id"] = theirs.ID
+	as.PostJSON(campaignsPath(&s.workspace), form).AssertInvalid("reply_inbox_id")
+	form["reply_inbox_id"] = inbox.ID
+	as.PostJSON(campaignsPath(&s.workspace), form).AssertRedirectContains("/campaigns/")
+
+	campaign := must(model.Related[models.Campaign](&s.workspace, "campaigns").First(ctx))
+	if campaign.ReplyInboxID == nil || *campaign.ReplyInboxID != inbox.ID {
+		t.Fatalf("reply inbox = %v", campaign.ReplyInboxID)
+	}
+	as.Get(campaignsPath(&s.workspace)).
+		AssertProp("reply_inbox_id", inbox.ID.String()).
+		AssertInertiaMatches(func(props *webtest.JSON) { props.Count("inboxes", 1).Etc() })
+
+	check(actions.StartCampaign(ctx, &campaign, &s.sender))
+	check(audience.Pace(ctx))
+	if sent := tests.FakeAWS(client).Sent(); !slices.Equal(sent[0].ReplyTo, []string{"hello+k" + campaign.ID.String() + "@in.acme.io"}) {
+		t.Errorf("reply to = %v", sent[0].ReplyTo)
+	}
+}
