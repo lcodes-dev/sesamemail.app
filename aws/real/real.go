@@ -256,6 +256,14 @@ func (a *AWS) EnableAccountSuppression(ctx context.Context, target aws.Target) e
 	if err != nil {
 		return err
 	}
+	// An account that already chose its suppression reasons keeps them.
+	account, err := client.GetAccount(ctx, &sesv2.GetAccountInput{})
+	if err != nil {
+		return failure("ses:GetAccount", err)
+	}
+	if account.SuppressionAttributes != nil && len(account.SuppressionAttributes.SuppressedReasons) > 0 {
+		return nil
+	}
 	_, err = client.PutAccountSuppressionAttributes(ctx, &sesv2.PutAccountSuppressionAttributesInput{
 		SuppressedReasons: []sestypes.SuppressionListReason{
 			sestypes.SuppressionListReasonBounce,
