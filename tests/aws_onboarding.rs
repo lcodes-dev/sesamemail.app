@@ -331,6 +331,7 @@ async fn starting_over_makes_a_new_link_and_turns_the_old_stack_away(app: Applic
         .acting_as(&user)
         .await
         .assert_inertia()
+        .equals("connection", Value::Null)
         .prop("external_id")
         .unwrap()
         .as_str()

@@ -7,7 +7,8 @@ use laravel::validation::invalid;
 use super::{SaveConnection, external_id, external_id_key, save};
 use crate::http::handlers::aws_connections;
 use crate::models::{
-    AwsConnection, AwsConnectionPolicy, CredentialMode, User, Workspace, external_id_digest, new_external_id,
+    AwsConnection, AwsConnectionPolicy, ConnectionStatus, CredentialMode, User, Workspace, external_id_digest,
+    new_external_id,
 };
 use crate::onboarding::Onboarding;
 use crate::services::aws::AwsIdentity;
@@ -55,8 +56,9 @@ pub async fn store(
     Ok(redirect!(aws_connections::create, &workspace))
 }
 
-/// Start over after a stack failed: a new external ID makes a new link with a new stack name, and turns away
-/// whatever the old stack might still report.
+/// Start over after a stack failed: the page goes back to picking a region, and a new external ID makes a new
+/// link with a new stack name, turning away whatever the old stack might still report. A connection that never
+/// reached an account is simply dropped; one that did keeps its regions and identities.
 pub async fn destroy(
     Authenticated(user): Authenticated<User>,
     workspace: Workspace,
@@ -65,13 +67,22 @@ pub async fn destroy(
     user.authorize(AwsConnectionPolicy::manage, &workspace).await?;
 
     session.forget(&external_id_key(&workspace));
-    if let Some(mut connection) = AwsConnection::of_workspace(&workspace).await?
-        && connection.awaiting_stack()
-    {
+    let Some(mut connection) = AwsConnection::of_workspace(&workspace).await? else {
+        return Ok(redirect!(aws_connections::create, &workspace));
+    };
+    if !connection.awaiting_stack() {
+        return Ok(redirect!(aws_connections::create, &workspace));
+    }
+
+    if connection.account_id.is_none() {
+        connection.delete().await?;
+    } else {
         let external_id = new_external_id();
         update!(connection {
             external_id_digest: Some(external_id_digest(&external_id)),
             external_id: Some(external_id),
+            status: ConnectionStatus::Failed,
+            last_error: Some("You started over. Open the AWS console to create the stack again.".to_owned()),
         })
         .await?;
     }
