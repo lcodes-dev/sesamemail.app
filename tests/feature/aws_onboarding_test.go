@@ -296,7 +296,7 @@ func TestStartingOverMakesANewLinkAndTurnsTheOldStackAway(t *testing.T) {
 	as := client.ActingAs(&user)
 
 	as.Delete("/w/" + workspace.Slug + "/aws-connections/stacks").AssertRedirect("/w/" + workspace.Slug + "/aws-connections/create")
-	if freshID := as.Get("/w/" + workspace.Slug + "/aws-connections/create").Prop[string]("external_id"); freshID == oldID {
+	if freshID := as.Get("/w/"+workspace.Slug+"/aws-connections/create").AssertProp("connection", nil).Prop[string]("external_id"); freshID == oldID {
 		t.Fatal("starting over kept the external ID")
 	}
 
