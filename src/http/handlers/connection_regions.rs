@@ -4,7 +4,6 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::config::Sesame;
-use crate::http::handlers::settings;
 use crate::models::{AwsConnection, AwsConnectionPolicy, Workspace};
 use crate::workflows::ConnectAws;
 
@@ -36,5 +35,5 @@ pub async fn store(
     ConnectAws::begin(&connection, regions).await?;
     inertia::flash("toast", format!("Enabling {}…", form.region))?;
 
-    Ok(redirect!(settings::show, &workspace))
+    Ok(Redirect::back())
 }

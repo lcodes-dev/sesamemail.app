@@ -39,7 +39,7 @@ fn stack_request(request_type: &str, external_id: &str) -> Value {
             "RoleArn": ROLE_ARN,
             "AccountId": "123456789012",
             "ExternalId": external_id,
-            "TemplateVersion": "1",
+            "TemplateVersion": iam::TEMPLATE_VERSION.to_string(),
         },
     })
 }
@@ -113,7 +113,13 @@ async fn the_console_link_prefills_the_stack(app: Application) -> laravel::Resul
     };
     assert_eq!(
         param("templateURL"),
-        Some("https://sesame-templates.s3.us-east-1.amazonaws.com/sesame-role-v1.yaml")
+        Some(
+            format!(
+                "https://sesame-templates.s3.us-east-1.amazonaws.com/{}",
+                iam::template_name()
+            )
+            .as_str()
+        )
     );
     let attempt = &external_id[external_id.len() - 6..];
     assert_eq!(
@@ -403,7 +409,7 @@ async fn publishing_uploads_the_template_and_opens_the_topic(app: Application) -
 
     app.command("aws:publish-template").await.assert_exit_code(0);
 
-    let template = String::from_utf8(disk.get("sesame-role-v1.yaml").await?.to_vec()).unwrap();
+    let template = String::from_utf8(disk.get(&iam::template_name()).await?.to_vec()).unwrap();
     assert!(template.contains("Type: Custom::SesameConnection"));
     assert!(template.contains("Default: \"\""));
     let aws = app.resolve::<FakeAws>().await;

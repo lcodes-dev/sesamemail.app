@@ -80,6 +80,7 @@ pub fn routes(route: &mut Router) {
                 route.post("/aws-connections/stacks", aws_connections::stacks::store);
                 route.delete("/aws-connections/stacks", aws_connections::stacks::destroy);
                 resource!(aws_connections::verifications::{store});
+                route.get("/identity-imports", identities::imports::index);
                 resource!(identities::{index, show, store, destroy});
                 resource!(identities::dns_checks::{store});
                 resource!(identities::senders::{store, destroy});

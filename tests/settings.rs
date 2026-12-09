@@ -135,11 +135,16 @@ async fn owners_enable_another_region(app: Application) -> laravel::Result<()> {
         .json(json!({ "region": "us-east-1" }))
         .await
         .assert_invalid(&["region"]);
+    app.get(route!(settings::aws::show, &workspace)?)
+        .acting_as(&owner)
+        .await
+        .assert_inertia()
+        .equals("available", json!(["eu-west-1"]));
     app.post(route!(connection_regions::store, &workspace)?)
         .acting_as(&owner)
         .json(json!({ "region": "eu-west-1" }))
         .await
-        .assert_redirect_to(&route!(settings::show, &workspace)?);
+        .assert_redirect();
 
     workflows.assert_started_where::<ConnectAws>(|run| !run.discover && run.regions == ["us-east-1", "eu-west-1"]);
 

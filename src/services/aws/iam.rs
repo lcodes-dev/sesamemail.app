@@ -1,11 +1,12 @@
 use serde_json::{Value, json};
 
-const SES_ACTIONS: [&str; 18] = [
+const SES_ACTIONS: [&str; 19] = [
     "ses:GetAccount",
     "ses:PutAccountDetails",
     "ses:PutAccountSuppressionAttributes",
     "ses:CreateEmailIdentity",
     "ses:GetEmailIdentity",
+    "ses:ListEmailIdentities",
     "ses:DeleteEmailIdentity",
     "ses:PutEmailIdentityMailFromAttributes",
     "ses:PutEmailIdentityConfigurationSetAttributes",
@@ -51,7 +52,7 @@ pub fn policy(partition: &str) -> Value {
 }
 
 /// Bumped when the policy changes; connections made from an older version are offered "Update permissions".
-pub const TEMPLATE_VERSION: i32 = 1;
+pub const TEMPLATE_VERSION: i32 = 2;
 
 pub fn template_name() -> String {
     format!("sesame-role-v{TEMPLATE_VERSION}.yaml")

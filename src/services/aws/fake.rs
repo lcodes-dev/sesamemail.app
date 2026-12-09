@@ -11,8 +11,8 @@ use sha2::{Digest, Sha256};
 use super::limiter;
 use super::{
     AccessDenied, AccountReview, AccountSuppression, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity,
-    EventDestination, EventQueue, MailFromStatus, OutgoingEmail, ProductionAccessRequest, QueueMessage, QueueRef,
-    QueueSpec, ReviewStatus, SendOutcome, SesAccount, SesGateway, Target,
+    EventDestination, EventQueue, ListedIdentity, MailFromStatus, OutgoingEmail, ProductionAccessRequest, QueueMessage,
+    QueueRef, QueueSpec, ReviewStatus, SendOutcome, SesAccount, SesGateway, Target,
 };
 use crate::models::{ExpectedRecord, Identity, RecordType};
 use crate::services::dns::Dns;
@@ -354,6 +354,23 @@ impl SesGateway for FakeAws {
         let state = self.call("ses:GetEmailIdentity", target).await?;
 
         Ok(self.identity(&state, target, &name.to_lowercase()))
+    }
+
+    async fn email_identities(&self, target: &Target) -> laravel::Result<Vec<ListedIdentity>> {
+        let state = self.call("ses:ListEmailIdentities", target).await?;
+        let mut listed: Vec<ListedIdentity> = state
+            .identities
+            .keys()
+            .filter(|(region, _)| *region == target.region)
+            .filter_map(|(_, name)| self.identity(&state, target, name))
+            .map(|identity| ListedIdentity {
+                name: identity.name,
+                verified: identity.verified,
+            })
+            .collect();
+        listed.sort_by(|a, b| a.name.cmp(&b.name));
+
+        Ok(listed)
     }
 
     async fn put_mail_from(&self, target: &Target, identity: &str, mail_from_domain: &str) -> laravel::Result<()> {

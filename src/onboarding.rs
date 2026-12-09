@@ -73,6 +73,15 @@ impl Onboarding {
         format!("{}#/stacks/create/review?{query}", console(region))
     }
 
+    /// Where to give a role made from an older template the permissions newer features need, if it needs them.
+    pub fn update_permissions_url(&self, connection: &AwsConnection) -> Option<String> {
+        connection
+            .stack_id
+            .as_deref()
+            .filter(|_| connection.permissions_outdated())
+            .map(|stack_id| self.update_url(stack_id))
+    }
+
     /// The console's "Update stack" page with the current template, for roles made from an older one.
     pub fn update_url(&self, stack_id: &str) -> String {
         let query = form_urlencoded::Serializer::new(String::new())

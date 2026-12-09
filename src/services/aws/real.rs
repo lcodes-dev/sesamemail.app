@@ -16,8 +16,8 @@ use tokio::sync::{Mutex, OnceCell};
 
 use super::{
     AccessDenied, AccountReview, AccountSuppression, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity,
-    EventDestination, EventQueue, MailFromStatus, MailType, OutgoingEmail, ProductionAccessRequest, QueueMessage,
-    QueueRef, QueueSpec, ReviewStatus, SendOutcome, SesAccount, SesGateway, Target, limiter,
+    EventDestination, EventQueue, ListedIdentity, MailFromStatus, MailType, OutgoingEmail, ProductionAccessRequest,
+    QueueMessage, QueueRef, QueueSpec, ReviewStatus, SendOutcome, SesAccount, SesGateway, Target, limiter,
 };
 use crate::models::{AwsConnection, CredentialMode};
 
@@ -407,6 +407,34 @@ impl SesGateway for RealAws {
                 _ => MailFromStatus::Pending,
             }),
         }))
+    }
+
+    async fn email_identities(&self, target: &Target) -> laravel::Result<Vec<ListedIdentity>> {
+        let client = self.ses(target).await?;
+        let mut listed = Vec::new();
+        let mut next_token = None;
+        loop {
+            let page = client
+                .list_email_identities()
+                .page_size(1000)
+                .set_next_token(next_token)
+                .send()
+                .await
+                .map_err(|error| failure("ses:ListEmailIdentities", error))?;
+            listed.extend(page.email_identities().iter().filter_map(|identity| {
+                Some(ListedIdentity {
+                    name: identity.identity_name()?.to_lowercase(),
+                    verified: identity.verification_status() == Some(&ses::VerificationStatus::Success),
+                })
+            }));
+            next_token = page.next_token().map(str::to_owned);
+            if next_token.is_none() {
+                break;
+            }
+        }
+        listed.sort_by(|a, b| a.name.cmp(&b.name));
+
+        Ok(listed)
     }
 
     async fn put_mail_from(&self, target: &Target, identity: &str, mail_from_domain: &str) -> laravel::Result<()> {

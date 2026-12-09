@@ -307,6 +307,61 @@ async fn a_domain_already_in_ses_is_imported_and_left_there(app: Application) ->
 }
 
 #[laravel::test]
+async fn identities_already_in_ses_can_be_imported(app: Application) -> laravel::Result<()> {
+    app::testing::fast_control_plane().await?;
+    let workflows = workflow::fake();
+    let (user, workspace) = member(Role::Admin).await?;
+    let region = workspace.regions().first_or_fail().await?;
+    let target = Target {
+        connection: region.aws_connection_id,
+        region: "eu-west-1".to_owned(),
+    };
+    let ses = app.resolve::<dyn SesGateway>().await;
+    ses.create_email_identity(&target, "acme.io", None).await?;
+    ses.create_email_identity(&target, "hello@example.com", None).await?;
+    added(&workspace, "example.com", IdentityStatus::Verified).await?;
+    ses.create_email_identity(&target, "example.com", None).await?;
+
+    app.get("/w/".to_owned() + &workspace.slug + "/identity-imports")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("regions.0.region", "eu-west-1")
+        .satisfies("regions.0.identities", |identities: Vec<serde_json::Value>| {
+            let names: Vec<&str> = identities
+                .iter()
+                .filter_map(|identity| identity["name"].as_str())
+                .collect();
+            names == ["acme.io", "hello@example.com"]
+        });
+
+    app.post(route!(identities::store, &workspace)?)
+        .acting_as(&user)
+        .json(json!({ "name": "hello@example.com", "region": "eu-west-1" }))
+        .await
+        .assert_redirect();
+    let imported = Identity::first_where(Identity::name.eq("hello@example.com"))
+        .await?
+        .unwrap();
+    assert!(imported.imported);
+    workflows.assert_started_where::<VerifyIdentity>(|run| run.identity_id == imported.id);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn campaign_managers_cannot_import(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::CampaignManager).await?;
+
+    app.get("/w/".to_owned() + &workspace.slug + "/identity-imports")
+        .acting_as(&user)
+        .await
+        .assert_forbidden();
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn single_addresses_can_be_verified(app: Application) -> laravel::Result<()> {
     let workflows = workflow::fake();
     let (user, workspace) = member(Role::Developer).await?;

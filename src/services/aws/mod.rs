@@ -69,6 +69,8 @@ pub trait SesGateway: Send + Sync {
         configuration_set: Option<&str>,
     ) -> laravel::Result<EmailIdentity>;
     async fn email_identity(&self, target: &Target, name: &str) -> laravel::Result<Option<EmailIdentity>>;
+    /// Every identity in the region, whoever made it.
+    async fn email_identities(&self, target: &Target) -> laravel::Result<Vec<ListedIdentity>>;
     async fn put_mail_from(&self, target: &Target, identity: &str, mail_from_domain: &str) -> laravel::Result<()>;
     async fn put_identity_configuration_set(
         &self,
@@ -193,6 +195,12 @@ pub enum MailType {
     Transactional,
     Marketing,
     Both,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ListedIdentity {
+    pub name: String,
+    pub verified: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
