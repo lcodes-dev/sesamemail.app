@@ -1,5 +1,5 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { useCallback, useState } from 'react';
+import { Fragment, useCallback, useState } from 'react';
 
 import CommandPalette, { type Command, usePaletteShortcut } from '@/components/CommandPalette';
 import Icon, { type IconName } from '@/components/Icon';
@@ -21,6 +21,7 @@ export interface NavItem {
     label: string;
     href: string;
     section: Section;
+    group?: string;
     badge?: number;
     urgent?: boolean;
     locked?: boolean;
@@ -183,8 +184,15 @@ function WorkspaceCard({ card, switcher }: { card: Props['card']; switcher: Crum
 function Nav({ items, current }: { items: NavItem[]; current?: NavItem }) {
     return (
         <nav className="flex flex-col gap-0.5">
-            {items.map((item) => (
-                <NavLink key={item.href} item={item} active={item === current} />
+            {items.map((item, index) => (
+                <Fragment key={item.href}>
+                    {item.group && item.group !== items[index - 1]?.group && (
+                        <div className="px-2 pt-3.5 pb-1 text-[11.5px] leading-4 font-semibold tracking-[.01em] text-side-muted">
+                            {item.group}
+                        </div>
+                    )}
+                    <NavLink item={item} active={item === current} />
+                </Fragment>
             ))}
         </nav>
     );
