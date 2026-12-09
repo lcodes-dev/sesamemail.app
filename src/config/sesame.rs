@@ -22,7 +22,7 @@ pub struct Sesame {
     /// Where `aws:publish-template` puts the CloudFormation template that quick-create links open.
     #[env("AWS_TEMPLATE_BUCKET")]
     pub aws_template_bucket: Option<String>,
-    /// IAM is global, so every stack launches here, next to the topic it reports back to.
+    /// The template bucket's region. Stacks launch in the region the customer sends from.
     #[env("AWS_ONBOARDING_REGION", default = "us-east-1")]
     pub aws_onboarding_region: String,
 
@@ -33,6 +33,27 @@ pub struct Sesame {
     #[env("ADMIN_WORKSPACE")]
     pub admin_workspace: Option<String>,
 }
+
+/// The SES regions every AWS account has without opting in, offered unless `SES_REGIONS` narrows them.
+const SES_REGIONS: [&str; 17] = [
+    "us-east-1",
+    "us-east-2",
+    "us-west-1",
+    "us-west-2",
+    "ca-central-1",
+    "sa-east-1",
+    "eu-west-1",
+    "eu-west-2",
+    "eu-west-3",
+    "eu-central-1",
+    "eu-north-1",
+    "ap-south-1",
+    "ap-northeast-1",
+    "ap-northeast-2",
+    "ap-northeast-3",
+    "ap-southeast-1",
+    "ap-southeast-2",
+];
 
 impl Sesame {
     pub fn template_bucket_url(&self) -> Option<String> {
@@ -56,7 +77,7 @@ impl Sesame {
             .collect();
 
         if regions.is_empty() {
-            vec![self.aws_region.clone()]
+            SES_REGIONS.iter().map(|&region| region.to_owned()).collect()
         } else {
             regions
         }

@@ -46,6 +46,7 @@ const regionNames: Record<string, string> = {
     'ap-southeast-2': 'Sydney',
     'ap-northeast-1': 'Tokyo',
     'ap-northeast-2': 'Seoul',
+    'ap-northeast-3': 'Osaka',
     'sa-east-1': 'São Paulo',
 };
 

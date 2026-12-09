@@ -50,9 +50,16 @@ struct Methods {
 /// The one-click way in, when this server offers it.
 #[derive(Serialize)]
 struct Stack {
-    launch_url: String,
+    /// The console link for each region the stack can go in; it goes where the customer sends from.
+    links: Vec<StackLink>,
     region: String,
     link_expired: bool,
+}
+
+#[derive(Serialize)]
+struct StackLink {
+    region: String,
+    launch_url: String,
 }
 
 #[derive(Serialize)]
@@ -74,10 +81,24 @@ pub async fn create(
     let workload = identity.workload_identity().await?;
     let existing = AwsConnection::of_workspace(&workspace).await?;
     let external_id = external_id(&session, &workspace, existing.as_ref());
-    let stack = Onboarding::of_server(&*identity).await?.map(|onboarding| Stack {
-        launch_url: onboarding.launch_url(&stack_name(&workspace), &external_id),
-        region: onboarding.region.clone(),
-        link_expired: existing.as_ref().is_some_and(AwsConnection::link_expired),
+    let stack = Onboarding::of_server(&*identity).await?.map(|onboarding| {
+        let name = stack_name(&workspace, &external_id);
+        let region = match onboarding.regions.contains(&workspace.home_region) {
+            true => workspace.home_region.clone(),
+            false => onboarding.regions.first().cloned().unwrap_or_default(),
+        };
+        Stack {
+            links: onboarding
+                .regions
+                .iter()
+                .map(|region| StackLink {
+                    region: region.clone(),
+                    launch_url: onboarding.launch_url(region, &name, &external_id),
+                })
+                .collect(),
+            region,
+            link_expired: existing.as_ref().is_some_and(AwsConnection::link_expired),
+        }
     });
 
     Ok(inertia::render(
@@ -217,8 +238,10 @@ fn external_id(session: &Session, workspace: &Workspace, existing: Option<&AwsCo
     })
 }
 
-fn stack_name(workspace: &Workspace) -> String {
-    format!("Sesame-{}", workspace.slug)
+/// Each link names its own stack, so a failed stack left in the console never blocks the next try.
+fn stack_name(workspace: &Workspace, external_id: &str) -> String {
+    let attempt = &external_id[external_id.len().saturating_sub(6)..];
+    format!("Sesame-{}-{attempt}", workspace.slug)
 }
 
 fn external_id_key(workspace: &Workspace) -> String {

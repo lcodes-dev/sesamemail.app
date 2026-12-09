@@ -5,8 +5,8 @@ use laravel::storage;
 use crate::onboarding::{Onboarding, TOPIC};
 use crate::services::aws::{AwsIdentity, EventQueue, QueueSpec, Target, iam};
 
-/// Publish the CloudFormation template that "Open the AWS console" links to, and set up the topic its
-/// stacks report back to. The bucket's policy must make the template object publicly readable.
+/// Publish the CloudFormation template that "Open the AWS console" links to, and set up the topic its stacks
+/// report back to in every offered region. The bucket's policy must make the template object publicly readable.
 #[command("aws:publish-template")]
 pub async fn aws_publish_template(
     console: &mut Console,
@@ -23,19 +23,21 @@ pub async fn aws_publish_template(
         .put(&iam::template_name(), template)
         .await?;
 
-    let target = Target::workload(&onboarding.region);
-    let topic_arn = queue.create_topic(&target, TOPIC).await?;
-    queue.open_topic(&target, &topic_arn).await?;
-    let spec = QueueSpec {
-        name: TOPIC.to_owned(),
-        dead_letter_arn: None,
-        publisher_topic_arn: Some(topic_arn.clone()),
-    };
-    let callbacks = queue.create_queue(&target, &spec).await?;
-    queue.subscribe(&target, &topic_arn, &callbacks.arn).await?;
-
     console.line(format!("Published {}", onboarding.template_url));
-    console.line(format!("Stacks report to {topic_arn}"));
+
+    for region in &onboarding.regions {
+        let target = Target::workload(region);
+        let topic_arn = queue.create_topic(&target, TOPIC).await?;
+        queue.open_topic(&target, &topic_arn).await?;
+        let spec = QueueSpec {
+            name: TOPIC.to_owned(),
+            dead_letter_arn: None,
+            publisher_topic_arn: Some(topic_arn.clone()),
+        };
+        let callbacks = queue.create_queue(&target, &spec).await?;
+        queue.subscribe(&target, &topic_arn, &callbacks.arn).await?;
+        console.line(format!("Stacks in {region} report to {topic_arn}"));
+    }
 
     Ok(0)
 }

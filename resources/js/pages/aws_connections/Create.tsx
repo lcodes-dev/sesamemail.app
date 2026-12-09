@@ -5,6 +5,7 @@ import Button, { ButtonLink, buttonClass } from '@/components/Button';
 import CopyField from '@/components/CopyField';
 import Field from '@/components/Field';
 import AuthLayout from '@/layouts/AuthLayout';
+import { regionName } from '@/lib/format';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
 import type { AwsConnection } from '@/types';
 
@@ -14,7 +15,7 @@ interface Props {
     external_id: string;
     workload_account: string | null;
     methods: Record<Method, boolean>;
-    stack: { launch_url: string; region: string; link_expired: boolean } | null;
+    stack: { links: { region: string; launch_url: string }[]; region: string; link_expired: boolean } | null;
     connection: AwsConnection | null;
     problem: { title: string; detail: string; code: string | null } | null;
 }
@@ -25,6 +26,8 @@ export default function Create({ external_id, workload_account, methods, stack, 
         connection?.credential_mode === 'assume_role' && !connection.role_arn && connection.status === 'pending';
     const waiting = awaitingStack && !stack?.link_expired;
     const quickCreate = methods.assume_role && stack !== null;
+    const [region, setRegion] = useState(stack?.region ?? '');
+    const launchUrl = stack?.links.find((link) => link.region === region)?.launch_url;
 
     const form = useForm({
         method: connection?.credential_mode ?? ('assume_role' as Method),
@@ -54,9 +57,10 @@ export default function Create({ external_id, workload_account, methods, stack, 
         form.clearErrors();
     };
     const launch = () => {
-        window.open(stack?.launch_url, '_blank', 'noopener');
-        router.post(`${base}/aws-connections/stacks`, {}, { preserveScroll: true });
+        window.open(launchUrl, '_blank', 'noopener');
+        router.post(`${base}/aws-connections/stacks`, { region }, { preserveScroll: true });
     };
+    const startOver = () => router.delete(`${base}/aws-connections/stacks`, { preserveScroll: true });
     const submit = (event: React.FormEvent) => {
         event.preventDefault();
         form.post(`${base}/aws-connections`);
@@ -84,14 +88,27 @@ export default function Create({ external_id, workload_account, methods, stack, 
                                     <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-line border-t-ink" />
                                     Create the stack in the AWS console. This page updates by itself.
                                 </div>
-                                <a
-                                    href={stack.launch_url}
-                                    target="_blank"
-                                    rel="noopener"
-                                    className="mt-2 ml-[26px] inline-block text-[12.5px] font-semibold text-ink-soft underline"
-                                >
-                                    Open the AWS console again ↗
-                                </a>
+                                <div className="mt-2 ml-[26px] flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] font-semibold">
+                                    <a
+                                        href={launchUrl}
+                                        target="_blank"
+                                        rel="noopener"
+                                        className="text-ink-soft underline"
+                                    >
+                                        Open the AWS console again ↗
+                                    </a>
+                                    <button
+                                        type="button"
+                                        onClick={startOver}
+                                        className="cursor-pointer border-0 bg-transparent p-0 text-ink-soft underline"
+                                    >
+                                        The stack failed? Start over
+                                    </button>
+                                </div>
+                                <p className="mt-1.5 mb-0 ml-[26px] text-xs text-ink-muted">
+                                    A failed stack removes what it made by itself. Starting over gives you a new link
+                                    and a new stack name, and you can delete the failed one in the console.
+                                </p>
                             </>
                         ) : (
                             <>
@@ -104,6 +121,26 @@ export default function Create({ external_id, workload_account, methods, stack, 
                                         <span className="text-ink-soft">Start again from Sesame.</span>
                                     </div>
                                 )}
+                                <label className="mb-3.5 flex flex-col gap-1.5">
+                                    <span className="text-[12.5px] font-semibold text-ink-muted">
+                                        Region you send from
+                                    </span>
+                                    <select
+                                        value={region}
+                                        onChange={(event) => setRegion(event.target.value)}
+                                        className="h-10 cursor-pointer rounded-lg border border-line bg-surface px-2.5 text-base outline-none focus:border-primary sm:text-sm"
+                                    >
+                                        {stack.links.map((link) => (
+                                            <option key={link.region} value={link.region}>
+                                                {regionName(link.region)} · {link.region}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <span className="text-xs text-ink-muted">
+                                        The stack is created here, and Sesame sends from here first. You can add regions
+                                        later.
+                                    </span>
+                                </label>
                                 <Button type="button" onClick={launch}>
                                     Open the AWS console ↗
                                 </Button>
@@ -116,9 +153,7 @@ export default function Create({ external_id, workload_account, methods, stack, 
                         )}
                         <ol className="m-0 mt-4 flex list-none flex-col gap-2.5 border-t border-line p-0 pt-4 text-[13.5px]">
                             <Step n={1}>
-                                Sign in to AWS if it asks, and keep the console in{' '}
-                                <code className="font-mono">{stack.region}</code>, where the stack reports back to
-                                Sesame. You can still send from any region.
+                                Sign in to AWS if it asks, and leave the console in the region it opens in.
                             </Step>
                             <Step n={2}>
                                 Tick <b>I acknowledge that AWS CloudFormation might create IAM resources</b>.

@@ -18,7 +18,10 @@ const RESPONSE_URL: &str = "https://cloudformation-custom-resource-response-usea
 
 fn onboarding_app() -> Application {
     app::testing::configure()
-        .with_envs([("AWS_TEMPLATE_BUCKET", "sesame-templates")])
+        .with_envs([
+            ("AWS_TEMPLATE_BUCKET", "sesame-templates"),
+            ("SES_REGIONS", "eu-west-1,us-east-1"),
+        ])
         .create()
 }
 
@@ -53,11 +56,12 @@ async fn post_stack(app: &Application, request: &Value) -> laravel::Result<()> {
     app.tick("onboarding.ingest").await
 }
 
-/// Opens the console link, as the Connect AWS page does, and returns the external ID the link carries.
+/// Opens the console link in us-east-1, as the Connect AWS page does, and returns the external ID it carries.
 async fn launch(app: &Application) -> laravel::Result<(app::models::User, Workspace, String)> {
     let (user, workspace) = member(Role::Owner).await?;
     app.post(format!("{}/stacks", route!(aws_connections::store, &workspace)?))
         .acting_as(&user)
+        .json(json!({ "region": "us-east-1" }))
         .await
         .assert_redirect();
     let connection = AwsConnection::of_workspace(&workspace).await?.unwrap();
@@ -87,7 +91,13 @@ async fn the_console_link_prefills_the_stack(app: Application) -> laravel::Resul
         .await;
     let page = page.assert_inertia();
     let external_id = page.prop("external_id").unwrap().as_str().unwrap().to_owned();
-    let link = page.prop("stack.launch_url").unwrap().as_str().unwrap().to_owned();
+    page.equals("stack.region", "eu-west-1");
+    let links = page.prop("stack.links").unwrap().as_array().unwrap().clone();
+    assert_eq!(links.len(), 2);
+    let link = links.iter().find(|link| link["region"] == "us-east-1").unwrap()["launch_url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     let (console, review) = link.split_once("#/stacks/create/review?").unwrap();
     assert_eq!(
@@ -105,7 +115,11 @@ async fn the_console_link_prefills_the_stack(app: Application) -> laravel::Resul
         param("templateURL"),
         Some("https://sesame-templates.s3.us-east-1.amazonaws.com/sesame-role-v1.yaml")
     );
-    assert_eq!(param("stackName"), Some(format!("Sesame-{}", workspace.slug).as_str()));
+    let attempt = &external_id[external_id.len() - 6..];
+    assert_eq!(
+        param("stackName"),
+        Some(format!("Sesame-{}-{attempt}", workspace.slug).as_str())
+    );
     assert_eq!(
         param("param_SesamePrincipal"),
         Some("arn:aws:iam::123456789012:role/sesame")
@@ -274,6 +288,7 @@ async fn an_expired_link_gets_a_fresh_external_id(app: Application) -> laravel::
 
     app.post(format!("{}/stacks", route!(aws_connections::store, &workspace)?))
         .acting_as(&user)
+        .json(json!({ "region": "us-east-1" }))
         .await
         .assert_redirect();
     post_stack(&app, &stack_request("Create", &old_id)).await?;
@@ -284,6 +299,47 @@ async fn an_expired_link_gets_a_fresh_external_id(app: Application) -> laravel::
         connection.external_id.as_deref().map(String::as_str),
         Some(old_id.as_str())
     );
+
+    Ok(())
+}
+
+#[laravel::test(app = onboarding_app)]
+async fn the_stack_goes_in_the_region_people_send_from(app: Application) -> laravel::Result<()> {
+    let (user, workspace, _) = launch(&app).await?;
+
+    assert_eq!(Workspace::find_or_fail(workspace.id).await?.home_region, "us-east-1");
+    app.post(format!("{}/stacks", route!(aws_connections::store, &workspace)?))
+        .acting_as(&user)
+        .json(json!({ "region": "eu-central-1" }))
+        .await
+        .assert_invalid(&["region"]);
+
+    Ok(())
+}
+
+#[laravel::test(app = onboarding_app)]
+async fn starting_over_makes_a_new_link_and_turns_the_old_stack_away(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let (user, workspace, old_id) = launch(&app).await?;
+
+    app.delete(format!("{}/stacks", route!(aws_connections::store, &workspace)?))
+        .acting_as(&user)
+        .await
+        .assert_redirect();
+    let fresh_id = app
+        .get(route!(aws_connections::create, &workspace)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .prop("external_id")
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(fresh_id, old_id);
+
+    post_stack(&app, &stack_request("Create", &old_id)).await?;
+    assert_eq!(answers(&http)[0]["Status"], "FAILED");
 
     Ok(())
 }
@@ -333,6 +389,7 @@ async fn self_hosted_without_a_template_bucket_offers_the_download(app: Applicat
         .equals("methods.assume_role", true);
     app.post(format!("{}/stacks", route!(aws_connections::store, &workspace)?))
         .acting_as(&user)
+        .json(json!({ "region": "eu-west-1" }))
         .await
         .assert_not_found();
 
@@ -349,8 +406,8 @@ async fn publishing_uploads_the_template_and_opens_the_topic(app: Application) -
     assert!(template.contains("Type: Custom::SesameConnection"));
     assert!(template.contains("Default: \"\""));
     let aws = app.resolve::<FakeAws>().await;
-    assert_eq!(aws.calls_to("sns:SetTopicAttributes"), 1);
-    assert_eq!(aws.calls_to("sns:Subscribe"), 1);
+    assert_eq!(aws.calls_to("sns:SetTopicAttributes"), 2);
+    assert_eq!(aws.calls_to("sns:Subscribe"), 2);
 
     Ok(())
 }

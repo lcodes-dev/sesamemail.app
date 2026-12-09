@@ -5,6 +5,7 @@ use laravel::container::Inject;
 use laravel::http::client;
 use laravel::model::update;
 use laravel::prelude::*;
+use laravel::task;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -13,7 +14,8 @@ use crate::models::{AwsConnection, ConnectionStatus, CredentialMode};
 use crate::services::aws::{AwsIdentity, EventQueue, QueueMessage, Target, iam};
 use crate::workflows::ConnectAws;
 
-/// The topic customers' stacks report to, and the queue Sesame reads it from, in Sesame's own account.
+/// The topic customers' stacks report to, and the queue Sesame reads it from, in Sesame's own account. There's
+/// one of each in every offered region, because a stack can only report to a topic in its own region.
 pub const TOPIC: &str = "sesame-onboarding";
 const EXPIRED: &str = "This link has expired. Start again from Sesame.";
 const WAIT: Duration = Duration::from_secs(10);
@@ -22,11 +24,10 @@ const BATCH: u8 = 10;
 /// One-click connection through CloudFormation quick-create. Only offered once the template is published
 /// (`AWS_TEMPLATE_BUCKET`) and the server has AWS credentials of its own for customers' roles to trust.
 pub struct Onboarding {
-    pub region: String,
+    pub regions: Vec<String>,
     pub principal: String,
     pub template_url: String,
-    pub topic_arn: String,
-    pub queue_url: String,
+    account: String,
 }
 
 impl Onboarding {
@@ -38,29 +39,38 @@ impl Onboarding {
         let Some(caller) = identity.workload_identity().await? else {
             return Ok(None);
         };
-        let principal = iam::principal_arn(&caller.arn);
-        let (region, account) = (sesame.aws_onboarding_region, caller.account_id);
 
         Ok(Some(Self {
+            regions: sesame.offered_regions(),
             template_url: format!("{bucket_url}/{}", iam::template_name()),
-            topic_arn: format!("arn:{}:sns:{region}:{account}:{TOPIC}", iam::partition(&principal)),
-            queue_url: format!("https://sqs.{region}.amazonaws.com/{account}/{TOPIC}"),
-            principal,
-            region,
+            principal: iam::principal_arn(&caller.arn),
+            account: caller.account_id,
         }))
     }
 
-    /// The console's prefilled "Create stack" page.
-    pub fn launch_url(&self, stack_name: &str, external_id: &str) -> String {
+    pub fn topic_arn(&self, region: &str) -> String {
+        format!(
+            "arn:{}:sns:{region}:{}:{TOPIC}",
+            iam::partition(&self.principal),
+            self.account
+        )
+    }
+
+    pub fn queue_url(&self, region: &str) -> String {
+        format!("https://sqs.{region}.amazonaws.com/{}/{TOPIC}", self.account)
+    }
+
+    /// The console's prefilled "Create stack" page, in the region the customer sends from.
+    pub fn launch_url(&self, region: &str, stack_name: &str, external_id: &str) -> String {
         let query = form_urlencoded::Serializer::new(String::new())
             .append_pair("templateURL", &self.template_url)
             .append_pair("stackName", stack_name)
             .append_pair("param_SesamePrincipal", &self.principal)
             .append_pair("param_ExternalId", external_id)
-            .append_pair("param_CallbackTopic", &self.topic_arn)
+            .append_pair("param_CallbackTopic", &self.topic_arn(region))
             .finish();
 
-        format!("{}#/stacks/create/review?{query}", self.console())
+        format!("{}#/stacks/create/review?{query}", console(region))
     }
 
     /// The console's "Update stack" page with the current template, for roles made from an older one.
@@ -70,13 +80,17 @@ impl Onboarding {
             .append_pair("templateURL", &self.template_url)
             .finish();
 
-        format!("{}#/stacks/update/template?{query}", self.console())
+        format!("{}#/stacks/update/template?{query}", console(stack_region(stack_id)))
     }
+}
 
-    fn console(&self) -> String {
-        let region = &self.region;
-        format!("https://{region}.console.aws.amazon.com/cloudformation/home?region={region}")
-    }
+fn console(region: &str) -> String {
+    format!("https://{region}.console.aws.amazon.com/cloudformation/home?region={region}")
+}
+
+/// Stack IDs are ARNs: `arn:aws:cloudformation:<region>:<account>:stack/<name>/<id>`.
+fn stack_region(stack_id: &str) -> &str {
+    stack_id.split(':').nth(3).unwrap_or_default()
 }
 
 /// The `onboarding.ingest` tick: answers the custom-resource requests customers' stacks post.
@@ -87,23 +101,36 @@ pub async fn poll(queue: Inject<dyn EventQueue>, identity: Inject<dyn AwsIdentit
 
     let lock = cache::lock("onboarding:ingest", 1.minutes())?;
     lock.get(async || {
-        let target = Target::workload(&onboarding.region);
-        let messages = queue.receive(&target, &onboarding.queue_url, BATCH, WAIT).await?;
-
-        let mut handled = Vec::new();
-        for message in messages {
-            if let Some(request) = StackRequest::from_message(&message) {
-                answer(&*identity, &onboarding, &request).await?;
-            }
-            handled.push(message.receipt_handle);
-        }
-        if !handled.is_empty() {
-            queue.delete(&target, &onboarding.queue_url, &handled).await?;
-        }
-        Ok(())
+        let regions = onboarding.regions.clone();
+        task::map(regions, onboarding.regions.len().max(1), async |region| {
+            poll_region(&*queue, &*identity, &onboarding, &region).await
+        })
+        .await
     })
     .await
     .map(drop)
+}
+
+async fn poll_region(
+    queue: &dyn EventQueue,
+    identity: &dyn AwsIdentity,
+    onboarding: &Onboarding,
+    region: &str,
+) -> laravel::Result<()> {
+    let (target, queue_url) = (Target::workload(region), onboarding.queue_url(region));
+    let messages = queue.receive(&target, &queue_url, BATCH, WAIT).await?;
+
+    let mut handled = Vec::new();
+    for message in messages {
+        if let Some(request) = StackRequest::from_message(&message) {
+            answer(identity, &request).await?;
+        }
+        handled.push(message.receipt_handle);
+    }
+    if !handled.is_empty() {
+        queue.delete(&target, &queue_url, &handled).await?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,9 +185,9 @@ impl StackRequest {
     }
 }
 
-async fn answer(identity: &dyn AwsIdentity, onboarding: &Onboarding, request: &StackRequest) -> laravel::Result<()> {
+async fn answer(identity: &dyn AwsIdentity, request: &StackRequest) -> laravel::Result<()> {
     let outcome = match request.request_type {
-        RequestType::Create | RequestType::Update => connect(identity, onboarding, request).await?,
+        RequestType::Create | RequestType::Update => connect(identity, request).await?,
         RequestType::Delete => forget(request).await.map(Ok)?,
     };
 
@@ -168,11 +195,7 @@ async fn answer(identity: &dyn AwsIdentity, onboarding: &Onboarding, request: &S
 }
 
 /// The stack made a role: Sesame takes it as the connection's credentials once it can actually assume it.
-async fn connect(
-    identity: &dyn AwsIdentity,
-    onboarding: &Onboarding,
-    request: &StackRequest,
-) -> laravel::Result<Result<(), String>> {
+async fn connect(identity: &dyn AwsIdentity, request: &StackRequest) -> laravel::Result<Result<(), String>> {
     let stack = &request.resource_properties;
     let Some(mut connection) = AwsConnection::by_external_id(&stack.external_id).await? else {
         return Ok(Err(EXPIRED.to_owned()));
@@ -198,7 +221,10 @@ async fn connect(
     })
     .await?;
 
-    if let Err(error) = identity.caller_identity(&connection.target(&onboarding.region)).await {
+    if let Err(error) = identity
+        .caller_identity(&connection.target(stack_region(&request.stack_id)))
+        .await
+    {
         update!(connection {
             status: ConnectionStatus::Failed,
             last_error: Some(error.to_string()),

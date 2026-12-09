@@ -1,35 +1,80 @@
 use laravel::container::Inject;
 use laravel::db;
+use laravel::model::update;
 use laravel::prelude::*;
+use laravel::validation::invalid;
 
 use super::{SaveConnection, external_id, external_id_key, save};
 use crate::http::handlers::aws_connections;
-use crate::models::{AwsConnection, AwsConnectionPolicy, CredentialMode, User, Workspace};
+use crate::models::{
+    AwsConnection, AwsConnectionPolicy, CredentialMode, User, Workspace, external_id_digest, new_external_id,
+};
 use crate::onboarding::Onboarding;
 use crate::services::aws::AwsIdentity;
 
-/// The customer opened the console link: the connection waits for their stack to report its role.
+#[laravel::input]
+#[validate(authorize(AwsConnectionPolicy::manage, route("workspace")))]
+pub struct LaunchStack {
+    #[validate(required)]
+    region: String,
+}
+
+/// The customer opened the console link: the connection waits for their stack to report its role. The stack's
+/// region becomes the workspace's home region, so it's the first one Sesame sends from.
 pub async fn store(
-    Authenticated(user): Authenticated<User>,
-    workspace: Workspace,
+    mut workspace: Workspace,
     session: Session,
     identity: Inject<dyn AwsIdentity>,
+    Valid(form): Valid<LaunchStack>,
 ) -> laravel::Result<Redirect> {
-    user.authorize(AwsConnectionPolicy::manage, &workspace).await?;
-    if Onboarding::of_server(&*identity).await?.is_none() {
+    let Some(onboarding) = Onboarding::of_server(&*identity).await? else {
         laravel::abort!(404);
+    };
+    if !onboarding.regions.contains(&form.region) {
+        invalid!(region => format!("Sesame doesn't send from {}.", form.region));
     }
 
     let existing = AwsConnection::of_workspace(&workspace).await?;
-    let form = SaveConnection {
+    let connection = SaveConnection {
         method: CredentialMode::AssumeRole,
         role_arn: None,
         access_key_id: None,
         secret_access_key: None,
     };
     let external_id = external_id(&session, &workspace, existing.as_ref());
-    db::transaction(async |_| save(&workspace, &form, external_id).await).await?;
+    db::transaction(async |_| {
+        update!(workspace {
+            home_region: form.region.clone()
+        })
+        .await?;
+        save(&workspace, &connection, external_id).await
+    })
+    .await?;
     session.forget(&external_id_key(&workspace));
+
+    Ok(redirect!(aws_connections::create, &workspace))
+}
+
+/// Start over after a stack failed: a new external ID makes a new link with a new stack name, and turns away
+/// whatever the old stack might still report.
+pub async fn destroy(
+    Authenticated(user): Authenticated<User>,
+    workspace: Workspace,
+    session: Session,
+) -> laravel::Result<Redirect> {
+    user.authorize(AwsConnectionPolicy::manage, &workspace).await?;
+
+    session.forget(&external_id_key(&workspace));
+    if let Some(mut connection) = AwsConnection::of_workspace(&workspace).await?
+        && connection.awaiting_stack()
+    {
+        let external_id = new_external_id();
+        update!(connection {
+            external_id_digest: Some(external_id_digest(&external_id)),
+            external_id: Some(external_id),
+        })
+        .await?;
+    }
 
     Ok(redirect!(aws_connections::create, &workspace))
 }
