@@ -14,7 +14,7 @@ interface Props {
     external_id: string;
     workload_account: string | null;
     methods: Record<Method, boolean>;
-    stack: { launch_url: string; link_expired: boolean } | null;
+    stack: { launch_url: string; region: string; link_expired: boolean } | null;
     connection: AwsConnection | null;
     problem: { title: string; detail: string; code: string | null } | null;
 }
@@ -115,7 +115,11 @@ export default function Create({ external_id, workload_account, methods, stack, 
                             </>
                         )}
                         <ol className="m-0 mt-4 flex list-none flex-col gap-2.5 border-t border-line p-0 pt-4 text-[13.5px]">
-                            <Step n={1}>Sign in to AWS if it asks.</Step>
+                            <Step n={1}>
+                                Sign in to AWS if it asks, and keep the console in{' '}
+                                <code className="font-mono">{stack.region}</code>, where the stack reports back to
+                                Sesame. You can still send from any region.
+                            </Step>
                             <Step n={2}>
                                 Tick <b>I acknowledge that AWS CloudFormation might create IAM resources</b>.
                             </Step>

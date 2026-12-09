@@ -51,6 +51,7 @@ struct Methods {
 #[derive(Serialize)]
 struct Stack {
     launch_url: String,
+    region: String,
     link_expired: bool,
 }
 
@@ -75,6 +76,7 @@ pub async fn create(
     let external_id = external_id(&session, &workspace, existing.as_ref());
     let stack = Onboarding::of_server(&*identity).await?.map(|onboarding| Stack {
         launch_url: onboarding.launch_url(&stack_name(&workspace), &external_id),
+        region: onboarding.region.clone(),
         link_expired: existing.as_ref().is_some_and(AwsConnection::link_expired),
     });
 
