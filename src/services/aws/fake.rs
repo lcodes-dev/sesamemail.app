@@ -11,8 +11,9 @@ use sha2::{Digest, Sha256};
 use super::limiter;
 use super::{
     AccessDenied, AccountReview, AccountSuppression, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity,
-    EventDestination, EventQueue, ListedIdentity, MailFromStatus, OutgoingEmail, ProductionAccessRequest, QueueMessage,
-    QueueRef, QueueSpec, ReviewStatus, SendOutcome, SesAccount, SesGateway, Target,
+    EventDestination, EventQueue, ListedIdentity, MailFromStatus, MailReceiving, OutgoingEmail,
+    ProductionAccessRequest, QueueMessage, QueueRef, QueueSpec, ReceiptRule, ReviewStatus, SendOutcome, SesAccount,
+    SesGateway, Target,
 };
 use crate::models::{ExpectedRecord, Identity, RecordType};
 use crate::services::dns::Dns;
@@ -22,6 +23,7 @@ const VERIFICATION_DELAY: SignedDuration = SignedDuration::from_secs(20);
 const REVIEW_DELAY: SignedDuration = SignedDuration::from_secs(60);
 const DKIM_ZONE: &str = "dkim.amazonses.com";
 const EVENTS: &str = "sesame-events";
+const INBOUND: &str = "sesame-inbound";
 const VISIBILITY_TIMEOUT: SignedDuration = SignedDuration::from_secs(60);
 
 pub struct FakeAws {
@@ -43,6 +45,9 @@ struct State {
     reviews: HashMap<String, FakeReview>,
     account_suppressions: HashMap<String, Vec<AccountSuppression>>,
     sent: Vec<OutgoingEmail>,
+    active_rule_sets: HashMap<String, String>,
+    receipt_rules: HashMap<(String, String), Vec<ReceiptRule>>,
+    objects: HashMap<(String, String), Vec<u8>>,
 }
 
 impl State {
@@ -155,6 +160,67 @@ impl FakeAws {
             .entry(queue_url(region, queue))
             .or_default()
             .push_back(message);
+    }
+
+    /// Stands in for someone emailing `recipient`: SES receives it when a receipt rule covers the recipient's
+    /// domain, as the real one would once its MX points at SES. Headers like `X-Fake-Spam: yes` pick the verdicts.
+    pub fn receive_email(&self, region: &str, recipient: &str, raw: &str) -> bool {
+        let domain = recipient
+            .rsplit_once('@')
+            .map_or("", |(_, domain)| domain)
+            .to_lowercase();
+        let rule = {
+            let state = self.state();
+            let Some(set) = state.active_rule_sets.get(region) else {
+                return false;
+            };
+            state
+                .receipt_rules
+                .get(&(region.to_owned(), set.clone()))
+                .and_then(|rules| rules.iter().find(|rule| rule.recipients.contains(&domain)).cloned())
+        };
+        let Some(rule) = rule else {
+            return false;
+        };
+
+        let key = format!("{}{}", rule.prefix, str::uuid7());
+        self.state()
+            .objects
+            .insert((rule.bucket.clone(), key.clone()), raw.as_bytes().to_vec());
+        let verdict = |header: &str| json!({ "status": if raw.contains(header) { "FAIL" } else { "PASS" } });
+        let notification = json!({
+            "notificationType": "Received",
+            "receipt": {
+                "recipients": [recipient],
+                "spamVerdict": verdict("X-Fake-Spam:"),
+                "virusVerdict": verdict("X-Fake-Virus:"),
+                "spfVerdict": verdict("X-Fake-Spf-Fail:"),
+                "dkimVerdict": verdict("X-Fake-Dkim-Fail:"),
+                "dmarcVerdict": verdict("X-Fake-Dmarc-Fail:"),
+                "action": { "type": "S3", "topicArn": rule.topic_arn, "bucketName": rule.bucket, "objectKey": key },
+            },
+            "mail": { "messageId": str::uuid7().to_string(), "destination": [recipient] },
+        });
+        self.deliver(region, INBOUND, &notification);
+
+        true
+    }
+
+    pub fn receipt_rule(&self, region: &str, name: &str) -> Option<ReceiptRule> {
+        let state = self.state();
+        let set = state.active_rule_sets.get(region)?;
+
+        state
+            .receipt_rules
+            .get(&(region.to_owned(), set.clone()))?
+            .iter()
+            .find(|rule| rule.name == name)
+            .cloned()
+    }
+
+    /// Stands in for an account that already received email with a rule set of its own.
+    pub fn with_active_rule_set(&self, region: &str, name: &str) {
+        self.state().active_rule_sets.insert(region.to_owned(), name.to_owned());
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -546,6 +612,64 @@ impl EventQueue for FakeAws {
         }
 
         Ok(())
+    }
+}
+
+#[async_trait]
+impl MailReceiving for FakeAws {
+    async fn create_inbound_bucket(&self, target: &Target, _bucket: &str, _account_id: &str) -> laravel::Result<()> {
+        self.call("s3:CreateBucket", target).await.map(drop)
+    }
+
+    async fn allow_ses_publish(&self, target: &Target, _topic_arn: &str, _account_id: &str) -> laravel::Result<()> {
+        self.call("sns:SetTopicAttributes", target).await.map(drop)
+    }
+
+    async fn active_rule_set(&self, target: &Target) -> laravel::Result<Option<String>> {
+        let state = self.call("ses:DescribeActiveReceiptRuleSet", target).await?;
+
+        Ok(state.active_rule_sets.get(&target.region).cloned())
+    }
+
+    async fn activate_rule_set(&self, target: &Target, name: &str) -> laravel::Result<()> {
+        let mut state = self.call("ses:SetActiveReceiptRuleSet", target).await?;
+        state.active_rule_sets.insert(target.region.clone(), name.to_owned());
+
+        Ok(())
+    }
+
+    async fn put_receipt_rule(&self, target: &Target, rule_set: &str, rule: &ReceiptRule) -> laravel::Result<()> {
+        let mut state = self.call("ses:CreateReceiptRule", target).await?;
+        let rules = state
+            .receipt_rules
+            .entry((target.region.clone(), rule_set.to_owned()))
+            .or_default();
+        rules.retain(|existing| existing.name != rule.name);
+        rules.push(rule.clone());
+
+        Ok(())
+    }
+
+    async fn delete_receipt_rule(&self, target: &Target, rule_set: &str, name: &str) -> laravel::Result<()> {
+        let mut state = self.call("ses:DeleteReceiptRule", target).await?;
+        if let Some(rules) = state
+            .receipt_rules
+            .get_mut(&(target.region.clone(), rule_set.to_owned()))
+        {
+            rules.retain(|rule| rule.name != name);
+        }
+
+        Ok(())
+    }
+
+    async fn inbound_object(&self, target: &Target, bucket: &str, key: &str) -> laravel::Result<Vec<u8>> {
+        let state = self.call("s3:GetObject", target).await?;
+
+        state
+            .objects
+            .get(&(bucket.to_owned(), key.to_owned()))
+            .cloned()
+            .ok_or_else(|| laravel::Error::msg(format!("NoSuchKey: {key}")))
     }
 }
 

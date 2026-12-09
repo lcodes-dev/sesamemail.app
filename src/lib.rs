@@ -6,6 +6,7 @@ mod console;
 pub mod events;
 pub mod guardrails;
 pub mod http;
+pub mod inbound;
 pub mod ingest;
 pub mod jobs;
 pub mod listeners;

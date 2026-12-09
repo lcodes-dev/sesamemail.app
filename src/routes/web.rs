@@ -83,6 +83,7 @@ pub fn routes(route: &mut Router) {
                 route.get("/identity-imports", identities::imports::index);
                 resource!(identities::{index, show, store, destroy});
                 resource!(identities::dns_checks::{store});
+                resource!(identities::receiving::{store}).single();
                 resource!(identities::senders::{store, destroy});
                 resource!(identities::test_sends::{store});
                 resource!(identities::resends::{store});

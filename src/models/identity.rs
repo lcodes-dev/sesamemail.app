@@ -21,6 +21,9 @@ pub struct Identity {
     /// Already in SES when it was added: Sesame sends from it but never changes or deletes it in AWS.
     #[default]
     pub imported: bool,
+    /// An `in.` sub-domain Sesame receives email at, set up for the domain it's named after.
+    #[default]
+    pub receiving: bool,
     pub status: IdentityStatus,
     pub dkim_status: Option<DkimStatus>,
     pub mail_from_domain: Option<String>,
@@ -85,6 +88,11 @@ impl Identity {
 
     pub fn mail_from_for(domain: &str) -> String {
         format!("mail.{domain}")
+    }
+
+    /// Where Sesame receives a domain's email: a sub-domain only Sesame uses, so the domain's own mail is untouched.
+    pub fn receiving_for(domain: &str) -> String {
+        format!("in.{domain}")
     }
 
     /// What the workspace can send from: each domain with the addresses already in use there, and each single address.

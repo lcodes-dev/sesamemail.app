@@ -46,13 +46,39 @@ pub fn policy(partition: &str) -> Value {
                     "sqs:DeleteMessage",
                 ],
             },
+            {
+                "Sid": "SesameReceiving",
+                "Effect": "Allow",
+                "Resource": "*",
+                "Action": [
+                    "ses:DescribeActiveReceiptRuleSet",
+                    "ses:CreateReceiptRuleSet",
+                    "ses:SetActiveReceiptRuleSet",
+                    "ses:CreateReceiptRule",
+                    "ses:UpdateReceiptRule",
+                    "ses:DeleteReceiptRule",
+                ],
+            },
+            {
+                "Sid": "SesameInboundBucket",
+                "Effect": "Allow",
+                "Resource": [format!("arn:{partition}:s3:::sesame-inbound-*"), format!("arn:{partition}:s3:::sesame-inbound-*/*")],
+                "Action": [
+                    "s3:CreateBucket",
+                    "s3:PutBucketPublicAccessBlock",
+                    "s3:PutBucketPolicy",
+                    "s3:PutLifecycleConfiguration",
+                    "s3:GetObject",
+                    "s3:DeleteObject",
+                ],
+            },
             { "Sid": "SesameWhoAmI", "Effect": "Allow", "Resource": "*", "Action": "sts:GetCallerIdentity" },
         ],
     })
 }
 
 /// Bumped when the policy changes; connections made from an older version are offered "Update permissions".
-pub const TEMPLATE_VERSION: i32 = 2;
+pub const TEMPLATE_VERSION: i32 = 3;
 
 pub fn template_name() -> String {
     format!("sesame-role-v{TEMPLATE_VERSION}.yaml")

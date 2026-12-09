@@ -5,7 +5,7 @@ use laravel::workflow::{self, Started};
 
 use crate::models::{ActorType, Audit, ConnectionRegion, Identity, IdentityKind, IdentityStatus, User, Workspace};
 use crate::services::aws::{SesGateway, Target};
-use crate::workflows::{VerifyIdentity, check_now};
+use crate::workflows::{EnableReceiving, VerifyIdentity, check_now};
 
 pub async fn add(
     user: &User,
@@ -13,6 +13,7 @@ pub async fn add(
     kind: IdentityKind,
     name: &str,
     region: &str,
+    receiving: bool,
     ses: &dyn SesGateway,
 ) -> laravel::Result<Identity> {
     let connection_region = workspace
@@ -44,6 +45,7 @@ pub async fn add(
         kind: kind,
         name: name,
         imported: imported,
+        receiving: receiving,
         status: IdentityStatus::Pending,
         verify_deadline_at: Identity::verify_deadline().await?,
     })
@@ -59,6 +61,28 @@ pub async fn add(
     .await?;
 
     verify(&identity).await?;
+
+    Ok(identity)
+}
+
+/// Receives a verified domain's email at its `in.` sub-domain, which verifies like any domain.
+pub async fn receive(
+    user: &User,
+    workspace: &Workspace,
+    domain: &Identity,
+    ses: &dyn SesGateway,
+) -> laravel::Result<Identity> {
+    let name = Identity::receiving_for(&domain.name);
+    let identity = match Identity::taken(domain.aws_connection_id, &domain.region, &name).await? {
+        Some(existing) if existing.workspace_id == workspace.id && existing.receiving => existing,
+        _ => add(user, workspace, IdentityKind::Domain, &name, &domain.region, true, ses).await?,
+    };
+
+    let run = EnableReceiving {
+        identity_id: identity.id,
+    };
+    let key = run.unique_key();
+    run.start().unique(key).await?;
 
     Ok(identity)
 }

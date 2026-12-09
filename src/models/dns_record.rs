@@ -29,6 +29,7 @@ pub enum RecordPurpose {
     MailFromMx,
     MailFromSpf,
     Dmarc,
+    InboundMx,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -93,6 +94,25 @@ impl ExpectedRecord {
         .collect()
     }
 
+    /// A receiving sub-domain proves it's yours with DKIM, and its MX hands mail to SES.
+    pub fn for_receiving(domain: &str, region: &str, dkim_tokens: &[String], dkim_zone: &str) -> Vec<ExpectedRecord> {
+        let mx = ExpectedRecord {
+            purpose: RecordPurpose::InboundMx,
+            record_type: RecordType::Mx,
+            host: domain.to_owned(),
+            value: format!("inbound-smtp.{region}.amazonaws.com"),
+            priority: Some(10),
+        };
+
+        std::iter::once(mx)
+            .chain(
+                Self::for_domain(domain, region, dkim_tokens, dkim_zone)
+                    .into_iter()
+                    .filter(|record| record.purpose == RecordPurpose::Dkim),
+            )
+            .collect()
+    }
+
     /// SPF and DMARC match on substance, not text: customers merge them with policies of their own.
     pub fn satisfied_by(&self, answers: &[String]) -> bool {
         let normalize = |value: &str| value.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -105,7 +125,7 @@ impl ExpectedRecord {
             .iter()
             .map(|answer| normalize(answer))
             .any(|answer| match self.purpose {
-                RecordPurpose::Dkim | RecordPurpose::MailFromMx => answer == expected,
+                RecordPurpose::Dkim | RecordPurpose::MailFromMx | RecordPurpose::InboundMx => answer == expected,
                 RecordPurpose::MailFromSpf => answer.starts_with("v=spf1") && answer.contains("include:amazonses.com"),
                 RecordPurpose::Dmarc => answer.starts_with("v=dmarc1"),
             })

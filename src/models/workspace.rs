@@ -7,8 +7,8 @@ use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::models::{
-    ApiKey, AwsConnection, Campaign, ConnectionRegion, Contact, ContactList, EmailEvent, Identity, McpCall, Membership,
-    Message, SubscriptionStatus, Suppression, Template, TemplateAsset, User, Webhook,
+    ApiKey, AwsConnection, Campaign, ConnectionRegion, Contact, ContactList, Conversation, EmailEvent, Identity, Inbox,
+    McpCall, Membership, Message, SubscriptionStatus, Suppression, Template, TemplateAsset, User, Webhook,
 };
 
 #[model(route_key = "slug")]
@@ -22,6 +22,9 @@ pub struct Workspace {
     pub trial_ends_at: Option<Timestamp>,
     #[serde(skip)]
     pub trial_reminded_at: Option<Timestamp>,
+    #[serde(skip)]
+    #[default]
+    pub conversation_count: i32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -53,6 +56,10 @@ pub struct Workspace {
     pub campaigns: HasMany<Campaign>,
     #[has_many]
     pub mcp_calls: HasMany<McpCall>,
+    #[has_many]
+    pub inboxes: HasMany<Inbox>,
+    #[has_many]
+    pub conversations: HasMany<Conversation>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]

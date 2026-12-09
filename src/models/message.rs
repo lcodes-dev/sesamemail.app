@@ -57,6 +57,7 @@ pub enum Source {
     Api,
     Test,
     System,
+    Inbox,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]

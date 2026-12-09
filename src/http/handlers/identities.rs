@@ -1,5 +1,6 @@
 pub mod dns_checks;
 pub mod imports;
+pub mod receiving;
 pub mod resends;
 pub mod senders;
 pub mod test_sends;
@@ -127,7 +128,7 @@ pub async fn store(
     } else {
         IdentityKind::Domain
     };
-    let identity = actions::identities::add(&user, &workspace, kind, name, &form.region, &*ses).await?;
+    let identity = actions::identities::add(&user, &workspace, kind, name, &form.region, false, &*ses).await?;
 
     Ok(redirect!(show, &workspace, &identity))
 }

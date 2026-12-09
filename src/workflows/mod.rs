@@ -1,9 +1,11 @@
 mod connect_aws;
+mod enable_receiving;
 mod request_production_access;
 mod verify_identity;
 mod wire_region;
 
 pub use connect_aws::ConnectAws;
+pub use enable_receiving::{EnableReceiving, INBOUND, rule_name};
 pub use request_production_access::RequestProductionAccess;
 pub use verify_identity::{VerifyIdentity, check_now};
 pub use wire_region::WireRegion;

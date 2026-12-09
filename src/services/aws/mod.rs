@@ -108,6 +108,33 @@ pub trait EventQueue: Send + Sync {
     async fn redrive(&self, target: &Target, dead_letter_arn: &str) -> laravel::Result<()>;
 }
 
+/// SES receiving: a receipt rule per receiving domain drops each message in a bucket and notifies a topic.
+#[async_trait]
+pub trait MailReceiving: Send + Sync {
+    /// A private bucket SES may write into. Succeeds when the bucket already exists.
+    async fn create_inbound_bucket(&self, target: &Target, bucket: &str, account_id: &str) -> laravel::Result<()>;
+    /// Lets SES in this account publish to the topic.
+    async fn allow_ses_publish(&self, target: &Target, topic_arn: &str, account_id: &str) -> laravel::Result<()>;
+    /// Only one rule set per region can be active: an account that already uses SES receiving keeps its own.
+    async fn active_rule_set(&self, target: &Target) -> laravel::Result<Option<String>>;
+    /// Creates the rule set and makes it the active one.
+    async fn activate_rule_set(&self, target: &Target, name: &str) -> laravel::Result<()>;
+    /// Creates the rule, or replaces Sesame's earlier one of that name. Other rules in the set stay as they are.
+    async fn put_receipt_rule(&self, target: &Target, rule_set: &str, rule: &ReceiptRule) -> laravel::Result<()>;
+    /// Succeeds when the rule is already gone.
+    async fn delete_receipt_rule(&self, target: &Target, rule_set: &str, name: &str) -> laravel::Result<()>;
+    async fn inbound_object(&self, target: &Target, bucket: &str, key: &str) -> laravel::Result<Vec<u8>>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReceiptRule {
+    pub name: String,
+    pub recipients: Vec<String>,
+    pub bucket: String,
+    pub prefix: String,
+    pub topic_arn: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EventDestination {
     pub name: String,
@@ -301,6 +328,7 @@ pub fn register(app: &mut Registrar) {
 
     app.singleton_as(async |app| Ok(driver!(app, SesGateway)));
     app.singleton_as(async |app| Ok(driver!(app, EventQueue)));
+    app.singleton_as(async |app| Ok(driver!(app, MailReceiving)));
     app.singleton_as(async |app| Ok(driver!(app, AwsIdentity)));
     app.singleton_as(async |app| match app.config().section::<Sesame>().aws_driver {
         AwsDriver::Fake => Ok(fake_driver(&app).await? as Arc<dyn Dns>),

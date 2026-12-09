@@ -16,8 +16,9 @@ use tokio::sync::{Mutex, OnceCell};
 
 use super::{
     AccessDenied, AccountReview, AccountSuppression, AwsIdentity, CallerIdentity, DkimStatus, EmailIdentity,
-    EventDestination, EventQueue, ListedIdentity, MailFromStatus, MailType, OutgoingEmail, ProductionAccessRequest,
-    QueueMessage, QueueRef, QueueSpec, ReviewStatus, SendOutcome, SesAccount, SesGateway, Target, limiter,
+    EventDestination, EventQueue, ListedIdentity, MailFromStatus, MailReceiving, MailType, OutgoingEmail,
+    ProductionAccessRequest, QueueMessage, QueueRef, QueueSpec, ReceiptRule, ReviewStatus, SendOutcome, SesAccount,
+    SesGateway, Target, limiter,
 };
 use crate::models::{AwsConnection, CredentialMode};
 
@@ -102,6 +103,16 @@ impl RealAws {
         limiter::control_plane(target).await?;
 
         Ok(aws_sdk_sesv2::Client::new(&self.config(target).await?))
+    }
+
+    async fn receipts(&self, target: &Target) -> laravel::Result<aws_sdk_ses::Client> {
+        limiter::control_plane(target).await?;
+
+        Ok(aws_sdk_ses::Client::new(&self.config(target).await?))
+    }
+
+    async fn s3(&self, target: &Target) -> laravel::Result<aws_sdk_s3::Client> {
+        Ok(aws_sdk_s3::Client::new(&self.config(target).await?))
     }
 
     async fn sns(&self, target: &Target) -> laravel::Result<aws_sdk_sns::Client> {
@@ -834,5 +845,195 @@ impl EventQueue for RealAws {
             .await
             .map(drop)
             .map_err(|error| failure("sqs:StartMessageMoveTask", error))
+    }
+}
+
+#[async_trait]
+impl MailReceiving for RealAws {
+    async fn create_inbound_bucket(&self, target: &Target, bucket: &str, account_id: &str) -> laravel::Result<()> {
+        use aws_sdk_s3::types::{BucketLocationConstraint, CreateBucketConfiguration, PublicAccessBlockConfiguration};
+
+        let s3 = self.s3(target).await?;
+        let mut create = s3.create_bucket().bucket(bucket);
+        if target.region != "us-east-1" {
+            let location = BucketLocationConstraint::from(target.region.as_str());
+            create = create.create_bucket_configuration(
+                CreateBucketConfiguration::builder()
+                    .location_constraint(location)
+                    .build(),
+            );
+        }
+        match create.send().await {
+            Err(error) if code_is(&error, &["BucketAlreadyOwnedByYou"]) => {}
+            result => {
+                result.map_err(|error| failure("s3:CreateBucket", error))?;
+            }
+        }
+
+        s3.put_public_access_block()
+            .bucket(bucket)
+            .public_access_block_configuration(
+                PublicAccessBlockConfiguration::builder()
+                    .block_public_acls(true)
+                    .ignore_public_acls(true)
+                    .block_public_policy(true)
+                    .restrict_public_buckets(true)
+                    .build(),
+            )
+            .send()
+            .await
+            .map_err(|error| failure("s3:PutBucketPublicAccessBlock", error))?;
+
+        let policy = json!({
+            "Version": "2012-10-17",
+            "Statement": [{
+                "Sid": "SesMayStoreReceivedMail",
+                "Effect": "Allow",
+                "Principal": { "Service": "ses.amazonaws.com" },
+                "Action": "s3:PutObject",
+                "Resource": format!("arn:aws:s3:::{bucket}/*"),
+                "Condition": { "StringEquals": { "aws:SourceAccount": account_id } },
+            }],
+        });
+        s3.put_bucket_policy()
+            .bucket(bucket)
+            .policy(policy.to_string())
+            .send()
+            .await
+            .map(drop)
+            .map_err(|error| failure("s3:PutBucketPolicy", error))
+    }
+
+    async fn allow_ses_publish(&self, target: &Target, topic_arn: &str, account_id: &str) -> laravel::Result<()> {
+        let policy = json!({
+            "Version": "2012-10-17",
+            "Statement": [{
+                "Sid": "SesMayNotify",
+                "Effect": "Allow",
+                "Principal": { "Service": "ses.amazonaws.com" },
+                "Action": "sns:Publish",
+                "Resource": topic_arn,
+                "Condition": { "StringEquals": { "aws:SourceAccount": account_id } },
+            }],
+        });
+
+        self.sns(target)
+            .await?
+            .set_topic_attributes()
+            .topic_arn(topic_arn)
+            .attribute_name("Policy")
+            .attribute_value(policy.to_string())
+            .send()
+            .await
+            .map(drop)
+            .map_err(|error| failure("sns:SetTopicAttributes", error))
+    }
+
+    async fn active_rule_set(&self, target: &Target) -> laravel::Result<Option<String>> {
+        let active = self
+            .receipts(target)
+            .await?
+            .describe_active_receipt_rule_set()
+            .send()
+            .await
+            .map_err(|error| failure("ses:DescribeActiveReceiptRuleSet", error))?;
+
+        Ok(active.metadata.and_then(|metadata| metadata.name))
+    }
+
+    async fn activate_rule_set(&self, target: &Target, name: &str) -> laravel::Result<()> {
+        let ses = self.receipts(target).await?;
+        match ses.create_receipt_rule_set().rule_set_name(name).send().await {
+            Err(error) if code_is(&error, &["AlreadyExists"]) => {}
+            result => {
+                result.map_err(|error| failure("ses:CreateReceiptRuleSet", error))?;
+            }
+        }
+
+        ses.set_active_receipt_rule_set()
+            .rule_set_name(name)
+            .send()
+            .await
+            .map(drop)
+            .map_err(|error| failure("ses:SetActiveReceiptRuleSet", error))
+    }
+
+    async fn put_receipt_rule(&self, target: &Target, rule_set: &str, rule: &ReceiptRule) -> laravel::Result<()> {
+        use aws_sdk_ses::types::{ReceiptAction, S3Action, TlsPolicy};
+
+        let store = S3Action::builder()
+            .bucket_name(&rule.bucket)
+            .object_key_prefix(&rule.prefix)
+            .topic_arn(&rule.topic_arn)
+            .build()
+            .map_err(|error| laravel::Error::msg(error.to_string()))?;
+        let receipt_rule = aws_sdk_ses::types::ReceiptRule::builder()
+            .name(&rule.name)
+            .enabled(true)
+            .scan_enabled(true)
+            .tls_policy(TlsPolicy::Require)
+            .set_recipients(Some(rule.recipients.clone()))
+            .actions(ReceiptAction::builder().s3_action(store).build())
+            .build()
+            .map_err(|error| laravel::Error::msg(error.to_string()))?;
+
+        let ses = self.receipts(target).await?;
+        let created = ses
+            .create_receipt_rule()
+            .rule_set_name(rule_set)
+            .rule(receipt_rule.clone())
+            .send()
+            .await;
+        match created {
+            Err(error) if code_is(&error, &["AlreadyExists"]) => ses
+                .update_receipt_rule()
+                .rule_set_name(rule_set)
+                .rule(receipt_rule)
+                .send()
+                .await
+                .map(drop)
+                .map_err(|error| failure("ses:UpdateReceiptRule", error)),
+            result => result
+                .map(drop)
+                .map_err(|error| failure("ses:CreateReceiptRule", error)),
+        }
+    }
+
+    async fn delete_receipt_rule(&self, target: &Target, rule_set: &str, name: &str) -> laravel::Result<()> {
+        let result = self
+            .receipts(target)
+            .await?
+            .delete_receipt_rule()
+            .rule_set_name(rule_set)
+            .rule_name(name)
+            .send()
+            .await;
+
+        match result {
+            Err(error) if code_is(&error, &["RuleSetDoesNotExist", "RuleDoesNotExist"]) => Ok(()),
+            result => result
+                .map(drop)
+                .map_err(|error| failure("ses:DeleteReceiptRule", error)),
+        }
+    }
+
+    async fn inbound_object(&self, target: &Target, bucket: &str, key: &str) -> laravel::Result<Vec<u8>> {
+        let object = self
+            .s3(target)
+            .await?
+            .get_object()
+            .bucket(bucket)
+            .key(key)
+            .send()
+            .await
+            .map_err(|error| failure("s3:GetObject", error))?;
+
+        let body = object
+            .body
+            .collect()
+            .await
+            .map_err(|error| laravel::Error::msg(error.to_string()))?;
+
+        Ok(body.into_bytes().to_vec())
     }
 }

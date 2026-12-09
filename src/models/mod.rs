@@ -10,6 +10,7 @@ mod contact_list;
 mod dns_record;
 mod email_event;
 mod identity;
+mod inbox;
 mod membership;
 mod message;
 mod oauth_client;
@@ -41,6 +42,10 @@ pub use contact_list::{ContactList, ListMember, MemberStatus};
 pub use dns_record::{DnsRecord, ExpectedRecord, RecordPurpose, RecordStatus, RecordType};
 pub use email_event::{EmailEvent, EventType, InboundReceipt, Metric, Stats, Stream};
 pub use identity::{Identity, IdentityKind, IdentityStatus, SenderOption, domain_of};
+pub use inbox::{
+    Attachment, Conversation, ConversationMessage, ConversationStatus, Inbox, InboxPolicy, MessageKind, Priority,
+    SavedReply, Verdicts,
+};
 pub use membership::{
     INVITATION_LIFETIME, MarketingPolicy, Membership, MembershipFactory, MembershipStatus, Role, SendingPolicy,
     TeamPolicy, TemplatePolicy, hash_token,

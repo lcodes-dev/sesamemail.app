@@ -109,7 +109,11 @@ impl VerifyIdentity {
         }
 
         if identity.kind == IdentityKind::Domain {
-            let expected = ExpectedRecord::for_domain(
+            let records = match identity.receiving {
+                true => ExpectedRecord::for_receiving,
+                false => ExpectedRecord::for_domain,
+            };
+            let expected = records(
                 &identity.name,
                 &identity.region,
                 &created.dkim_tokens,
@@ -150,7 +154,7 @@ impl VerifyIdentity {
         let Some(mut identity) = Identity::find(self.identity_id).await? else {
             return Ok(());
         };
-        if identity.kind != IdentityKind::Domain || identity.imported {
+        if identity.kind != IdentityKind::Domain || identity.imported || identity.receiving {
             return Ok(());
         }
         let mail_from = Identity::mail_from_for(&identity.name);

@@ -36,6 +36,10 @@ aws-sdk-sns = { version = "1", default-features = false, features = ["rt-tokio"]
 aws-sdk-sqs = { version = "1.115", default-features = false, features = ["rt-tokio"] }
 aws-sdk-sts = { version = "1.130", default-features = false, features = ["rt-tokio"] }
 aws-smithy-http-client = { version = "1.5", default-features = false, features = ["rustls-ring"] }
+aws-sdk-ses = { version = "1.128.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-s3 = { version = "1.164.0", default-features = false, features = ["rt-tokio"] }
+mail-parser = "1.0.4"
+ammonia = "4.2.6"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
