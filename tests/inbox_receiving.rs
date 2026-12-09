@@ -1,7 +1,7 @@
 use app::http::handlers::identities;
 use app::models::{
     Contact, Conversation, ConversationMessage, ConversationStatus, Identity, IdentityKind, IdentityStatus, Inbox,
-    Role, WiringStatus, Workspace,
+    Role, Sender, WiringStatus, Workspace,
 };
 use app::services::aws::FakeAws;
 use app::testing::{member, verified_domain};
@@ -11,6 +11,7 @@ use laravel::db;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::workflow;
+use serde_json::json;
 
 async fn receiving(app: &Application, workspace: &Workspace) -> laravel::Result<Inbox> {
     let domain = verified_domain(workspace, "acme.io").await?;
@@ -233,6 +234,53 @@ async fn a_forwarding_confirmation_is_captured_for_the_owner(app: Application) -
         Some("https://mail.google.com/mail/vf-abc")
     );
     assert_eq!(Conversation::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn addresses_show_what_sends_and_what_receives(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::Owner).await?;
+    let inbox = receiving(&app, &workspace).await?;
+    let domain = Identity::first_where(Identity::name.eq("acme.io")).await?.unwrap();
+    create!(Sender {
+        workspace_id: workspace.id,
+        identity_id: domain.id,
+        local_part: "billing",
+    })
+    .await?;
+
+    app.get(route!(identities::index, &workspace)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .component("identities/Index")
+        .has_count("identities", 1)
+        .equals(&format!("receiving.{}.name", domain.id), "in.acme.io")
+        .equals(&format!("receiving.{}.status", domain.id), "verified")
+        .equals(
+            "addresses",
+            json!([
+                {
+                    "address": "support@acme.io",
+                    "identity_id": domain.id,
+                    "kind": "domain",
+                    "status": "verified",
+                    "imported": false,
+                    "sent": null,
+                    "inbox": { "id": inbox.id, "name": "Support", "forwards_to": "support@in.acme.io" },
+                },
+                {
+                    "address": "billing@acme.io",
+                    "identity_id": domain.id,
+                    "kind": "domain",
+                    "status": "verified",
+                    "imported": false,
+                    "sent": null,
+                    "inbox": null,
+                },
+            ]),
+        );
 
     Ok(())
 }

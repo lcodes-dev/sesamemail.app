@@ -16,8 +16,8 @@ use serde::Serialize;
 
 use crate::actions;
 use crate::models::{
-    ActorType, Audit, Campaign, CampaignStatus, ConnectionRegion, DnsRecord, Identity, IdentityKind, RegionStatus,
-    Sender, SendingPolicy, User, WiringStatus, Workspace,
+    ActorType, Audit, Campaign, CampaignStatus, ConnectionRegion, DnsRecord, Identity, IdentityKind, IdentityStatus,
+    Inbox, RegionStatus, Sender, SendingPolicy, User, WiringStatus, Workspace,
 };
 use crate::services::aws::SesGateway;
 
@@ -57,6 +57,35 @@ struct SentCount {
     sent: i64,
 }
 
+/// One address the workspace uses: an address identity, a named sender at a domain, or an inbox.
+#[derive(Serialize)]
+struct Address {
+    address: String,
+    /// The identity it sends through: itself, or its domain.
+    identity_id: Uuid,
+    kind: IdentityKind,
+    status: IdentityStatus,
+    imported: bool,
+    sent: Option<i64>,
+    inbox: Option<InboxLink>,
+}
+
+#[derive(Serialize)]
+struct InboxLink {
+    id: Uuid,
+    name: String,
+    forwards_to: Option<String>,
+}
+
+/// A domain's `in.` sub-domain, and the records that point its mail at SES.
+#[derive(Serialize)]
+struct Receiving {
+    id: Uuid,
+    name: String,
+    status: IdentityStatus,
+    records: Vec<DnsRecord>,
+}
+
 pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
     let identities = workspace
         .identities()
@@ -76,16 +105,117 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
             region: region.region,
         })
         .collect::<Vec<_>>();
+    let sent = sent_in_30_days(&workspace).await?;
+    let addresses = addresses(&workspace, &identities, &sent).await?;
+    let receiving = receiving(&identities).await?;
 
     Ok(inertia::render(
         "identities/Index",
         props! {
-            identities,
-            sent => sent_in_30_days(&workspace).await?,
+            identities => identities.into_iter().filter(|identity| !identity.receiving).collect::<Vec<_>>(),
+            addresses,
+            receiving,
+            sent,
             regions,
             can_manage => user.can(SendingPolicy::manage, &workspace).await?,
         },
     ))
+}
+
+async fn addresses(
+    workspace: &Workspace,
+    identities: &[Identity],
+    sent: &HashMap<Uuid, i64>,
+) -> laravel::Result<Vec<Address>> {
+    let domains: HashMap<Uuid, &Identity> = identities
+        .iter()
+        .filter(|identity| identity.kind == IdentityKind::Domain && !identity.receiving)
+        .map(|identity| (identity.id, identity))
+        .collect();
+    let at_domain = |domain: &Identity, local_part: &str| Address {
+        address: format!("{local_part}@{}", domain.name),
+        identity_id: domain.id,
+        kind: IdentityKind::Domain,
+        status: domain.status,
+        imported: domain.imported,
+        sent: None,
+        inbox: None,
+    };
+
+    let mut addresses: Vec<Address> = identities
+        .iter()
+        .filter(|identity| identity.kind == IdentityKind::Email)
+        .map(|identity| Address {
+            address: identity.name.clone(),
+            identity_id: identity.id,
+            kind: IdentityKind::Email,
+            status: identity.status,
+            imported: identity.imported,
+            sent: Some(sent.get(&identity.id).copied().unwrap_or_default()),
+            inbox: None,
+        })
+        .collect();
+    for sender in Sender::query()
+        .filter(Sender::workspace_id.eq(workspace.id))
+        .get()
+        .await?
+    {
+        if let Some(domain) = domains.get(&sender.identity_id) {
+            addresses.push(at_domain(domain, &sender.local_part));
+        }
+    }
+    for inbox in workspace.inboxes().order_by(Inbox::name.asc()).get().await? {
+        let Some(domain) = domains.get(&inbox.identity_id) else {
+            continue;
+        };
+        let link = InboxLink {
+            id: inbox.id,
+            forwards_to: inbox.forwarded.then(|| inbox.receiving_address(&domain.name)),
+            name: inbox.name.clone(),
+        };
+        let address = inbox.address(&domain.name);
+        match addresses.iter_mut().find(|row| row.address == address) {
+            Some(row) => row.inbox = Some(link),
+            None => addresses.push(Address {
+                inbox: Some(link),
+                ..at_domain(domain, &inbox.local_part)
+            }),
+        }
+    }
+    addresses.sort_by(|a, b| (a.inbox.is_none(), &a.address).cmp(&(b.inbox.is_none(), &b.address)));
+
+    Ok(addresses)
+}
+
+/// Each domain that receives email, keyed by the domain's id.
+async fn receiving(identities: &[Identity]) -> laravel::Result<HashMap<Uuid, Receiving>> {
+    let mut receiving = HashMap::new();
+    for sub_domain in identities.iter().filter(|identity| identity.receiving) {
+        let Some(domain) = identities.iter().find(|domain| {
+            !domain.receiving
+                && domain.region == sub_domain.region
+                && Identity::receiving_for(&domain.name) == sub_domain.name
+        }) else {
+            continue;
+        };
+        let records = sub_domain
+            .dns_records()
+            .order_by(DnsRecord::purpose.desc())
+            .order_by(DnsRecord::host.asc())
+            .get()
+            .await?;
+        receiving.insert(
+            domain.id,
+            Receiving {
+                id: sub_domain.id,
+                name: sub_domain.name.clone(),
+                status: sub_domain.status,
+                records,
+            },
+        );
+    }
+
+    Ok(receiving)
 }
 
 pub async fn show(

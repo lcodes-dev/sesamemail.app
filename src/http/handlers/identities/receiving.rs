@@ -1,4 +1,3 @@
-use laravel::inertia;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
@@ -19,7 +18,6 @@ pub async fn store(
     }
 
     actions::identities::receive(&user, &workspace, &identity, &*ses).await?;
-    inertia::flash("toast", format!("Setting up receiving for {}…", identity.name))?;
 
     Ok(redirect!(identities::index, &workspace))
 }

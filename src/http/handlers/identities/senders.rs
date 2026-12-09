@@ -38,7 +38,7 @@ pub async fn store(
     })
     .await?;
 
-    Ok(redirect!(identities::show, &workspace, &identity))
+    Ok(Redirect::back())
 }
 
 pub async fn destroy(

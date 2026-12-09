@@ -35,7 +35,7 @@ export default function AppLayout({ title, parent, children }: Props) {
                 ...(user?.platform_role ? [{ label: 'Platform admin', href: '/admin' }] : []),
             ]}
             actions={[
-                { label: 'Add an address', href: `${base}/identities?add=1` },
+                { label: 'Add an address', href: `${base}/identities?add=address` },
                 { label: 'Create an API key', href: `${base}/developers?create=1` },
             ]}
         >

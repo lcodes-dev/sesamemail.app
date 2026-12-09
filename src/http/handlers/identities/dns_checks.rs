@@ -3,7 +3,6 @@ use laravel::prelude::*;
 use laravel::workflow::{self, Resumed};
 
 use crate::actions;
-use crate::http::handlers::identities;
 use crate::models::{Identity, IdentityStatus, SendingPolicy, User, Workspace};
 use crate::workflows::check_now;
 
@@ -29,5 +28,5 @@ pub async fn store(
     };
     inertia::flash("toast", toast)?;
 
-    Ok(redirect!(identities::show, &workspace, &identity))
+    Ok(Redirect::back())
 }
