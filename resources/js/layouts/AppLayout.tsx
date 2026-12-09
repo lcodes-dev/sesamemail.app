@@ -35,7 +35,7 @@ export default function AppLayout({ title, parent, children }: Props) {
                 ...(user?.platform_role ? [{ label: 'Platform admin', href: '/admin' }] : []),
             ]}
             actions={[
-                { label: 'Add a sender', href: `${base}/identities?add=1` },
+                { label: 'Add an address', href: `${base}/identities?add=1` },
                 { label: 'Create an API key', href: `${base}/developers?create=1` },
             ]}
         >
@@ -49,21 +49,35 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavItem[] {
 
     return [
         { label: 'Overview', href: base, section: 'overview' },
-        { label: 'Senders', href: `${base}/identities`, section: 'senders', badge: workspace.unverified_senders },
-        { label: 'Templates', href: `${base}/templates`, section: 'templates' },
-        { label: 'Campaigns', href: `${base}/campaigns`, section: 'campaigns', locked: noMarketing },
+        {
+            label: 'Addresses',
+            href: `${base}/identities`,
+            section: 'senders',
+            group: 'Email',
+            badge: workspace.unverified_senders,
+        },
+        { label: 'Templates', href: `${base}/templates`, section: 'templates', group: 'Email' },
+        { label: 'Events', href: `${base}/events`, section: 'events', group: 'Email' },
+        {
+            label: 'Campaigns',
+            href: `${base}/campaigns`,
+            section: 'campaigns',
+            group: 'Marketing',
+            locked: noMarketing,
+        },
         {
             label: 'Audience',
             href: `${base}/contact-lists`,
             section: 'audience',
+            group: 'Marketing',
             also: [`${base}/suppressions`],
             locked: noMarketing,
         },
-        { label: 'Events', href: `${base}/events`, section: 'events' },
         {
             label: 'Developers',
             href: `${base}/developers`,
             section: 'developers',
+            group: 'Workspace',
             badge: workspace.failing_webhooks,
             urgent: true,
             also: [`${base}/webhooks`],
@@ -72,6 +86,7 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavItem[] {
             label: 'Settings',
             href: `${base}/settings`,
             section: 'settings',
+            group: 'Workspace',
             also: [`${base}/aws-connections`],
         },
     ];
