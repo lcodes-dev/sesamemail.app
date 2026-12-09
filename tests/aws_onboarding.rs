@@ -1,5 +1,5 @@
 use app::http::handlers::{aws_connections, settings};
-use app::models::{AwsConnection, ConnectionStatus, CredentialMode, Role, Workspace};
+use app::models::{AwsConnection, ConnectionStatus, CredentialMode, IdentityKind, Role, Workspace};
 use app::onboarding::TOPIC;
 use app::services::aws::{FakeAws, iam};
 use app::testing::{fast_control_plane, member};
@@ -440,6 +440,37 @@ async fn the_role_arn_can_still_be_pasted(app: Application) -> laravel::Result<(
     let connection = AwsConnection::of_workspace(&workspace).await?.unwrap();
     assert_eq!(connection.credential_mode, CredentialMode::AssumeRole);
     assert_eq!(connection.status, ConnectionStatus::Ready);
+
+    Ok(())
+}
+
+#[laravel::test(app = onboarding_app)]
+async fn settings_ask_for_receiving_permissions_once_an_inbox_needs_them(app: Application) -> laravel::Result<()> {
+    let workflows = workflow::fake();
+    fast_control_plane().await?;
+    let _http = client::fake();
+    let (user, workspace, external_id) = launch(&app).await?;
+    post_stack(&app, &stack_request("Create", &external_id)).await?;
+    finish(&app, &workflows).await;
+    let mut connection = AwsConnection::of_workspace(&workspace).await?.unwrap();
+    update!(connection {
+        template_version: Some(2)
+    })
+    .await?;
+    let page = || app.get(route!(settings::show, &workspace).unwrap()).acting_as(&user);
+
+    page().await.assert_inertia().equals("receiving_update", Value::Null);
+
+    let region = workspace.regions().first_or_fail().await?;
+    let mut sub_domain = app::testing::identity(&region, IdentityKind::Domain, "in.acme.io").await?;
+    update!(sub_domain { receiving: true }).await?;
+    page()
+        .await
+        .assert_inertia()
+        .equals("receiving_update.domain", "in.acme.io")
+        .satisfies("receiving_update.url", |url: String| {
+            url.contains("/stacks/update/template?")
+        });
 
     Ok(())
 }
