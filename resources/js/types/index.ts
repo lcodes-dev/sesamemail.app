@@ -13,6 +13,7 @@ export interface SharedWorkspace {
     home_region: string;
     role: WorkspaceRole;
     unverified_senders: number;
+    waiting_conversations: number;
     failing_webhooks: number;
     locked: Feature[];
 }
@@ -243,4 +244,63 @@ export interface Billing {
     trial: { ends_at: string; days_left: number; ended: boolean } | null;
     subscribed: boolean;
     can_send: boolean;
+}
+
+export type ConversationStatus = 'open' | 'waiting' | 'closed' | 'spam';
+export type Priority = 'none' | 'low' | 'medium' | 'high' | 'urgent';
+export type MessageKind = 'inbound' | 'outbound' | 'note' | 'draft';
+
+export interface Inbox {
+    id: string;
+    identity_id: string;
+    name: string;
+    local_part: string;
+    forwarded: boolean;
+    signature: string | null;
+    auto_reply: boolean;
+    auto_reply_text: string | null;
+    forward_code: string | null;
+    forward_link: string | null;
+    forward_set_up_at: string | null;
+    forward_confirmed_at: string | null;
+    last_email_at: string | null;
+    created_at: string;
+}
+
+export interface Conversation {
+    id: string;
+    inbox_id: string;
+    number: number;
+    subject: string;
+    status: ConversationStatus;
+    priority: Priority;
+    assignee_id: string | null;
+    contact_id: string | null;
+    campaign_id: string | null;
+    customer_email: string;
+    customer_name: string | null;
+    preview: string;
+    last_from_us: boolean;
+    last_message_at: string;
+    created_at: string;
+    assignee?: { id: string; name: string } | null;
+    campaign?: { id: string; name: string } | null;
+}
+
+export interface ConversationMessage {
+    id: string;
+    conversation_id: string;
+    kind: MessageKind;
+    author_id: string | null;
+    author_label: string | null;
+    from_email: string;
+    from_name: string | null;
+    to_addresses: string[];
+    cc_addresses: string[];
+    subject: string;
+    text: string;
+    html: string | null;
+    verdicts: { spf: boolean; dkim: boolean; dmarc: boolean; spam: boolean; virus: boolean };
+    attachments: { filename: string; content_type: string; size: number }[];
+    created_at: string;
 }

@@ -5,7 +5,7 @@ use crate::models::{ApiKey, DnsRecord, Identity};
 
 pub async fn index(Authenticated(key): Authenticated<ApiKey>) -> laravel::Result<Json<Value>> {
     let identities = Identity::query()
-        .filter(Identity::workspace_id.eq(key.workspace_id))
+        .filter(Identity::workspace_id.eq(key.workspace_id) & Identity::receiving.eq(false))
         .with(Identity::dns_records)
         .order_by(Identity::name.asc())
         .get()

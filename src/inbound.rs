@@ -268,6 +268,8 @@ async fn store(
         _ => None,
     };
     let now = laravel::now().timestamp();
+    let text = email.body_text(0).unwrap_or_default();
+    let preview = Conversation::preview_of(&text);
     let (conversation, created) = match existing {
         Some(mut conversation) => {
             let status = match conversation.status {
@@ -276,6 +278,8 @@ async fn store(
             };
             update!(conversation {
                 status: status,
+                preview: preview,
+                last_from_us: false,
                 last_message_at: now,
             })
             .await?;
@@ -297,6 +301,7 @@ async fn store(
                 campaign_id: campaign.map(|campaign| campaign.id),
                 customer_email: from_email.clone(),
                 customer_name: from_name.clone(),
+                preview: preview,
                 last_message_at: now,
             })
             .await?;
@@ -304,7 +309,6 @@ async fn store(
         }
     };
 
-    let text = email.body_text(0).unwrap_or_default();
     let html = email.body_html(0).map(|html| sanitize(&html));
     let stored = create!(ConversationMessage {
         conversation_id: conversation.id,

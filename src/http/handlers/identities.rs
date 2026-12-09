@@ -79,11 +79,27 @@ struct InboxLink {
 
 /// A domain's `in.` sub-domain, and the records that point its mail at SES.
 #[derive(Serialize)]
-struct Receiving {
+pub struct Receiving {
     id: Uuid,
     name: String,
     status: IdentityStatus,
     records: Vec<DnsRecord>,
+}
+
+impl Receiving {
+    pub async fn of(sub_domain: &Identity) -> laravel::Result<Receiving> {
+        Ok(Receiving {
+            id: sub_domain.id,
+            name: sub_domain.name.clone(),
+            status: sub_domain.status,
+            records: sub_domain
+                .dns_records()
+                .order_by(DnsRecord::purpose.desc())
+                .order_by(DnsRecord::host.asc())
+                .get()
+                .await?,
+        })
+    }
 }
 
 pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
@@ -198,21 +214,7 @@ async fn receiving(identities: &[Identity]) -> laravel::Result<HashMap<Uuid, Rec
         }) else {
             continue;
         };
-        let records = sub_domain
-            .dns_records()
-            .order_by(DnsRecord::purpose.desc())
-            .order_by(DnsRecord::host.asc())
-            .get()
-            .await?;
-        receiving.insert(
-            domain.id,
-            Receiving {
-                id: sub_domain.id,
-                name: sub_domain.name.clone(),
-                status: sub_domain.status,
-                records,
-            },
-        );
+        receiving.insert(domain.id, Receiving::of(sub_domain).await?);
     }
 
     Ok(receiving)

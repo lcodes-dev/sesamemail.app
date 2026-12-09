@@ -6,12 +6,12 @@ use laravel::routing::resource;
 use crate::http::handlers::{
     access_tokens, admin, ai_connections, api_docs, api_keys, aws_connections, billing_portals, campaigns, checkouts,
     confirmations, connection_regions, contact_lists, dashboard, developers, email_verifications, events, home,
-    identities, invitations, memberships, oauth, password_resets, preferences, production_access_requests,
+    identities, inboxes, invitations, memberships, oauth, password_resets, preferences, production_access_requests,
     registrations, sending_pause, sessions, settings, setup, signed_password_resets, subscription, suppressions,
     template_assets, templates, unsubscribes, webhooks, workspaces,
 };
 use crate::http::middleware::{
-    ensure_setup_pending, require_marketing, require_platform_role, require_saas, resolve_membership,
+    ensure_setup_pending, require_mailboxes, require_marketing, require_platform_role, require_saas, resolve_membership,
 };
 
 pub fn routes(route: &mut Router) {
@@ -118,6 +118,11 @@ pub fn routes(route: &mut Router) {
                     resource!(campaigns::cancellations::{store});
                     resource!(campaigns::retries::{store});
                     resource!(campaigns::discards::{store});
+                });
+                route.middleware(require_mailboxes).group(|route| {
+                    resource!(inboxes::{index, store, show, edit, update, destroy});
+                    resource!(inboxes::forward::{store, destroy}).single();
+                    resource!(inboxes::forward_confirmation::{store}).single();
                 });
                 route.post("/webhook-secret-rotations", webhooks::secret_rotations::store);
 

@@ -3,11 +3,11 @@ import { useState } from 'react';
 
 import Button, { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
-import CopyField from '@/components/CopyField';
 import Drawer from '@/components/Drawer';
 import Icon from '@/components/Icon';
 import Menu from '@/components/Menu';
 import PageHeader from '@/components/PageHeader';
+import ReceivingRecords from '@/components/ReceivingRecords';
 import Pill from '@/components/Pill';
 import type { DnsRecord } from '@/components/RecordTable';
 import AppLayout from '@/layouts/AppLayout';
@@ -326,9 +326,7 @@ function Addresses({ addresses, canManage }: { addresses: Address[]; canManage: 
                                                       {
                                                           label: 'Inbox settings',
                                                           onSelect: () =>
-                                                              router.visit(
-                                                                  `${base}/inboxes/${address.inbox?.id}/settings`,
-                                                              ),
+                                                              router.visit(`${base}/inboxes/${address.inbox?.id}/edit`),
                                                       },
                                                   ]
                                                 : []),
@@ -460,7 +458,6 @@ function ReceiveEmail({ domain, receiving, onClose }: { domain: Row; receiving: 
     const { base } = useWorkspace();
     const check = () =>
         router.post(`${base}/identities/${receiving.id}/dns-checks`, {}, { preserveScroll: true, preserveState: true });
-    const dkim = receiving.records.filter((record) => record.purpose === 'dkim');
 
     return (
         <Drawer
@@ -484,37 +481,7 @@ function ReceiveEmail({ domain, receiving, onClose }: { domain: Row; receiving: 
                 <p className="mt-0.5 mb-2.5 text-[13px] text-ink-muted">
                     Copy each one exactly. They only touch {receiving.name}.
                 </p>
-                <div className="overflow-hidden rounded-[10px] border border-line bg-surface">
-                    {receiving.records.map((record) => (
-                        <div key={record.id} className="border-b border-line px-3 py-2.5 last:border-b-0">
-                            <div className="mb-2 flex items-center gap-2 text-xs">
-                                <code className="rounded bg-fill px-1.5 py-0.5 font-mono font-semibold">
-                                    {record.record_type}
-                                </code>
-                                <span className="text-ink-muted">
-                                    {record.purpose === 'dkim'
-                                        ? `Proves it’s you · ${dkim.indexOf(record) + 1} of ${dkim.length}`
-                                        : 'Receives the mail'}
-                                </span>
-                                <span className="ml-auto">
-                                    <Pill status={record.status}>
-                                        {ready(record.status as Identity['status']) ? 'Verified' : 'Waiting'}
-                                    </Pill>
-                                </span>
-                            </div>
-                            <div className="grid grid-cols-[48px_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 text-xs">
-                                <span className="text-ink-muted">Name</span>
-                                <CopyField value={record.host} />
-                                <span className="text-ink-muted">Value</span>
-                                <CopyField
-                                    value={
-                                        record.priority === null ? record.value : `${record.priority} ${record.value}`
-                                    }
-                                />
-                            </div>
-                        </div>
-                    ))}
-                </div>
+                <ReceivingRecords records={receiving.records} />
             </Step>
 
             <Step number={2} title="We check automatically">

@@ -19,6 +19,7 @@ pub mod email_verifications;
 pub mod events;
 pub mod home;
 pub mod identities;
+pub mod inboxes;
 pub mod invitations;
 pub mod memberships;
 pub mod oauth;

@@ -56,6 +56,15 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavItem[] {
             group: 'Email',
             badge: workspace.unverified_senders,
         },
+        {
+            label: 'Inbox',
+            href: `${base}/inboxes`,
+            section: 'inbox',
+            group: 'Email',
+            badge: workspace.waiting_conversations,
+            urgent: true,
+            locked: workspace.locked.includes('mailboxes'),
+        },
         { label: 'Templates', href: `${base}/templates`, section: 'templates', group: 'Email' },
         { label: 'Events', href: `${base}/events`, section: 'events', group: 'Email' },
         {

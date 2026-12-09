@@ -6,7 +6,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Campaign, Contact, Identity, Membership, User, Workspace};
+use crate::models::{Campaign, Contact, Identity, Membership, Role, User, Workspace};
 
 /// An address people write to, such as support@acme.io, whose email lands in the app for the whole team.
 #[model]
@@ -27,6 +27,8 @@ pub struct Inbox {
     /// What the forwarding provider sent to confirm the forward, so the owner can finish it here.
     pub forward_code: Option<String>,
     pub forward_link: Option<String>,
+    /// When someone said they'd set up the forward in their current email.
+    pub forward_set_up_at: Option<Timestamp>,
     pub forward_confirmed_at: Option<Timestamp>,
     pub last_email_at: Option<Timestamp>,
     pub created_at: Timestamp,
@@ -57,6 +59,12 @@ pub struct Conversation {
     pub campaign_id: Option<Uuid>,
     pub customer_email: String,
     pub customer_name: Option<String>,
+    /// The start of the latest message, for the list.
+    #[default]
+    pub preview: String,
+    /// The latest message was ours, so the customer has the next word.
+    #[default]
+    pub last_from_us: bool,
     pub last_message_at: Timestamp,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -185,6 +193,15 @@ impl Inbox {
 }
 
 impl Conversation {
+    pub fn preview_of(text: &str) -> String {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(200)
+            .collect()
+    }
+
     /// Open conversations that are the member's to answer: theirs, or nobody's yet.
     pub async fn waiting_on(workspace: &Workspace, user: &User) -> laravel::Result<u64> {
         Conversation::query()
@@ -215,6 +232,14 @@ pub struct InboxPolicy;
 
 #[policy]
 impl InboxPolicy {
+    pub async fn manage(user: &User, workspace: &Workspace) -> laravel::Result<Access> {
+        Ok(match Membership::role_of(workspace.id, user.id).await? {
+            Some(Role::Owner | Role::Admin | Role::Developer) => Access::allow(),
+            Some(_) => Access::deny("Only owners, admins and developers can add or change inboxes."),
+            None => Access::deny_as_not_found(),
+        })
+    }
+
     pub async fn work(user: &User, workspace: &Workspace) -> laravel::Result<Access> {
         Ok(match Membership::role_of(workspace.id, user.id).await? {
             Some(_) => Access::allow(),

@@ -14,6 +14,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.text("auto_reply_text").nullable();
             table.string("forward_code").length(32).nullable();
             table.text("forward_link").nullable();
+            table.timestamp("forward_set_up_at").nullable();
             table.timestamp("forward_confirmed_at").nullable();
             table.timestamp("last_email_at").nullable();
             table.timestamps();
@@ -37,6 +38,8 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.foreign_uuid("campaign_id").nullable().constrained().null_on_delete();
             table.string("customer_email").length(254);
             table.string("customer_name").nullable();
+            table.string("preview").length(200).default("");
+            table.boolean("last_from_us").default(false);
             table.timestamp("last_message_at");
             table.timestamps();
 

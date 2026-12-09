@@ -99,6 +99,7 @@ impl Identity {
     pub async fn sender_options(workspace: &Workspace) -> laravel::Result<Vec<SenderOption>> {
         let identities = workspace
             .identities()
+            .filter(Identity::receiving.eq(false))
             .with(Identity::senders)
             .order_by(Identity::name.asc())
             .get()

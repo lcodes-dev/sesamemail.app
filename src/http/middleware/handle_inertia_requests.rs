@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::billing;
 use crate::config::saas_enabled;
-use crate::models::{Feature, Identity, IdentityStatus, Membership, Role, User, Webhook, Workspace};
+use crate::models::{Conversation, Feature, Identity, IdentityStatus, Membership, Role, User, Webhook, Workspace};
 
 pub struct HandleInertiaRequests;
 
@@ -55,6 +55,7 @@ struct SharedWorkspace {
     home_region: String,
     role: Role,
     unverified_senders: u64,
+    waiting_conversations: u64,
     failing_webhooks: usize,
     locked: Vec<Feature>,
 }
@@ -81,6 +82,7 @@ async fn current_workspace(request: &Request, user: &User) -> laravel::Result<Op
 
     Ok(Some(SharedWorkspace {
         unverified_senders,
+        waiting_conversations: Conversation::waiting_on(&workspace, user).await?,
         locked: billing::locked(&workspace).await?,
         failing_webhooks: Webhook::failing_count(workspace.id).await?,
         slug: workspace.slug,

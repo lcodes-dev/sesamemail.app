@@ -67,3 +67,15 @@ export function checked(value: string) {
 
     return `${today ? 'Today' : day(value)}, ${clock(value)}`;
 }
+
+/** "09:41" today, "Yesterday", then "Dec 5". */
+export function when(value: string) {
+    const date = new Date(value);
+    const yesterday = new Date(Date.now() - 86_400_000);
+
+    if (date.toDateString() === new Date().toDateString()) {
+        return clock(value);
+    }
+
+    return date.toDateString() === yesterday.toDateString() ? 'Yesterday' : day(value);
+}

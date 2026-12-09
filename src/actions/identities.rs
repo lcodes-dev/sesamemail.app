@@ -73,11 +73,14 @@ pub async fn receive(
     ses: &dyn SesGateway,
 ) -> laravel::Result<Identity> {
     let name = Identity::receiving_for(&domain.name);
-    let identity = match Identity::taken(domain.aws_connection_id, &domain.region, &name).await? {
-        Some(existing) if existing.workspace_id == workspace.id && existing.receiving => existing,
-        _ => add(user, workspace, IdentityKind::Domain, &name, &domain.region, true, ses).await?,
-    };
+    if let Some(existing) = Identity::taken(domain.aws_connection_id, &domain.region, &name).await?
+        && existing.workspace_id == workspace.id
+        && existing.receiving
+    {
+        return Ok(existing);
+    }
 
+    let identity = add(user, workspace, IdentityKind::Domain, &name, &domain.region, true, ses).await?;
     let run = EnableReceiving {
         identity_id: identity.id,
     };

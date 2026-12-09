@@ -1,4 +1,4 @@
-use app::http::handlers::{campaigns, contact_lists, subscription, templates};
+use app::http::handlers::{campaigns, contact_lists, inboxes, subscription, templates};
 use app::models::{ApiKey, BillingSubscription, Interval, Plan, Role, SubscriptionStatus, User, Workspace};
 use app::testing::member;
 use laravel::Application;
@@ -137,6 +137,26 @@ async fn a_downgrade_keeps_marketing_until_the_period_ends(app: Application) -> 
         .assert_inertia()
         .component("PlanRequired")
         .equals("billing.subscription.plan", Value::from("send"));
+
+    Ok(())
+}
+
+#[laravel::test(app = billed_app)]
+async fn inboxes_need_the_inbox_add_on(app: Application) -> laravel::Result<()> {
+    let (owner, workspace) = on_plan(Plan::Send).await?;
+    app.get(route!(inboxes::index, &workspace)?)
+        .acting_as(&owner)
+        .await
+        .assert_inertia()
+        .component("PlanRequired")
+        .equals("feature", "mailboxes");
+
+    let (owner, workspace) = on_plan(Plan::SendInbox).await?;
+    app.get(route!(inboxes::index, &workspace)?)
+        .acting_as(&owner)
+        .await
+        .assert_inertia()
+        .component("inboxes/Index");
 
     Ok(())
 }
