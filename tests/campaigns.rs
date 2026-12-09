@@ -4,7 +4,7 @@ use app::http::handlers::campaigns::{self as campaign_pages, cancellations, disc
 use app::http::handlers::{dashboard, identities};
 use app::models::{
     BillingSubscription, Campaign, CampaignRecipient, CampaignStatus, ConsentKind, Contact, ContactList, ContactStatus,
-    Identity, IdentityStatus, Interval, Membership, Origin, Plan, RecipientStatus, Role, SendingStatus,
+    Identity, IdentityStatus, Inbox, Interval, Membership, Origin, Plan, RecipientStatus, Role, SendingStatus,
     SubscriptionStatus, Suppression, SuppressionReason, Template, TemplateKind, TemplateVersion, User, Workspace,
 };
 use app::services::aws::FakeAws;
@@ -786,6 +786,59 @@ async fn campaign_managers_launch_a_campaign_as_they_save_it(app: Application) -
 
     let campaign = setup.workspace.campaigns().first_or_fail().await?;
     assert_eq!((campaign.status, campaign.total), (CampaignStatus::Sending, 2));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn replies_to_a_campaign_come_back_to_the_chosen_inbox(app: Application) -> laravel::Result<()> {
+    let setup = setup().await?;
+    let inbox = create!(Inbox {
+        workspace_id: setup.workspace.id,
+        identity_id: setup.sender.id,
+        name: "Hello",
+        local_part: "hello",
+        forwarded: false,
+    })
+    .await?;
+    let (_, other) = member(Role::Owner).await?;
+    let theirs = create!(Inbox {
+        workspace_id: other.id,
+        identity_id: verified_domain(&other, "other.io").await?.id,
+        name: "Theirs",
+        local_part: "hello",
+        forwarded: false,
+    })
+    .await?;
+    let store = route!(campaign_pages::store, &setup.workspace)?;
+    let mut form = wizard(&setup);
+
+    form["reply_inbox_id"] = json!(theirs.id);
+    app.post(&store)
+        .acting_as(&setup.owner)
+        .json(form.clone())
+        .await
+        .assert_invalid(&["reply_inbox_id"]);
+    form["reply_inbox_id"] = json!(inbox.id);
+    app.post(&store)
+        .acting_as(&setup.owner)
+        .json(form)
+        .await
+        .assert_redirect();
+
+    let mut campaign = setup.workspace.campaigns().first_or_fail().await?;
+    assert_eq!(campaign.reply_inbox_id, Some(inbox.id));
+    app.get(route!(campaign_pages::index, &setup.workspace)?)
+        .acting_as(&setup.owner)
+        .await
+        .assert_inertia()
+        .has_count("inboxes", 1)
+        .equals("reply_inbox_id", inbox.id.to_string());
+
+    campaigns::start(&mut campaign, &setup.sender).await?;
+    pacer::pace().await?;
+    let sent = app.resolve::<FakeAws>().await.sent();
+    assert_eq!(sent[0].reply_to, vec![format!("hello+k{}@in.acme.io", campaign.id)]);
 
     Ok(())
 }

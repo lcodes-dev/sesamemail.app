@@ -1,10 +1,11 @@
 use laravel::db;
 use laravel::model::{create, update};
+use laravel::time::SignedDuration;
 
 use crate::actions::sending::{self, Admitted, Origin, Outgoing};
-use crate::inbound::Token;
+use crate::inbound::{self, Token};
 use crate::models::{
-    Conversation, ConversationMessage, ConversationStatus, Identity, Inbox, MessageKind, Payload, User, Workspace,
+    Conversation, ConversationMessage, ConversationStatus, Inbox, MessageKind, Payload, User, Workspace,
 };
 
 /// Who a reply is from: a member, or the inbox itself for its automatic reply.
@@ -42,7 +43,11 @@ pub async fn reply(
     let payload = Payload {
         from: format!("{} <{address}>", inbox.name),
         to: vec![conversation.customer_email.clone()],
-        reply_to: vec![reply_address(&inbox, &domain, conversation)],
+        reply_to: vec![inbound::reply_address(
+            &inbox,
+            &domain.name,
+            Token::Conversation(conversation.number),
+        )],
         subject: subject.clone(),
         text: Some(text.clone()),
         headers: threading(answered.as_ref(), &author),
@@ -117,24 +122,29 @@ pub async fn note(conversation: &Conversation, user: &User, body: &str) -> larav
     .await
 }
 
-/// The inbox's automatic reply to a new conversation, unless the email was itself automatic.
+/// The inbox's automatic reply to a new conversation, at most once an hour per customer.
 pub async fn auto_reply(conversation: &mut Conversation, inbox: &Inbox) -> laravel::Result<()> {
     let Some(text) = inbox.auto_reply_text.as_deref().filter(|_| inbox.auto_reply) else {
         return Ok(());
     };
+    let (inbox_id, customer) = (inbox.id, &conversation.customer_email);
+    let since = laravel::now().timestamp() - SignedDuration::from_hours(1);
+    let answered_lately = db::query!(
+        "SELECT EXISTS (
+             SELECT 1 FROM conversation_messages
+             JOIN conversations ON conversations.id = conversation_messages.conversation_id
+             WHERE conversations.inbox_id = {inbox_id} AND conversations.customer_email = {customer}
+               AND conversation_messages.kind = 'outbound' AND conversation_messages.author_id IS NULL
+               AND conversation_messages.created_at > {since})"
+    )
+    .scalar::<bool>()
+    .await?;
+    if answered_lately == Some(true) {
+        return Ok(());
+    }
     let body = text.replace("{{conversation.number}}", &conversation.number.to_string());
 
     reply(conversation, Author::AutoReply, &body).await.map(drop)
-}
-
-/// `support+c1042@in.acme.io`: the customer's answer lands back in conversation #1042.
-fn reply_address(inbox: &Inbox, domain: &Identity, conversation: &Conversation) -> String {
-    format!(
-        "{}+{}@{}",
-        inbox.local_part,
-        Token::Conversation(conversation.number).tag(),
-        Identity::receiving_for(&domain.name)
-    )
 }
 
 fn threading(answered: Option<&ConversationMessage>, author: &Author<'_>) -> Vec<(String, String)> {

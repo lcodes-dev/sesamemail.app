@@ -5,9 +5,10 @@ use laravel::time::SignedDuration;
 
 use crate::actions::{audience, templates};
 use crate::billing;
+use crate::inbound::{self, Token};
 use crate::jobs::rate_allows;
 use crate::models::{
-    Campaign, CampaignRecipient, CampaignStatus, ConnectionRegion, Contact, ContactList, ContactStatus, Feature,
+    Campaign, CampaignRecipient, CampaignStatus, ConnectionRegion, Contact, ContactList, ContactStatus, Feature, Inbox,
     MemberStatus, PolicyParameter, RateBucket, RecipientStatus, SendingStatus, Suppression, TemplateVersion, Workspace,
 };
 use crate::services::aws::{OutgoingEmail, SendOutcome, SesGateway, Target};
@@ -29,6 +30,7 @@ struct Run {
     version: TemplateVersion,
     region: ConnectionRegion,
     target: Target,
+    reply_to: Option<String>,
 }
 
 enum Next {
@@ -72,7 +74,23 @@ async fn prepare(mut campaign: Campaign) -> laravel::Result<Option<Run>> {
         return Ok(None);
     };
 
+    let reply_to = match campaign.reply_inbox_id {
+        Some(inbox_id) => match Inbox::find(inbox_id).await? {
+            Some(inbox) => {
+                let domain = inbox.identity().first_or_fail().await?;
+                Some(inbound::reply_address(
+                    &inbox,
+                    &domain.name,
+                    Token::Campaign(campaign.id),
+                ))
+            }
+            None => None,
+        },
+        None => None,
+    };
+
     Ok(Some(Run {
+        reply_to,
         list: ContactList::find_or_fail(campaign.list_id).await?,
         version: TemplateVersion::find_or_fail(campaign.template_version_id).await?,
         target: Target {
@@ -225,6 +243,7 @@ fn compose(run: &Run, contact: &Contact, recipient: &CampaignRecipient) -> Resul
     Ok(OutgoingEmail {
         from: run.campaign.from_address.clone(),
         to: vec![recipient.email.clone()],
+        reply_to: run.reply_to.iter().cloned().collect(),
         subject: rendered.subject,
         html: Some(rendered.html),
         text: rendered.text,

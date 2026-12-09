@@ -183,6 +183,16 @@ fn automatic(email: &MessageRef<'_>) -> bool {
             .any(|marker| from.starts_with(marker))
 }
 
+/// `support+c1042@in.acme.io`: where an answer to something we sent comes back, and what it belongs to.
+pub fn reply_address(inbox: &Inbox, domain: &str, token: Token) -> String {
+    format!(
+        "{}+{}@{}",
+        inbox.local_part,
+        token.tag(),
+        Identity::receiving_for(domain)
+    )
+}
+
 /// What a plus-address token points at: replies carry their conversation, campaign sends their campaign.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Token {

@@ -16,6 +16,8 @@ pub struct Campaign {
     pub template_version_id: Uuid,
     pub from_address: String,
     pub identity_id: Option<Uuid>,
+    /// The inbox that collects replies; without one they go to the From address.
+    pub reply_inbox_id: Option<Uuid>,
     pub region: String,
     pub subject_override: Option<String>,
     pub scheduled_at: Option<Timestamp>,

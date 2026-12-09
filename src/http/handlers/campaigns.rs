@@ -13,9 +13,11 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde::Serialize;
 
+use crate::billing;
 use crate::models::{
-    Campaign, CampaignRecipient, CampaignStatus, ConnectionRegion, ContactList, ContactStatus, EventType, Identity,
-    MarketingPolicy, MemberStatus, PolicyParameter, RecipientStatus, TemplateKind, TemplateVersion, User, Workspace,
+    Campaign, CampaignRecipient, CampaignStatus, ConnectionRegion, ContactList, ContactStatus, EventType, Feature,
+    Identity, Inbox, MarketingPolicy, MemberStatus, PolicyParameter, RecipientStatus, TemplateKind, TemplateVersion,
+    User, Workspace,
 };
 
 #[laravel::input]
@@ -28,6 +30,7 @@ pub struct NewCampaign {
     #[validate(required, email, max_length(254))]
     from_address: String,
     template_version_id: Uuid,
+    reply_inbox_id: Option<Uuid>,
     #[validate(max_length(998))]
     subject_override: Option<String>,
     scheduled_at: Option<Timestamp>,
@@ -100,6 +103,13 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
             lists => audiences(&workspace).await?,
             senders => Identity::sender_options(&workspace).await?,
             emails => approved_emails(&workspace).await?,
+            inboxes => reply_inboxes(&workspace).await?,
+            reply_inbox_id => workspace
+                .campaigns()
+                .order_by(Campaign::created_at.desc())
+                .first()
+                .await?
+                .and_then(|last| last.reply_inbox_id),
             can_manage => user.can(MarketingPolicy::manage, &workspace).await?,
         },
     ))
@@ -185,6 +195,14 @@ pub async fn store(
     else {
         invalid!(from_address => format!("{} isn't a verified sender of this workspace.", form.from_address));
     };
+    if let Some(inbox_id) = form.reply_inbox_id
+        && !reply_inboxes(&workspace)
+            .await?
+            .iter()
+            .any(|inbox| inbox.id == inbox_id)
+    {
+        invalid!(reply_inbox_id => "Pick one of this workspace's inboxes.");
+    }
     if form.scheduled_at.is_some_and(|at| at <= laravel::now().timestamp()) {
         invalid!(scheduled_at => "Pick a time in the future, or send it now.");
     }
@@ -197,6 +215,7 @@ pub async fn store(
         template_version_id: form.template_version_id,
         from_address: form.from_address,
         identity_id: Some(sender.id),
+        reply_inbox_id: form.reply_inbox_id,
         region: sender.region,
         subject_override: form.subject_override.filter(|subject| !subject.trim().is_empty()),
         scheduled_at: form.scheduled_at,
@@ -285,4 +304,29 @@ async fn send_rate(workspace: &Workspace, region: &str) -> laravel::Result<Optio
     let fraction: f64 = PolicyParameter::current("send.account_rate_fraction").await?;
 
     Ok(Some(region.max_rate * fraction))
+}
+
+#[derive(Serialize)]
+pub struct ReplyInbox {
+    id: Uuid,
+    name: String,
+}
+
+/// Inboxes that can collect a campaign's replies, if the plan includes them.
+async fn reply_inboxes(workspace: &Workspace) -> laravel::Result<Vec<ReplyInbox>> {
+    if !billing::has(workspace, Feature::Mailboxes).await? {
+        return Ok(Vec::new());
+    }
+
+    Ok(workspace
+        .inboxes()
+        .order_by(Inbox::name.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|inbox| ReplyInbox {
+            id: inbox.id,
+            name: inbox.name,
+        })
+        .collect())
 }

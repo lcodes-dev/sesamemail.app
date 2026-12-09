@@ -286,7 +286,7 @@ async fn addresses_show_what_sends_and_what_receives(app: Application) -> larave
 }
 
 #[laravel::test]
-async fn a_new_conversation_gets_the_automatic_reply_but_robots_do_not(app: Application) -> laravel::Result<()> {
+async fn a_new_conversation_gets_one_automatic_reply_an_hour_and_robots_none(app: Application) -> laravel::Result<()> {
     let (_, workspace) = member(Role::Owner).await?;
     let mut inbox = receiving(&app, &workspace).await?;
     update!(inbox {
@@ -305,6 +305,12 @@ async fn a_new_conversation_gets_the_automatic_reply_but_robots_do_not(app: Appl
         "eu-west-1",
         "support@in.acme.io",
         &email("jane@example.com", "Away", "Auto-Submitted: auto-replied\r\n"),
+    );
+    app.tick("ses.inbound").await?;
+    fake.receive_email(
+        "eu-west-1",
+        "support@in.acme.io",
+        &email("jane@example.com", "Another", ""),
     );
     app.tick("ses.inbound").await?;
 
