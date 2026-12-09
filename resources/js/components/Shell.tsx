@@ -10,6 +10,7 @@ import { toggleMode, useMode } from '@/lib/mode';
 export type Section =
     | 'overview'
     | 'senders'
+    | 'inbox'
     | 'templates'
     | 'campaigns'
     | 'audience'

@@ -69,14 +69,6 @@ type inboxLink struct {
 	ForwardsTo *string   `json:"forwards_to"`
 }
 
-// receiving is a domain's in. sub-domain, and the records that point its mail at SES.
-type receiving struct {
-	ID      uuid.UUID             `json:"id"`
-	Name    string                `json:"name"`
-	Status  models.IdentityStatus `json:"status"`
-	Records []models.DnsRecord    `json:"records"`
-}
-
 func Index(r *web.Request) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
@@ -248,8 +240,8 @@ func boolRank(b bool) int {
 }
 
 // receivingOf is each domain that receives email, keyed by the domain's id.
-func receivingOf(ctx context.Context, identities []models.Identity) (map[uuid.UUID]receiving, error) {
-	found := map[uuid.UUID]receiving{}
+func receivingOf(ctx context.Context, identities []models.Identity) (map[uuid.UUID]models.Receiving, error) {
+	found := map[uuid.UUID]models.Receiving{}
 	for i := range identities {
 		subDomain := &identities[i]
 		if !subDomain.Receiving {
@@ -261,11 +253,11 @@ func receivingOf(ctx context.Context, identities []models.Identity) (map[uuid.UU
 		if at < 0 {
 			continue
 		}
-		records, err := model.Related[models.DnsRecord](subDomain, "dns_records").OrderByDesc("purpose").OrderBy("host").Get(ctx)
+		receiving, err := models.ReceivingOf(ctx, subDomain)
 		if err != nil {
 			return nil, err
 		}
-		found[identities[at].ID] = receiving{subDomain.ID, subDomain.Name, subDomain.Status, records}
+		found[identities[at].ID] = receiving
 	}
 
 	return found, nil

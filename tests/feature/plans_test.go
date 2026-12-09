@@ -102,3 +102,14 @@ func TestADowngradeKeepsMarketingUntilThePeriodEnds(t *testing.T) {
 		AssertInertia("PlanRequired").
 		AssertProp("billing.subscription.plan", "send")
 }
+
+func TestInboxesNeedTheInboxAddOn(t *testing.T) {
+	client := planned(t)
+	owner, workspace := onPlan(client, models.PlanSend)
+	client.ActingAs(&owner).Get("/w/"+workspace.Slug+"/inboxes").
+		AssertInertia("PlanRequired").
+		AssertProp("feature", "mailboxes")
+
+	owner, workspace = onPlan(client, models.PlanSendInbox)
+	client.ActingAs(&owner).Get("/w/" + workspace.Slug + "/inboxes").AssertInertia("inboxes/Index")
+}

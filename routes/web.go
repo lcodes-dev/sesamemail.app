@@ -39,11 +39,14 @@ import (
 	"app/handlers/dnschecks"
 	"app/handlers/emailverifications"
 	"app/handlers/events"
+	"app/handlers/forwardconfirmations"
 	"app/handlers/home"
 	"app/handlers/identities"
 	"app/handlers/identityimports"
 	"app/handlers/identityresends"
 	"app/handlers/identitytestsends"
+	"app/handlers/inboxes"
+	"app/handlers/inboxforwards"
 	"app/handlers/invitations"
 	"app/handlers/listcontacts"
 	"app/handlers/memberships"
@@ -218,6 +221,21 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Resource("template-assets", routing.Resource{
 				Store:   templateassets.Store,
 				Destroy: templateassets.Destroy,
+			})
+
+			route.Middleware(access.Mailboxes{}).Group(func(route *routing.Router) {
+				route.Resource("inboxes", routing.Resource{
+					Index:   inboxes.Index,
+					Show:    inboxes.Show,
+					Store:   inboxes.Store,
+					Edit:    inboxes.Edit,
+					Update:  inboxes.Update,
+					Destroy: inboxes.Destroy,
+				})
+				route.Prefix("/inboxes/{inbox}").Name("inboxes.").Group(func(route *routing.Router) {
+					route.Singleton("forward", routing.Singleton{Store: inboxforwards.Store, Destroy: inboxforwards.Destroy})
+					route.Singleton("forward-confirmation", routing.Singleton{Store: forwardconfirmations.Store})
+				})
 			})
 
 			route.Middleware(access.Marketing{}).Group(func(route *routing.Router) {

@@ -138,11 +138,22 @@ func (OAuthChallenge) Handle(r *web.Request, next web.Next) *web.Response {
 type Marketing struct{}
 
 func (Marketing) Handle(r *web.Request, next web.Next) *web.Response {
+	return requireFeature(r, next, models.Marketing)
+}
+
+// Mailboxes keeps inboxes to plans with the Inbox add-on.
+type Mailboxes struct{}
+
+func (Mailboxes) Handle(r *web.Request, next web.Next) *web.Response {
+	return requireFeature(r, next, models.Mailboxes)
+}
+
+func requireFeature(r *web.Request, next web.Next, feature models.Feature) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
 		return web.Fail(err)
 	}
-	has, err := billing.Has(r, &workspace, models.Marketing)
+	has, err := billing.Has(r, &workspace, feature)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -160,7 +171,7 @@ func (Marketing) Handle(r *web.Request, next web.Next) *web.Response {
 	}
 
 	return inertia.Render("PlanRequired", inertia.Props{
-		"feature":            models.Marketing,
+		"feature":            feature,
 		"billing":            summary,
 		"can_manage_billing": canManage,
 	})

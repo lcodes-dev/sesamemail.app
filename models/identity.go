@@ -87,7 +87,7 @@ type SenderOption struct {
 }
 
 func SenderOptions(ctx context.Context, workspace *Workspace) ([]SenderOption, error) {
-	identities, err := model.Related[Identity](workspace, "identities").With("senders").OrderBy("name").Get(ctx)
+	identities, err := model.Related[Identity](workspace, "identities").WhereEq("receiving", false).With("senders").OrderBy("name").Get(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -131,4 +131,27 @@ func TakenIdentity(ctx context.Context, awsConnectionID uuid.UUID, region, name 
 		WhereEq("region", region).
 		WhereEq("name", name).
 		First(ctx)
+}
+
+// Receiving is a domain's in. sub-domain, and the records that point its mail at SES.
+type Receiving struct {
+	ID      uuid.UUID      `json:"id"`
+	Name    string         `json:"name"`
+	Status  IdentityStatus `json:"status"`
+	Records []DnsRecord    `json:"records"`
+}
+
+func ReceivingOf(ctx context.Context, subDomain *Identity) (Receiving, error) {
+	records, err := model.Related[DnsRecord](subDomain, "dns_records").OrderByDesc("purpose").OrderBy("host").Get(ctx)
+
+	return Receiving{subDomain.ID, subDomain.Name, subDomain.Status, records}, err
+}
+
+// ReceivingDomain is a verified domain of the workspace that an inbox's address can be at.
+func ReceivingDomain(workspace *Workspace) model.ExistsRule[Identity] {
+	return model.Exists[Identity]("id").
+		Where("workspace_id", workspace.ID).
+		Where("kind", DomainIdentity).
+		Where("receiving", false).
+		Where("status", IdentityVerified)
 }

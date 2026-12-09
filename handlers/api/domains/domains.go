@@ -12,6 +12,7 @@ func Index(r *web.Request) *web.Response {
 
 	identities, err := model.Query[models.Identity]().
 		WhereEq("workspace_id", key.WorkspaceID).
+		WhereEq("receiving", false).
 		With("dns_records").
 		OrderBy("name").
 		Get(r)
