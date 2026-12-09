@@ -46,6 +46,8 @@ type AWS struct {
 	reviews             map[string]review
 	accountSuppressions map[string][]aws.AccountSuppression
 	sent                []aws.OutgoingEmail
+	// sent24h counts recipients by region, as SES counts them against the daily quota.
+	sent24h map[string]float64
 }
 
 type key struct{ region, name string }
@@ -95,6 +97,7 @@ func New(productionRegion string, throttle func(ctx context.Context, target aws.
 		inFlight:            map[string]inFlight{},
 		reviews:             map[string]review{},
 		accountSuppressions: map[string][]aws.AccountSuppression{},
+		sent24h:             map[string]float64{},
 	}
 }
 
@@ -270,6 +273,7 @@ func (f *AWS) Account(ctx context.Context, target aws.Target) (aws.SesAccount, e
 		EnforcementStatus: "HEALTHY",
 		Max24h:            200,
 		MaxRate:           1,
+		Sent24h:           f.sent24h[target.Region],
 		Review:            accountReview,
 	}
 	if production {
@@ -478,6 +482,7 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 	}
 	f.queues[url] = queue
 	f.sent = append(f.sent, email)
+	f.sent24h[target.Region] += float64(len(email.Recipients()))
 
 	return aws.SendOutcome{Kind: aws.Accepted, MessageID: messageID}
 }

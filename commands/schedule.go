@@ -12,6 +12,7 @@ import (
 	"app/ingest"
 	"app/jobs"
 	"app/models"
+	"app/quotas"
 	"app/webhooks"
 )
 
@@ -22,6 +23,7 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("campaigns.pace", audience.Pace).EverySecond().OnOneRunner()
 	s.Call("campaigns.launch_due", actions.LaunchDueCampaigns).EveryFifteenSeconds().OnOneRunner()
 	s.Call("guardrails.pause_unhealthy", guardrails.PauseUnhealthy).EveryFifteenMinutes().OnOneRunner()
+	s.Call("regions.refresh_quotas", quotas.Refresh).EveryFiveMinutes().OnOneRunner()
 	s.Call("events.prune", ingest.Prune).Daily().OnOneRunner()
 	s.Call("webhooks.prune", webhooks.Prune).Daily().OnOneRunner()
 	s.Call("mcp_calls.prune", models.PruneMcpCalls).Daily().OnOneRunner()
