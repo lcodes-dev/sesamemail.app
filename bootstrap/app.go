@@ -20,6 +20,7 @@ import (
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
+	"app/inbound"
 	"app/ingest"
 	"app/jobs"
 	"app/listeners"
@@ -82,6 +83,11 @@ func Options() laravel.Options {
 			Every: time.Second,
 			When:  func(host laravel.Host) bool { return host.IsWorker() },
 			Run:   ingest.Poll,
+		}, {
+			Name:  "ses.inbound",
+			Every: time.Second,
+			When:  func(host laravel.Host) bool { return host.IsWorker() },
+			Run:   inbound.Poll,
 		}, {
 			Name:  "onboarding.ingest",
 			Every: time.Second,

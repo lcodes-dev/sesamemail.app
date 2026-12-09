@@ -1,0 +1,197 @@
+package feature_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/workflowtest"
+
+	"app/models"
+	"app/tests"
+	"app/workflows"
+)
+
+// receivingInbox is a Support inbox at acme.io, with acme.io receiving through in.acme.io.
+func receivingInbox(client *laraveltest.Client, workspace *models.Workspace) models.Inbox {
+	ctx := client.Context()
+	domain := tests.VerifiedDomain(client, workspace, "acme.io")
+	region := must(model.Find[models.ConnectionRegion](ctx, domain.ConnectionRegionID))
+	subDomain := tests.Identity(client, &region, models.DomainIdentity, "in.acme.io")
+	check(model.Update(ctx, &subDomain, db.Values{"receiving": true, "status": models.IdentityVerified}))
+	workflowtest.Start(client, workflows.EnableReceiving{IdentityID: subDomain.ID}).AssertCompleted()
+
+	inbox := models.Inbox{WorkspaceID: workspace.ID, IdentityID: domain.ID, Name: "Support", LocalPart: "support", Forwarded: true}
+	check(model.Create(ctx, &inbox))
+
+	return inbox
+}
+
+func rawEmail(from, subject, extraHeaders string) string {
+	return fmt.Sprintf("From: Jane Doe <%s>\r\nTo: support@acme.io\r\nSubject: %s\r\nMessage-ID: <%s@example.com>\r\n%sContent-Type: text/plain\r\n\r\nHello there\r\n",
+		from, subject, subject, extraHeaders)
+}
+
+func drops(client *laraveltest.Client, reason string) int64 {
+	counts := must(db.Select[int64](client.Context(), `select count from ingest_drops where reason = ?`, reason))
+	if len(counts) == 0 {
+		return 0
+	}
+
+	return counts[0]
+}
+
+func conversations(client *laraveltest.Client) []models.Conversation {
+	return must(model.Query[models.Conversation]().OrderBy("number").Get(client.Context()))
+}
+
+func TestOwnersSetUpReceivingForAVerifiedDomain(t *testing.T) {
+	client := tests.New(t)
+	started := workflowtest.New(client)
+	user, workspace := tests.Member(client, models.Owner)
+	domain := tests.VerifiedDomain(client, &workspace, "acme.io")
+
+	client.ActingAs(&user).Post("/w/"+workspace.Slug+"/identities/"+domain.ID.String()+"/receiving", nil).AssertRedirect("/w/" + workspace.Slug + "/identities")
+
+	subDomain := must(model.Query[models.Identity]().WhereEq("name", "in.acme.io").First(client.Context()))
+	if !subDomain.Receiving {
+		t.Error("the sub-domain isn't marked as receiving")
+	}
+	started.AssertStarted(func(w workflows.VerifyIdentity) bool { return w.IdentityID == subDomain.ID })
+	started.AssertStarted(func(w workflows.EnableReceiving) bool { return w.IdentityID == subDomain.ID })
+}
+
+func TestOnlyVerifiedDomainsReceiveEmail(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	domain := tests.VerifiedDomain(client, &workspace, "acme.io")
+	check(model.Update(client.Context(), &domain, db.Values{"status": models.IdentityVerifying}))
+
+	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/identities/"+domain.ID.String()+"/receiving", nil).
+		AssertInvalid("identity")
+}
+
+func TestEnablingReceivingWiresTheRegionAndAddsARule(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	receivingInbox(client, &workspace)
+
+	region := must(workspace.Regions().First(client.Context()))
+	if region.ReceivingStatus == nil || *region.ReceivingStatus != models.WiringReady || *region.InboundRuleSet != "sesame" {
+		t.Fatalf("region = %v %v", region.ReceivingStatus, region.InboundRuleSet)
+	}
+	subDomain := must(model.Query[models.Identity]().WhereEq("name", "in.acme.io").First(client.Context()))
+	rule, ok := tests.FakeAWS(client).ReceiptRule("eu-west-1", workflows.RuleName(&subDomain))
+	if !ok || !slices.Equal(rule.Recipients, []string{"in.acme.io"}) || rule.Prefix != workspace.ID.String()+"/" {
+		t.Errorf("rule = %+v", rule)
+	}
+}
+
+func TestAnAccountsOwnActiveRuleSetIsKept(t *testing.T) {
+	client := tests.New(t)
+	tests.FakeAWS(client).WithActiveRuleSet("eu-west-1", "existing")
+	_, workspace := tests.Member(client, models.Owner)
+	receivingInbox(client, &workspace)
+
+	region := must(workspace.Regions().First(client.Context()))
+	if *region.InboundRuleSet != "existing" {
+		t.Errorf("rule set = %s", *region.InboundRuleSet)
+	}
+}
+
+func TestReceivedEmailOpensAConversation(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	inbox := receivingInbox(client, &workspace)
+
+	if !tests.FakeAWS(client).ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("Jane@Example.com", "Help", "")) {
+		t.Fatal("SES didn't receive the email")
+	}
+	check(client.Tick("ses.inbound"))
+
+	ctx := client.Context()
+	conversation := must(model.Query[models.Conversation]().WhereEq("inbox_id", inbox.ID).First(ctx))
+	if conversation.Number != 1 || conversation.Subject != "Help" || conversation.Status != models.ConversationOpen ||
+		conversation.CustomerEmail != "jane@example.com" {
+		t.Errorf("conversation = %+v", conversation)
+	}
+	contact := must(model.Find[models.Contact](ctx, *conversation.ContactID))
+	if contact.Name == nil || *contact.Name != "Jane Doe" {
+		t.Errorf("contact name = %v", contact.Name)
+	}
+	message := must(model.Query[models.ConversationMessage]().WhereEq("conversation_id", conversation.ID).First(ctx))
+	if strings.TrimSpace(message.Text) != "Hello there" || message.Verdicts.V.Spam {
+		t.Errorf("message = %q %+v", message.Text, message.Verdicts.V)
+	}
+	if must(model.Find[models.Inbox](ctx, inbox.ID)).LastEmailAt == nil {
+		t.Error("the inbox's last email wasn't recorded")
+	}
+}
+
+func TestRepliesJoinTheirConversationAndReopenIt(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	receivingInbox(client, &workspace)
+	fake := tests.FakeAWS(client)
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", ""))
+	check(client.Tick("ses.inbound"))
+	conversation := conversations(client)[0]
+	check(model.Update(client.Context(), &conversation, db.Values{"status": models.ConversationClosed}))
+
+	fake.ReceiveEmail("eu-west-1", "support+c1@in.acme.io", rawEmail("jane@example.com", "Re", ""))
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Again", "In-Reply-To: <Help@example.com>\r\n"))
+	check(client.Tick("ses.inbound"))
+
+	if count := len(conversations(client)); count != 1 {
+		t.Fatalf("conversations = %d", count)
+	}
+	if count := must(model.Query[models.ConversationMessage]().Count(client.Context())); count != 3 {
+		t.Errorf("messages = %d", count)
+	}
+	if status := conversations(client)[0].Status; status != models.ConversationOpen {
+		t.Errorf("status = %s", status)
+	}
+}
+
+func TestSpamIsKeptApartAndVirusesAreDropped(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	receivingInbox(client, &workspace)
+	fake := tests.FakeAWS(client)
+
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("a@example.com", "Spam", "X-Fake-Spam: yes\r\n"))
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("b@example.com", "Virus", "X-Fake-Virus: yes\r\n"))
+	fake.ReceiveEmail("eu-west-1", "nobody@in.acme.io", rawEmail("c@example.com", "Lost", ""))
+	check(client.Tick("ses.inbound"))
+
+	stored := conversations(client)
+	if len(stored) != 1 || stored[0].Status != models.ConversationSpam {
+		t.Errorf("conversations = %+v", stored)
+	}
+	if drops(client, "inbound_virus") != 1 || drops(client, "inbound_unknown_address") != 1 {
+		t.Errorf("drops = %d virus, %d unknown", drops(client, "inbound_virus"), drops(client, "inbound_unknown_address"))
+	}
+}
+
+func TestAForwardingConfirmationIsCapturedForTheOwner(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	inbox := receivingInbox(client, &workspace)
+	confirmation := "From: Gmail Team <forwarding-noreply@google.com>\r\nTo: support@in.acme.io\r\nSubject: (#482913771) Gmail Forwarding Confirmation\r\nContent-Type: text/plain\r\n\r\nTo allow forwarding, click https://mail.google.com/mail/vf-abc\r\n"
+
+	tests.FakeAWS(client).ReceiveEmail("eu-west-1", "support@in.acme.io", confirmation)
+	check(client.Tick("ses.inbound"))
+
+	inbox = must(model.Find[models.Inbox](client.Context(), inbox.ID))
+	if inbox.ForwardCode == nil || *inbox.ForwardCode != "482913771" ||
+		inbox.ForwardLink == nil || *inbox.ForwardLink != "https://mail.google.com/mail/vf-abc" {
+		t.Errorf("forward = %v %v", inbox.ForwardCode, inbox.ForwardLink)
+	}
+	if len(conversations(client)) != 0 {
+		t.Error("the confirmation opened a conversation")
+	}
+}

@@ -32,7 +32,7 @@ var sesActions = []string{
 type Statement struct {
 	Sid      string `json:"Sid"`
 	Effect   string `json:"Effect"`
-	Resource string `json:"Resource"`
+	Resource any    `json:"Resource"`
 	Action   any    `json:"Action"`
 }
 
@@ -65,6 +65,32 @@ func NewPolicy(partition string) Policy {
 					"sqs:DeleteMessage",
 				},
 			},
+			{
+				Sid:      "SesameReceiving",
+				Effect:   "Allow",
+				Resource: "*",
+				Action: []string{
+					"ses:DescribeActiveReceiptRuleSet",
+					"ses:CreateReceiptRuleSet",
+					"ses:SetActiveReceiptRuleSet",
+					"ses:CreateReceiptRule",
+					"ses:UpdateReceiptRule",
+					"ses:DeleteReceiptRule",
+				},
+			},
+			{
+				Sid:      "SesameInboundBucket",
+				Effect:   "Allow",
+				Resource: []string{"arn:" + partition + ":s3:::sesame-inbound-*", "arn:" + partition + ":s3:::sesame-inbound-*/*"},
+				Action: []string{
+					"s3:CreateBucket",
+					"s3:PutBucketPublicAccessBlock",
+					"s3:PutBucketPolicy",
+					"s3:PutLifecycleConfiguration",
+					"s3:GetObject",
+					"s3:DeleteObject",
+				},
+			},
 			{Sid: "SesameWhoAmI", Effect: "Allow", Resource: "*", Action: "sts:GetCallerIdentity"},
 		},
 	}
@@ -78,7 +104,7 @@ func (p Policy) JSON() string {
 
 // TemplateVersion is bumped when the policy changes; connections made from an older version are offered
 // "Update permissions".
-const TemplateVersion = 2
+const TemplateVersion = 3
 
 func TemplateName() string {
 	return fmt.Sprintf("sesame-role-v%d.yaml", TemplateVersion)

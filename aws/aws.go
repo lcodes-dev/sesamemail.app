@@ -1,4 +1,4 @@
-// Package aws talks to the AWS services Sesame drives: STS, SES, SNS and SQS.
+// Package aws talks to the AWS services Sesame drives: STS, SES, SNS, SQS and S3.
 package aws
 
 import (
@@ -66,6 +66,33 @@ type EventQueue interface {
 	Depth(ctx context.Context, target Target, queueURL string) (int64, error)
 	// Redrive moves a dead-letter queue's messages back to the queue they came from.
 	Redrive(ctx context.Context, target Target, deadLetterARN string) error
+}
+
+// Receiving is SES receiving: a receipt rule per receiving domain drops each message in a bucket and notifies a
+// topic.
+type Receiving interface {
+	// CreateInboundBucket makes a private bucket SES may write into. It succeeds when the bucket already exists.
+	CreateInboundBucket(ctx context.Context, target Target, bucket, accountID string) error
+	// AllowSesPublish lets SES in this account publish to the topic.
+	AllowSesPublish(ctx context.Context, target Target, topicARN, accountID string) error
+	// ActiveRuleSet is "" when the region has none. Only one can be active: an account that already receives
+	// with SES keeps its own.
+	ActiveRuleSet(ctx context.Context, target Target) (string, error)
+	// ActivateRuleSet creates the rule set and makes it the active one.
+	ActivateRuleSet(ctx context.Context, target Target, name string) error
+	// PutReceiptRule creates the rule, or replaces Sesame's earlier one of that name. Other rules stay as they are.
+	PutReceiptRule(ctx context.Context, target Target, ruleSet string, rule ReceiptRule) error
+	// DeleteReceiptRule succeeds when the rule is already gone.
+	DeleteReceiptRule(ctx context.Context, target Target, ruleSet, name string) error
+	InboundObject(ctx context.Context, target Target, bucket, key string) ([]byte, error)
+}
+
+type ReceiptRule struct {
+	Name       string
+	Recipients []string
+	Bucket     string
+	Prefix     string
+	TopicARN   string
 }
 
 type EventDestination struct {
@@ -265,4 +292,5 @@ type Driver interface {
 	Identity
 	SES
 	EventQueue
+	Receiving
 }

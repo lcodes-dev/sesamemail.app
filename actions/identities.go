@@ -16,6 +16,30 @@ import (
 
 // AddIdentity adds a domain or an email address in one of the workspace's regions and starts verifying it.
 func AddIdentity(ctx context.Context, user *models.User, workspace *models.Workspace, kind models.IdentityKind, name, region string) (models.Identity, error) {
+	return addIdentity(ctx, user, workspace, kind, name, region, false)
+}
+
+// Receive receives a verified domain's email at its in. sub-domain, which verifies like any domain.
+func Receive(ctx context.Context, user *models.User, workspace *models.Workspace, domain *models.Identity) (models.Identity, error) {
+	name := models.ReceivingFor(domain.Name)
+	identity, err := models.TakenIdentity(ctx, domain.AwsConnectionID, domain.Region, name)
+	switch {
+	case err == nil && identity.WorkspaceID == workspace.ID && identity.Receiving:
+	case err == nil || db.IsNotFound(err):
+		if identity, err = addIdentity(ctx, user, workspace, models.DomainIdentity, name, domain.Region, true); err != nil {
+			return identity, err
+		}
+	default:
+		return identity, err
+	}
+
+	enable := workflows.EnableReceiving{IdentityID: identity.ID}
+	_, err = workflow.StartOnce(ctx, enable.Key(), enable)
+
+	return identity, err
+}
+
+func addIdentity(ctx context.Context, user *models.User, workspace *models.Workspace, kind models.IdentityKind, name, region string, receiving bool) (models.Identity, error) {
 	connectionRegion, err := workspace.Regions().WhereEq("region", region).First(ctx)
 	if err != nil {
 		return models.Identity{}, err
@@ -50,6 +74,7 @@ func AddIdentity(ctx context.Context, user *models.User, workspace *models.Works
 		Kind:               kind,
 		Name:               name,
 		Imported:           found != nil,
+		Receiving:          receiving,
 		Status:             models.IdentityPending,
 		VerifyDeadlineAt:   deadline,
 	}

@@ -36,6 +36,12 @@ type ConnectionRegion struct {
 	PaReviewStatus    *aws.ReviewStatus `json:"pa_review_status"`
 	PaRequestedAt     *time.Time        `json:"pa_requested_at"`
 	LastEventAt       *time.Time        `json:"last_event_at"`
+	ReceivingStatus   *WiringStatus     `json:"receiving_status"`
+	ReceivingError    *string           `json:"receiving_error"`
+	InboundBucket     *string           `json:"inbound_bucket"`
+	InboundTopicARN   *string           `json:"inbound_topic_arn" db:"inbound_topic_arn"`
+	InboundQueueURL   *string           `json:"inbound_queue_url" db:"inbound_queue_url"`
+	InboundRuleSet    *string           `json:"inbound_rule_set"`
 	ArchivedAt        *time.Time        `json:"archived_at"`
 	CreatedAt         time.Time         `json:"created_at"`
 	UpdatedAt         time.Time         `json:"updated_at"`

@@ -16,6 +16,7 @@ const (
 	MailFromMx  Purpose = "mail_from_mx"
 	MailFromSpf Purpose = "mail_from_spf"
 	Dmarc       Purpose = "dmarc"
+	InboundMx   Purpose = "inbound_mx"
 )
 
 type Type string
@@ -61,6 +62,24 @@ func Expected(domain, region string, dkimTokens []string, dkimZone string) []Rec
 	)
 }
 
+// ForReceiving is what a receiving sub-domain needs: DKIM to prove it's yours, and an MX that hands its mail to SES.
+func ForReceiving(domain, region string, dkimTokens []string, dkimZone string) []Record {
+	records := []Record{{
+		Purpose:  InboundMx,
+		Type:     MX,
+		Host:     domain,
+		Value:    "inbound-smtp." + region + ".amazonaws.com",
+		Priority: new(int32(10)),
+	}}
+	for _, record := range Expected(domain, region, dkimTokens, dkimZone) {
+		if record.Purpose == Dkim {
+			records = append(records, record)
+		}
+	}
+
+	return records
+}
+
 // SatisfiedBy matches SPF and DMARC on substance, not text: customers merge them with policies of their own.
 func (r Record) SatisfiedBy(answers []string) bool {
 	expected := normalize(r.Value)
@@ -72,7 +91,7 @@ func (r Record) SatisfiedBy(answers []string) bool {
 		answer = normalize(answer)
 
 		switch r.Purpose {
-		case Dkim, MailFromMx:
+		case Dkim, MailFromMx, InboundMx:
 			if answer == expected {
 				return true
 			}

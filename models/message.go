@@ -49,6 +49,7 @@ const (
 	FromAPI    Source = "api"
 	FromTest   Source = "test"
 	FromSystem Source = "system"
+	FromInbox  Source = "inbox"
 )
 
 type MessageState string

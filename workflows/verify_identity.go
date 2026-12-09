@@ -107,7 +107,11 @@ func (v VerifyIdentity) createIdentity(ctx context.Context) error {
 	}
 
 	if identity.Kind == models.DomainIdentity {
-		expected := dns.Expected(identity.Name, identity.Region, created.DkimTokens, created.DkimZone)
+		records := dns.Expected
+		if identity.Receiving {
+			records = dns.ForReceiving
+		}
+		expected := records(identity.Name, identity.Region, created.DkimTokens, created.DkimZone)
 		if err := replaceRecords(ctx, identity, expected); err != nil {
 			return err
 		}
@@ -173,7 +177,7 @@ func replaceRecords(ctx context.Context, identity *models.Identity, expected []d
 
 func (v VerifyIdentity) setMailFrom(ctx context.Context) error {
 	identity, ses, err := v.load(ctx)
-	if err != nil || identity == nil || identity.Kind != models.DomainIdentity || identity.Imported {
+	if err != nil || identity == nil || identity.Kind != models.DomainIdentity || identity.Imported || identity.Receiving {
 		return err
 	}
 	mailFrom := dns.MailFrom(identity.Name)

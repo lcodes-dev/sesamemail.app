@@ -52,6 +52,7 @@ import (
 	"app/handlers/preferences"
 	"app/handlers/previewshares"
 	"app/handlers/productionaccessrequests"
+	"app/handlers/receivings"
 	"app/handlers/registrations"
 	"app/handlers/senders"
 	"app/handlers/sendingpauses"
@@ -162,6 +163,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 			})
 			route.Prefix("/identities/{identity}").Name("identities.").Group(func(route *routing.Router) {
 				route.Resource("dns-checks", routing.Resource{Store: dnschecks.Store})
+				route.Singleton("receiving", routing.Singleton{Store: receivings.Store})
 				route.Resource("resends", routing.Resource{Store: identityresends.Store})
 				route.Resource("senders", routing.Resource{Store: senders.Store, Destroy: senders.Destroy})
 				route.Resource("test-sends", routing.Resource{Store: identitytestsends.Store})
