@@ -13,7 +13,7 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/internal/billing"
+	"app/billing"
 	"app/models"
 )
 

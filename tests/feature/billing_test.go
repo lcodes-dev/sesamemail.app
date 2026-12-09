@@ -18,7 +18,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
 
-	"app/internal/billing"
+	"app/billing"
 	"app/mails"
 	"app/models"
 	"app/tests"
@@ -223,7 +223,7 @@ func TestARedeliveredEventChangesNothing(t *testing.T) {
 
 func TestAnAPISendWithoutASubscriptionIsRefused(t *testing.T) {
 	client := billed(t)
-	s := sending(client)
+	s := sendingWorkspace(client)
 	client.Travel(8 * 24 * time.Hour)
 
 	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).
@@ -336,7 +336,7 @@ func TestANewWorkspaceSendsThroughItsSevenDayTrial(t *testing.T) {
 
 func TestSendsAreRefusedOnceTheTrialEnds(t *testing.T) {
 	client := billed(t)
-	s := sending(client)
+	s := sendingWorkspace(client)
 
 	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).AssertStatus(202)
 

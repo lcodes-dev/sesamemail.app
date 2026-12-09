@@ -17,9 +17,9 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
-	"app/internal/aws"
-	"app/internal/onboarding"
+	"app/aws"
 	"app/models"
+	"app/onboarding"
 	"app/services"
 )
 

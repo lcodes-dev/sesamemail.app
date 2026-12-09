@@ -1,5 +1,4 @@
-// Package guardrails pauses workspaces whose sending puts their AWS account at risk.
-package guardrails
+package sending
 
 import (
 	"context"

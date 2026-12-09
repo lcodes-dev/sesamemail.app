@@ -11,10 +11,10 @@ import (
 	"go.laravel.com/config"
 	"uuid"
 
-	"app/internal/aws"
-	"app/internal/aws/fake"
-	"app/internal/aws/real"
-	"app/internal/dns"
+	"app/aws"
+	"app/aws/fake"
+	"app/aws/real"
+	"app/dns"
 )
 
 type Services struct {

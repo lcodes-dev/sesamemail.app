@@ -6,9 +6,9 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
-	"app/internal/aws"
-	"app/internal/quotas"
+	"app/aws"
 	"app/models"
+	"app/sending"
 	"app/tests"
 )
 
@@ -29,7 +29,7 @@ func TestRegionsPickUpWhatSESCountedAsSent(t *testing.T) {
 		t.Fatalf("send = %v", outcome.Kind)
 	}
 
-	check(quotas.Refresh(client.Context()))
+	check(sending.RefreshQuotas(client.Context()))
 
 	region = must(model.Find[models.ConnectionRegion](client.Context(), region.ID))
 	if region.Sent24h != 2 || region.Max24h != 50_000 || region.Status != models.RegionProduction || region.QuotaCheckedAt == nil {

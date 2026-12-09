@@ -17,11 +17,11 @@ import (
 	"uuid"
 
 	"app/actions"
-	"app/internal/aws"
-	"app/internal/dns"
-	"app/internal/webhooks"
+	"app/aws"
+	"app/dns"
 	"app/models"
 	"app/services"
+	"app/webhooks"
 )
 
 const (

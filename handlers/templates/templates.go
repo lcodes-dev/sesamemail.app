@@ -16,7 +16,7 @@ import (
 	"uuid"
 
 	"app/actions"
-	"app/internal/mcp"
+	"app/mcp"
 	"app/models"
 )
 

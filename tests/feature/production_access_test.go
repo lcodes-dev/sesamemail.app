@@ -9,7 +9,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/workflowtest"
 
-	"app/internal/aws"
+	"app/aws"
 	"app/models"
 	"app/tests"
 	"app/workflows"

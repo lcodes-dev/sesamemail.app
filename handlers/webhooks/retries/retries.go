@@ -8,8 +8,8 @@ import (
 	"go.laravel.com/queue"
 	"go.laravel.com/web"
 
-	"app/internal/webhooks"
 	"app/models"
+	"app/webhooks"
 )
 
 // Store sends an endpoint's failed deliveries again now, instead of waiting for the next automatic try.

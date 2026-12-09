@@ -12,7 +12,7 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/internal/inbound"
+	"app/inbound"
 	"app/models"
 	"app/services"
 )

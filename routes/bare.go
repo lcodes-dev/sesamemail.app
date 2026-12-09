@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/rate"
 	"go.laravel.com/routing"
 
+	"app/access"
 	"app/handlers/awsconnections/templates"
 	"app/handlers/billing/creemwebhooks"
 	"app/handlers/oauth/clients"
@@ -14,8 +15,7 @@ import (
 	"app/handlers/oauth/tokens"
 	"app/handlers/public/unsubscribes"
 	"app/handlers/templates/previewshares"
-	"app/internal/access"
-	"app/internal/mcp"
+	"app/mcp"
 )
 
 // Bare routes skip sessions and CSRF: the templates are plain public downloads, one-click unsubscribes come from

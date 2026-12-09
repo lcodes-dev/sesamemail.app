@@ -10,7 +10,7 @@ import (
 	"go.laravel.com/str"
 	"go.laravel.com/web"
 
-	"app/internal/mcp/oauth"
+	"app/mcp/oauth"
 	"app/models"
 )
 

@@ -18,10 +18,10 @@ import (
 	"uuid"
 
 	"app/actions"
-	"app/internal/aws"
-	"app/internal/webhooks"
+	"app/aws"
 	"app/models"
 	"app/services"
+	"app/webhooks"
 )
 
 const (

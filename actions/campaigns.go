@@ -13,7 +13,7 @@ import (
 
 	"uuid"
 
-	"app/internal/billing"
+	"app/billing"
 	"app/models"
 )
 

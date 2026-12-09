@@ -11,7 +11,7 @@ import (
 	"go.laravel.com/workflow"
 	"uuid"
 
-	"app/internal/aws"
+	"app/aws"
 	"app/models"
 	"app/services"
 )

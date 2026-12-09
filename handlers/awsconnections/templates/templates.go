@@ -9,7 +9,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/internal/aws/iam"
+	"app/aws/iam"
 	"app/services"
 )
 

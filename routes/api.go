@@ -6,6 +6,7 @@ import (
 	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
 
+	"app/access"
 	"app/handlers/api/domains"
 	"app/handlers/api/events"
 	"app/handlers/api/lists"
@@ -14,7 +15,6 @@ import (
 	"app/handlers/api/sends"
 	"app/handlers/api/suppressions"
 	"app/handlers/developers/apidocs"
-	"app/internal/access"
 )
 
 func API(route *routing.Router, cfg *config.Config) {

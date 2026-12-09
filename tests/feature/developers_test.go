@@ -6,9 +6,9 @@ import (
 	"go.laravel.com/httpclienttest"
 	"go.laravel.com/queuetest"
 
-	"app/internal/webhooks"
 	"app/models"
 	"app/tests"
+	"app/webhooks"
 )
 
 func TestKeysDirectSendingAndWebhooksShareOnePage(t *testing.T) {

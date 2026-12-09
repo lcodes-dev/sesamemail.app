@@ -6,7 +6,7 @@ import (
 	"math"
 	"time"
 
-	"app/internal/aws"
+	"app/aws"
 	"app/models"
 )
 

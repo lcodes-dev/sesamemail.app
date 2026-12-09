@@ -13,9 +13,9 @@ import (
 	"uuid"
 
 	"app/actions"
-	"app/internal/billing"
-	"app/internal/onboarding"
+	"app/billing"
 	"app/models"
+	"app/onboarding"
 	"app/services"
 )
 

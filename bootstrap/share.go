@@ -9,7 +9,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
-	"app/internal/billing"
+	"app/billing"
 	"app/models"
 	"app/services"
 )

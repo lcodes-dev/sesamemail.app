@@ -10,8 +10,8 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
 
-	"app/internal/audience"
-	"app/internal/aws"
+	"app/audience"
+	"app/aws"
 	"app/models"
 	"app/tests"
 )

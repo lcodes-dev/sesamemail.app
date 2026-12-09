@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/handlers/admin/deadletterreplays"
 	"app/handlers/admin/ingest"
 	"app/handlers/admin/overview"
@@ -29,7 +30,6 @@ import (
 	"app/handlers/public/unsubscribes"
 	"app/handlers/workspaces"
 	"app/handlers/workspaces/sendingpauses"
-	"app/internal/access"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {

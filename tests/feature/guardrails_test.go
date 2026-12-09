@@ -11,8 +11,8 @@ import (
 	"go.laravel.com/webtest"
 
 	"app/database/factories"
-	"app/internal/guardrails"
 	"app/models"
+	"app/sending"
 	"app/tests"
 )
 
@@ -42,7 +42,7 @@ func TestAWorkspaceOverTheBounceGuardrailIsPaused(t *testing.T) {
 	workspace := sender(client)
 	week(client, &workspace, 1000, 78, 0)
 
-	check(guardrails.PauseUnhealthy(client.Context()))
+	check(sending.PauseUnhealthy(client.Context()))
 
 	workspace = workspaceNow(client, workspace)
 	if workspace.SendingStatus != models.Paused || !strings.HasPrefix(*workspace.StatusNote, "Auto-paused ") ||
@@ -57,7 +57,7 @@ func TestComplaintsPauseToo(t *testing.T) {
 	workspace := sender(client)
 	week(client, &workspace, 1000, 0, 2)
 
-	check(guardrails.PauseUnhealthy(client.Context()))
+	check(sending.PauseUnhealthy(client.Context()))
 
 	if note := workspaceNow(client, workspace).StatusNote; !strings.HasSuffix(*note, "complaint rate 0.2% exceeded the 0.1% guardrail") {
 		t.Errorf("note = %q", *note)
@@ -71,7 +71,7 @@ func TestSmallAndHealthySendersAreLeftAlone(t *testing.T) {
 	healthy := sender(client)
 	week(client, &healthy, 1000, 10, 0)
 
-	check(guardrails.PauseUnhealthy(client.Context()))
+	check(sending.PauseUnhealthy(client.Context()))
 
 	for _, workspace := range []models.Workspace{small, healthy} {
 		if status := workspaceNow(client, workspace).SendingStatus; status != models.Active {
@@ -85,7 +85,7 @@ func TestOwnersSeeThePauseAndResumeSending(t *testing.T) {
 	owner, workspace := tests.Member(client, models.Owner)
 	tests.SendingRegion(client, &workspace, "eu-west-1")
 	week(client, &workspace, 1000, 78, 0)
-	check(guardrails.PauseUnhealthy(client.Context()))
+	check(sending.PauseUnhealthy(client.Context()))
 	developer := tests.MemberOf(client, &workspace, models.Developer)
 	pause := "/w/" + workspace.Slug + "/sending-pause"
 

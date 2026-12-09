@@ -9,7 +9,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
 
-	"app/internal/audience"
+	"app/audience"
 	"app/models"
 	"app/tests"
 )

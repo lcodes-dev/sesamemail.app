@@ -6,7 +6,7 @@ import (
 	"go.laravel.com/model"
 	"uuid"
 
-	"app/internal/aws"
+	"app/aws"
 )
 
 type ConnectionRegion struct {

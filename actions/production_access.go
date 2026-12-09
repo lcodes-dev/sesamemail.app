@@ -6,7 +6,7 @@ import (
 
 	"go.laravel.com/model"
 
-	"app/internal/aws"
+	"app/aws"
 	"app/models"
 )
 

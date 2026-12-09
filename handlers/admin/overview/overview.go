@@ -8,7 +8,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
-	"app/internal/ingest"
+	"app/ingest"
 	"app/models"
 )
 

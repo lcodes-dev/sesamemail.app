@@ -1,5 +1,4 @@
-// Package quotas keeps each region's sending quota and sent count in step with SES.
-package quotas
+package sending
 
 import (
 	"context"
@@ -10,14 +9,14 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
-	"app/internal/aws"
+	"app/aws"
 	"app/models"
 	"app/services"
 )
 
-// Refresh reads each region's sending quota back from SES, so what people see and the quota check before a send
+// RefreshQuotas reads each region's sending quota back from SES, so what people see and the quota check before a send
 // keep up with what was sent. A region AWS moved out of the sandbox outside Sesame is marked as in production.
-func Refresh(ctx context.Context) error {
+func RefreshQuotas(ctx context.Context) error {
 	driver, err := services.From(ctx).AWS()
 	if err != nil {
 		return err

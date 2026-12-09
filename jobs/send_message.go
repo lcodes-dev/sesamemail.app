@@ -10,10 +10,10 @@ import (
 	"go.laravel.com/queue"
 	"uuid"
 
-	"app/internal/aws"
-	"app/internal/webhooks"
+	"app/aws"
 	"app/models"
 	"app/services"
+	"app/webhooks"
 )
 
 const (

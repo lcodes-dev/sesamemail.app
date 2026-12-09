@@ -6,14 +6,13 @@ import (
 	"go.laravel.com/schedule"
 
 	"app/actions"
-	"app/internal/audience"
-	"app/internal/billing"
-	"app/internal/guardrails"
-	"app/internal/ingest"
-	"app/internal/quotas"
-	"app/internal/webhooks"
+	"app/audience"
+	"app/billing"
+	"app/ingest"
 	"app/jobs"
 	"app/models"
+	"app/sending"
+	"app/webhooks"
 )
 
 func Schedule(ctx context.Context, s *schedule.Schedule) {
@@ -22,8 +21,8 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("sends.prune_expired_payloads", jobs.PruneExpiredPayloads).Hourly().OnOneRunner()
 	s.Call("campaigns.pace", audience.Pace).EverySecond().OnOneRunner()
 	s.Call("campaigns.launch_due", actions.LaunchDueCampaigns).EveryFifteenSeconds().OnOneRunner()
-	s.Call("guardrails.pause_unhealthy", guardrails.PauseUnhealthy).EveryFifteenMinutes().OnOneRunner()
-	s.Call("regions.refresh_quotas", quotas.Refresh).EveryFiveMinutes().OnOneRunner()
+	s.Call("guardrails.pause_unhealthy", sending.PauseUnhealthy).EveryFifteenMinutes().OnOneRunner()
+	s.Call("regions.refresh_quotas", sending.RefreshQuotas).EveryFiveMinutes().OnOneRunner()
 	s.Call("events.prune", ingest.Prune).Daily().OnOneRunner()
 	s.Call("webhooks.prune", webhooks.Prune).Daily().OnOneRunner()
 	s.Call("mcp_calls.prune", models.PruneMcpCalls).Daily().OnOneRunner()

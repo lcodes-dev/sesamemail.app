@@ -10,7 +10,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/internal/audience"
+	"app/audience"
 	"app/models"
 )
 

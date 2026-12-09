@@ -10,9 +10,9 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
-	"app/internal/aws"
-	"app/internal/aws/fake"
-	"app/internal/ingest"
+	"app/aws"
+	"app/aws/fake"
+	"app/ingest"
 	"app/models"
 	"app/tests"
 )
@@ -52,7 +52,7 @@ func bounce(configurationSet string) map[string]any {
 
 // ingestible is a sending workspace and the connection region its events arrive in.
 func ingestible(client *laraveltest.Client) (sendingSetup, models.ConnectionRegion) {
-	s := sending(client)
+	s := sendingWorkspace(client)
 
 	return s, s.region
 }
@@ -63,7 +63,7 @@ func events(client *laraveltest.Client, workspace *models.Workspace) []models.Em
 
 func TestASendsEventsAreStoredAndAttributed(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client)
+	s := sendingWorkspace(client)
 	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).AssertAccepted()
 
 	check(client.Tick("ses.ingest"))
@@ -133,7 +133,7 @@ func TestUnknownSourcesAndConfigurationSetsAreDropped(t *testing.T) {
 
 func TestAQueueSesameCannotReadDegradesTheConnection(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client)
+	s := sendingWorkspace(client)
 	tests.FakeAWS(client).Deny("sqs:ReceiveMessage")
 
 	check(client.Tick("ses.ingest"))
@@ -163,7 +163,7 @@ func TestHardBouncesSuppressTheAddressButSimulatorOnesDoNot(t *testing.T) {
 
 func TestOldEventsReceiptsAndDeliveriesArePruned(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client)
+	s := sendingWorkspace(client)
 	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).AssertAccepted()
 	check(client.Tick("ses.ingest"))
 

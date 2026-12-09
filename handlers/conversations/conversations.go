@@ -15,8 +15,8 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/internal/webhooks"
 	"app/models"
+	"app/webhooks"
 )
 
 // ChangeConversation changes one of status, priority or assignee; the others stay as they are.

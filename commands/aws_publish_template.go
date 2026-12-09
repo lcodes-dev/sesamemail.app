@@ -6,9 +6,9 @@ import (
 	"go.laravel.com/console"
 	"go.laravel.com/storage"
 
-	"app/internal/aws"
-	"app/internal/aws/iam"
-	"app/internal/onboarding"
+	"app/aws"
+	"app/aws/iam"
+	"app/onboarding"
 	"app/services"
 )
 

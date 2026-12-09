@@ -13,9 +13,9 @@ import (
 	"go.laravel.com/queuetest"
 	"go.laravel.com/webtest"
 
-	"app/internal/webhooks"
 	"app/models"
 	"app/tests"
+	"app/webhooks"
 )
 
 func endpoint(client *laraveltest.Client, workspace *models.Workspace, url string, eventTypes ...string) models.Webhook {
@@ -32,7 +32,7 @@ func firstDelivery(client *laraveltest.Client) models.WebhookDelivery {
 func TestSubscribedEndpointsGetSignedEvents(t *testing.T) {
 	client := tests.New(t)
 	hooks := httpclienttest.New(client).Respond("hooks.acme.io/*", httpclienttest.Status(200))
-	s := sending(client)
+	s := sendingWorkspace(client)
 	endpoint(client, &s.workspace, "https://hooks.acme.io/deliveries", "delivery")
 	endpoint(client, &s.workspace, "https://hooks.acme.io/bounces", "bounce")
 	send := email("a@example.com")
@@ -142,7 +142,7 @@ func TestPrivateAndInternalAddressesAreRefused(t *testing.T) {
 func TestSendOutcomesReachWebhooksToo(t *testing.T) {
 	client := tests.New(t)
 	hooks := httpclienttest.New(client).Respond("hooks.acme.io/*", httpclienttest.Status(200))
-	s := sending(client)
+	s := sendingWorkspace(client)
 	endpoint(client, &s.workspace, "https://hooks.acme.io/sends", "message.accepted", "message.rejected")
 
 	for _, to := range []string{"a@example.com", "b+reject@example.com"} {
@@ -159,7 +159,7 @@ func TestSendOutcomesReachWebhooksToo(t *testing.T) {
 func TestAnAPISendEndsAsADeliveredWebhook(t *testing.T) {
 	client := tests.New(t)
 	hooks := httpclienttest.New(client).Respond("hooks.acme.io/*", httpclienttest.Status(200))
-	s := sending(client)
+	s := sendingWorkspace(client)
 	endpoint(client, &s.workspace, "https://hooks.acme.io/sesame", "delivery")
 
 	id := client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).AssertAccepted().JSON[map[string]any]()["id"]

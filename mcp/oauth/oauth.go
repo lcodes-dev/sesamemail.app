@@ -24,8 +24,8 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/internal/webhooks"
 	"app/models"
+	"app/webhooks"
 )
 
 // Scope is what every AI app gets: everything the template tools do, nothing more.

@@ -18,8 +18,8 @@ type sendingSetup struct {
 	key       string
 }
 
-// sending is an owner's workspace that sends from a verified acme.io in eu-west-1, with a key of scope.
-func sending(client *laraveltest.Client) sendingSetup {
+// sendingWorkspace is an owner's workspace that sends from a verified acme.io in eu-west-1, with a key of scope.
+func sendingWorkspace(client *laraveltest.Client) sendingSetup {
 	user, workspace, region := sendingMember(client, models.Owner)
 	addedDomain(client, &region, "acme.io", models.IdentityVerified)
 	_, key := issued(client, &workspace, &user)
@@ -45,7 +45,7 @@ func firstMessage(client *laraveltest.Client, workspace *models.Workspace) model
 func TestASendIsQueuedWithItsContent(t *testing.T) {
 	client := tests.New(t)
 	queuetest.New(client)
-	s := sending(client)
+	s := sendingWorkspace(client)
 
 	client.WithToken(s.key).PostJSON("/v1/send", email("Giulia@Example.com")).
 		AssertAccepted().
@@ -65,7 +65,7 @@ func TestASendIsQueuedWithItsContent(t *testing.T) {
 
 func TestRequestsWithoutAValidKeyAreUnauthenticated(t *testing.T) {
 	client := tests.New(t)
-	sending(client)
+	sendingWorkspace(client)
 
 	client.PostJSON("/v1/send", email("a@example.com")).AssertUnauthorized()
 	client.WithToken("ssm_live_nope_nope").PostJSON("/v1/send", email("a@example.com")).AssertUnauthorized()
@@ -73,7 +73,7 @@ func TestRequestsWithoutAValidKeyAreUnauthenticated(t *testing.T) {
 
 func TestInvalidRequestsAreRefusedInTheAPIErrorShape(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client)
+	s := sendingWorkspace(client)
 	as := client.WithToken(s.key)
 
 	as.PostJSON("/v1/send", email("not an address")).
@@ -89,7 +89,7 @@ func TestInvalidRequestsAreRefusedInTheAPIErrorShape(t *testing.T) {
 
 func TestSendersMustBeVerifiedDomainsOrExactAddresses(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client)
+	s := sendingWorkspace(client)
 	address := tests.Identity(client, &s.region, models.EmailIdentity, "me@solo.dev")
 	check(model.Update(client.Context(), &address, db.Values{"status": models.IdentityVerified}))
 	as := client.WithToken(s.key)
@@ -107,7 +107,7 @@ func TestSendersMustBeVerifiedDomainsOrExactAddresses(t *testing.T) {
 
 func TestSandboxRegionsOnlySendToVerifiedOrSimulatorAddresses(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client)
+	s := sendingWorkspace(client)
 	must(db.Table("connection_regions").WhereEq("id", s.region.ID).Update(client.Context(), db.Values{"status": models.RegionSandbox}))
 	as := client.WithToken(s.key)
 
@@ -121,7 +121,7 @@ func TestSandboxRegionsOnlySendToVerifiedOrSimulatorAddresses(t *testing.T) {
 
 func TestRegionsAWSHasStoppedCannotSend(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client)
+	s := sendingWorkspace(client)
 	must(db.Table("connection_regions").WhereEq("id", s.region.ID).Update(client.Context(), db.Values{"sending_enabled": false}))
 
 	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).
@@ -131,7 +131,7 @@ func TestRegionsAWSHasStoppedCannotSend(t *testing.T) {
 
 func TestSuppressedRecipientsAreRefused(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client)
+	s := sendingWorkspace(client)
 	check(models.Suppress(client.Context(), s.workspace.ID, "gone@example.com", models.Bounced, "test", models.Origin{}))
 
 	client.WithToken(s.key).PostJSON("/v1/send", email("gone@example.com")).
@@ -142,7 +142,7 @@ func TestSuppressedRecipientsAreRefused(t *testing.T) {
 
 func TestTheRegionQuotaCountsRecipients(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client)
+	s := sendingWorkspace(client)
 	must(model.Query[models.ConnectionRegion]().WhereEq("id", s.region.ID).Update(client.Context(), db.Values{"max_24h": 1.0}))
 	as := client.WithToken(s.key)
 
@@ -154,7 +154,7 @@ func TestTheRegionQuotaCountsRecipients(t *testing.T) {
 
 func TestAnIdempotencyKeyReplaysTheSameRequestOnce(t *testing.T) {
 	client := tests.New(t)
-	s := sending(client)
+	s := sendingWorkspace(client)
 	as := client.WithToken(s.key).WithHeader("Idempotency-Key", "order-42")
 
 	id := as.PostJSON("/v1/send", email("a@example.com")).AssertAccepted().JSON[map[string]any]()["id"]

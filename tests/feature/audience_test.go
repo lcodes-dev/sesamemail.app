@@ -7,7 +7,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
-	"app/internal/audience"
+	"app/audience"
 	"app/models"
 	"app/tests"
 )

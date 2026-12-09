@@ -1,6 +1,6 @@
 package jobs
 
-import "app/internal/webhooks"
+import "app/webhooks"
 
 var All = []any{
 	SendMessage{},
