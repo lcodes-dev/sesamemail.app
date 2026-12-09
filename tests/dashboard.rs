@@ -1,7 +1,7 @@
 use app::http::handlers::dashboard;
 use app::models::{
-    AwsConnection, ConnectionRegion, ConnectionStatus, IdentityKind, Membership, RegionStatus, Role, User,
-    WiringStatus, Workspace,
+    AwsConnection, ConnectionRegion, ConnectionStatus, Conversation, ConversationStatus, IdentityKind, Inbox,
+    Membership, Priority, RegionStatus, Role, User, WiringStatus, Workspace,
 };
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -246,6 +246,49 @@ async fn the_dashboard_counts_the_last_days_events(app: Application) -> laravel:
         .equals("stats.bounced.total", 1)
         .has_count("stats.sent.hourly", 24)
         .has_count("latest_events", 4);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_overview_sums_up_each_inbox(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = app::testing::member(Role::Owner).await?;
+    let domain = app::testing::verified_domain(&workspace, "acme.io").await?;
+    let inbox = create!(Inbox {
+        workspace_id: workspace.id,
+        identity_id: domain.id,
+        name: "Support",
+        local_part: "support",
+        forwarded: true,
+    })
+    .await?;
+    for (number, priority, status) in [
+        (1, Priority::Urgent, ConversationStatus::Open),
+        (2, Priority::None, ConversationStatus::Open),
+        (3, Priority::Urgent, ConversationStatus::Closed),
+    ] {
+        create!(Conversation {
+            workspace_id: workspace.id,
+            inbox_id: inbox.id,
+            number: number,
+            subject: "Help",
+            status: status,
+            priority: priority,
+            customer_email: "jane@example.com",
+            last_message_at: laravel::now().timestamp(),
+        })
+        .await?;
+    }
+
+    app.get(route!(dashboard::show, &workspace)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("inboxes", 1)
+        .equals("inboxes.0.open", 2)
+        .equals("inboxes.0.unassigned", 2)
+        .equals("inboxes.0.urgent", 1)
+        .equals("inboxes.0.receiving", false);
 
     Ok(())
 }

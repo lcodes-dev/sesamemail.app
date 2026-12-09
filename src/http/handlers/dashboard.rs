@@ -48,6 +48,18 @@ struct AiDraft {
     issues: i32,
 }
 
+/// An inbox at a glance: what's open, who's on it, and how long the oldest customer has waited.
+#[derive(Serialize, db::FromRow)]
+struct InboxSummary {
+    id: Uuid,
+    name: String,
+    receiving: bool,
+    open: i64,
+    unassigned: i64,
+    urgent: i64,
+    oldest_waiting: Option<Timestamp>,
+}
+
 #[derive(Serialize)]
 struct RegionCard {
     region: String,
@@ -96,6 +108,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, workspace: Workspace
             sending => sending_now(&workspace).await?,
             latest_events => latest_events(&workspace).await?,
             ai_drafts => ai_drafts(&workspace).await?,
+            inboxes => inboxes(&workspace).await?,
             first_run => !workspace.email_events().exists().await?,
             has_templates => workspace.templates().exists().await?,
             billing => billing::summary(&workspace).await?,
@@ -131,6 +144,28 @@ async fn sending_now(workspace: &Workspace) -> laravel::Result<Vec<SendingNow>> 
          ORDER BY campaigns.started_at"
     )
     .select_as::<SendingNow>()
+    .await
+}
+
+async fn inboxes(workspace: &Workspace) -> laravel::Result<Vec<InboxSummary>> {
+    let workspace_id = workspace.id;
+
+    db::query!(
+        "SELECT inboxes.id, inboxes.name, inboxes.last_email_at IS NOT NULL AS receiving,
+                COUNT(conversations.id) FILTER (WHERE conversations.status = 'open') AS open,
+                COUNT(conversations.id) FILTER (WHERE conversations.status = 'open'
+                                                  AND conversations.assignee_id IS NULL) AS unassigned,
+                COUNT(conversations.id) FILTER (WHERE conversations.status = 'open'
+                                                  AND conversations.priority = 'urgent') AS urgent,
+                MIN(conversations.last_message_at) FILTER (WHERE conversations.status = 'open'
+                                                             AND NOT conversations.last_from_us) AS oldest_waiting
+         FROM inboxes
+         LEFT JOIN conversations ON conversations.inbox_id = inboxes.id
+         WHERE inboxes.workspace_id = {workspace_id}
+         GROUP BY inboxes.id
+         ORDER BY inboxes.name"
+    )
+    .select_as::<InboxSummary>()
     .await
 }
 
