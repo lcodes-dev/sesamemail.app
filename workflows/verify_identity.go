@@ -88,6 +88,9 @@ func (v VerifyIdentity) createIdentity(ctx context.Context) error {
 	}
 	configurationSet := *region.ConfigSet
 	target := identity.Target()
+	if identity.Imported {
+		return importIdentity(ctx, identity, ses)
+	}
 
 	created, err := ses.CreateEmailIdentity(ctx, target, identity.Name, configurationSet)
 	if err != nil {
@@ -122,6 +125,28 @@ func (v VerifyIdentity) createIdentity(ctx context.Context) error {
 	})
 }
 
+// importIdentity leaves an identity that was already in SES as its owner set it up: Sesame only reads its status,
+// and sends name the configuration set themselves.
+func importIdentity(ctx context.Context, identity *models.Identity, ses aws.SES) error {
+	found, err := ses.EmailIdentity(ctx, identity.Target(), identity.Name)
+	switch {
+	case err != nil:
+		return aws.StepError(err)
+	case found == nil:
+		return workflow.Fatal(errDeletedInSES)
+	}
+	connection, err := model.Find[models.AwsConnection](ctx, identity.AwsConnectionID)
+	if err != nil {
+		return err
+	}
+	values := db.Values{"status": models.IdentityVerifying, "account_id": connection.AccountID, "dkim_status": found.DkimStatus}
+	if found.MailFromDomain != "" {
+		values["mail_from_domain"] = found.MailFromDomain
+	}
+
+	return model.Update(ctx, identity, values)
+}
+
 func replaceRecords(ctx context.Context, identity *models.Identity, expected []dns.Record) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
 		if _, err := model.Related[models.DnsRecord](identity, "dns_records").Delete(ctx); err != nil {
@@ -148,7 +173,7 @@ func replaceRecords(ctx context.Context, identity *models.Identity, expected []d
 
 func (v VerifyIdentity) setMailFrom(ctx context.Context) error {
 	identity, ses, err := v.load(ctx)
-	if err != nil || identity == nil || identity.Kind != models.DomainIdentity {
+	if err != nil || identity == nil || identity.Kind != models.DomainIdentity || identity.Imported {
 		return err
 	}
 	mailFrom := dns.MailFrom(identity.Name)
@@ -170,7 +195,7 @@ func (v VerifyIdentity) check(attempt int) func(context.Context) (bool, error) {
 		now := date.Now(ctx)
 
 		dnsReady := true
-		if identity.Kind == models.DomainIdentity {
+		if identity.Kind == models.DomainIdentity && !identity.Imported {
 			if dnsReady, err = checkRecords(ctx, identity, now); err != nil {
 				return false, err
 			}

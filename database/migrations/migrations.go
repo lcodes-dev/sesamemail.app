@@ -36,4 +36,5 @@ var All = []db.Migration{
 	{Name: "2026_12_08_120000_add_stack_columns_to_aws_connections", Run: addStackColumnsToAwsConnections},
 	{Name: "2026_12_08_130000_sell_send_and_engage", Run: sellSendAndEngage},
 	{Name: "2026_12_08_140000_gate_features_by_plan", Run: gateFeaturesByPlan},
+	{Name: "2026_12_09_100000_import_existing_identities", Run: importExistingIdentities},
 }

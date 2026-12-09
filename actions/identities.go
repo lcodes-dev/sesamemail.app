@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/workflow"
 
+	"app/aws"
 	"app/models"
 	"app/services"
 	"app/workflows"
@@ -28,6 +29,15 @@ func AddIdentity(ctx context.Context, user *models.User, workspace *models.Works
 		return models.Identity{}, err
 	}
 
+	ses, err := services.From(ctx).AWS()
+	if err != nil {
+		return models.Identity{}, err
+	}
+	found, err := ses.EmailIdentity(ctx, aws.Target{Connection: connectionRegion.AwsConnectionID, Region: region}, name)
+	if err != nil {
+		return models.Identity{}, err
+	}
+
 	deadline, err := models.VerifyDeadline(ctx)
 	if err != nil {
 		return models.Identity{}, err
@@ -39,6 +49,7 @@ func AddIdentity(ctx context.Context, user *models.User, workspace *models.Works
 		Region:             region,
 		Kind:               kind,
 		Name:               name,
+		Imported:           found != nil,
 		Status:             models.IdentityPending,
 		VerifyDeadlineAt:   deadline,
 	}
@@ -98,7 +109,7 @@ func RestartVerification(ctx context.Context, identity *models.Identity) error {
 }
 
 // ResendVerification sends a fresh verification link. SES can't resend one, but creating the identity again
-// sends a new link.
+// sends a new link. An imported identity is only checked again.
 func ResendVerification(ctx context.Context, identity *models.Identity) error {
 	if err := DeleteFromSES(ctx, identity); err != nil {
 		return err
@@ -117,8 +128,11 @@ func ResendVerification(ctx context.Context, identity *models.Identity) error {
 	return RestartVerification(ctx, identity)
 }
 
-// DeleteFromSES removes the identity from SES.
+// DeleteFromSES removes the identity from SES, unless it was imported: that one isn't Sesame's to delete.
 func DeleteFromSES(ctx context.Context, identity *models.Identity) error {
+	if identity.Imported {
+		return nil
+	}
 	ses, err := services.From(ctx).AWS()
 	if err != nil {
 		return err

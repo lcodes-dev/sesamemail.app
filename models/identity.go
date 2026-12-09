@@ -13,27 +13,29 @@ import (
 )
 
 type Identity struct {
-	ID                 uuid.UUID           `json:"id"`
-	WorkspaceID        uuid.UUID           `json:"workspace_id"`
-	ConnectionRegionID uuid.UUID           `json:"connection_region_id"`
-	AwsConnectionID    uuid.UUID           `json:"aws_connection_id"`
-	AccountID          *string             `json:"account_id"`
-	Region             string              `json:"region"`
-	Kind               IdentityKind        `json:"kind"`
-	Name               string              `json:"name"`
-	Status             IdentityStatus      `json:"status"`
-	DkimStatus         *aws.DkimStatus     `json:"dkim_status"`
-	MailFromDomain     *string             `json:"mail_from_domain"`
-	MailFromStatus     *aws.MailFromStatus `json:"mail_from_status"`
-	IdentityARN        *string             `json:"identity_arn" db:"identity_arn"`
-	LastError          *string             `json:"last_error"`
-	NextCheckAt        *time.Time          `json:"next_check_at"`
-	CheckAttempts      int32               `json:"check_attempts" db:",default"`
-	SesCheckedAt       *time.Time          `json:"ses_checked_at"`
-	VerifyDeadlineAt   time.Time           `json:"verify_deadline_at"`
-	VerifiedAt         *time.Time          `json:"verified_at"`
-	CreatedAt          time.Time           `json:"created_at"`
-	UpdatedAt          time.Time           `json:"updated_at"`
+	ID                 uuid.UUID    `json:"id"`
+	WorkspaceID        uuid.UUID    `json:"workspace_id"`
+	ConnectionRegionID uuid.UUID    `json:"connection_region_id"`
+	AwsConnectionID    uuid.UUID    `json:"aws_connection_id"`
+	AccountID          *string      `json:"account_id"`
+	Region             string       `json:"region"`
+	Kind               IdentityKind `json:"kind"`
+	Name               string       `json:"name"`
+	// Imported identities were in SES before Sesame: it sends from them but never changes or deletes them in AWS.
+	Imported         bool                `json:"imported" db:",default"`
+	Status           IdentityStatus      `json:"status"`
+	DkimStatus       *aws.DkimStatus     `json:"dkim_status"`
+	MailFromDomain   *string             `json:"mail_from_domain"`
+	MailFromStatus   *aws.MailFromStatus `json:"mail_from_status"`
+	IdentityARN      *string             `json:"identity_arn" db:"identity_arn"`
+	LastError        *string             `json:"last_error"`
+	NextCheckAt      *time.Time          `json:"next_check_at"`
+	CheckAttempts    int32               `json:"check_attempts" db:",default"`
+	SesCheckedAt     *time.Time          `json:"ses_checked_at"`
+	VerifyDeadlineAt time.Time           `json:"verify_deadline_at"`
+	VerifiedAt       *time.Time          `json:"verified_at"`
+	CreatedAt        time.Time           `json:"created_at"`
+	UpdatedAt        time.Time           `json:"updated_at"`
 
 	Workspace        *Workspace        `json:"workspace,omitzero" model:"belongs_to"`
 	ConnectionRegion *ConnectionRegion `json:"connection_region,omitzero" model:"belongs_to"`

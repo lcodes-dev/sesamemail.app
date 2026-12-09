@@ -36,8 +36,8 @@ type SES interface {
 	// CreateConfigurationSet succeeds when the set already exists: names are deterministic, so an existing set is ours.
 	CreateConfigurationSet(ctx context.Context, target Target, name string) error
 	PutEventDestination(ctx context.Context, target Target, configurationSet string, destination EventDestination) error
-	// CreateEmailIdentity returns the existing identity when the account already has one by that name: a domain
-	// verified by hand, or one created by an earlier try, is adopted rather than refused.
+	// CreateEmailIdentity returns the existing identity when the account already has one by that name, as after an
+	// earlier try. Identities that were in SES before Sesame are imported instead, and never passed here.
 	CreateEmailIdentity(ctx context.Context, target Target, name, configurationSet string) (EmailIdentity, error)
 	// EmailIdentity returns nil when the account has no identity by that name.
 	EmailIdentity(ctx context.Context, target Target, name string) (*EmailIdentity, error)

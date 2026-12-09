@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"net/http"
 	"testing"
 
 	"go.laravel.com/db"
@@ -10,6 +11,7 @@ import (
 	"go.laravel.com/webtest"
 	"go.laravel.com/workflowtest"
 
+	"app/aws"
 	"app/database/factories"
 	"app/dns"
 	"app/models"
@@ -196,6 +198,35 @@ func TestDeletingADomainRemovesItFromSES(t *testing.T) {
 	client.AssertModelMissing(&domain)
 	if calls := tests.FakeAWS(client).CallsTo("ses:DeleteEmailIdentity"); calls != 1 {
 		t.Errorf("DeleteEmailIdentity calls = %d; want 1", calls)
+	}
+}
+
+func TestADomainAlreadyInSESIsImportedAndLeftThere(t *testing.T) {
+	client := tests.New(t)
+	tests.FastControlPlane(client)
+	started := workflowtest.New(client)
+	user, workspace, region := sendingMember(client, models.Admin)
+	target := aws.Target{Connection: region.AwsConnectionID, Region: "eu-west-1"}
+	fake := tests.FakeAWS(client)
+	must(fake.CreateEmailIdentity(client.Context(), target, "acme.io", ""))
+	as := client.ActingAs(&user).WithoutRedirects()
+
+	as.PostJSON("/w/"+workspace.Slug+"/identities", map[string]string{"name": "acme.io", "region": "eu-west-1"}).
+		AssertStatus(http.StatusFound)
+	domain := firstIdentity(client, &workspace)
+	if !domain.Imported {
+		t.Fatal("the domain wasn't imported")
+	}
+	started.AssertStarted(func(w workflows.VerifyIdentity) bool { return w.IdentityID == domain.ID })
+
+	as.Delete(identityPath(&workspace, &domain)).AssertStatus(http.StatusFound)
+
+	client.AssertModelMissing(&domain)
+	if calls := fake.CallsTo("ses:DeleteEmailIdentity"); calls != 0 {
+		t.Errorf("DeleteEmailIdentity calls = %d; want 0", calls)
+	}
+	if found := must(fake.EmailIdentity(client.Context(), target, "acme.io")); found == nil {
+		t.Error("the domain was removed from SES")
 	}
 }
 

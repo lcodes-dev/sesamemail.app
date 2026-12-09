@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/workflowtest"
-	"uuid"
 
 	"app/aws"
 	"app/database/factories"
@@ -138,18 +138,28 @@ func TestAnEmailAddressVerifiesWithoutDNS(t *testing.T) {
 	}
 }
 
-func TestAnIdentityAlreadyInTheAccountIsAdopted(t *testing.T) {
+func TestAnImportedIdentityIsReadButNeverChanged(t *testing.T) {
 	client := tests.New(t)
 	domain := pendingIdentity(client, models.DomainIdentity, "acme.io")
+	check(model.Update(client.Context(), &domain, db.Values{"imported": true}))
 	fake := tests.FakeAWS(client)
-	must(fake.CreateEmailIdentity(client.Context(), aws.Target{Connection: uuid.NewV7(), Region: "eu-west-1"}, "acme.io", ""))
+	must(fake.CreateEmailIdentity(client.Context(), domain.Target(), "acme.io", ""))
 
 	run := workflowtest.Start(client, workflows.VerifyIdentity{IdentityID: domain.ID})
 	client.Travel(61 * time.Second)
 	run.Advance().AssertCompleted()
 
-	if calls := fake.CallsTo("ses:PutEmailIdentityConfigurationSetAttributes"); calls != 1 {
-		t.Errorf("configuration set calls = %d; want 1", calls)
+	for operation, want := range map[string]int{
+		"ses:CreateEmailIdentity":                        1,
+		"ses:PutEmailIdentityMailFromAttributes":         0,
+		"ses:PutEmailIdentityConfigurationSetAttributes": 0,
+	} {
+		if calls := fake.CallsTo(operation); calls != want {
+			t.Errorf("%s calls = %d; want %d", operation, calls, want)
+		}
+	}
+	if records := recordsOf(client, &domain); len(records) != 0 {
+		t.Errorf("records = %d; want none", len(records))
 	}
 	if status := identityNow(client, domain).Status; status != models.IdentityVerified {
 		t.Errorf("status = %s; want verified", status)
