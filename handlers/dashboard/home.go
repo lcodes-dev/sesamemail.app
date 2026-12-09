@@ -1,4 +1,4 @@
-package home
+package dashboard
 
 import (
 	"go.laravel.com/db"
@@ -8,7 +8,10 @@ import (
 	"app/models"
 )
 
-func Show(r *web.Request) *web.Response {
+// Home sends a signed-in person to their first workspace, or says they have none yet.
+type Home struct{}
+
+func (Home) Show(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 
 	workspace, err := models.WorkspacesOf(user).First(r)

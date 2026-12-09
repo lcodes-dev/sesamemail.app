@@ -5,7 +5,6 @@ import (
 
 	"app/handlers/conversations"
 	"app/handlers/inboxes"
-	"app/handlers/savedreplies"
 )
 
 func mailboxRoutes(route *routing.Router) {
@@ -28,9 +27,9 @@ func mailboxRoutes(route *routing.Router) {
 		route.Singleton("attachment", routing.Singleton{Show: conversations.Attachment{}.Show})
 	})
 	route.Resource("saved-replies", routing.Resource{
-		Index:   savedreplies.Index,
-		Store:   savedreplies.Store,
-		Update:  savedreplies.Update,
-		Destroy: savedreplies.Destroy,
+		Index:   inboxes.SavedReplies{}.Index,
+		Store:   inboxes.SavedReplies{}.Store,
+		Update:  inboxes.SavedReplies{}.Update,
+		Destroy: inboxes.SavedReplies{}.Destroy,
 	})
 }

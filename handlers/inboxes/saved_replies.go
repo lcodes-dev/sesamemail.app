@@ -1,5 +1,4 @@
-// Package savedreplies keeps the answers a team sends often.
-package savedreplies
+package inboxes
 
 import (
 	"go.laravel.com/auth"
@@ -13,6 +12,9 @@ import (
 	"app/models"
 )
 
+// SavedReplies keeps the answers a team sends often.
+type SavedReplies struct{}
+
 type SaveReply struct {
 	Name string `json:"name"`
 	Body string `json:"body"`
@@ -25,7 +27,7 @@ func (f *SaveReply) Rules() validation.Rules {
 	)
 }
 
-func Index(r *web.Request) *web.Response {
+func (SavedReplies) Index(r *web.Request) *web.Response {
 	workspace, err := workspaceFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
@@ -38,7 +40,7 @@ func Index(r *web.Request) *web.Response {
 	return inertia.Render("saved_replies/Index", inertia.Props{"saved_replies": savedReplies})
 }
 
-func Store(r *web.Request) *web.Response {
+func (SavedReplies) Store(r *web.Request) *web.Response {
 	workspace, err := workspaceFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
@@ -55,7 +57,7 @@ func Store(r *web.Request) *web.Response {
 	return web.Back()
 }
 
-func Update(r *web.Request) *web.Response {
+func (SavedReplies) Update(r *web.Request) *web.Response {
 	workspace, err := workspaceFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
@@ -76,7 +78,7 @@ func Update(r *web.Request) *web.Response {
 	return web.Back()
 }
 
-func Destroy(r *web.Request) *web.Response {
+func (SavedReplies) Destroy(r *web.Request) *web.Response {
 	workspace, err := workspaceFromRoute(r)
 	if err != nil {
 		return web.Fail(err)

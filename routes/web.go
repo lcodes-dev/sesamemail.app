@@ -17,7 +17,6 @@ import (
 	"app/handlers/admin/overview"
 	"app/handlers/dashboard"
 	"app/handlers/developers"
-	"app/handlers/home"
 	"app/handlers/oauth/authorizations"
 	"app/handlers/public"
 	"app/handlers/workspaces"
@@ -59,7 +58,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Post("/invitations/{token}", accounts.Invitations{}.Store)
 
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
-		route.Get("/", home.Show).Name("home")
+		route.Get("/", dashboard.Home{}.Show).Name("home")
 		route.Delete("/logout", accounts.Sessions{}.Destroy)
 		route.Get("/oauth/authorize", authorizations.Create).Name("oauth.authorize")
 		route.Post("/oauth/authorize", authorizations.Store)
