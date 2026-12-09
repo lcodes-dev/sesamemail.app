@@ -7,13 +7,13 @@ import (
 	"go.laravel.com/rate"
 	"go.laravel.com/routing"
 
-	"app/handlers/awstemplates"
-	"app/handlers/creemwebhooks"
+	"app/handlers/awsconnections/templates"
+	"app/handlers/billing/creemwebhooks"
 	"app/handlers/oauth/clients"
 	"app/handlers/oauth/metadata"
 	"app/handlers/oauth/tokens"
-	"app/handlers/previewshares"
-	"app/handlers/unsubscribes"
+	"app/handlers/public/unsubscribes"
+	"app/handlers/templates/previewshares"
 	"app/internal/access"
 	"app/internal/mcp"
 )
@@ -21,8 +21,8 @@ import (
 // Bare routes skip sessions and CSRF: the templates are plain public downloads, one-click unsubscribes come from
 // mailbox providers, Creem signs its own webhooks, and shared previews are for people without an account.
 func Bare(route *routing.Router, cfg *config.Config) {
-	route.Get("/aws/iam-policy.json", awstemplates.IAMPolicy)
-	route.Get("/aws/cloudformation.yaml", awstemplates.CloudFormation)
+	route.Get("/aws/iam-policy.json", templates.IAMPolicy)
+	route.Get("/aws/cloudformation.yaml", templates.CloudFormation)
 	route.Post("/webhooks/creem", creemwebhooks.Store)
 	route.Middleware(middleware.ValidateSignature{}).Group(func(route *routing.Router) {
 		route.Post("/u/{contact}/{contact_list}", unsubscribes.Store)
