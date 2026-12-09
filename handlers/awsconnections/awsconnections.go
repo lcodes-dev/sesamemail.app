@@ -86,8 +86,12 @@ func Create(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	var problem *Problem
+	regions := []models.ConnectionRegion{}
 	if existing != nil {
 		problem = problemOf(existing)
+		if regions, err = existing.SortedRegions(r); err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	var workloadAccount *string
@@ -122,6 +126,7 @@ func Create(r *web.Request) *web.Response {
 		},
 		"problem":    problem,
 		"connection": existing,
+		"regions":    regions,
 	})
 }
 

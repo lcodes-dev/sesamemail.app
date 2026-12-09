@@ -2,9 +2,11 @@
 package settings
 
 import (
+	"context"
 	"slices"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
@@ -13,6 +15,7 @@ import (
 	"app/actions"
 	"app/billing"
 	"app/models"
+	"app/onboarding"
 	"app/services"
 )
 
@@ -74,6 +77,12 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	var update *receivingUpdate
+	if connection != nil && canManageAws {
+		if update, err = receivingUpdateOf(r, &workspace, connection); err != nil {
+			return web.Fail(err)
+		}
+	}
 	var summary *billing.Summary
 	if owner, err := auth.Can(r, models.ManageBilling(&workspace)); err != nil {
 		return web.Fail(err)
@@ -84,13 +93,40 @@ func Show(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("settings/Show", inertia.Props{
-		"connection":      connection,
-		"regions":         regions,
-		"available":       available,
-		"team":            team,
-		"draft":           draft,
-		"billing":         summary,
-		"can_manage_aws":  canManageAws,
-		"can_manage_team": canManageTeam,
+		"connection":       connection,
+		"regions":          regions,
+		"available":        available,
+		"team":             team,
+		"draft":            draft,
+		"billing":          summary,
+		"can_manage_aws":   canManageAws,
+		"can_manage_team":  canManageTeam,
+		"receiving_update": update,
 	})
+}
+
+type receivingUpdate struct {
+	URL    string `json:"url"`
+	Domain string `json:"domain"`
+}
+
+// receivingUpdateOf asks for the receiving permissions that roles made from an older template lack, once an inbox
+// needs them.
+func receivingUpdateOf(ctx context.Context, workspace *models.Workspace, connection *models.AwsConnection) (*receivingUpdate, error) {
+	setup, err := onboarding.OfServer(ctx)
+	if err != nil || setup == nil {
+		return nil, err
+	}
+	url := setup.UpdatePermissionsURL(connection)
+	if url == "" {
+		return nil, nil
+	}
+	subDomain, err := model.Related[models.Identity](workspace, "identities").WhereEq("receiving", true).OrderBy("created_at").First(ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+
+	return &receivingUpdate{URL: url, Domain: subDomain.Name}, nil
 }

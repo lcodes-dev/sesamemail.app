@@ -1,7 +1,7 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
-import Button, { ButtonLink } from '@/components/Button';
+import Button, { ButtonLink, buttonClass } from '@/components/Button';
 import Card from '@/components/Card';
 import Dialog from '@/components/Dialog';
 import EnableRegion from '@/components/EnableRegion';
@@ -41,6 +41,7 @@ interface Member {
 
 interface Props {
     connection: AwsConnection | null;
+    receiving_update: { url: string; domain: string } | null;
     regions: ConnectionRegion[];
     available: string[];
     team: Member[];
@@ -72,6 +73,7 @@ export default function Show({
     billing,
     can_manage_aws,
     can_manage_team,
+    receiving_update,
 }: Props) {
     const { workspace } = usePage<SharedProps>().props;
     const { base } = useWorkspace();
@@ -85,7 +87,7 @@ export default function Show({
 
             <div className="flex flex-col gap-3">
                 <div className="grid gap-3 lg:grid-cols-2">
-                    <AwsCard connection={connection} canManage={can_manage_aws} />
+                    <AwsCard connection={connection} canManage={can_manage_aws} receivingUpdate={receiving_update} />
                     <Card
                         title="Team"
                         actions={
@@ -193,7 +195,15 @@ export default function Show({
     );
 }
 
-function AwsCard({ connection, canManage }: { connection: AwsConnection | null; canManage: boolean }) {
+function AwsCard({
+    connection,
+    canManage,
+    receivingUpdate,
+}: {
+    connection: AwsConnection | null;
+    canManage: boolean;
+    receivingUpdate: Props['receiving_update'];
+}) {
     const { base } = useWorkspace();
 
     if (!connection) {
@@ -224,6 +234,23 @@ function AwsCard({ connection, canManage }: { connection: AwsConnection | null; 
                 </Row>
             </dl>
             {connection.last_error && <p className="m-0 px-3.5 pb-2 text-xs text-bad">{connection.last_error}</p>}
+            {receivingUpdate && (
+                <div className="mx-3.5 mb-3.5 rounded-[10px] border border-warn/30 bg-warn-bg px-3.5 py-3 text-[13px]">
+                    <b className="block">Update the Sesame stack to receive email</b>
+                    <p className="mt-1 mb-2.5 text-ink-muted">
+                        For inboxes, Sesame needs to receive email for {receivingUpdate.domain} in your AWS account.
+                        Updating the stack adds SES receiving and S3 storage. Sending keeps working meanwhile.
+                    </p>
+                    <a
+                        href={receivingUpdate.url}
+                        target="_blank"
+                        rel="noopener"
+                        className={buttonClass('primary', 'sm')}
+                    >
+                        Update the Sesame stack in AWS ↗
+                    </a>
+                </div>
+            )}
             {canManage && (
                 <Link
                     href={`${base}/settings/aws`}

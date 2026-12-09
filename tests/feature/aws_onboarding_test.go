@@ -370,3 +370,26 @@ func TestTheRoleARNCanStillBePasted(t *testing.T) {
 		t.Errorf("connection = %s, %s", connection.CredentialMode, connection.Status)
 	}
 }
+
+func TestSettingsAskForReceivingPermissionsOnceAnInboxNeedsThem(t *testing.T) {
+	client := onboardingClient(t)
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	httpclienttest.New(client)
+	user, workspace, externalID := launch(client)
+	postStack(client, stackRequest("Create", externalID))
+	finish(client, started)
+	connection := connectionOf(client, &workspace)
+	check(model.Update(client.Context(), &connection, db.Values{"template_version": 2}))
+	as := client.ActingAs(&user)
+
+	as.Get("/w/"+workspace.Slug+"/settings").AssertProp("receiving_update", nil)
+
+	region := must(workspace.Regions().First(client.Context()))
+	subDomain := tests.Identity(client, &region, models.DomainIdentity, "in.acme.io")
+	check(model.Update(client.Context(), &subDomain, db.Values{"receiving": true}))
+	page := as.Get("/w/"+workspace.Slug+"/settings").AssertProp("receiving_update.domain", "in.acme.io")
+	if url := page.Prop[string]("receiving_update.url"); !strings.Contains(url, "/stacks/update/template?") {
+		t.Errorf("url = %s", url)
+	}
+}
