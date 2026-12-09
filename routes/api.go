@@ -9,12 +9,12 @@ import (
 	"app/access"
 	"app/handlers/api/domains"
 	"app/handlers/api/events"
+	"app/handlers/api/listcontacts"
 	"app/handlers/api/lists"
-	"app/handlers/api/lists/contacts"
 	"app/handlers/api/messages"
 	"app/handlers/api/sends"
 	"app/handlers/api/suppressions"
-	"app/handlers/developers/apidocs"
+	"app/handlers/apidocs"
 )
 
 func API(route *routing.Router, cfg *config.Config) {
@@ -34,8 +34,8 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Middleware(access.MarketingAPI{}).Group(func(route *routing.Router) {
 			route.Resource("lists", routing.Resource{Index: lists.Index})
 			route.Prefix("/lists/{contact_list}").Name("lists.").Resource("contacts", routing.Resource{
-				Store:     contacts.Store,
-				Destroy:   contacts.Destroy,
+				Store:     listcontacts.Store,
+				Destroy:   listcontacts.Destroy,
 				Parameter: "email",
 			})
 		})

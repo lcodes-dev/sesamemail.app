@@ -3,27 +3,27 @@ package routes
 import (
 	"go.laravel.com/routing"
 
+	"app/handlers/accesstokens"
+	"app/handlers/aiconnections"
+	"app/handlers/apikeys"
 	"app/handlers/developers"
-	"app/handlers/developers/accesstokens"
-	"app/handlers/developers/aiconnections"
-	"app/handlers/developers/apikeys"
 	"app/handlers/events"
 	"app/handlers/identities"
-	"app/handlers/identities/dnschecks"
-	"app/handlers/identities/imports"
-	"app/handlers/identities/receivings"
-	"app/handlers/identities/resends"
-	"app/handlers/identities/senders"
-	"app/handlers/identities/testsends"
+	"app/handlers/identitydnschecks"
+	"app/handlers/identityimports"
+	"app/handlers/identityreceivings"
+	"app/handlers/identityresends"
+	"app/handlers/identitysenders"
+	"app/handlers/identitytestsends"
 	"app/handlers/suppressions"
+	"app/handlers/webhookretries"
 	"app/handlers/webhooks"
-	"app/handlers/webhooks/retries"
-	"app/handlers/webhooks/secretrotations"
-	"app/handlers/webhooks/tests"
+	"app/handlers/webhooksecretrotations"
+	"app/handlers/webhooktests"
 )
 
 func sendingRoutes(route *routing.Router) {
-	route.Get("/identity-imports", imports.Index).Name("identity-imports.index")
+	route.Get("/identity-imports", identityimports.Index).Name("identity-imports.index")
 	route.Resource("identities", routing.Resource{
 		Index:   identities.Index,
 		Show:    identities.Show,
@@ -31,11 +31,11 @@ func sendingRoutes(route *routing.Router) {
 		Destroy: identities.Destroy,
 	})
 	route.Prefix("/identities/{identity}").Name("identities.").Group(func(route *routing.Router) {
-		route.Resource("dns-checks", routing.Resource{Store: dnschecks.Store})
-		route.Singleton("receiving", routing.Singleton{Store: receivings.Store})
-		route.Resource("resends", routing.Resource{Store: resends.Store})
-		route.Resource("senders", routing.Resource{Store: senders.Store, Destroy: senders.Destroy})
-		route.Resource("test-sends", routing.Resource{Store: testsends.Store})
+		route.Resource("dns-checks", routing.Resource{Store: identitydnschecks.Store})
+		route.Singleton("receiving", routing.Singleton{Store: identityreceivings.Store})
+		route.Resource("resends", routing.Resource{Store: identityresends.Store})
+		route.Resource("senders", routing.Resource{Store: identitysenders.Store, Destroy: identitysenders.Destroy})
+		route.Resource("test-sends", routing.Resource{Store: identitytestsends.Store})
 	})
 
 	route.Singleton("developers", routing.Singleton{Show: developers.Show})
@@ -61,10 +61,10 @@ func sendingRoutes(route *routing.Router) {
 		Destroy: webhooks.Destroy,
 	})
 	route.Prefix("/webhooks/{webhook}").Name("webhooks.").Group(func(route *routing.Router) {
-		route.Resource("tests", routing.Resource{Store: tests.Store})
-		route.Resource("retries", routing.Resource{Store: retries.Store})
+		route.Resource("tests", routing.Resource{Store: webhooktests.Store})
+		route.Resource("retries", routing.Resource{Store: webhookretries.Store})
 	})
-	route.Resource("webhook-secret-rotations", routing.Resource{Store: secretrotations.Store})
+	route.Resource("webhook-secret-rotations", routing.Resource{Store: webhooksecretrotations.Store})
 
 	route.Resource("suppressions", routing.Resource{
 		Index:   suppressions.Index,

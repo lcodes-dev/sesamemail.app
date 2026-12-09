@@ -3,11 +3,11 @@ package routes
 import (
 	"go.laravel.com/routing"
 
+	"app/handlers/templateapprovals"
+	"app/handlers/templateassets"
+	"app/handlers/templatepreviewshares"
 	"app/handlers/templates"
-	"app/handlers/templates/approvals"
-	"app/handlers/templates/assets"
-	"app/handlers/templates/previewshares"
-	"app/handlers/templates/testsends"
+	"app/handlers/templatetestsends"
 )
 
 func templateRoutes(route *routing.Router) {
@@ -19,12 +19,12 @@ func templateRoutes(route *routing.Router) {
 		Destroy: templates.Destroy,
 	})
 	route.Prefix("/templates/{template}").Name("templates.").Group(func(route *routing.Router) {
-		route.Resource("approvals", routing.Resource{Store: approvals.Store})
-		route.Resource("test-sends", routing.Resource{Store: testsends.Store})
-		route.Resource("preview-shares", routing.Resource{Store: previewshares.Store})
+		route.Resource("approvals", routing.Resource{Store: templateapprovals.Store})
+		route.Resource("test-sends", routing.Resource{Store: templatetestsends.Store})
+		route.Resource("preview-shares", routing.Resource{Store: templatepreviewshares.Store})
 	})
 	route.Resource("template-assets", routing.Resource{
-		Store:   assets.Store,
-		Destroy: assets.Destroy,
+		Store:   templateassets.Store,
+		Destroy: templateassets.Destroy,
 	})
 }
