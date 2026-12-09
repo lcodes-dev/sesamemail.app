@@ -6,7 +6,7 @@ use laravel::schedule::{self, Schedule};
 
 use crate::actions::{campaigns, pacer};
 use crate::models::McpCall;
-use crate::{billing, guardrails, ingest, jobs, webhooks};
+use crate::{billing, guardrails, ingest, jobs, quotas, webhooks};
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
@@ -34,6 +34,11 @@ fn schedule(schedule: &mut Schedule) {
         .call(guardrails::pause_unhealthy)
         .name("guardrails.pause_unhealthy")
         .every_fifteen_minutes()
+        .on_one_runner();
+    schedule
+        .call(quotas::refresh)
+        .name("regions.refresh_quotas")
+        .every_five_minutes()
         .on_one_runner();
     schedule
         .call(ingest::prune)

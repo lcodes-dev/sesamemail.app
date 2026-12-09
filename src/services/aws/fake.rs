@@ -45,6 +45,8 @@ struct State {
     reviews: HashMap<String, FakeReview>,
     account_suppressions: HashMap<String, Vec<AccountSuppression>>,
     sent: Vec<OutgoingEmail>,
+    /// Recipients sent to, by region, as SES counts them against the daily quota.
+    sent_24h: HashMap<String, f64>,
     active_rule_sets: HashMap<String, String>,
     receipt_rules: HashMap<(String, String), Vec<ReceiptRule>>,
     objects: HashMap<(String, String), Vec<u8>>,
@@ -316,7 +318,7 @@ impl SesGateway for FakeAws {
             enforcement_status: "HEALTHY".to_owned(),
             max_24h: if production { 50_000.0 } else { 200.0 },
             max_rate: if production { 14.0 } else { 1.0 },
-            sent_24h: 0.0,
+            sent_24h: state.sent_24h.get(&target.region).copied().unwrap_or_default(),
             review,
         })
     }
@@ -537,6 +539,7 @@ impl SesGateway for FakeAws {
             .or_default()
             .extend(suppressed);
 
+        *state.sent_24h.entry(target.region.clone()).or_default() += email.recipients().count() as f64;
         state.sent.push(email.clone());
 
         SendOutcome::Accepted { message_id }

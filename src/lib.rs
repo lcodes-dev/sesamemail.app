@@ -14,6 +14,7 @@ pub mod mail;
 pub mod mcp;
 pub mod models;
 pub mod onboarding;
+pub mod quotas;
 pub mod routes;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
