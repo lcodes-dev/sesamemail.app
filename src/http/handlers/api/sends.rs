@@ -67,6 +67,7 @@ pub async fn store(
             subject,
             html,
             text,
+            ..Payload::default()
         },
         region: form.region,
         client_ref: form.client_ref,

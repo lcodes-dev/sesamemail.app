@@ -284,3 +284,40 @@ async fn addresses_show_what_sends_and_what_receives(app: Application) -> larave
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_new_conversation_gets_the_automatic_reply_but_robots_do_not(app: Application) -> laravel::Result<()> {
+    let (_, workspace) = member(Role::Owner).await?;
+    let mut inbox = receiving(&app, &workspace).await?;
+    update!(inbox {
+        auto_reply: true,
+        auto_reply_text: Some("Thanks, we got it. Your ticket is #{{conversation.number}}.".to_owned()),
+    })
+    .await?;
+    let fake = app.resolve::<FakeAws>().await;
+
+    fake.receive_email(
+        "eu-west-1",
+        "support@in.acme.io",
+        &email("jane@example.com", "Help", ""),
+    );
+    fake.receive_email(
+        "eu-west-1",
+        "support@in.acme.io",
+        &email("jane@example.com", "Away", "Auto-Submitted: auto-replied\r\n"),
+    );
+    app.tick("ses.inbound").await?;
+
+    let sent = fake.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].text.as_deref(), Some("Thanks, we got it. Your ticket is #1."));
+    assert!(
+        sent[0]
+            .headers
+            .contains(&("Auto-Submitted".to_owned(), "auto-replied".to_owned()))
+    );
+    let first = Conversation::first_where(Conversation::number.eq(1)).await?.unwrap();
+    assert_eq!(first.status, ConversationStatus::Open, "the team still owes an answer");
+
+    Ok(())
+}

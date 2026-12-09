@@ -5,10 +5,10 @@ use laravel::routing::resource;
 
 use crate::http::handlers::{
     access_tokens, admin, ai_connections, api_docs, api_keys, aws_connections, billing_portals, campaigns, checkouts,
-    confirmations, connection_regions, contact_lists, dashboard, developers, email_verifications, events, home,
-    identities, inboxes, invitations, memberships, oauth, password_resets, preferences, production_access_requests,
-    registrations, sending_pause, sessions, settings, setup, signed_password_resets, subscription, suppressions,
-    template_assets, templates, unsubscribes, webhooks, workspaces,
+    confirmations, connection_regions, contact_lists, conversations, dashboard, developers, email_verifications,
+    events, home, identities, inboxes, invitations, memberships, oauth, password_resets, preferences,
+    production_access_requests, registrations, saved_replies, sending_pause, sessions, settings, setup,
+    signed_password_resets, subscription, suppressions, template_assets, templates, unsubscribes, webhooks, workspaces,
 };
 use crate::http::middleware::{
     ensure_setup_pending, require_mailboxes, require_marketing, require_platform_role, require_saas, resolve_membership,
@@ -123,6 +123,14 @@ pub fn routes(route: &mut Router) {
                     resource!(inboxes::{index, store, show, edit, update, destroy});
                     resource!(inboxes::forward::{store, destroy}).single();
                     resource!(inboxes::forward_confirmation::{store}).single();
+                    resource!(conversations::{show, update});
+                    resource!(conversations::replies::{store});
+                    resource!(conversations::notes::{store});
+                    resource!(saved_replies::{index, store, update, destroy});
+                    route.get(
+                        "/conversations/{conversation}/attachment",
+                        conversations::attachments::show,
+                    );
                 });
                 route.post("/webhook-secret-rotations", webhooks::secret_rotations::store);
 

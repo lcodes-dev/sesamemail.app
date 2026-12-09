@@ -125,6 +125,9 @@ pub struct Payload {
     pub subject: String,
     pub html: Option<String>,
     pub text: Option<String>,
+    /// Threading headers on inbox replies; the API doesn't set any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<(String, String)>,
 }
 
 impl Payload {

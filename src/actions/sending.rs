@@ -75,11 +75,12 @@ pub enum Admitted {
     Existing(Message),
 }
 
-/// Who asked for a send: an API key, a member's test send from the app, or Sesame itself.
+/// Who asked for a send: an API key, a member's test send from the app, Sesame itself, or an inbox reply.
 pub enum Origin<'a> {
     Api(&'a ApiKey),
     Test,
     System,
+    Inbox,
 }
 
 /// Runs every admission gate and, if all pass, stores the message and its content in one transaction.
@@ -93,6 +94,7 @@ pub async fn admit(
         Origin::Api(key) => (Source::Api, Some(key.id)),
         Origin::Test => (Source::Test, None),
         Origin::System => (Source::System, None),
+        Origin::Inbox => (Source::Inbox, None),
     };
     let request_digest = hash_token(&serde_json::to_string(&(&outgoing.payload, &outgoing.region))?);
     let idempotency_key_digest = idempotency_key.map(hash_token);

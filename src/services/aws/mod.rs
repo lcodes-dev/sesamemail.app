@@ -288,6 +288,7 @@ impl From<Payload> for OutgoingEmail {
             subject: payload.subject,
             html: payload.html,
             text: payload.text,
+            headers: payload.headers,
             ..Self::default()
         }
     }

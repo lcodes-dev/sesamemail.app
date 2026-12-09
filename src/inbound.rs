@@ -10,6 +10,7 @@ use laravel::task;
 use mail_parser::{MessageParser, MessageRef};
 use serde_json::Value;
 
+use crate::actions::conversations;
 use crate::models::{
     Attachment, Campaign, ConnectionRegion, Contact, Conversation, ConversationMessage, ConversationStatus, Identity,
     Inbox, MessageKind, Verdicts, WiringStatus,
@@ -110,7 +111,8 @@ pub async fn receive(
     let region_id = region.id;
     let now = laravel::now().timestamp();
 
-    db::transaction(async |_| {
+    let opened = db::transaction(async |_| {
+        let mut opened = Vec::new();
         let inserted = db::query!(
             "INSERT INTO inbound_receipts (sns_message_id, connection_region_id, received_at)
              VALUES ({sns_id}, {region_id}, {now}) ON CONFLICT DO NOTHING"
@@ -118,7 +120,7 @@ pub async fn receive(
         .update()
         .await?;
         if inserted == 0 {
-            return Ok(());
+            return Ok(opened);
         }
 
         let mut delivered = false;
@@ -134,15 +136,51 @@ pub async fn receive(
             if confirms_forward(&mut inbox, &email.root()).await? {
                 continue;
             }
-            store(&inbox, token, &email.root(), &verdicts, key).await?;
+            if let Some(conversation) = store(&inbox, token, &email.root(), &verdicts, key).await? {
+                opened.push((conversation, inbox));
+            }
         }
         if !delivered {
             drop_one("inbound_unknown_address").await?;
         }
 
-        Ok(())
+        Ok(opened)
     })
-    .await
+    .await?;
+
+    if !automatic(&email.root()) {
+        for (mut conversation, inbox) in opened {
+            if let Err(error) = conversations::auto_reply(&mut conversation, &inbox).await {
+                tracing::warn!(conversation = %conversation.id, %error, "automatic reply wasn't sent");
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Mail that a machine sent, which an automatic reply must never answer, or two auto-responders loop.
+fn automatic(email: &MessageRef<'_>) -> bool {
+    let headers = email.headers();
+    let header = |name: &str| {
+        headers
+            .value(name)
+            .and_then(|value| value.as_text())
+            .map(|value| value.trim().to_lowercase())
+    };
+    let from = email
+        .from()
+        .and_then(|from| from.first())
+        .and_then(|mailbox| mailbox.address())
+        .unwrap_or_default()
+        .to_lowercase();
+
+    header("Auto-Submitted").is_some_and(|value| value != "no")
+        || header("Precedence").is_some_and(|value| ["bulk", "list", "junk"].contains(&value.as_str()))
+        || headers.contains("List-Id")
+        || ["noreply", "no-reply", "mailer-daemon", "postmaster"]
+            .iter()
+            .any(|marker| from.starts_with(marker))
 }
 
 /// What a plus-address token points at: replies carry their conversation, campaign sends their campaign.
@@ -245,7 +283,7 @@ async fn store(
     email: &MessageRef<'_>,
     verdicts: &Verdicts,
     raw_key: &str,
-) -> laravel::Result<()> {
+) -> laravel::Result<Option<Conversation>> {
     let sender = email.from().and_then(|from| from.first());
     let from_email = sender
         .and_then(|mailbox| mailbox.address())
@@ -334,7 +372,9 @@ async fn store(
     if created {
         webhooks::notify(&workspace, "conversation.created", None, conversation.webhook_data()).await?;
     }
-    webhooks::notify(&workspace, "inbound.received", None, stored.webhook_data(&conversation)).await
+    webhooks::notify(&workspace, "inbound.received", None, stored.webhook_data(&conversation)).await?;
+
+    Ok((created && conversation.status != ConversationStatus::Spam).then_some(conversation))
 }
 
 /// A reply belongs to the conversation its token names, else to the one whose message it answers.

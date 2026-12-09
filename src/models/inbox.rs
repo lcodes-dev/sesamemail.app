@@ -179,6 +179,9 @@ pub struct SavedReply {
     pub body: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[belongs_to]
+    pub workspace: BelongsTo<Workspace>,
 }
 
 impl Inbox {
