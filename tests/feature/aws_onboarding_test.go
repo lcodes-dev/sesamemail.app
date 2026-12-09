@@ -27,7 +27,9 @@ const (
 )
 
 func onboardingClient(t *testing.T, with ...laraveltest.Option) *laraveltest.Client {
-	return tests.New(t, append(with, laraveltest.Env(map[string]string{"AWS_TEMPLATE_BUCKET": "sesame-templates"}))...)
+	env := map[string]string{"AWS_TEMPLATE_BUCKET": "sesame-templates", "SES_REGIONS": "eu-west-1,us-east-1"}
+
+	return tests.New(t, append(with, laraveltest.Env(env))...)
 }
 
 // stackRequest is what CloudFormation posts when a customer's stack creates, updates or deletes the connection
@@ -59,10 +61,10 @@ func postStack(client *laraveltest.Client, request map[string]any) {
 	check(client.Tick("onboarding.ingest"))
 }
 
-// launch opens the console link, as the Connect AWS page does, and returns the external ID the link carries.
+// launch opens the console link in us-east-1, as the Connect AWS page does, and returns the external ID it carries.
 func launch(client *laraveltest.Client) (models.User, models.Workspace, string) {
 	user, workspace := tests.Member(client, models.Owner)
-	client.ActingAs(&user).Post("/w/"+workspace.Slug+"/aws-connections/stacks", nil).
+	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections/stacks", map[string]string{"region": "us-east-1"}).
 		AssertRedirect("/w/" + workspace.Slug + "/aws-connections/create")
 
 	return user, workspace, connectionOf(client, &workspace).ExternalID.Value
@@ -96,8 +98,13 @@ func TestTheConsoleLinkPrefillsTheStack(t *testing.T) {
 	client := onboardingClient(t)
 	user, workspace := tests.Member(client, models.Owner)
 
-	response := client.ActingAs(&user).Get("/w/" + workspace.Slug + "/aws-connections/create")
-	link := response.Prop[string]("stack.launch_url")
+	response := client.ActingAs(&user).Get("/w/"+workspace.Slug+"/aws-connections/create").AssertProp("stack.region", "eu-west-1")
+	links := response.Prop[[]map[string]string]("stack.links")
+	if len(links) != 2 || links[1]["region"] != "us-east-1" {
+		t.Fatalf("links = %v", links)
+	}
+	link := links[1]["launch_url"]
+	externalID := response.Prop[string]("external_id")
 
 	console, review, _ := strings.Cut(link, "#/stacks/create/review?")
 	if console != "https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1" {
@@ -106,9 +113,9 @@ func TestTheConsoleLinkPrefillsTheStack(t *testing.T) {
 	params := must(url.ParseQuery(review))
 	want := map[string]string{
 		"templateURL":           "https://sesame-templates.s3.us-east-1.amazonaws.com/sesame-role-v1.yaml",
-		"stackName":             "Sesame-" + workspace.Slug,
+		"stackName":             "Sesame-" + workspace.Slug + "-" + externalID[len(externalID)-6:],
 		"param_SesamePrincipal": "arn:aws:iam::123456789012:role/sesame",
-		"param_ExternalId":      response.Prop[string]("external_id"),
+		"param_ExternalId":      externalID,
 		"param_CallbackTopic":   "arn:aws:sns:us-east-1:123456789012:sesame-onboarding",
 	}
 	for name, value := range want {
@@ -259,7 +266,8 @@ func TestAnExpiredLinkGetsAFreshExternalID(t *testing.T) {
 	if freshID == oldID {
 		t.Fatal("the expired link kept its external ID")
 	}
-	as.Post("/w/"+workspace.Slug+"/aws-connections/stacks", nil).AssertRedirect("/w/" + workspace.Slug + "/aws-connections/create")
+	as.PostJSON("/w/"+workspace.Slug+"/aws-connections/stacks", map[string]string{"region": "us-east-1"}).
+		AssertRedirect("/w/" + workspace.Slug + "/aws-connections/create")
 	postStack(client, stackRequest("Create", oldID))
 
 	if answers := answers(t, http); answers[0]["Status"] != "FAILED" {
@@ -267,6 +275,34 @@ func TestAnExpiredLinkGetsAFreshExternalID(t *testing.T) {
 	}
 	if connection := connectionOf(client, &workspace); connection.ExternalID.Value != freshID {
 		t.Errorf("external ID = %s, want %s", connection.ExternalID.Value, freshID)
+	}
+}
+
+func TestTheStackGoesInTheRegionPeopleSendFrom(t *testing.T) {
+	client := onboardingClient(t)
+	user, workspace, _ := launch(client)
+
+	if region := must(model.Find[models.Workspace](client.Context(), workspace.ID)).HomeRegion; region != "us-east-1" {
+		t.Errorf("home region = %s, want us-east-1", region)
+	}
+	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections/stacks", map[string]string{"region": "eu-central-1"}).
+		AssertInvalid("region")
+}
+
+func TestStartingOverMakesANewLinkAndTurnsTheOldStackAway(t *testing.T) {
+	client := onboardingClient(t)
+	http := httpclienttest.New(client)
+	user, workspace, oldID := launch(client)
+	as := client.ActingAs(&user)
+
+	as.Delete("/w/" + workspace.Slug + "/aws-connections/stacks").AssertRedirect("/w/" + workspace.Slug + "/aws-connections/create")
+	if freshID := as.Get("/w/" + workspace.Slug + "/aws-connections/create").Prop[string]("external_id"); freshID == oldID {
+		t.Fatal("starting over kept the external ID")
+	}
+
+	postStack(client, stackRequest("Create", oldID))
+	if answers := answers(t, http); answers[0]["Status"] != "FAILED" {
+		t.Errorf("answers = %v", answers)
 	}
 }
 
@@ -298,7 +334,7 @@ func TestSelfHostedWithoutATemplateBucketOffersTheDownload(t *testing.T) {
 	as.Get("/w/"+workspace.Slug+"/aws-connections/create").
 		AssertProp("stack", nil).
 		AssertProp("methods.assume_role", true)
-	as.Post("/w/"+workspace.Slug+"/aws-connections/stacks", nil).AssertNotFound()
+	as.PostJSON("/w/"+workspace.Slug+"/aws-connections/stacks", map[string]string{"region": "eu-west-1"}).AssertNotFound()
 }
 
 func TestPublishingUploadsTheTemplateAndOpensTheTopic(t *testing.T) {
@@ -308,7 +344,7 @@ func TestPublishingUploadsTheTemplateAndOpensTheTopic(t *testing.T) {
 
 	client.Disk("aws_templates").AssertContents("sesame-role-v1.yaml", iam.CloudFormationTemplate("aws", "", "", ""))
 	aws := tests.FakeAWS(client)
-	if aws.CallsTo("sns:SetTopicAttributes") != 1 || aws.CallsTo("sns:Subscribe") != 1 {
+	if aws.CallsTo("sns:SetTopicAttributes") != 2 || aws.CallsTo("sns:Subscribe") != 2 {
 		t.Errorf("topic calls = %d, subscriptions = %d", aws.CallsTo("sns:SetTopicAttributes"), aws.CallsTo("sns:Subscribe"))
 	}
 }

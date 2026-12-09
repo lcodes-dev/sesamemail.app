@@ -133,6 +133,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Show:   awsconnections.Show,
 			})
 			route.Post("/aws-connections/stacks", awsconnectionstacks.Store).Name("aws-connections.stacks.store")
+			route.Delete("/aws-connections/stacks", awsconnectionstacks.Destroy).Name("aws-connections.stacks.destroy")
 			route.Prefix("/aws-connections/{aws_connection}").Name("aws-connections.").Resource("verifications", routing.Resource{
 				Store: awsconnectionverifications.Store,
 			})

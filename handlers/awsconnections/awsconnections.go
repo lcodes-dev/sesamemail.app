@@ -50,9 +50,15 @@ type methods struct {
 
 // stack is the one-click way in, when this server offers it.
 type stack struct {
-	LaunchURL   string `json:"launch_url"`
-	Region      string `json:"region"`
-	LinkExpired bool   `json:"link_expired"`
+	// Links has the console link for each region the stack can go in; it goes where the customer sends from.
+	Links       []stackLink `json:"links"`
+	Region      string      `json:"region"`
+	LinkExpired bool        `json:"link_expired"`
+}
+
+type stackLink struct {
+	Region    string `json:"region"`
+	LaunchURL string `json:"launch_url"`
 }
 
 type regionView struct {
@@ -95,10 +101,13 @@ func Create(r *web.Request) *web.Response {
 	}
 	var quickCreate *stack
 	if setup != nil {
-		quickCreate = &stack{
-			LaunchURL:   setup.LaunchURL("Sesame-"+workspace.Slug, externalID),
-			Region:      setup.Region,
-			LinkExpired: existing != nil && existing.LinkExpired(r),
+		quickCreate = &stack{Region: workspace.HomeRegion, LinkExpired: existing != nil && existing.LinkExpired(r)}
+		if !setup.Offers(workspace.HomeRegion) && len(setup.Regions) > 0 {
+			quickCreate.Region = setup.Regions[0]
+		}
+		name := StackName(&workspace, externalID)
+		for _, region := range setup.Regions {
+			quickCreate.Links = append(quickCreate.Links, stackLink{Region: region, LaunchURL: setup.LaunchURL(region, name, externalID)})
 		}
 	}
 
@@ -278,6 +287,11 @@ func ExternalID(r *web.Request, workspace *models.Workspace, existing *models.Aw
 }
 
 // ForgetExternalID drops the session's external ID once a connection has saved it.
+// StackName differs for each link, so a failed stack left in the console never blocks the next try.
+func StackName(workspace *models.Workspace, externalID string) string {
+	return "Sesame-" + workspace.Slug + "-" + externalID[max(len(externalID)-6, 0):]
+}
+
 func ForgetExternalID(r *web.Request, workspace *models.Workspace) {
 	r.Session().Forget(externalIDKey(workspace))
 }

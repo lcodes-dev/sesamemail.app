@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	laravel "go.laravel.com"
@@ -37,7 +38,7 @@ type Sesame struct {
 	AllowStaticKeys bool
 	// AwsTemplateBucket is where aws:publish-template puts the template that quick-create links open.
 	AwsTemplateBucket string
-	// AwsOnboardingRegion is where every stack launches: IAM is global, and the stack reports to a topic there.
+	// AwsOnboardingRegion is the template bucket's region. Stacks launch in the region the customer sends from.
 	AwsOnboardingRegion string
 
 	AdminEmail     string
@@ -128,7 +129,14 @@ func (s Sesame) TemplateBucketURL() string {
 	return fmt.Sprintf("https://%s.s3.%s.amazonaws.com", s.AwsTemplateBucket, s.AwsOnboardingRegion)
 }
 
-// OfferedRegions are the SES regions workspaces may use: SES_REGIONS, or the home region alone.
+// sesRegions are the SES regions every AWS account has without opting in, offered unless SES_REGIONS narrows them.
+var sesRegions = []string{
+	"us-east-1", "us-east-2", "us-west-1", "us-west-2", "ca-central-1", "sa-east-1",
+	"eu-west-1", "eu-west-2", "eu-west-3", "eu-central-1", "eu-north-1",
+	"ap-south-1", "ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-southeast-1", "ap-southeast-2",
+}
+
+// OfferedRegions are the SES regions workspaces may use: SES_REGIONS, or every region an account has.
 func (s Sesame) OfferedRegions() []string {
 	var regions []string
 	for _, region := range s.SesRegions {
@@ -137,7 +145,7 @@ func (s Sesame) OfferedRegions() []string {
 		}
 	}
 	if len(regions) == 0 {
-		return []string{s.AwsRegion}
+		return slices.Clone(sesRegions)
 	}
 
 	return regions

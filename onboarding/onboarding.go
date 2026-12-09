@@ -5,10 +5,13 @@ package onboarding
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"go.laravel.com/cache"
@@ -25,6 +28,7 @@ import (
 )
 
 // Topic names the topic customers' stacks report to, and the queue Sesame reads it from, in Sesame's own account.
+// There's one of each in every offered region, because a stack can only report to a topic in its own region.
 const Topic = "sesame-onboarding"
 
 const (
@@ -36,11 +40,10 @@ const (
 // Onboarding is only offered once the template is published (AWS_TEMPLATE_BUCKET) and the server has AWS
 // credentials of its own for customers' roles to trust.
 type Onboarding struct {
-	Region      string
+	Regions     []string
 	Principal   string
 	TemplateURL string
-	TopicARN    string
-	QueueURL    string
+	account     string
 }
 
 // OfServer is this server's onboarding, or nil when it doesn't offer one.
@@ -59,40 +62,60 @@ func OfServer(ctx context.Context) (*Onboarding, error) {
 		return nil, err
 	}
 
-	principal := iam.PrincipalARN(caller.ARN)
-	region, account := sesame.AwsOnboardingRegion, caller.AccountID
-
 	return &Onboarding{
-		Region:      region,
-		Principal:   principal,
+		Regions:     sesame.OfferedRegions(),
+		Principal:   iam.PrincipalARN(caller.ARN),
 		TemplateURL: bucketURL + "/" + iam.TemplateName(),
-		TopicARN:    fmt.Sprintf("arn:%s:sns:%s:%s:%s", iam.Partition(principal), region, account, Topic),
-		QueueURL:    fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/%s", region, account, Topic),
+		account:     caller.AccountID,
 	}, nil
 }
 
-// LaunchURL is the console's prefilled "Create stack" page.
-func (o *Onboarding) LaunchURL(stackName, externalID string) string {
+// TopicARN is the topic stacks in the region report to.
+func (o *Onboarding) TopicARN(region string) string {
+	return fmt.Sprintf("arn:%s:sns:%s:%s:%s", iam.Partition(o.Principal), region, o.account, Topic)
+}
+
+// QueueURL is the queue Sesame reads the region's topic from.
+func (o *Onboarding) QueueURL(region string) string {
+	return fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/%s", region, o.account, Topic)
+}
+
+// Offers reports whether stacks can launch in the region.
+func (o *Onboarding) Offers(region string) bool {
+	return slices.Contains(o.Regions, region)
+}
+
+// LaunchURL is the console's prefilled "Create stack" page, in the region the customer sends from.
+func (o *Onboarding) LaunchURL(region, stackName, externalID string) string {
 	query := url.Values{
 		"templateURL":           {o.TemplateURL},
 		"stackName":             {stackName},
 		"param_SesamePrincipal": {o.Principal},
 		"param_ExternalId":      {externalID},
-		"param_CallbackTopic":   {o.TopicARN},
+		"param_CallbackTopic":   {o.TopicARN(region)},
 	}
 
-	return o.console() + "#/stacks/create/review?" + query.Encode()
+	return console(region) + "#/stacks/create/review?" + query.Encode()
 }
 
 // UpdateURL is the console's "Update stack" page with the current template, for roles made from an older one.
 func (o *Onboarding) UpdateURL(stackID string) string {
 	query := url.Values{"stackId": {stackID}, "templateURL": {o.TemplateURL}}
 
-	return o.console() + "#/stacks/update/template?" + query.Encode()
+	return console(stackRegion(stackID)) + "#/stacks/update/template?" + query.Encode()
 }
 
-func (o *Onboarding) console() string {
-	return fmt.Sprintf("https://%[1]s.console.aws.amazon.com/cloudformation/home?region=%[1]s", o.Region)
+func console(region string) string {
+	return fmt.Sprintf("https://%[1]s.console.aws.amazon.com/cloudformation/home?region=%[1]s", region)
+}
+
+// stackRegion reads the region from a stack ID: arn:aws:cloudformation:<region>:<account>:stack/<name>/<id>.
+func stackRegion(stackID string) string {
+	if parts := strings.Split(stackID, ":"); len(parts) > 3 {
+		return parts[3]
+	}
+
+	return ""
 }
 
 // Poll is the onboarding.ingest tick: it answers the custom-resource requests customers' stacks post.
@@ -114,8 +137,20 @@ func (o *Onboarding) poll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	target := aws.Workload(o.Region)
-	messages, err := driver.Receive(ctx, target, o.QueueURL, batch, wait)
+
+	errs := make([]error, len(o.Regions))
+	var wg sync.WaitGroup
+	for i, region := range o.Regions {
+		wg.Go(func() { errs[i] = o.pollRegion(ctx, driver, region) })
+	}
+	wg.Wait()
+
+	return errors.Join(errs...)
+}
+
+func (o *Onboarding) pollRegion(ctx context.Context, driver aws.Driver, region string) error {
+	target, queueURL := aws.Workload(region), o.QueueURL(region)
+	messages, err := driver.Receive(ctx, target, queueURL, batch, wait)
 	if err != nil {
 		return err
 	}
@@ -123,7 +158,7 @@ func (o *Onboarding) poll(ctx context.Context) error {
 	var handled []string
 	for _, message := range messages {
 		if request, ok := requestFrom(message); ok {
-			if err := o.answer(ctx, driver, request); err != nil {
+			if err := answer(ctx, driver, request); err != nil {
 				return err
 			}
 		}
@@ -133,7 +168,7 @@ func (o *Onboarding) poll(ctx context.Context) error {
 		return nil
 	}
 
-	return driver.Delete(ctx, target, o.QueueURL, handled)
+	return driver.Delete(ctx, target, queueURL, handled)
 }
 
 type stackRequest struct {
@@ -174,12 +209,12 @@ func requestFrom(message aws.QueueMessage) (stackRequest, bool) {
 	return request, ok && plain && strings.HasSuffix(host, ".amazonaws.com")
 }
 
-func (o *Onboarding) answer(ctx context.Context, driver aws.Driver, request stackRequest) error {
+func answer(ctx context.Context, driver aws.Driver, request stackRequest) error {
 	var reason string
 	var err error
 	switch request.RequestType {
 	case "Create", "Update":
-		reason, err = o.connect(ctx, driver, request)
+		reason, err = connect(ctx, driver, request)
 	case "Delete":
 		err = forget(ctx, request)
 	}
@@ -192,7 +227,7 @@ func (o *Onboarding) answer(ctx context.Context, driver aws.Driver, request stac
 
 // connect takes the role the stack made as the connection's credentials, once Sesame can actually assume it.
 // It returns why the stack should fail, or "".
-func (o *Onboarding) connect(ctx context.Context, driver aws.Driver, request stackRequest) (string, error) {
+func connect(ctx context.Context, driver aws.Driver, request stackRequest) (string, error) {
 	stack := request.Properties
 	connection, err := models.ConnectionByExternalID(ctx, stack.ExternalID)
 	if connection == nil || err != nil {
@@ -216,7 +251,7 @@ func (o *Onboarding) connect(ctx context.Context, driver aws.Driver, request sta
 		return "", err
 	}
 
-	if _, err := driver.CallerIdentity(ctx, connection.Target(o.Region)); err != nil {
+	if _, err := driver.CallerIdentity(ctx, connection.Target(stackRegion(request.StackID))); err != nil {
 		values := db.Values{"status": models.ConnectionFailed, "last_error": err.Error()}
 		return "Sesame couldn't assume the role: " + err.Error(), model.Update(ctx, connection, values)
 	}
