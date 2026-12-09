@@ -113,6 +113,10 @@ pub async fn create(
                 workload: CredentialMode::Workload.allowed(workload.is_some()),
             },
             problem => existing.as_ref().and_then(Problem::of),
+            regions => match &existing {
+                Some(connection) => connection.sorted_regions().await?,
+                None => Vec::new(),
+            },
             connection => existing,
         },
     ))

@@ -1,13 +1,14 @@
 import { router, useForm } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import Button, { ButtonLink, buttonClass } from '@/components/Button';
 import CopyField from '@/components/CopyField';
 import Field from '@/components/Field';
+import RegionStatus from '@/components/RegionStatus';
 import AuthLayout from '@/layouts/AuthLayout';
 import { regionName } from '@/lib/format';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
-import type { AwsConnection } from '@/types';
+import type { AwsConnection, ConnectionRegion } from '@/types';
 
 type Method = AwsConnection['credential_mode'];
 
@@ -18,9 +19,10 @@ interface Props {
     stack: { links: { region: string; launch_url: string }[]; region: string; link_expired: boolean } | null;
     connection: AwsConnection | null;
     problem: { title: string; detail: string; code: string | null } | null;
+    regions: ConnectionRegion[];
 }
 
-export default function Create({ external_id, workload_account, methods, stack, connection, problem }: Props) {
+export default function Create({ external_id, workload_account, methods, stack, connection, problem, regions }: Props) {
     const { base } = useWorkspace();
     const awaitingStack =
         connection?.credential_mode === 'assume_role' && !connection.role_arn && connection.status === 'pending';
@@ -44,12 +46,13 @@ export default function Create({ external_id, workload_account, methods, stack, 
 
     const testing = connection?.status === 'pending' && !awaitingStack && !form.processing;
     const [watching] = useState(testing || waiting);
-    usePollWhile(testing || waiting, waiting ? 3000 : 1500, ['connection', 'problem', 'stack']);
-    useEffect(() => {
-        if ((watching || waiting) && connection?.status === 'ready') {
-            router.visit(base);
-        }
-    }, [watching, waiting, connection?.status, base]);
+    const connected = watching && connection?.status === 'ready';
+    usePollWhile(testing || waiting || (connected && regions.length === 0), waiting ? 3000 : 1500, [
+        'connection',
+        'problem',
+        'stack',
+        'regions',
+    ]);
 
     const toggle = (method: Method) => {
         setOpen(open === method ? null : method);
@@ -66,12 +69,66 @@ export default function Create({ external_id, workload_account, methods, stack, 
         form.post(`${base}/aws-connections`);
     };
     const connectButton = (
-        <div className="flex justify-end">
-            <Button type="submit" disabled={form.processing || testing}>
-                {testing ? 'Testing connection…' : 'Connect'}
-            </Button>
-        </div>
+        <>
+            {problem && <Problem problem={problem} />}
+            <div className="flex justify-end">
+                <Button type="submit" disabled={form.processing || testing}>
+                    {testing ? 'Testing connection…' : problem ? 'Try again' : 'Connect'}
+                </Button>
+            </div>
+        </>
     );
+
+    if (connected && connection) {
+        return (
+            <AuthLayout
+                title="Connect your AWS account"
+                lead="Sesame sends through Amazon SES in your own AWS account, and AWS bills you directly for what you send."
+                wide
+            >
+                <div className="rounded-xl border border-line bg-surface p-[18px]">
+                    <div className="flex items-center gap-2.5 border-b border-line pb-3.5 text-[14px]">
+                        <span className="grid size-[26px] place-items-center rounded-full bg-ok-bg text-ok">✓</span>
+                        <b>Connected</b>
+                        {connection.account_id && (
+                            <span className="font-mono text-[13px] text-ink-soft">
+                                · AWS account {connection.account_id.replace(/(\d{4})(?=\d)/g, '$1 ')}
+                            </span>
+                        )}
+                    </div>
+                    <p className="mt-3.5 mb-2 text-[12.5px] font-semibold text-ink-muted">
+                        {regions.length > 0
+                            ? 'Sesame found these SES regions in the account'
+                            : 'Finding your SES regions…'}
+                    </p>
+                    <div className="flex flex-col gap-2">
+                        {regions.map((region) => (
+                            <div
+                                key={region.id}
+                                className="grid grid-cols-[110px_1fr] items-start gap-x-2 rounded-[10px] border border-line px-3 py-2.5"
+                            >
+                                <code className="font-mono text-[13px]">{region.region}</code>
+                                <span>
+                                    <RegionStatus status={region.status} />
+                                    {region.status === 'sandbox' && (
+                                        <span className="mt-1 block text-xs text-ink-muted">
+                                            AWS’s own sandbox: 200 emails a day until you request production access.
+                                        </span>
+                                    )}
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                <p className="m-0 mt-3 text-[13px] text-ink-soft">
+                    Next, on your Overview, you choose a plan and add a domain to send from.
+                </p>
+                <div className="mt-3 flex justify-end">
+                    <ButtonLink href={base}>Continue →</ButtonLink>
+                </div>
+            </AuthLayout>
+        );
+    }
 
     return (
         <AuthLayout
@@ -141,7 +198,11 @@ export default function Create({ external_id, workload_account, methods, stack, 
                                         later.
                                     </span>
                                 </label>
-                                <Button type="button" onClick={launch}>
+                                <Button
+                                    type="button"
+                                    variant={open === 'assume_role' ? 'secondary' : 'primary'}
+                                    onClick={launch}
+                                >
                                     Open the AWS console ↗
                                 </Button>
                                 <p className="mt-2 mb-0 text-xs text-ink-muted">
@@ -171,7 +232,7 @@ export default function Create({ external_id, workload_account, methods, stack, 
                     </div>
                 )}
 
-                {problem && <Problem problem={problem} />}
+                {problem && open === null && <Problem problem={problem} />}
 
                 {methods.assume_role && (
                     <Disclosure
@@ -198,7 +259,11 @@ export default function Create({ external_id, workload_account, methods, stack, 
                             label="Role ARN"
                             mono
                             placeholder="arn:aws:iam::123456789012:role/SesameAccess"
-                            hint="From the stack's Outputs tab."
+                            hint={
+                                <>
+                                    In the AWS console, open the stack’s <b>Outputs</b> tab and copy <b>RoleArn</b>.
+                                </>
+                            }
                             value={form.data.role_arn}
                             onChange={(event) => form.setData('role_arn', event.target.value)}
                             error={form.errors.role_arn}
@@ -207,7 +272,7 @@ export default function Create({ external_id, workload_account, methods, stack, 
                     </Disclosure>
                 )}
 
-                {methods.static && (
+                {methods.static && !waiting && (
                     <Disclosure
                         open={open === 'static'}
                         onToggle={() => toggle('static')}
@@ -246,7 +311,7 @@ export default function Create({ external_id, workload_account, methods, stack, 
                     </Disclosure>
                 )}
 
-                {methods.workload && (
+                {methods.workload && !waiting && (
                     <Disclosure
                         open={open === 'workload'}
                         onToggle={() => toggle('workload')}
