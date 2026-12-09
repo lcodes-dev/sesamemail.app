@@ -3,6 +3,7 @@ package feature_test
 import (
 	"encoding/json"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -46,7 +47,7 @@ func stackRequest(requestType, externalID string) map[string]any {
 			"RoleArn":         stackRole,
 			"AccountId":       "123456789012",
 			"ExternalId":      externalID,
-			"TemplateVersion": "1",
+			"TemplateVersion": strconv.Itoa(iam.TemplateVersion),
 		},
 	}
 	if requestType != "Create" {
@@ -112,7 +113,7 @@ func TestTheConsoleLinkPrefillsTheStack(t *testing.T) {
 	}
 	params := must(url.ParseQuery(review))
 	want := map[string]string{
-		"templateURL":           "https://sesame-templates.s3.us-east-1.amazonaws.com/sesame-role-v1.yaml",
+		"templateURL":           "https://sesame-templates.s3.us-east-1.amazonaws.com/" + iam.TemplateName(),
 		"stackName":             "Sesame-" + workspace.Slug + "-" + externalID[len(externalID)-6:],
 		"param_SesamePrincipal": "arn:aws:iam::123456789012:role/sesame",
 		"param_ExternalId":      externalID,
@@ -342,7 +343,7 @@ func TestPublishingUploadsTheTemplateAndOpensTheTopic(t *testing.T) {
 
 	client.Command("aws:publish-template").AssertSuccessful()
 
-	client.Disk("aws_templates").AssertContents("sesame-role-v1.yaml", iam.CloudFormationTemplate("aws", "", "", ""))
+	client.Disk("aws_templates").AssertContents(iam.TemplateName(), iam.CloudFormationTemplate("aws", "", "", ""))
 	aws := tests.FakeAWS(client)
 	if aws.CallsTo("sns:SetTopicAttributes") != 2 || aws.CallsTo("sns:Subscribe") != 2 {
 		t.Errorf("topic calls = %d, subscriptions = %d", aws.CallsTo("sns:SetTopicAttributes"), aws.CallsTo("sns:Subscribe"))

@@ -201,6 +201,31 @@ func TestDeletingADomainRemovesItFromSES(t *testing.T) {
 	}
 }
 
+func TestIdentitiesAlreadyInSESAreListedForImport(t *testing.T) {
+	client := tests.New(t)
+	tests.FastControlPlane(client)
+	user, workspace, region := sendingMember(client, models.Admin)
+	target := aws.Target{Connection: region.AwsConnectionID, Region: "eu-west-1"}
+	fake := tests.FakeAWS(client)
+	for _, name := range []string{"acme.io", "hello@example.com", "example.com"} {
+		must(fake.CreateEmailIdentity(client.Context(), target, name, ""))
+	}
+	addedDomain(client, &region, "example.com", models.IdentityVerified)
+
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/identity-imports").
+		AssertProp("regions.0.region", "eu-west-1").
+		AssertProp("regions.0.identities.0.name", "acme.io").
+		AssertProp("regions.0.identities.1.name", "hello@example.com").
+		AssertPropMissing("regions.0.identities.2")
+}
+
+func TestCampaignManagersCannotImport(t *testing.T) {
+	client := tests.New(t)
+	user, workspace, _ := sendingMember(client, models.CampaignManager)
+
+	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/identity-imports").AssertForbidden()
+}
+
 func TestADomainAlreadyInSESIsImportedAndLeftThere(t *testing.T) {
 	client := tests.New(t)
 	tests.FastControlPlane(client)

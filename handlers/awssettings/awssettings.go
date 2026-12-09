@@ -2,6 +2,8 @@
 package awssettings
 
 import (
+	"slices"
+
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -9,6 +11,7 @@ import (
 
 	"app/models"
 	"app/onboarding"
+	"app/services"
 )
 
 func Show(r *web.Request) *web.Response {
@@ -40,8 +43,16 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	var updatePermissionsURL *string
-	if setup != nil && connection != nil && connection.PermissionsOutdated() {
-		updatePermissionsURL = new(setup.UpdateURL(*connection.StackID))
+	if setup != nil && connection != nil {
+		if url := setup.UpdatePermissionsURL(connection); url != "" {
+			updatePermissionsURL = &url
+		}
+	}
+	available := []string{}
+	for _, offered := range services.From(r).Sesame.OfferedRegions() {
+		if !slices.ContainsFunc(regions, func(region models.ConnectionRegion) bool { return region.Region == offered }) {
+			available = append(available, offered)
+		}
 	}
 
 	return inertia.Render("settings/Aws", inertia.Props{
@@ -49,5 +60,6 @@ func Show(r *web.Request) *web.Response {
 		"external_id":            externalID,
 		"update_permissions_url": updatePermissionsURL,
 		"regions":                regions,
+		"available":              available,
 	})
 }

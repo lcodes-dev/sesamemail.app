@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -416,6 +417,30 @@ func (a *AWS) EmailIdentity(ctx context.Context, target aws.Target, name string)
 	}
 
 	return identity, nil
+}
+
+func (a *AWS) EmailIdentities(ctx context.Context, target aws.Target) ([]aws.ListedIdentity, error) {
+	client, err := a.ses(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	listed := []aws.ListedIdentity{}
+	pages := sesv2.NewListEmailIdentitiesPaginator(client, &sesv2.ListEmailIdentitiesInput{PageSize: awssdk.Int32(1000)})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return nil, failure("ses:ListEmailIdentities", err)
+		}
+		for _, identity := range page.EmailIdentities {
+			listed = append(listed, aws.ListedIdentity{
+				Name:     strings.ToLower(awssdk.ToString(identity.IdentityName)),
+				Verified: identity.VerificationStatus == sestypes.VerificationStatusSuccess,
+			})
+		}
+	}
+	slices.SortFunc(listed, func(a, b aws.ListedIdentity) int { return strings.Compare(a.Name, b.Name) })
+
+	return listed, nil
 }
 
 func dkimStatus(status sestypes.DkimStatus) aws.DkimStatus {

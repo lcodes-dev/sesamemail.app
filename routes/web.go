@@ -41,6 +41,7 @@ import (
 	"app/handlers/events"
 	"app/handlers/home"
 	"app/handlers/identities"
+	"app/handlers/identityimports"
 	"app/handlers/identityresends"
 	"app/handlers/identitytestsends"
 	"app/handlers/invitations"
@@ -152,6 +153,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Resource("billing-portals", routing.Resource{Store: billingportals.Store})
 			route.Singleton("subscription", routing.Singleton{Update: subscription.Update})
 
+			route.Get("/identity-imports", identityimports.Index).Name("identity-imports.index")
 			route.Resource("identities", routing.Resource{
 				Index:   identities.Index,
 				Show:    identities.Show,

@@ -41,6 +41,8 @@ type SES interface {
 	CreateEmailIdentity(ctx context.Context, target Target, name, configurationSet string) (EmailIdentity, error)
 	// EmailIdentity returns nil when the account has no identity by that name.
 	EmailIdentity(ctx context.Context, target Target, name string) (*EmailIdentity, error)
+	// EmailIdentities lists every identity in the region, whoever made it.
+	EmailIdentities(ctx context.Context, target Target) ([]ListedIdentity, error)
 	PutMailFrom(ctx context.Context, target Target, identity, mailFromDomain string) error
 	PutIdentityConfigurationSet(ctx context.Context, target Target, identity, configurationSet string) error
 	// DeleteEmailIdentity succeeds when the identity is already gone.
@@ -163,6 +165,11 @@ const (
 	Marketing     MailType = "marketing"
 	Both          MailType = "both"
 )
+
+type ListedIdentity struct {
+	Name     string `json:"name"`
+	Verified bool   `json:"verified"`
+}
 
 type EmailIdentity struct {
 	Name       string

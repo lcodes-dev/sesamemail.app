@@ -13,6 +13,7 @@ var sesActions = []string{
 	"ses:PutAccountSuppressionAttributes",
 	"ses:CreateEmailIdentity",
 	"ses:GetEmailIdentity",
+	"ses:ListEmailIdentities",
 	"ses:DeleteEmailIdentity",
 	"ses:PutEmailIdentityMailFromAttributes",
 	"ses:PutEmailIdentityConfigurationSetAttributes",
@@ -77,7 +78,7 @@ func (p Policy) JSON() string {
 
 // TemplateVersion is bumped when the policy changes; connections made from an older version are offered
 // "Update permissions".
-const TemplateVersion = 1
+const TemplateVersion = 2
 
 func TemplateName() string {
 	return fmt.Sprintf("sesame-role-v%d.yaml", TemplateVersion)

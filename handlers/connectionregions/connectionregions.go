@@ -60,5 +60,5 @@ func Store(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", "Enabling "+form.Region+"…")
 
-	return web.RedirectRoute("settings.show", "workspace", &workspace)
+	return web.Back()
 }

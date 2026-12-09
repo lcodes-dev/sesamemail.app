@@ -370,6 +370,26 @@ func (f *AWS) EmailIdentity(ctx context.Context, target aws.Target, name string)
 	return f.identity(date.Now(ctx), target, strings.ToLower(name)), nil
 }
 
+func (f *AWS) EmailIdentities(ctx context.Context, target aws.Target) ([]aws.ListedIdentity, error) {
+	if err := f.call(ctx, "ses:ListEmailIdentities", target); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	now := date.Now(ctx)
+	listed := []aws.ListedIdentity{}
+	for key := range f.identities {
+		if key.region == target.Region {
+			found := f.identity(now, target, key.name)
+			listed = append(listed, aws.ListedIdentity{Name: found.Name, Verified: found.Verified})
+		}
+	}
+	slices.SortFunc(listed, func(a, b aws.ListedIdentity) int { return strings.Compare(a.Name, b.Name) })
+
+	return listed, nil
+}
+
 func (f *AWS) PutMailFrom(ctx context.Context, target aws.Target, name, mailFromDomain string) error {
 	return f.updateIdentity(ctx, "ses:PutEmailIdentityMailFromAttributes", target, name, func(identity *identity) {
 		identity.mailFromDomain = mailFromDomain

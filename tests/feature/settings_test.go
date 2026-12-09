@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"net/http"
 	"slices"
 	"testing"
 
@@ -92,7 +93,8 @@ func TestOwnersEnableAnotherRegion(t *testing.T) {
 
 	as.Get("/w/"+workspace.Slug+"/settings").AssertProp("available", []any{"eu-west-1"})
 	as.PostJSON(regions, map[string]any{"region": "us-east-1"}).AssertInvalid("region")
-	as.PostJSON(regions, map[string]any{"region": "eu-west-1"}).AssertRedirect("/w/" + workspace.Slug + "/settings")
+	as.Get("/w/"+workspace.Slug+"/settings/aws").AssertProp("available", []any{"eu-west-1"})
+	as.WithoutRedirects().PostJSON(regions, map[string]any{"region": "eu-west-1"}).AssertStatus(http.StatusFound)
 
 	started.AssertStarted(func(w workflows.ConnectAws) bool {
 		return !w.Discover && slices.Equal(w.Regions, []string{"us-east-1", "eu-west-1"})

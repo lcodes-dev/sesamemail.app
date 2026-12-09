@@ -1,7 +1,7 @@
 import { Link, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
-import Button from '@/components/Button';
+import Button, { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
 import { Question } from '@/components/Choice';
 import Drawer from '@/components/Drawer';
@@ -46,7 +46,16 @@ export default function Index({ identities, sent, regions, can_manage }: Props) 
                         ? 'Domains and single addresses you can send from. Select one to see its details.'
                         : 'You can add senders once a region has finished setting up.'
                 }
-                actions={canAdd && <Button onClick={() => setAdding(true)}>Add sender</Button>}
+                actions={
+                    canAdd && (
+                        <>
+                            <ButtonLink href={`${workspace.base}/identity-imports`} variant="secondary">
+                                Import from AWS
+                            </ButtonLink>
+                            <Button onClick={() => setAdding(true)}>Add sender</Button>
+                        </>
+                    )
+                }
             />
 
             <div className="flex flex-col gap-3">

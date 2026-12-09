@@ -1,8 +1,10 @@
 import { Link, router } from '@inertiajs/react';
+import { useState } from 'react';
 
 import Button, { ButtonLink, buttonClass } from '@/components/Button';
 import Card from '@/components/Card';
 import CopyField from '@/components/CopyField';
+import EnableRegion from '@/components/EnableRegion';
 import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
 import AppLayout from '@/layouts/AppLayout';
@@ -15,6 +17,7 @@ interface Props {
     external_id: string | null;
     update_permissions_url: string | null;
     regions: ConnectionRegion[];
+    available: string[];
 }
 
 const modes = {
@@ -36,8 +39,9 @@ const connectionPills = {
     failed: { status: 'failed', label: 'Failed' },
 } as const;
 
-export default function Aws({ connection, external_id, update_permissions_url, regions }: Props) {
+export default function Aws({ connection, external_id, update_permissions_url, regions, available }: Props) {
     const { base } = useWorkspace();
+    const [enabling, setEnabling] = useState(false);
 
     if (!connection) {
         return (
@@ -131,6 +135,13 @@ export default function Aws({ connection, external_id, update_permissions_url, r
                 <Card
                     title="Regions & event delivery"
                     description="Each region sends SES events to an SNS topic and an SQS queue that Sesame reads."
+                    actions={
+                        available.length > 0 && (
+                            <Button variant="secondary" onClick={() => setEnabling(true)}>
+                                Enable a region
+                            </Button>
+                        )
+                    }
                 >
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[640px] border-collapse text-[13px]">
@@ -203,6 +214,14 @@ export default function Aws({ connection, external_id, update_permissions_url, r
                     }
                 />
             </div>
+            {enabling && connection && (
+                <EnableRegion
+                    account={connection.account_id}
+                    available={available}
+                    enabled={regions.map((region) => region.region)}
+                    onClose={() => setEnabling(false)}
+                />
+            )}
         </AppLayout>
     );
 }

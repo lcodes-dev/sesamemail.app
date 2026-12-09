@@ -98,6 +98,16 @@ func (o *Onboarding) LaunchURL(region, stackName, externalID string) string {
 	return console(region) + "#/stacks/create/review?" + query.Encode()
 }
 
+// UpdatePermissionsURL is where to give a role made from an older template the permissions newer features need,
+// or "" when it doesn't need them.
+func (o *Onboarding) UpdatePermissionsURL(connection *models.AwsConnection) string {
+	if connection.StackID == nil || !connection.PermissionsOutdated() {
+		return ""
+	}
+
+	return o.UpdateURL(*connection.StackID)
+}
+
 // UpdateURL is the console's "Update stack" page with the current template, for roles made from an older one.
 func (o *Onboarding) UpdateURL(stackID string) string {
 	query := url.Values{"stackId": {stackID}, "templateURL": {o.TemplateURL}}
