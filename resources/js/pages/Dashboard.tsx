@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Button, { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
 import { EventDot } from '@/components/EventPill';
-import Icon from '@/components/Icon';
+import Icon, { type IconName } from '@/components/Icon';
 import PageHeader from '@/components/PageHeader';
 import PlanPicker from '@/components/PlanPicker';
 import ProgressBar from '@/components/ProgressBar';
@@ -14,7 +14,7 @@ import { Counted, type Need, NeedRow, type Tone } from '@/components/Needs';
 import { Limit, Stat, type Stats, countChange, percent, rate, rateChange, ratios } from '@/components/Stats';
 import AppLayout from '@/layouts/AppLayout';
 import { TRIAL_DAYS } from '@/lib/billing';
-import { clock, day, number } from '@/lib/format';
+import { ago, clock, day, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import type { AwsConnection, Billing, ConnectionRegion, Identity } from '@/types';
 
@@ -44,8 +44,19 @@ interface SendingNow {
     unsubscribed: number;
 }
 
+interface InboxSummary {
+    id: string;
+    name: string;
+    receiving: boolean;
+    open: number;
+    unassigned: number;
+    urgent: number;
+    oldest_waiting: string | null;
+}
+
 interface Props {
     connection: AwsConnection | null;
+    inboxes: InboxSummary[];
     regions: Region[];
     problems: string[];
     identities: Identity[];
@@ -142,6 +153,8 @@ export default function Dashboard(props: Props) {
 
             {billing?.trial?.ended && <TrialEnded billing={billing} canManage={can_manage_billing} />}
 
+            {ready && <QuickActions hasInboxes={props.inboxes.length > 0} />}
+
             <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
                 <div className="flex flex-col gap-3">
                     {billing?.trial && !billing.trial.ended && (
@@ -207,6 +220,9 @@ export default function Dashboard(props: Props) {
                     {sending.map((campaign) => (
                         <SendingNowCard key={campaign.id} campaign={campaign} />
                     ))}
+                    {props.inboxes.length > 0 && !workspace.locked.includes('mailboxes') && (
+                        <InboxesCard inboxes={props.inboxes} />
+                    )}
                     <RegionsCard regions={regions} firstRun={first_run} />
                 </div>
             </div>
@@ -552,6 +568,125 @@ function Engagement({ label, count, of }: { label: string; count: number; of: nu
                 <span className="font-mono text-xs text-ink-muted">{(share * 100).toFixed(share < 0.01 ? 2 : 1)}%</span>
             </span>
         </div>
+    );
+}
+
+function QuickActions({ hasInboxes }: { hasInboxes: boolean }) {
+    const { base, locked } = useWorkspace();
+    const actions: { icon: IconName; title: string; detail: string; label: string; href: string }[] = [
+        {
+            icon: 'senders',
+            title: 'Send as someone new',
+            detail: 'A domain or a single address',
+            label: 'Add address',
+            href: `${base}/identities?add=address`,
+        },
+        ...(locked.includes('mailboxes')
+            ? []
+            : [
+                  {
+                      icon: 'inbox' as const,
+                      title: hasInboxes ? 'Answer customers' : 'Receive email',
+                      detail: hasInboxes ? 'Open conversations, newest first' : 'A shared inbox for the team',
+                      label: hasInboxes ? 'Open inbox' : 'Create inbox',
+                      href: hasInboxes ? `${base}/inboxes` : `${base}/inboxes?add=1`,
+                  },
+              ]),
+        ...(locked.includes('marketing')
+            ? []
+            : [
+                  {
+                      icon: 'campaigns' as const,
+                      title: 'Email a list',
+                      detail: 'Pick a template and an audience',
+                      label: 'New campaign',
+                      href: `${base}/campaigns?new=1`,
+                  },
+              ]),
+        {
+            icon: 'templates',
+            title: 'Write an email once',
+            detail: 'Fill in names and links when you send',
+            label: 'New template',
+            href: `${base}/templates?new=1`,
+        },
+        {
+            icon: 'developers',
+            title: 'Send from your app',
+            detail: 'One POST to /v1/send',
+            label: 'API docs',
+            href: '/docs/api',
+        },
+    ];
+
+    return (
+        <div className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2">
+            {actions.map((action) => (
+                <div
+                    key={action.label}
+                    className="flex flex-col gap-2.5 rounded-card border border-line bg-surface p-3.5 shadow-card"
+                    style={{ '--section': `var(--section-${action.icon})` } as React.CSSProperties}
+                >
+                    <span className="grid size-8 place-items-center rounded-full bg-(--section)">
+                        <Icon name={action.icon} className="size-4" />
+                    </span>
+                    <span>
+                        <b className="block text-sm">{action.title}</b>
+                        <small className="block text-xs text-ink-muted">{action.detail}</small>
+                    </span>
+                    <ButtonLink href={action.href} variant="secondary" size="sm" className="mt-auto self-start">
+                        {action.label} →
+                    </ButtonLink>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function InboxesCard({ inboxes }: { inboxes: InboxSummary[] }) {
+    const { base } = useWorkspace();
+
+    return (
+        <Card
+            title="Inboxes"
+            actions={
+                <Link href={`${base}/inboxes`} className="text-[13px] font-semibold no-underline">
+                    Go to inbox
+                </Link>
+            }
+            flush
+        >
+            {inboxes.map((inbox) => (
+                <Link
+                    key={inbox.id}
+                    href={inbox.receiving ? `${base}/inboxes?inbox=${inbox.id}` : `${base}/inboxes/${inbox.id}`}
+                    className="flex items-center gap-3 border-b border-line px-3.5 py-2.5 text-ink no-underline last:border-b-0 hover:bg-fill hover:no-underline"
+                >
+                    <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2">
+                            <b className="text-sm">{inbox.name}</b>
+                            {inbox.urgent > 0 && <Pill tone="bad">Urgent: {inbox.urgent}</Pill>}
+                        </span>
+                        <small className="block text-xs text-ink-muted">
+                            {inbox.receiving ? (
+                                [
+                                    inbox.unassigned > 0 && `${inbox.unassigned} unassigned`,
+                                    inbox.oldest_waiting &&
+                                        `oldest waiting ${ago(inbox.oldest_waiting).replace(' ago', '')}`,
+                                ]
+                                    .filter(Boolean)
+                                    .join(' · ') || 'All answered'
+                            ) : (
+                                <span className="text-warn">{inbox.name} isn't receiving yet: check forwarding</span>
+                            )}
+                        </small>
+                    </span>
+                    <span className="text-sm whitespace-nowrap tabular-nums">
+                        <b>{number(inbox.open)}</b> <span className="text-xs text-ink-muted">open</span>
+                    </span>
+                </Link>
+            ))}
+        </Card>
     );
 }
 

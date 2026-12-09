@@ -44,6 +44,17 @@ type regionCard struct {
 }
 
 // sendingNow is a campaign under way, for "Sending now", with how its delivered mail is doing.
+// inboxSummary is an inbox at a glance: what's open, who's on it, and how long the oldest customer has waited.
+type inboxSummary struct {
+	ID            uuid.UUID  `json:"id"`
+	Name          string     `json:"name"`
+	Receiving     bool       `json:"receiving"`
+	Open          int64      `json:"open"`
+	Unassigned    int64      `json:"unassigned"`
+	Urgent        int64      `json:"urgent"`
+	OldestWaiting *time.Time `json:"oldest_waiting"`
+}
+
 type sendingNow struct {
 	ID           uuid.UUID             `json:"id"`
 	Name         string                `json:"name"`
@@ -145,6 +156,10 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	inboxes, err := inboxesOf(r, workspace.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
 	var paused *string
 	if workspace.SendingStatus == models.Paused {
 		paused = cmp.Or(workspace.StatusNote, new(""))
@@ -160,6 +175,7 @@ func Show(r *web.Request) *web.Response {
 		"sending":            sending,
 		"latest_events":      latestEvents,
 		"ai_drafts":          aiDrafts,
+		"inboxes":            inboxes,
 		"first_run":          !hasEvents,
 		"has_templates":      hasTemplates,
 		"has_keys":           hasKeys,
@@ -168,6 +184,21 @@ func Show(r *web.Request) *web.Response {
 		"paused":             paused,
 		"can_resume":         canResume,
 	})
+}
+
+func inboxesOf(ctx context.Context, workspaceID uuid.UUID) ([]inboxSummary, error) {
+	return db.Select[inboxSummary](ctx, `
+		select inboxes.id, inboxes.name, inboxes.last_email_at is not null as receiving,
+			count(conversations.id) filter (where conversations.status = 'open') as open,
+			count(conversations.id) filter (where conversations.status = 'open' and conversations.assignee_id is null) as unassigned,
+			count(conversations.id) filter (where conversations.status = 'open' and conversations.priority = 'urgent') as urgent,
+			min(conversations.last_message_at) filter (where conversations.status = 'open' and not conversations.last_from_us) as oldest_waiting
+		from inboxes
+		left join conversations on conversations.inbox_id = inboxes.id
+		where inboxes.workspace_id = ?
+		group by inboxes.id
+		order by inboxes.name`,
+		workspaceID)
 }
 
 func sendingNowIn(ctx context.Context, workspaceID uuid.UUID) ([]sendingNow, error) {

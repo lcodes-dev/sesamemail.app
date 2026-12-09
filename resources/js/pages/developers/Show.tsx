@@ -66,7 +66,14 @@ export default function Show(props: Props) {
             <PageHeader
                 title="Developers"
                 description={`Keys, sending setup, webhooks and AI apps for ${name}, in one place.`}
-                actions={can_manage && <Button onClick={() => setCreating(true)}>Create key</Button>}
+                actions={
+                    <>
+                        <ButtonLink href="/docs/api" variant="secondary">
+                            API docs
+                        </ButtonLink>
+                        {can_manage && <Button onClick={() => setCreating(true)}>Create key</Button>}
+                    </>
+                }
             />
 
             <div className="grid items-start gap-3 lg:grid-cols-2">

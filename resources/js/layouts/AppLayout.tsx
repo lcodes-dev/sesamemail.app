@@ -37,6 +37,7 @@ export default function AppLayout({ title, parent, children }: Props) {
             actions={[
                 { label: 'Add an address', href: `${base}/identities?add=address` },
                 { label: 'Create an API key', href: `${base}/developers?create=1` },
+                { label: 'Read the API docs', href: '/docs/api' },
             ]}
         >
             {children}

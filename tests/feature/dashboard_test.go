@@ -3,6 +3,7 @@ package feature_test
 import (
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
 
@@ -105,4 +106,25 @@ func TestTheDashboardCountsTheLastDaysEvents(t *testing.T) {
 		AssertProp("stats.delivered.total", 1).
 		AssertProp("stats.bounced.total", 1).
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("stats.sent.hourly", 24).Count("latest_events", 4).Etc() })
+}
+
+func TestTheOverviewSumsUpEachInbox(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	inbox := supportInbox(client, &workspace, true)
+	for number, priority := range map[int32]models.Priority{1: models.Urgent, 2: models.NoPriority, 3: models.Urgent} {
+		conversation := openConversation(client, &inbox, number, models.ConversationOpen)
+		values := db.Values{"priority": priority}
+		if number == 3 {
+			values["status"] = models.ConversationClosed
+		}
+		check(model.Update(client.Context(), &conversation, values))
+	}
+
+	client.ActingAs(&user).Get("/w/"+workspace.Slug).
+		AssertProp("inboxes.0.open", 2).
+		AssertProp("inboxes.0.unassigned", 2).
+		AssertProp("inboxes.0.urgent", 1).
+		AssertProp("inboxes.0.receiving", false).
+		AssertInertiaMatches(func(props *webtest.JSON) { props.Count("inboxes", 1).Etc() })
 }
