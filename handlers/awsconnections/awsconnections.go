@@ -51,6 +51,7 @@ type methods struct {
 // stack is the one-click way in, when this server offers it.
 type stack struct {
 	LaunchURL   string `json:"launch_url"`
+	Region      string `json:"region"`
 	LinkExpired bool   `json:"link_expired"`
 }
 
@@ -96,6 +97,7 @@ func Create(r *web.Request) *web.Response {
 	if setup != nil {
 		quickCreate = &stack{
 			LaunchURL:   setup.LaunchURL("Sesame-"+workspace.Slug, externalID),
+			Region:      setup.Region,
 			LinkExpired: existing != nil && existing.LinkExpired(r),
 		}
 	}
