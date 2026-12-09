@@ -240,9 +240,22 @@ impl SesGateway for RealAws {
         }
     }
 
+    /// An account that already chose its suppression reasons keeps them.
     async fn enable_account_suppression(&self, target: &Target) -> laravel::Result<()> {
-        self.ses(target)
-            .await?
+        let client = self.ses(target).await?;
+        let account = client
+            .get_account()
+            .send()
+            .await
+            .map_err(|error| failure("ses:GetAccount", error))?;
+        if account
+            .suppression_attributes()
+            .is_some_and(|attributes| !attributes.suppressed_reasons().is_empty())
+        {
+            return Ok(());
+        }
+
+        client
             .put_account_suppression_attributes()
             .suppressed_reasons(ses::SuppressionListReason::Bounce)
             .suppressed_reasons(ses::SuppressionListReason::Complaint)
