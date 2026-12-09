@@ -104,6 +104,8 @@ type Payload struct {
 	Subject string   `json:"subject"`
 	HTML    *string  `json:"html"`
 	Text    *string  `json:"text"`
+	// Headers thread inbox replies; the API doesn't set any.
+	Headers [][2]string `json:"headers,omitempty"`
 }
 
 func (p Payload) Recipients() []string {
@@ -120,5 +122,6 @@ func (p Payload) Outgoing() aws.OutgoingEmail {
 		Subject: p.Subject,
 		HTML:    p.HTML,
 		Text:    p.Text,
+		Headers: p.Headers,
 	}
 }

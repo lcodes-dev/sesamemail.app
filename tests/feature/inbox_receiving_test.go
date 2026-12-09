@@ -195,3 +195,26 @@ func TestAForwardingConfirmationIsCapturedForTheOwner(t *testing.T) {
 		t.Error("the confirmation opened a conversation")
 	}
 }
+
+func TestANewConversationGetsTheAutomaticReplyButRobotsDoNot(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	inbox := receivingInbox(client, &workspace)
+	check(model.Update(client.Context(), &inbox, db.Values{
+		"auto_reply": true, "auto_reply_text": "Thanks, we got it. Your ticket is #{{conversation.number}}.",
+	}))
+	fake := tests.FakeAWS(client)
+
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", ""))
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Away", "Auto-Submitted: auto-replied\r\n"))
+	check(client.Tick("ses.inbound"))
+
+	sent := fake.Sent()
+	if len(sent) != 1 || *sent[0].Text != "Thanks, we got it. Your ticket is #1." ||
+		!slices.Contains(sent[0].Headers, [2]string{"Auto-Submitted", "auto-replied"}) {
+		t.Fatalf("sent = %+v", sent)
+	}
+	if first := conversations(client)[0]; first.Status != models.ConversationOpen {
+		t.Errorf("status = %s, the team still owes an answer", first.Status)
+	}
+}

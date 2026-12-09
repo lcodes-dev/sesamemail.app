@@ -3,6 +3,8 @@ package models
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -208,4 +210,50 @@ func ManageInboxes(workspace *Workspace) auth.Ability[User] {
 // WorkConversations is for every member.
 func WorkConversations(workspace *Workspace) auth.Ability[User] {
 	return ViewWorkspace(workspace)
+}
+
+// ReplyToken is what a plus address points at: replies carry their conversation, campaign sends their campaign.
+type ReplyToken struct {
+	Conversation int32
+	Campaign     uuid.UUID
+}
+
+func ParseReplyToken(value string) (ReplyToken, bool) {
+	if number, ok := strings.CutPrefix(value, "c"); ok {
+		parsed, err := strconv.ParseInt(number, 10, 32)
+		return ReplyToken{Conversation: int32(parsed)}, err == nil
+	}
+	if id, ok := strings.CutPrefix(value, "k"); ok {
+		parsed, err := uuid.Parse(id)
+		return ReplyToken{Campaign: parsed}, err == nil
+	}
+
+	return ReplyToken{}, false
+}
+
+func (t ReplyToken) Tag() string {
+	if t.Conversation != 0 {
+		return fmt.Sprintf("c%d", t.Conversation)
+	}
+
+	return "k" + t.Campaign.String()
+}
+
+// ReplyAddress is where an answer to something we sent comes back, and what it belongs to: support+c1042@in.acme.io.
+func ReplyAddress(inbox *Inbox, domain string, token ReplyToken) string {
+	return inbox.LocalPart + "+" + token.Tag() + "@" + ReceivingFor(domain)
+}
+
+// WebhookData is what c.* webhooks carry.
+func (c *Conversation) WebhookData() map[string]any {
+	return map[string]any{
+		"id":             c.ID,
+		"number":         c.Number,
+		"inbox_id":       c.InboxID,
+		"subject":        c.Subject,
+		"status":         c.Status,
+		"priority":       c.Priority,
+		"customer_email": c.CustomerEmail,
+		"assignee_id":    c.AssigneeID,
+	}
 }

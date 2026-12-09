@@ -46,7 +46,7 @@ type Outgoing struct {
 	ClientRef *string
 }
 
-// Origin is who asked for a send: an API key, a member's test send from the app, or Sesame itself.
+// Origin is who asked for a send: an API key, a member's test send from the app, Sesame itself, or an inbox reply.
 type Origin struct {
 	Source models.Source
 	Key    *models.ApiKey
@@ -55,6 +55,7 @@ type Origin struct {
 var (
 	TestSend   = Origin{Source: models.FromTest}
 	SystemSend = Origin{Source: models.FromSystem}
+	InboxSend  = Origin{Source: models.FromInbox}
 )
 
 func KeySend(key *models.ApiKey) Origin {

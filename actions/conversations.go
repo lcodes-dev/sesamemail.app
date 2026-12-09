@@ -1,0 +1,157 @@
+package actions
+
+import (
+	"context"
+	"strconv"
+	"strings"
+
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+// Reply sends a reply to the customer through the inbox's domain, threaded so their answer comes back here. A nil
+// author is the inbox itself, for its automatic reply.
+func Reply(ctx context.Context, conversation *models.Conversation, author *models.User, body string) (models.ConversationMessage, error) {
+	var stored models.ConversationMessage
+	inbox, err := model.Find[models.Inbox](ctx, conversation.InboxID)
+	if err != nil {
+		return stored, err
+	}
+	domain, err := model.Find[models.Identity](ctx, inbox.IdentityID)
+	if err != nil {
+		return stored, err
+	}
+	workspace, err := model.Find[models.Workspace](ctx, conversation.WorkspaceID)
+	if err != nil {
+		return stored, err
+	}
+	answered, err := model.Related[models.ConversationMessage](conversation, "messages").
+		WhereEq("kind", models.InboundMessage).OrderByDesc("created_at").First(ctx)
+	if err != nil && !db.IsNotFound(err) {
+		return stored, err
+	}
+	var latest *models.ConversationMessage
+	if err == nil {
+		latest = &answered
+	}
+
+	address := inbox.Address(domain.Name)
+	text := body
+	if author != nil && inbox.Signature != nil && strings.TrimSpace(*inbox.Signature) != "" {
+		text = body + "\n\n" + *inbox.Signature
+	}
+	subject := conversation.Subject
+	if !strings.HasPrefix(strings.ToLower(subject), "re:") {
+		subject = "Re: " + subject
+	}
+	message, _, err := Admit(ctx, &workspace, InboxSend, Outgoing{
+		Payload: models.Payload{
+			From:    inbox.Name + " <" + address + ">",
+			To:      []string{conversation.CustomerEmail},
+			ReplyTo: []string{models.ReplyAddress(&inbox, domain.Name, models.ReplyToken{Conversation: conversation.Number})},
+			Subject: subject,
+			Text:    &text,
+			Headers: threading(latest, author == nil),
+		},
+		Region: domain.Region,
+	}, "")
+	if err != nil {
+		return stored, err
+	}
+
+	label := "Automatic reply"
+	if author != nil {
+		label = author.Name
+	}
+	stored = models.ConversationMessage{
+		ConversationID: conversation.ID,
+		WorkspaceID:    conversation.WorkspaceID,
+		Kind:           models.OutboundMessage,
+		AuthorLabel:    &label,
+		FromEmail:      address,
+		FromName:       &inbox.Name,
+		ToAddresses:    db.NewJSON([]string{conversation.CustomerEmail}),
+		CcAddresses:    db.NewJSON([]string{}),
+		Subject:        subject,
+		Text:           text,
+		Attachments:    db.NewJSON([]models.Attachment{}),
+		MessageID:      &message.ID,
+	}
+	if author != nil {
+		stored.AuthorID = &author.ID
+	}
+	if err := model.Create(ctx, &stored); err != nil || author == nil {
+		return stored, err
+	}
+
+	status, assignee := conversation.Status, conversation.AssigneeID
+	if status == models.ConversationOpen {
+		status = models.ConversationWaiting
+	}
+	if assignee == nil {
+		assignee = &author.ID
+	}
+
+	return stored, model.Update(ctx, conversation, db.Values{
+		"status":          status,
+		"assignee_id":     assignee,
+		"preview":         models.PreviewOf(body),
+		"last_from_us":    true,
+		"last_message_at": date.Now(ctx),
+	})
+}
+
+// Note leaves a note only the team sees.
+func Note(ctx context.Context, conversation *models.Conversation, user *models.User, body string) (models.ConversationMessage, error) {
+	note := models.ConversationMessage{
+		ConversationID: conversation.ID,
+		WorkspaceID:    conversation.WorkspaceID,
+		Kind:           models.NoteMessage,
+		AuthorID:       &user.ID,
+		AuthorLabel:    &user.Name,
+		FromEmail:      user.Email,
+		FromName:       &user.Name,
+		ToAddresses:    db.NewJSON([]string{}),
+		CcAddresses:    db.NewJSON([]string{}),
+		Subject:        conversation.Subject,
+		Text:           body,
+		Attachments:    db.NewJSON([]models.Attachment{}),
+	}
+
+	return note, model.Create(ctx, &note)
+}
+
+// AutoReply is the inbox's automatic reply to a new conversation.
+func AutoReply(ctx context.Context, conversation *models.Conversation, inbox *models.Inbox) error {
+	if !inbox.AutoReply || inbox.AutoReplyText == nil {
+		return nil
+	}
+	body := strings.ReplaceAll(*inbox.AutoReplyText, "{{conversation.number}}", strconv.Itoa(int(conversation.Number)))
+	_, err := Reply(ctx, conversation, nil, body)
+
+	return err
+}
+
+func threading(answered *models.ConversationMessage, automatic bool) [][2]string {
+	var headers [][2]string
+	if answered != nil && answered.MessageIDHeader != nil {
+		id := "<" + *answered.MessageIDHeader + ">"
+		references := id
+		if answered.References != nil {
+			earlier := strings.Fields(*answered.References)
+			for i, reference := range earlier {
+				earlier[i] = "<" + reference + ">"
+			}
+			references = strings.Join(append(earlier, id), " ")
+		}
+		headers = append(headers, [2]string{"In-Reply-To", id}, [2]string{"References", references})
+	}
+	if automatic {
+		headers = append(headers, [2]string{"Auto-Submitted", "auto-replied"})
+	}
+
+	return headers
+}

@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"mime/quotedprintable"
 	"net/mail"
+	"slices"
 	"strings"
 
 	"app/models"
@@ -165,4 +166,17 @@ func (e *Email) AttachmentList() []models.Attachment {
 	}
 
 	return attachments
+}
+
+// Automatic is mail a machine sent, which an automatic reply must never answer, or two auto-responders loop.
+func (e *Email) Automatic() bool {
+	header := func(name string) string { return strings.ToLower(strings.TrimSpace(e.Header.Get(name))) }
+	from, _ := e.From()
+
+	return header("Auto-Submitted") != "" && header("Auto-Submitted") != "no" ||
+		slices.Contains([]string{"bulk", "list", "junk"}, header("Precedence")) ||
+		e.Header.Get("List-Id") != "" ||
+		slices.ContainsFunc([]string{"noreply", "no-reply", "mailer-daemon", "postmaster"}, func(marker string) bool {
+			return strings.HasPrefix(from, marker)
+		})
 }

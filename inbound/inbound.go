@@ -4,9 +4,8 @@ package inbound
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"log/slog"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	"go.laravel.com/task"
 	"uuid"
 
+	"app/actions"
 	"app/aws"
 	"app/models"
 	"app/services"
@@ -140,7 +140,12 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 		Spam:  receipt.SpamVerdict.failed(),
 	}
 
-	return db.Transaction(ctx, func(ctx context.Context) error {
+	type opened struct {
+		conversation *models.Conversation
+		inbox        *models.Inbox
+	}
+	var answer []opened
+	err = db.Transaction(ctx, func(ctx context.Context) error {
 		inserted, err := db.Exec(ctx, `
 			insert into inbound_receipts (sns_message_id, connection_region_id, received_at) values (?, ?, ?)
 			on conflict do nothing`,
@@ -172,8 +177,12 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 			if confirmed {
 				continue
 			}
-			if err := store(ctx, inbox, token, email, verdicts, key); err != nil {
+			conversation, err := store(ctx, inbox, token, email, verdicts, key)
+			if err != nil {
 				return err
+			}
+			if conversation != nil {
+				answer = append(answer, opened{conversation, inbox})
 			}
 		}
 		if !delivered {
@@ -182,52 +191,30 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 
 		return nil
 	})
-}
-
-// Token is what a plus address points at: replies carry their conversation, campaign sends their campaign.
-type Token struct {
-	Conversation int32
-	Campaign     uuid.UUID
-}
-
-func ParseToken(value string) (Token, bool) {
-	if number, ok := strings.CutPrefix(value, "c"); ok {
-		parsed, err := strconv.ParseInt(number, 10, 32)
-		return Token{Conversation: int32(parsed)}, err == nil
+	if err != nil || email.Automatic() {
+		return err
 	}
-	if id, ok := strings.CutPrefix(value, "k"); ok {
-		parsed, err := uuid.Parse(id)
-		return Token{Campaign: parsed}, err == nil
+	for _, opened := range answer {
+		if err := actions.AutoReply(ctx, opened.conversation, opened.inbox); err != nil {
+			slog.WarnContext(ctx, "automatic reply wasn't sent", "conversation", opened.conversation.ID, "error", err)
+		}
 	}
 
-	return Token{}, false
-}
-
-func (t Token) tag() string {
-	if t.Conversation != 0 {
-		return fmt.Sprintf("c%d", t.Conversation)
-	}
-
-	return "k" + t.Campaign.String()
-}
-
-// ReplyAddress is where an answer to something we sent comes back, and what it belongs to: support+c1042@in.acme.io.
-func ReplyAddress(inbox *models.Inbox, domain string, token Token) string {
-	return inbox.LocalPart + "+" + token.tag() + "@" + models.ReceivingFor(domain)
+	return nil
 }
 
 // addressed reads support+c1042@in.acme.io as the Support inbox at acme.io, about conversation #1042.
-func addressed(ctx context.Context, workspaceID uuid.UUID, recipient string) (*models.Inbox, Token, error) {
+func addressed(ctx context.Context, workspaceID uuid.UUID, recipient string) (*models.Inbox, models.ReplyToken, error) {
 	local, receivingDomain, ok := strings.Cut(recipient, "@")
 	if !ok {
-		return nil, Token{}, nil
+		return nil, models.ReplyToken{}, nil
 	}
 	domain, ok := strings.CutPrefix(receivingDomain, "in.")
 	if !ok {
-		return nil, Token{}, nil
+		return nil, models.ReplyToken{}, nil
 	}
 	localPart, tag, _ := strings.Cut(local, "+")
-	token, _ := ParseToken(tag)
+	token, _ := models.ParseReplyToken(tag)
 
 	receiving, err := model.Query[models.Identity]().
 		WhereEq("workspace_id", workspaceID).WhereEq("name", receivingDomain).WhereEq("receiving", true).
@@ -283,7 +270,8 @@ func confirmsForward(ctx context.Context, inbox *models.Inbox, email *Email) (bo
 	return true, model.Update(ctx, inbox, values)
 }
 
-func store(ctx context.Context, inbox *models.Inbox, token Token, email *Email, verdicts models.Verdicts, rawKey string) error {
+// store files the email, and returns the conversation when it opened a new one that isn't spam.
+func store(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, email *Email, verdicts models.Verdicts, rawKey string) (*models.Conversation, error) {
 	fromEmail, fromName := email.From()
 	subject := email.Subject()
 	if subject == "" {
@@ -295,12 +283,12 @@ func store(ctx context.Context, inbox *models.Inbox, token Token, email *Email, 
 
 	conversation, err := threaded(ctx, inbox, token, append(inReplyTo, references...))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	created := conversation == nil
 	if created {
 		if conversation, err = open(ctx, inbox, token, email, verdicts); err != nil {
-			return err
+			return nil, err
 		}
 	} else {
 		status := models.ConversationOpen
@@ -314,7 +302,7 @@ func store(ctx context.Context, inbox *models.Inbox, token Token, email *Email, 
 			"last_message_at": now,
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 
@@ -345,20 +333,20 @@ func store(ctx context.Context, inbox *models.Inbox, token Token, email *Email, 
 		stored.References = new(strings.Join(references, " "))
 	}
 	if err := model.Create(ctx, &stored); err != nil {
-		return err
+		return nil, err
 	}
 
 	workspace, err := model.Find[models.Workspace](ctx, inbox.WorkspaceID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if created {
-		if err := webhooks.Notify(ctx, &workspace, "conversation.created", nil, ConversationData(conversation)); err != nil {
-			return err
+		if err := webhooks.Notify(ctx, &workspace, "conversation.created", nil, conversation.WebhookData()); err != nil {
+			return nil, err
 		}
 	}
 
-	return webhooks.Notify(ctx, &workspace, "inbound.received", nil, map[string]any{
+	err = webhooks.Notify(ctx, &workspace, "inbound.received", nil, map[string]any{
 		"id":                  stored.ID,
 		"conversation_id":     conversation.ID,
 		"conversation_number": conversation.Number,
@@ -368,9 +356,14 @@ func store(ctx context.Context, inbox *models.Inbox, token Token, email *Email, 
 		"text":                stored.Text,
 		"attachments":         stored.Attachments.V,
 	})
+	if err != nil || !created || conversation.Status == models.ConversationSpam {
+		return nil, err
+	}
+
+	return conversation, nil
 }
 
-func open(ctx context.Context, inbox *models.Inbox, token Token, email *Email, verdicts models.Verdicts) (*models.Conversation, error) {
+func open(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, email *Email, verdicts models.Verdicts) (*models.Conversation, error) {
 	fromEmail, fromName := email.From()
 	number, err := models.NextConversationNumber(ctx, inbox.WorkspaceID)
 	if err != nil {
@@ -415,7 +408,7 @@ func open(ctx context.Context, inbox *models.Inbox, token Token, email *Email, v
 }
 
 // threaded is the conversation a token names, else the one whose message the email answers.
-func threaded(ctx context.Context, inbox *models.Inbox, token Token, ids []string) (*models.Conversation, error) {
+func threaded(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, ids []string) (*models.Conversation, error) {
 	if token.Conversation != 0 {
 		conversation, err := model.Query[models.Conversation]().
 			WhereEq("workspace_id", inbox.WorkspaceID).WhereEq("number", token.Conversation).First(ctx)
@@ -456,19 +449,6 @@ func contactFor(ctx context.Context, workspaceID uuid.UUID, email string, name *
 	contact = models.Contact{WorkspaceID: workspaceID, Email: email, Name: name}
 
 	return &contact, model.Create(ctx, &contact)
-}
-
-func ConversationData(conversation *models.Conversation) map[string]any {
-	return map[string]any{
-		"id":             conversation.ID,
-		"number":         conversation.Number,
-		"inbox_id":       conversation.InboxID,
-		"subject":        conversation.Subject,
-		"status":         conversation.Status,
-		"priority":       conversation.Priority,
-		"customer_email": conversation.CustomerEmail,
-		"assignee_id":    conversation.AssigneeID,
-	}
 }
 
 var policy = func() *bluemonday.Policy {
