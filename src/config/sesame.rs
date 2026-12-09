@@ -10,6 +10,9 @@ pub struct Sesame {
     pub aws_region: String,
     #[env("AWS_DRIVER", default = AwsDriver::Real)]
     pub aws_driver: AwsDriver,
+    /// A profile from `~/.aws` for this server's own credentials; unset, the SDK's usual chain finds them.
+    #[env("AWS_PROFILE")]
+    pub aws_profile: Option<String>,
     #[env("ALLOW_FAKE_AWS", default = false)]
     pub allow_fake_aws: bool,
     #[env("SES_REGIONS", separator = ",")]

@@ -1,6 +1,7 @@
 mod fake;
 pub mod iam;
 pub mod limiter;
+mod real;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,6 +18,7 @@ use crate::models::Payload;
 use crate::services::dns::{Dns, SystemDns};
 
 pub use fake::{ACCOUNT_ID, FakeAws, queue_url};
+pub use real::RealAws;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
@@ -287,28 +289,38 @@ pub struct QueueMessage {
 
 pub fn register(app: &mut Registrar) {
     app.singleton(async |app| Ok(FakeAws::new(&app.config().section::<Sesame>().aws_region)));
+    app.singleton(async |app| Ok(RealAws::new(app.config().section::<Sesame>().aws_profile.as_deref()).await));
 
-    app.singleton_as(async |app| Ok(fake_driver(&app).await? as Arc<dyn SesGateway>));
-    app.singleton_as(async |app| Ok(fake_driver(&app).await? as Arc<dyn EventQueue>));
-    app.singleton_as(async |app| Ok(fake_driver(&app).await? as Arc<dyn AwsIdentity>));
+    app.singleton_as(async |app| Ok(driver!(app, SesGateway)));
+    app.singleton_as(async |app| Ok(driver!(app, EventQueue)));
+    app.singleton_as(async |app| Ok(driver!(app, AwsIdentity)));
     app.singleton_as(async |app| match app.config().section::<Sesame>().aws_driver {
         AwsDriver::Fake => Ok(fake_driver(&app).await? as Arc<dyn Dns>),
         AwsDriver::Real => Ok(Arc::new(SystemDns::new()?) as Arc<dyn Dns>),
     });
 }
 
+/// The configured driver as one of its gateways.
+macro_rules! driver {
+    ($app:expr, $gateway:ident) => {
+        match $app.config().section::<Sesame>().aws_driver {
+            AwsDriver::Fake => fake_driver(&$app).await? as Arc<dyn $gateway>,
+            AwsDriver::Real => $app.resolve::<RealAws>().await? as Arc<dyn $gateway>,
+        }
+    };
+}
+use driver;
+
 async fn fake_driver(app: &laravel::container::Container) -> laravel::Result<Arc<FakeAws>> {
     let config = app.config();
     let sesame = config.section::<Sesame>();
 
-    match sesame.aws_driver {
-        AwsDriver::Fake if fake_allowed(&config.app.env, sesame.allow_fake_aws) => app.resolve::<FakeAws>().await,
-        AwsDriver::Fake => Err(laravel::Error::msg(
+    if fake_allowed(&config.app.env, sesame.allow_fake_aws) {
+        app.resolve::<FakeAws>().await
+    } else {
+        Err(laravel::Error::msg(
             "AWS_DRIVER=fake only runs in the local and testing environments; set ALLOW_FAKE_AWS=true to use it anyway",
-        )),
-        AwsDriver::Real => Err(laravel::Error::msg(
-            "the real AWS driver isn't available yet; set AWS_DRIVER=fake",
-        )),
+        ))
     }
 }
 
