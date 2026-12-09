@@ -11,72 +11,63 @@ import (
 	"go.laravel.com/web"
 
 	"app/access"
+	"app/handlers/accounts"
 	"app/handlers/admin/deadletterreplays"
 	"app/handlers/admin/ingest"
 	"app/handlers/admin/overview"
-	"app/handlers/apidocs"
-	"app/handlers/confirmations"
 	"app/handlers/dashboard"
-	"app/handlers/emailverifications"
+	"app/handlers/developers"
 	"app/handlers/home"
-	"app/handlers/invitations"
 	"app/handlers/oauth/authorizations"
-	"app/handlers/passwordresets"
-	"app/handlers/preferences"
-	"app/handlers/registrations"
-	"app/handlers/sendingpauses"
-	"app/handlers/sessions"
-	"app/handlers/setup"
-	"app/handlers/signedpasswordresets"
-	"app/handlers/unsubscribes"
+	"app/handlers/public"
 	"app/handlers/workspaces"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Middleware(access.SetupPending{}).Group(func(route *routing.Router) {
-		route.Get("/setup", setup.Create).Name("setup")
-		route.Post("/setup", setup.Store)
+		route.Get("/setup", accounts.Setup{}.Create).Name("setup")
+		route.Post("/setup", accounts.Setup{}.Store)
 	})
 
 	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
-		route.Get("/login", sessions.Create).Name("login")
-		route.Post("/login", sessions.Store)
-		route.Get("/forgot-password", passwordresets.Create)
-		route.Post("/forgot-password", passwordresets.Store)
-		route.Get("/reset-password/{token}", passwordresets.Edit).Name("password.reset")
-		route.Post("/reset-password", passwordresets.Update)
+		route.Get("/login", accounts.Sessions{}.Create).Name("login")
+		route.Post("/login", accounts.Sessions{}.Store)
+		route.Get("/forgot-password", accounts.PasswordResets{}.Create)
+		route.Post("/forgot-password", accounts.PasswordResets{}.Store)
+		route.Get("/reset-password/{token}", accounts.PasswordResets{}.Edit).Name("password.reset")
+		route.Post("/reset-password", accounts.PasswordResets{}.Update)
 
 		route.Middleware(access.Saas{}).Group(func(route *routing.Router) {
-			route.Get("/register", registrations.Create).Name("register")
-			route.Post("/register", registrations.Store).
+			route.Get("/register", accounts.Registrations{}.Create).Name("register")
+			route.Post("/register", accounts.Registrations{}.Store).
 				Middleware(middleware.Throttle{Limit: rate.PerHour(10), Bucket: "registrations"})
 		})
 	})
 
 	route.Middleware(middleware.ValidateSignature{}).Group(func(route *routing.Router) {
-		route.Get("/password-resets/{user}", signedpasswordresets.Edit).Name("password-resets.edit")
-		route.Post("/password-resets/{user}", signedpasswordresets.Update)
-		route.Get("/c/{contact}/{contact_list}", confirmations.Show).Name("confirmations.show")
-		route.Post("/c/{contact}/{contact_list}", confirmations.Store)
-		route.Get("/u/{contact}/{contact_list}", unsubscribes.Show).Name("unsubscribes.show")
-		route.Get("/p/{contact}", preferences.Show).Name("preferences.show")
-		route.Put("/p/{contact}", preferences.Update)
+		route.Get("/password-resets/{user}", accounts.SignedPasswordResets{}.Edit).Name("password-resets.edit")
+		route.Post("/password-resets/{user}", accounts.SignedPasswordResets{}.Update)
+		route.Get("/c/{contact}/{contact_list}", public.Confirmations{}.Show).Name("confirmations.show")
+		route.Post("/c/{contact}/{contact_list}", public.Confirmations{}.Store)
+		route.Get("/u/{contact}/{contact_list}", public.Unsubscribes{}.Show).Name("unsubscribes.show")
+		route.Get("/p/{contact}", public.Preferences{}.Show).Name("preferences.show")
+		route.Put("/p/{contact}", public.Preferences{}.Update)
 	})
 
-	route.Get("/docs/api", apidocs.Show)
-	route.Get("/invitations/{token}", invitations.Show).Name("invitations.show")
-	route.Post("/invitations/{token}", invitations.Store)
+	route.Get("/docs/api", developers.APIDocs{}.Show)
+	route.Get("/invitations/{token}", accounts.Invitations{}.Show).Name("invitations.show")
+	route.Post("/invitations/{token}", accounts.Invitations{}.Store)
 
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
 		route.Get("/", home.Show).Name("home")
-		route.Delete("/logout", sessions.Destroy)
+		route.Delete("/logout", accounts.Sessions{}.Destroy)
 		route.Get("/oauth/authorize", authorizations.Create).Name("oauth.authorize")
 		route.Post("/oauth/authorize", authorizations.Store)
 
-		route.Get("/verify-email", emailverifications.Create).Name("verification.notice")
-		route.Post("/verify-email", emailverifications.Store).
+		route.Get("/verify-email", accounts.EmailVerifications{}.Create).Name("verification.notice")
+		route.Post("/verify-email", accounts.EmailVerifications{}.Store).
 			Middleware(middleware.Throttle{Limit: rate.PerMinute(6), Bucket: "verification-resend"})
-		route.Get("/verify-email/{id}/{hash}", emailverifications.Show).Name("verification.verify").
+		route.Get("/verify-email/{id}/{hash}", accounts.EmailVerifications{}.Show).Name("verification.verify").
 			Middleware(middleware.Throttle{Limit: rate.PerMinute(6), Bucket: "verification-verify"})
 
 		route.Middleware(access.Saas{}, auth.RequireVerifiedEmail{}).Group(func(route *routing.Router) {
@@ -85,7 +76,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		route.Prefix("/w/{workspace}").Middleware(access.Member{}).Group(func(route *routing.Router) {
 			route.Get("/", dashboard.Show).Name("dashboard.show")
-			route.Singleton("sending-pause", routing.Singleton{Destroy: sendingpauses.Destroy})
+			route.Singleton("sending-pause", routing.Singleton{Destroy: workspaces.SendingPause{}.Destroy})
 
 			settingsRoutes(route)
 			sendingRoutes(route)

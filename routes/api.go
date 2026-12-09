@@ -14,11 +14,11 @@ import (
 	"app/handlers/api/messages"
 	"app/handlers/api/sends"
 	"app/handlers/api/suppressions"
-	"app/handlers/apidocs"
+	"app/handlers/developers"
 )
 
 func API(route *routing.Router, cfg *config.Config) {
-	route.Get("/openapi.json", apidocs.Spec)
+	route.Get("/openapi.json", developers.APIDocs{}.Spec)
 
 	route.Name("api.").Middleware(auth.Via(access.APIKey), middleware.ThrottlePerMinute(600)).Group(func(route *routing.Router) {
 		route.Post("/send", sends.Store)

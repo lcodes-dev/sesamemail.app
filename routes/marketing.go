@@ -3,14 +3,7 @@ package routes
 import (
 	"go.laravel.com/routing"
 
-	"app/handlers/campaigncancellations"
-	"app/handlers/campaigndiscards"
-	"app/handlers/campaignlaunches"
-	"app/handlers/campaignpauses"
-	"app/handlers/campaignretries"
 	"app/handlers/campaigns"
-	"app/handlers/contactlistcontacts"
-	"app/handlers/contactlistimports"
 	"app/handlers/contactlists"
 )
 
@@ -23,8 +16,8 @@ func marketingRoutes(route *routing.Router) {
 		Destroy: contactlists.Destroy,
 	})
 	route.Prefix("/contact-lists/{contact_list}").Name("contact-lists.").Group(func(route *routing.Router) {
-		route.Resource("contacts", routing.Resource{Store: contactlistcontacts.Store, Destroy: contactlistcontacts.Destroy})
-		route.Resource("contact-imports", routing.Resource{Store: contactlistimports.Store})
+		route.Resource("contacts", routing.Resource{Store: contactlists.Contacts{}.Store, Destroy: contactlists.Contacts{}.Destroy})
+		route.Resource("contact-imports", routing.Resource{Store: contactlists.Imports{}.Store})
 	})
 	route.Resource("campaigns", routing.Resource{
 		Index:   campaigns.Index,
@@ -34,10 +27,10 @@ func marketingRoutes(route *routing.Router) {
 		Destroy: campaigns.Destroy,
 	})
 	route.Prefix("/campaigns/{campaign}").Name("campaigns.").Group(func(route *routing.Router) {
-		route.Resource("launches", routing.Resource{Store: campaignlaunches.Store})
-		route.Singleton("pause", routing.Singleton{Store: campaignpauses.Store, Destroy: campaignpauses.Destroy})
-		route.Resource("cancellations", routing.Resource{Store: campaigncancellations.Store})
-		route.Resource("retries", routing.Resource{Store: campaignretries.Store})
-		route.Resource("discards", routing.Resource{Store: campaigndiscards.Store})
+		route.Resource("launches", routing.Resource{Store: campaigns.Launches{}.Store})
+		route.Singleton("pause", routing.Singleton{Store: campaigns.Pause{}.Store, Destroy: campaigns.Pause{}.Destroy})
+		route.Resource("cancellations", routing.Resource{Store: campaigns.Cancellations{}.Store})
+		route.Resource("retries", routing.Resource{Store: campaigns.Retries{}.Store})
+		route.Resource("discards", routing.Resource{Store: campaigns.Discards{}.Store})
 	})
 }
