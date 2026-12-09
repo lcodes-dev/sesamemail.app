@@ -23,7 +23,6 @@ import (
 	"app/inbound"
 	"app/ingest"
 	"app/jobs"
-	"app/listeners"
 	"app/mails"
 	"app/models"
 	"app/onboarding"
@@ -75,7 +74,6 @@ func Options() laravel.Options {
 
 		Commands:  commands.All,
 		Schedule:  commands.Schedule,
-		Listeners: listeners.All,
 		Jobs:      append(jobs.All, audience.SendConfirmation{}, audience.ImportContacts{}),
 		Workflows: workflows.All,
 		Ticks: []laravel.Tick{{

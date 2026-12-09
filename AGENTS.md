@@ -13,7 +13,7 @@ This is a full-stack Laravel for Go application with an Inertia + React + TypeSc
 - `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`.
 - `commands/` — Console commands and scheduled tasks.
 - `jobs/` — Queued jobs. Every job and workflow names itself (`JobName`, `WorkflowName`), so moving its package never strands queued work.
-- `events/` & `listeners/` — Application events and listeners.
+- `events/` & `listeners/` — Application events and listeners, once the app has any (add `Listeners` to `bootstrap.Options` then).
 - `database/` — Migrations, seeders, and factories.
 - `resources/js/pages/` — Inertia React page components.
 - `tests/feature/` — Feature and direct component tests using `tests.New(t)`.

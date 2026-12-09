@@ -17,3 +17,6 @@
 /storage/framework/air-queue
 
 /aws_ses_configurator
+
+# go build output
+/app
