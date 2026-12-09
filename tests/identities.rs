@@ -148,17 +148,16 @@ async fn the_detail_page_lists_records_and_senders(app: Application) -> laravel:
         .await
         .assert_ok()
         .assert_inertia()
-        .component("identities/Show")
-        .equals("identity.status", "verifying")
-        .equals("configuration_set", format!("sesame-{}", workspace.slug))
-        .first("records", |record| {
+        .component("identities/Index")
+        .equals("selected.identity.status", "verifying")
+        .first("selected.records", |record| {
             record
                 .equals("record_type", "MX")
                 .equals("priority", 10)
                 .equals("status", "pending")
                 .etc()
         })
-        .first("senders", |sender| sender.equals("local_part", "hello").etc());
+        .first("selected.senders", |sender| sender.equals("local_part", "hello").etc());
 
     app.get(route!(identities::index, &workspace)?)
         .acting_as(&user)

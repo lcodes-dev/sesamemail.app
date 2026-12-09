@@ -744,8 +744,10 @@ async fn deleting_a_sender_pauses_the_campaigns_waiting_on_it(app: Application) 
         .acting_as(&setup.owner)
         .await
         .assert_inertia()
-        .has_count("campaigns", 1)
-        .first("campaigns", |campaign| campaign.equals("name", "Spring sale").etc());
+        .has_count("selected.campaigns", 1)
+        .first("selected.campaigns", |campaign| {
+            campaign.equals("name", "Spring sale").etc()
+        });
 
     app.delete(route!(identities::destroy, &setup.workspace, &setup.sender)?)
         .acting_as(&setup.owner)

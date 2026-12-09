@@ -5,6 +5,7 @@ import Button, { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
 import Drawer from '@/components/Drawer';
 import Icon from '@/components/Icon';
+import IdentityDrawer, { type Selected } from '@/components/IdentityDrawer';
 import Menu from '@/components/Menu';
 import PageHeader from '@/components/PageHeader';
 import ReceivingRecords from '@/components/ReceivingRecords';
@@ -42,6 +43,7 @@ interface Props {
     sent: Record<string, number>;
     regions: Region[];
     can_manage: boolean;
+    selected?: Selected;
 }
 
 type Adding = 'domain' | 'address' | null;
@@ -51,7 +53,7 @@ const addressPattern = /^([a-z0-9.!#$%&'*+/=?^_`{|}~-]+)@(.+)$/;
 const freeInboxes = /^(gmail|googlemail|yahoo|outlook|hotmail|live|icloud|me|aol|proton|protonmail|gmx)\./;
 const ready = (status: Identity['status']) => status === 'verified';
 
-export default function Index({ identities, addresses, receiving, sent, regions, can_manage }: Props) {
+export default function Index({ identities, addresses, receiving, sent, regions, can_manage, selected }: Props) {
     const workspace = useWorkspace();
     const requested = useQuery().get('add');
     const canAdd = can_manage && regions.length > 0;
@@ -128,6 +130,20 @@ export default function Index({ identities, addresses, receiving, sent, regions,
             )}
             {shown && receiving[shown.id] && (
                 <ReceiveEmail domain={shown} receiving={receiving[shown.id]} onClose={() => setReceivingFor(null)} />
+            )}
+            {selected && (
+                <IdentityDrawer
+                    key={selected.identity.id}
+                    {...selected}
+                    inboxes={addresses
+                        .filter((address) => address.identity_id === selected.identity.id && address.inbox)
+                        .map((address) => ({
+                            local_part: address.address.split('@')[0],
+                            inbox: address.inbox?.name ?? '',
+                        }))}
+                    receives={receiving[selected.identity.id]?.status ?? null}
+                    canManage={can_manage}
+                />
             )}
         </AppLayout>
     );
@@ -277,7 +293,11 @@ function Addresses({ addresses, canManage }: { addresses: Address[]; canManage: 
                     const href = `${base}/identities/${address.identity_id}`;
 
                     return (
-                        <tr key={address.address}>
+                        <tr
+                            key={address.address}
+                            onClick={() => router.visit(href, { preserveScroll: true })}
+                            className="cursor-pointer hover:bg-fill"
+                        >
                             <td>
                                 <b className="block truncate font-semibold">{address.address}</b>
                                 <small className="block truncate text-xs text-ink-muted">
@@ -297,7 +317,7 @@ function Addresses({ addresses, canManage }: { addresses: Address[]; canManage: 
                             <td>
                                 <Sends status={address.status} kind={address.kind} />
                             </td>
-                            <td className="max-sm:hidden">
+                            <td className="max-sm:hidden" onClick={(event) => event.stopPropagation()}>
                                 {address.inbox ? (
                                     <Link
                                         href={`${base}/inboxes/${address.inbox.id}`}
@@ -312,14 +332,14 @@ function Addresses({ addresses, canManage }: { addresses: Address[]; canManage: 
                                     <span className="text-ink-muted">Send only</span>
                                 )}
                             </td>
-                            <td>
+                            <td onClick={(event) => event.stopPropagation()}>
                                 {canManage && (
                                     <Menu
                                         label={`Actions for ${address.address}`}
                                         items={[
                                             {
                                                 label: address.kind === 'domain' ? 'View domain' : 'View details',
-                                                onSelect: () => router.visit(href),
+                                                onSelect: () => router.visit(href, { preserveScroll: true }),
                                             },
                                             ...(address.inbox
                                                 ? [
@@ -334,7 +354,10 @@ function Addresses({ addresses, canManage }: { addresses: Address[]; canManage: 
                                                 ? [
                                                       {
                                                           label: 'Delete address',
-                                                          onSelect: () => router.visit(`${href}?delete=1`),
+                                                          onSelect: () =>
+                                                              router.visit(`${href}?delete=1`, {
+                                                                  preserveScroll: true,
+                                                              }),
                                                           danger: true,
                                                       },
                                                   ]
@@ -393,7 +416,11 @@ function Domains({
                         );
 
                     return (
-                        <tr key={domain.id} onClick={() => router.visit(href)} className="cursor-pointer hover:bg-fill">
+                        <tr
+                            key={domain.id}
+                            onClick={() => router.visit(href, { preserveScroll: true })}
+                            className="cursor-pointer hover:bg-fill"
+                        >
                             <td>
                                 <Link
                                     href={href}
@@ -436,10 +463,16 @@ function Domains({
                                     <Menu
                                         label={`Actions for ${domain.name}`}
                                         items={[
-                                            { label: 'View DNS records', onSelect: () => router.visit(href) },
+                                            {
+                                                label: 'View details',
+                                                onSelect: () => router.visit(href, { preserveScroll: true }),
+                                            },
                                             {
                                                 label: 'Delete domain',
-                                                onSelect: () => router.visit(`${href}?delete=1`),
+                                                onSelect: () =>
+                                                    router.visit(`${href}?delete=1`, {
+                                                        preserveScroll: true,
+                                                    }),
                                                 danger: true,
                                             },
                                         ]}
@@ -666,7 +699,10 @@ function AddAddress({ regions, domains, onClose }: { regions: Region[]; domains:
             router.post(
                 `${base}/identities/${domain.id}/senders`,
                 { local_part: match[1] },
-                { onSuccess: onClose, onError: (errors) => form.setError('name', errors.local_part ?? '') },
+                {
+                    onSuccess: onClose,
+                    onError: (errors) => form.setError('name', errors.local_part ?? ''),
+                },
             );
             return;
         }

@@ -103,6 +103,10 @@ impl Receiving {
 }
 
 pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspace) -> laravel::Result<Page> {
+    addresses_page(&user, &workspace).await
+}
+
+async fn addresses_page(user: &User, workspace: &Workspace) -> laravel::Result<Page> {
     let identities = workspace
         .identities()
         .with_count(Identity::senders)
@@ -121,8 +125,8 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
             region: region.region,
         })
         .collect::<Vec<_>>();
-    let sent = sent_in_30_days(&workspace).await?;
-    let addresses = addresses(&workspace, &identities, &sent).await?;
+    let sent = sent_in_30_days(workspace).await?;
+    let addresses = addresses(workspace, &identities, &sent).await?;
     let receiving = receiving(&identities).await?;
 
     Ok(inertia::render(
@@ -133,7 +137,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, workspace: Workspac
             receiving,
             sent,
             regions,
-            can_manage => user.can(SendingPolicy::manage, &workspace).await?,
+            can_manage => user.can(SendingPolicy::manage, workspace).await?,
         },
     ))
 }
@@ -232,20 +236,11 @@ pub async fn show(
         .get()
         .await?;
     let senders = identity.senders().order_by(Sender::local_part.asc()).get().await?;
-    let region = identity.connection_region().first_or_fail().await?;
     let campaigns = waiting_campaigns(&identity).get().await?;
 
-    Ok(inertia::render(
-        "identities/Show",
-        props! {
-            records,
-            senders,
-            campaigns,
-            configuration_set => region.config_set,
-            can_manage => user.can(SendingPolicy::manage, &workspace).await?,
-            identity,
-        },
-    ))
+    Ok(addresses_page(&user, &workspace)
+        .await?
+        .with("selected", props! { identity, records, senders, campaigns }))
 }
 
 pub async fn store(
