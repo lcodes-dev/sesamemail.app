@@ -9,6 +9,7 @@ use laravel::task;
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::actions;
 use crate::config::Sesame;
 use crate::models::{AwsConnection, ConnectionStatus, CredentialMode};
 use crate::services::aws::{AwsIdentity, EventQueue, QueueMessage, Target, iam};
@@ -244,6 +245,7 @@ async fn connect(identity: &dyn AwsIdentity, request: &StackRequest) -> laravel:
     if fresh {
         ConnectAws::begin(&connection, connection.region_names().await?).await?;
     }
+    actions::identities::retry_receiving(&connection).await?;
 
     Ok(Ok(()))
 }

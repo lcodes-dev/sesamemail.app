@@ -1,5 +1,7 @@
-use app::http::handlers::{aws_connections, settings};
-use app::models::{AwsConnection, ConnectionStatus, CredentialMode, IdentityKind, Role, Workspace};
+use app::http::handlers::{aws_connections, inboxes, settings};
+use app::models::{
+    AwsConnection, ConnectionStatus, CredentialMode, IdentityKind, IdentityStatus, Inbox, Role, Workspace,
+};
 use app::onboarding::TOPIC;
 use app::services::aws::{FakeAws, iam};
 use app::testing::{fast_control_plane, member};
@@ -471,6 +473,49 @@ async fn settings_ask_for_receiving_permissions_once_an_inbox_needs_them(app: Ap
         .satisfies("receiving_update.url", |url: String| {
             url.contains("/stacks/update/template?")
         });
+
+    Ok(())
+}
+
+#[laravel::test(app = onboarding_app)]
+async fn inboxes_wait_for_receiving_permissions(app: Application) -> laravel::Result<()> {
+    let workflows = workflow::fake();
+    fast_control_plane().await?;
+    let _http = client::fake();
+    let (user, workspace, external_id) = launch(&app).await?;
+    post_stack(&app, &stack_request("Create", &external_id)).await?;
+    finish(&app, &workflows).await;
+    let mut connection = AwsConnection::of_workspace(&workspace).await?.unwrap();
+    update!(connection {
+        template_version: Some(2)
+    })
+    .await?;
+    let region = workspace.regions().first_or_fail().await?;
+    let mut domain = app::testing::identity(&region, IdentityKind::Domain, "acme.io").await?;
+    update!(domain {
+        status: IdentityStatus::Verified
+    })
+    .await?;
+
+    app.get(route!(inboxes::index, &workspace)?)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .satisfies("update_permissions_url", |url: String| {
+            url.contains("/stacks/update/template?")
+        });
+    app.post(route!(inboxes::store, &workspace)?)
+        .acting_as(&user)
+        .json(json!({
+            "name": "Support",
+            "local_part": "support",
+            "identity_id": domain.id,
+            "forwarded": true,
+            "auto_reply": false,
+        }))
+        .await
+        .assert_invalid(&["identity_id"]);
+    assert_eq!(Inbox::query().count().await?, 0);
 
     Ok(())
 }

@@ -24,6 +24,9 @@ pub struct Identity {
     /// An `in.` sub-domain Sesame receives email at, set up for the domain it's named after.
     #[default]
     pub receiving: bool,
+    /// The domain's own MX points at SES, so every address on it reaches Sesame without an `in.` sub-domain.
+    #[default]
+    pub receives_directly: bool,
     pub status: IdentityStatus,
     pub dkim_status: Option<DkimStatus>,
     pub mail_from_domain: Option<String>,
@@ -93,6 +96,14 @@ impl Identity {
     /// Where Sesame receives a domain's email: a sub-domain only Sesame uses, so the domain's own mail is untouched.
     pub fn receiving_for(domain: &str) -> String {
         format!("in.{domain}")
+    }
+
+    /// Where SES receives this domain's inbox email.
+    pub fn inbound_domain(&self) -> String {
+        match self.receives_directly {
+            true => self.name.clone(),
+            false => Self::receiving_for(&self.name),
+        }
     }
 
     /// What the workspace can send from: each domain with the addresses already in use there, and each single address.

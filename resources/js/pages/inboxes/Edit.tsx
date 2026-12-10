@@ -1,9 +1,10 @@
-import { Link, router, useForm } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 import AutoReply from '@/components/AutoReply';
 import Button from '@/components/Button';
 import CopyField from '@/components/CopyField';
+import DeliveryChoice, { type Delivery as DeliveryMode } from '@/components/DeliveryChoice';
 import Dialog from '@/components/Dialog';
 import PageHeader from '@/components/PageHeader';
 import AppLayout from '@/layouts/AppLayout';
@@ -15,11 +16,12 @@ interface Props {
     inbox: Inbox;
     address: string;
     receiving_address: string;
+    direct: boolean;
     saved_replies: number;
     can_manage: boolean;
 }
 
-export default function Edit({ inbox, address, receiving_address, saved_replies, can_manage }: Props) {
+export default function Edit({ inbox, address, receiving_address, direct, saved_replies, can_manage }: Props) {
     const { base } = useWorkspace();
     const path = `${base}/inboxes/${inbox.id}`;
     const [deleting, setDeleting] = useState(false);
@@ -84,12 +86,14 @@ export default function Edit({ inbox, address, receiving_address, saved_replies,
                     <div className={field}>
                         <span className="text-[13px] font-semibold">Address</span>
                         <code className="font-mono text-[15px]">{address}</code>
-                        <span className="flex items-center gap-2 text-xs text-ink-muted">
-                            Sesame receives it at
-                            <span className="w-72">
-                                <CopyField value={receiving_address} />
+                        {!direct && (
+                            <span className="flex items-center gap-2 text-xs text-ink-muted">
+                                Sesame receives it at
+                                <span className="w-72">
+                                    <CopyField value={receiving_address} />
+                                </span>
                             </span>
-                        </span>
+                        )}
                     </div>
 
                     <label className={field}>
@@ -134,6 +138,14 @@ export default function Edit({ inbox, address, receiving_address, saved_replies,
                 </form>
 
                 {can_manage && (
+                    <Delivery
+                        path={path}
+                        address={address}
+                        current={direct ? 'direct' : inbox.forwarded ? 'forward' : 'subdomain'}
+                    />
+                )}
+
+                {can_manage && (
                     <button
                         type="button"
                         onClick={() => setDeleting(true)}
@@ -162,5 +174,40 @@ export default function Edit({ inbox, address, receiving_address, saved_replies,
                 />
             )}
         </AppLayout>
+    );
+}
+
+function Delivery({ path, address, current }: { path: string; address: string; current: DeliveryMode }) {
+    const { errors } = usePage().props;
+    const [mode, setMode] = useState(current);
+    const [local, domain] = address.split('@');
+    const [saving, setSaving] = useState(false);
+
+    return (
+        <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
+            <div className="flex flex-col gap-2 px-4 py-3.5">
+                <DeliveryChoice local={local} domain={domain} value={mode} onChange={setMode} />
+                {(mode === 'direct') !== (current === 'direct') && (
+                    <p className="m-0 text-xs text-ink-muted">
+                        This changes how every inbox on {domain} receives email.
+                    </p>
+                )}
+                {errors.mode && <p className="m-0 text-[13px] text-bad">{errors.mode}</p>}
+            </div>
+            <footer className="flex justify-end bg-subtle px-4 py-3">
+                <Button
+                    disabled={mode === current || saving}
+                    onClick={() =>
+                        router.put(
+                            `${path}/delivery`,
+                            { mode },
+                            { onStart: () => setSaving(true), onFinish: () => setSaving(false) },
+                        )
+                    }
+                >
+                    Change
+                </Button>
+            </footer>
+        </section>
     );
 }

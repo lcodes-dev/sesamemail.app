@@ -2,7 +2,8 @@ import { InfiniteScroll, Link, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
 import AutoReply from '@/components/AutoReply';
-import Button from '@/components/Button';
+import Button, { buttonClass } from '@/components/Button';
+import DeliveryChoice from '@/components/DeliveryChoice';
 import Drawer from '@/components/Drawer';
 import Icon from '@/components/Icon';
 import PageHeader from '@/components/PageHeader';
@@ -29,6 +30,7 @@ interface Props {
     inboxes: InboxRow[];
     counts: Record<View, number>;
     domains: { id: string; name: string }[];
+    update_permissions_url: string | null;
     can_manage: boolean;
 }
 
@@ -52,7 +54,15 @@ const statusTones = { open: 'warn', waiting: 'neutral', closed: 'ok', spam: 'bad
 
 const priorities: Priority[] = ['urgent', 'high', 'medium', 'low', 'none'];
 
-export default function Index({ conversations, view, inboxes, counts, domains, can_manage }: Props) {
+export default function Index({
+    conversations,
+    view,
+    inboxes,
+    counts,
+    domains,
+    update_permissions_url,
+    can_manage,
+}: Props) {
     const query = useQuery();
     const [creating, setCreating] = useState(can_manage && query.get('add') !== null);
 
@@ -71,7 +81,12 @@ export default function Index({ conversations, view, inboxes, counts, domains, c
             />
 
             {inboxes.length === 0 ? (
-                <Empty domains={domains} canManage={can_manage} onCreate={() => setCreating(true)} />
+                <Empty
+                    domains={domains}
+                    updateUrl={update_permissions_url}
+                    canManage={can_manage}
+                    onCreate={() => setCreating(true)}
+                />
             ) : (
                 <div className="grid items-start gap-3 lg:grid-cols-[196px_minmax(0,1fr)]">
                     <Views view={view} counts={counts} inboxes={inboxes} canManage={can_manage} />
@@ -79,17 +94,21 @@ export default function Index({ conversations, view, inboxes, counts, domains, c
                 </div>
             )}
 
-            {creating && <CreateInbox domains={domains} onClose={() => setCreating(false)} />}
+            {creating && (
+                <CreateInbox domains={domains} updateUrl={update_permissions_url} onClose={() => setCreating(false)} />
+            )}
         </AppLayout>
     );
 }
 
 function Empty({
     domains,
+    updateUrl,
     canManage,
     onCreate,
 }: {
     domains: Props['domains'];
+    updateUrl: string | null;
     canManage: boolean;
     onCreate: () => void;
 }) {
@@ -126,6 +145,8 @@ function Empty({
                 </div>
                 {!canManage ? (
                     <p className="m-0 text-[13px]">Ask an owner, admin or developer to create an inbox.</p>
+                ) : domains.length > 0 && updateUrl ? (
+                    <UpdatePermissions url={updateUrl} />
                 ) : domains.length > 0 ? (
                     <span>
                         <Button onClick={onCreate}>Create inbox</Button>
@@ -393,13 +414,39 @@ function Row({ conversation }: { conversation: Conversation }) {
     );
 }
 
-function CreateInbox({ domains, onClose }: { domains: Props['domains']; onClose: () => void }) {
+/** Receiving needs AWS permissions that stacks made from an older Sesame template don't have. */
+function UpdatePermissions({ url }: { url: string }) {
+    return (
+        <div className="flex flex-col gap-2.5 rounded-[12px] bg-warn-bg p-3 text-[13px]">
+            <p className="m-0">
+                <b>First, let Sesame receive email in your AWS account.</b> Update the Sesame stack in the AWS console,
+                then come back here. It takes about a minute.
+            </p>
+            <span>
+                <a href={url} target="_blank" rel="noopener" className={buttonClass('secondary')}>
+                    Update the Sesame stack ↗
+                </a>
+            </span>
+        </div>
+    );
+}
+
+function CreateInbox({
+    domains,
+    updateUrl,
+    onClose,
+}: {
+    domains: Props['domains'];
+    updateUrl: string | null;
+    onClose: () => void;
+}) {
     const { base } = useWorkspace();
     const form = useForm({
         name: '',
         local_part: '',
         identity_id: domains[0]?.id ?? '',
         forwarded: true,
+        direct: false,
         auto_reply: false,
         auto_reply_text: 'Thanks, we got your message (#{{conversation.number}}). We’ll reply soon.',
     });
@@ -415,17 +462,25 @@ function CreateInbox({ domains, onClose }: { domains: Props['domains']; onClose:
             title="Create inbox"
             onClose={onClose}
             footer={
-                <>
-                    <span className="text-[13px] text-ink-muted">
-                        {form.data.forwarded ? 'Next: forward your email, about two minutes' : 'Next: send a test'}
-                    </span>
-                    <Button onClick={submit} disabled={!valid || form.processing}>
-                        Create and set up
-                    </Button>
-                </>
+                !updateUrl && (
+                    <>
+                        <span className="text-[13px] text-ink-muted">
+                            {form.data.forwarded
+                                ? 'Next: forward your email, about two minutes'
+                                : form.data.direct
+                                  ? 'Next: add one DNS record'
+                                  : 'Next: send a test'}
+                        </span>
+                        <Button onClick={submit} disabled={!valid || form.processing}>
+                            Create and set up
+                        </Button>
+                    </>
+                )
             }
         >
-            {domains.length === 0 ? (
+            {updateUrl ? (
+                <UpdatePermissions url={updateUrl} />
+            ) : domains.length === 0 ? (
                 <p className="m-0">
                     An inbox needs a verified domain.{' '}
                     <Link href={`${base}/identities?add=domain`} className="font-semibold text-ink">
@@ -499,48 +554,18 @@ function CreateInbox({ domains, onClose }: { domains: Props['domains']; onClose:
                         )}
                     </div>
 
-                    <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-                        <legend className="mb-1.5 text-[13px] font-semibold">
-                            Do you already get email at this address?
-                        </legend>
-                        {[
-                            {
-                                forwarded: true,
-                                title: 'Yes, in my current email',
-                                detail: 'We’ll help you forward it to Sesame. Your emails stay where they are.',
-                            },
-                            {
-                                forwarded: false,
-                                title: 'No, it’s a new address',
-                                detail: (
-                                    <>
-                                        Sesame receives it at{' '}
-                                        <code className="font-mono">
-                                            {local}@in.{domain?.name}
-                                        </code>
-                                        .
-                                    </>
-                                ),
-                            },
-                        ].map((choice) => (
-                            <label
-                                key={String(choice.forwarded)}
-                                className={`flex cursor-pointer gap-2.5 rounded-[10px] border bg-surface px-3 py-2.5 ${form.data.forwarded === choice.forwarded ? 'border-ink' : 'border-line'}`}
-                            >
-                                <input
-                                    type="radio"
-                                    name="forwarded"
-                                    checked={form.data.forwarded === choice.forwarded}
-                                    onChange={() => form.setData('forwarded', choice.forwarded)}
-                                    className="mt-0.5 accent-ink"
-                                />
-                                <span>
-                                    <b className="block text-[13.5px]">{choice.title}</b>
-                                    <small className="block text-xs text-ink-muted">{choice.detail}</small>
-                                </span>
-                            </label>
-                        ))}
-                    </fieldset>
+                    <DeliveryChoice
+                        local={local}
+                        domain={domain?.name ?? ''}
+                        value={form.data.direct ? 'direct' : form.data.forwarded ? 'forward' : 'subdomain'}
+                        onChange={(delivery) =>
+                            form.setData((data) => ({
+                                ...data,
+                                forwarded: delivery === 'forward',
+                                direct: delivery === 'direct',
+                            }))
+                        }
+                    />
 
                     <AutoReply
                         enabled={form.data.auto_reply}

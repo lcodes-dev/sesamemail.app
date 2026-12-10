@@ -123,6 +123,8 @@ pub fn routes(route: &mut Router) {
                     resource!(inboxes::{index, store, show, edit, update, destroy});
                     resource!(inboxes::forward::{store, destroy}).single();
                     resource!(inboxes::forward_confirmation::{store}).single();
+                    resource!(inboxes::receiving::{store}).single();
+                    resource!(inboxes::delivery::{update}).single();
                     resource!(conversations::{show, update});
                     resource!(conversations::replies::{store});
                     resource!(conversations::notes::{store});

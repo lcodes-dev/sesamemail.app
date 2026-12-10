@@ -45,7 +45,7 @@ pub async fn reply(
         to: vec![conversation.customer_email.clone()],
         reply_to: vec![inbound::reply_address(
             &inbox,
-            &domain.name,
+            &domain,
             Token::Conversation(conversation.number),
         )],
         subject: subject.clone(),

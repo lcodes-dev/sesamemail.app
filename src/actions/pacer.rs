@@ -78,11 +78,7 @@ async fn prepare(mut campaign: Campaign) -> laravel::Result<Option<Run>> {
         Some(inbox_id) => match Inbox::find(inbox_id).await? {
             Some(inbox) => {
                 let domain = inbox.identity().first_or_fail().await?;
-                Some(inbound::reply_address(
-                    &inbox,
-                    &domain.name,
-                    Token::Campaign(campaign.id),
-                ))
+                Some(inbound::reply_address(&inbox, &domain, Token::Campaign(campaign.id)))
             }
             None => None,
         },

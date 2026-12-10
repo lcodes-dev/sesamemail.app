@@ -184,13 +184,8 @@ fn automatic(email: &MessageRef<'_>) -> bool {
 }
 
 /// `support+c1042@in.acme.io`: where an answer to something we sent comes back, and what it belongs to.
-pub fn reply_address(inbox: &Inbox, domain: &str, token: Token) -> String {
-    format!(
-        "{}+{}@{}",
-        inbox.local_part,
-        token.tag(),
-        Identity::receiving_for(domain)
-    )
+pub fn reply_address(inbox: &Inbox, domain: &Identity, token: Token) -> String {
+    format!("{}+{}@{}", inbox.local_part, token.tag(), domain.inbound_domain())
 }
 
 /// What a plus-address token points at: replies carry their conversation, campaign sends their campaign.
@@ -221,31 +216,41 @@ async fn addressed(workspace_id: Uuid, recipient: &str) -> laravel::Result<Optio
     let Some((local, receiving_domain)) = recipient.rsplit_once('@') else {
         return Ok(None);
     };
-    let Some(domain) = receiving_domain.strip_prefix("in.") else {
-        return Ok(None);
-    };
     let (local_part, token) = match local.split_once('+') {
         Some((local_part, token)) => (local_part, Token::parse(token)),
         None => (local, None),
     };
 
-    let receiving = Identity::first_where(
-        Identity::workspace_id.eq(workspace_id) & Identity::name.eq(receiving_domain) & Identity::receiving.eq(true),
-    )
-    .await?;
-    if receiving.is_none() {
-        return Ok(None);
-    }
-    let Some(identity) = Identity::first_where(
-        Identity::workspace_id.eq(workspace_id) & Identity::name.eq(domain) & Identity::receiving.eq(false),
-    )
-    .await?
-    else {
+    let Some(identity) = inbound_domain(workspace_id, receiving_domain).await? else {
         return Ok(None);
     };
     let inbox = Inbox::first_where(Inbox::identity_id.eq(identity.id) & Inbox::local_part.eq(local_part)).await?;
 
     Ok(inbox.map(|inbox| (inbox, token)))
+}
+
+/// The domain whose inboxes mail to `receiving_domain` is for: itself when it receives directly, or the domain an
+/// `in.` sub-domain was set up for.
+async fn inbound_domain(workspace_id: Uuid, receiving_domain: &str) -> laravel::Result<Option<Identity>> {
+    let domain =
+        |name: &str| Identity::workspace_id.eq(workspace_id) & Identity::name.eq(name) & Identity::receiving.eq(false);
+
+    if let Some(direct) = Identity::first_where(domain(receiving_domain) & Identity::receives_directly.eq(true)).await?
+    {
+        return Ok(Some(direct));
+    }
+    let Some(name) = receiving_domain.strip_prefix("in.") else {
+        return Ok(None);
+    };
+    let sub_domain = Identity::first_where(
+        Identity::workspace_id.eq(workspace_id) & Identity::name.eq(receiving_domain) & Identity::receiving.eq(true),
+    )
+    .await?;
+    if sub_domain.is_none() {
+        return Ok(None);
+    }
+
+    Identity::first_where(domain(name)).await
 }
 
 /// Gmail and Outlook confirm a new forward by emailing the address it forwards to: that's Sesame, so the code

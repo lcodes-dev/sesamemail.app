@@ -94,17 +94,20 @@ impl ExpectedRecord {
         .collect()
     }
 
-    /// A receiving sub-domain proves it's yours with DKIM, and its MX hands mail to SES.
-    pub fn for_receiving(domain: &str, region: &str, dkim_tokens: &[String], dkim_zone: &str) -> Vec<ExpectedRecord> {
-        let mx = ExpectedRecord {
+    /// Hands the domain's mail to SES in its region.
+    pub fn inbound_mx(domain: &str, region: &str) -> ExpectedRecord {
+        ExpectedRecord {
             purpose: RecordPurpose::InboundMx,
             record_type: RecordType::Mx,
             host: domain.to_owned(),
             value: format!("inbound-smtp.{region}.amazonaws.com"),
             priority: Some(10),
-        };
+        }
+    }
 
-        std::iter::once(mx)
+    /// A receiving sub-domain proves it's yours with DKIM, and its MX hands mail to SES.
+    pub fn for_receiving(domain: &str, region: &str, dkim_tokens: &[String], dkim_zone: &str) -> Vec<ExpectedRecord> {
+        std::iter::once(Self::inbound_mx(domain, region))
             .chain(
                 Self::for_domain(domain, region, dkim_tokens, dkim_zone)
                     .into_iter()

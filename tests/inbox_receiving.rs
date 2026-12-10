@@ -1,7 +1,7 @@
-use app::http::handlers::identities;
+use app::http::handlers::{identities, inboxes};
 use app::models::{
-    Contact, Conversation, ConversationMessage, ConversationStatus, Identity, IdentityKind, IdentityStatus, Inbox,
-    Role, Sender, WiringStatus, Workspace,
+    Contact, Conversation, ConversationMessage, ConversationStatus, DnsRecord, Identity, IdentityKind, IdentityStatus,
+    Inbox, RecordPurpose, Role, Sender, WiringStatus, Workspace,
 };
 use app::services::aws::FakeAws;
 use app::testing::{member, verified_domain};
@@ -324,6 +324,62 @@ async fn a_new_conversation_gets_one_automatic_reply_an_hour_and_robots_none(app
     );
     let first = Conversation::first_where(Conversation::number.eq(1)).await?.unwrap();
     assert_eq!(first.status, ConversationStatus::Open, "the team still owes an answer");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_domain_can_receive_directly_and_switch_back(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::Owner).await?;
+    let inbox = receiving(&app, &workspace).await?;
+    let fake = app.resolve::<FakeAws>().await;
+    let delivery = |mode: &str| {
+        app.put(route!(inboxes::delivery::update, &workspace, &inbox).unwrap())
+            .acting_as(&user)
+            .json(json!({ "mode": mode }))
+    };
+
+    delivery("direct").await.assert_redirect();
+    let domain = Identity::first_where(Identity::name.eq("acme.io")).await?.unwrap();
+    assert!(domain.receives_directly);
+    assert!(!Inbox::find_or_fail(inbox.id).await?.forwarded);
+    let mx = domain
+        .dns_records()
+        .filter(DnsRecord::purpose.eq(RecordPurpose::InboundMx))
+        .first()
+        .await?
+        .unwrap();
+    assert_eq!(
+        (mx.host.as_str(), mx.value.as_str()),
+        ("acme.io", "inbound-smtp.eu-west-1.amazonaws.com")
+    );
+    app.workflow(EnableReceiving { identity_id: domain.id })
+        .await
+        .assert_completed();
+    let rule = fake.receipt_rule("eu-west-1", &rule_name(&domain)).unwrap();
+    assert_eq!(rule.recipients, vec!["acme.io".to_owned()]);
+
+    assert!(fake.receive_email("eu-west-1", "support@acme.io", &email("jane@example.com", "Direct", "")));
+    app.tick("ses.inbound").await?;
+    assert!(
+        Conversation::first_where(Conversation::subject.eq("Direct"))
+            .await?
+            .is_some()
+    );
+
+    delivery("forward").await.assert_redirect();
+    let domain = Identity::find_or_fail(domain.id).await?;
+    assert!(!domain.receives_directly);
+    assert!(Inbox::find_or_fail(inbox.id).await?.forwarded);
+    assert!(fake.receipt_rule("eu-west-1", &rule_name(&domain)).is_none());
+    assert_eq!(
+        domain
+            .dns_records()
+            .filter(DnsRecord::purpose.eq(RecordPurpose::InboundMx))
+            .count()
+            .await?,
+        0
+    );
 
     Ok(())
 }

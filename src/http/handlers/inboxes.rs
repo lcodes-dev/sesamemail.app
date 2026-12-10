@@ -1,6 +1,9 @@
+pub mod delivery;
 pub mod forward;
 pub mod forward_confirmation;
+pub mod receiving;
 
+use laravel::container::Inject;
 use laravel::db::{self, Builder};
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
@@ -12,10 +15,13 @@ use serde::{Deserialize, Serialize};
 use crate::actions;
 use crate::http::handlers::identities::Receiving;
 use crate::models::{
-    Conversation, ConversationMessage, ConversationStatus, Identity, IdentityKind, IdentityStatus, Inbox, InboxPolicy,
-    MessageKind, Priority, SavedReply, User, Workspace,
+    AwsConnection, Conversation, ConversationMessage, ConversationStatus, DnsRecord, Identity, IdentityKind,
+    IdentityStatus, Inbox, InboxPolicy, MessageKind, Priority, RecordPurpose, RecordStatus, SavedReply, User,
+    WiringStatus, Workspace,
 };
-use crate::services::aws::SesGateway;
+use crate::onboarding::Onboarding;
+use crate::services::aws::{AwsIdentity, SesGateway};
+use crate::services::dns::Dns;
 
 #[laravel::input]
 #[validate(authorize(InboxPolicy::manage, route("workspace")))]
@@ -44,6 +50,7 @@ pub struct CreateInbox {
     )]
     identity_id: Uuid,
     forwarded: bool,
+    direct: Option<bool>,
     auto_reply: bool,
     #[validate(max_length(2000))]
     auto_reply_text: Option<String>,
@@ -118,6 +125,7 @@ struct DomainChoice {
 pub async fn index(
     Authenticated(user): Authenticated<User>,
     workspace: Workspace,
+    identity: Inject<dyn AwsIdentity>,
     Query(filters): Query<Filters>,
 ) -> laravel::Result<Page> {
     let inboxes = inbox_rows(&workspace).await?;
@@ -149,6 +157,7 @@ pub async fn index(
             inboxes,
             counts,
             domains => domain_choices(&workspace).await?,
+            update_permissions_url => update_permissions_url(&workspace, &*identity).await?,
             can_manage => user.can(InboxPolicy::manage, &workspace).await?,
         },
     ))
@@ -158,21 +167,35 @@ pub async fn store(
     Authenticated(user): Authenticated<User>,
     workspace: Workspace,
     ses: Inject<dyn SesGateway>,
+    identity: Inject<dyn AwsIdentity>,
+    dns: Inject<dyn Dns>,
     Valid(form): Valid<CreateInbox>,
 ) -> laravel::Result<Redirect> {
-    let domain = Identity::find_or_fail(form.identity_id).await?;
+    if update_permissions_url(&workspace, &*identity).await?.is_some() {
+        invalid!(identity_id => "Update Sesame's AWS permissions first, so it can receive email.");
+    }
+    let mut domain = Identity::find_or_fail(form.identity_id).await?;
     let taken = Inbox::first_where(Inbox::identity_id.eq(domain.id) & Inbox::local_part.eq(&form.local_part)).await?;
     if taken.is_some() {
         invalid!(local_part => format!("{}@{} already has an inbox.", form.local_part, domain.name));
     }
 
-    actions::identities::receive(&user, &workspace, &domain, &*ses).await?;
+    let direct = domain.receives_directly || form.direct == Some(true);
+    if direct && !domain.receives_directly {
+        let existing = actions::identities::existing_mail(&domain, &*dns).await?;
+        if !existing.is_empty() {
+            invalid!(identity_id => already_gets_email(&domain, &existing));
+        }
+        actions::identities::receive_directly(&mut domain).await?;
+    } else if !direct {
+        actions::identities::receive(&user, &workspace, &domain, &*ses).await?;
+    }
     let inbox = create!(Inbox {
         workspace_id: workspace.id,
         identity_id: domain.id,
         name: form.name,
         local_part: form.local_part,
-        forwarded: form.forwarded,
+        forwarded: form.forwarded && !direct,
         auto_reply: form.auto_reply,
         auto_reply_text: form.auto_reply_text,
     })
@@ -181,32 +204,49 @@ pub async fn store(
     Ok(redirect!(show, &workspace, &inbox))
 }
 
-/// Setting the inbox up: forward the address, confirm the forward, then send a test.
-pub async fn show(workspace: Workspace, inbox: Inbox) -> laravel::Result<Page> {
+pub fn already_gets_email(domain: &Identity, servers: &[String]) -> String {
+    format!(
+        "{} already gets email through {}. Receiving it all in Sesame would cut that off, so forward the address instead.",
+        domain.name,
+        servers.join(", ")
+    )
+}
+
+/// Setting the inbox up: point mail at Sesame, then send a test.
+pub async fn show(workspace: Workspace, inbox: Inbox, dns: Inject<dyn Dns>) -> laravel::Result<Page> {
     let domain = inbox.identity().first_or_fail().await?;
-    let first_conversation = inbox
-        .conversations()
-        .order_by(Conversation::created_at.asc())
-        .first()
-        .await?;
-    let first_email = match &first_conversation {
-        Some(conversation) => {
-            conversation
-                .messages()
-                .filter(ConversationMessage::kind.eq(MessageKind::Inbound))
-                .order_by(ConversationMessage::created_at.asc())
-                .first()
-                .await?
-        }
-        None => None,
-    };
+    let inbound_mx = inbound_mx(&domain, &*dns).await?;
+    let address = inbox.address(&domain.name);
+    let conversations = inbox.conversations().pluck(Conversation::id).await?;
+    // Once forwarding, only an email written to the address people use proves the forward works.
+    let first_email = ConversationMessage::query()
+        .filter(
+            ConversationMessage::conversation_id.is_in(conversations)
+                & ConversationMessage::kind.eq(MessageKind::Inbound),
+        )
+        .order_by(ConversationMessage::created_at.asc())
+        .get()
+        .await?
+        .into_iter()
+        .find(|message| {
+            !(inbox.forwarded || domain.receives_directly)
+                || message
+                    .to_addresses
+                    .0
+                    .iter()
+                    .chain(&message.cc_addresses.0)
+                    .any(|to| *to == address)
+        });
 
     Ok(inertia::render(
         "inboxes/Show",
         props! {
-            address => inbox.address(&domain.name),
-            receiving_address => inbox.receiving_address(&domain.name),
+            address,
+            receiving_address => inbox.receiving_address(&domain),
             receiving => receiving(&workspace, &domain).await?,
+            receiving_error => receiving_error(&domain).await?,
+            direct => domain.receives_directly,
+            inbound_mx,
             first_email,
             inbox,
         },
@@ -224,7 +264,8 @@ pub async fn edit(
         "inboxes/Edit",
         props! {
             address => inbox.address(&domain.name),
-            receiving_address => inbox.receiving_address(&domain.name),
+            receiving_address => inbox.receiving_address(&domain),
+            direct => domain.receives_directly,
             saved_replies => SavedReply::query()
                 .filter(SavedReply::workspace_id.eq(workspace.id))
                 .count()
@@ -331,6 +372,17 @@ async fn inbox_rows(workspace: &Workspace) -> laravel::Result<Vec<InboxRow>> {
         .collect())
 }
 
+/// Receiving needs permissions that roles made from an older template lack.
+async fn update_permissions_url(workspace: &Workspace, identity: &dyn AwsIdentity) -> laravel::Result<Option<String>> {
+    let Some(connection) = AwsConnection::of_workspace(workspace).await? else {
+        return Ok(None);
+    };
+
+    Ok(Onboarding::of_server(identity)
+        .await?
+        .and_then(|onboarding| onboarding.update_permissions_url(&connection)))
+}
+
 /// Verified domains an inbox's address can be at.
 async fn domain_choices(workspace: &Workspace) -> laravel::Result<Vec<DomainChoice>> {
     Ok(workspace
@@ -353,16 +405,52 @@ async fn domain_choices(workspace: &Workspace) -> laravel::Result<Vec<DomainChoi
 
 /// The domain's `in.` sub-domain, which has to verify before any email arrives.
 async fn receiving(workspace: &Workspace, domain: &Identity) -> laravel::Result<Option<Receiving>> {
-    let sub_domain = Identity::first_where(
+    match sub_domain(workspace, domain).await? {
+        Some(sub_domain) => Receiving::of(&sub_domain).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+pub async fn sub_domain(workspace: &Workspace, domain: &Identity) -> laravel::Result<Option<Identity>> {
+    Identity::first_where(
         Identity::workspace_id.eq(workspace.id)
             & Identity::region.eq(&domain.region)
             & Identity::name.eq(Identity::receiving_for(&domain.name))
             & Identity::receiving.eq(true),
     )
-    .await?;
+    .await
+}
 
-    match sub_domain {
-        Some(sub_domain) => Receiving::of(&sub_domain).await.map(Some),
-        None => Ok(None),
+/// The MX record on a directly receiving domain, checked again until it's in place.
+async fn inbound_mx(domain: &Identity, dns: &dyn Dns) -> laravel::Result<Option<DnsRecord>> {
+    let record = domain
+        .dns_records()
+        .filter(DnsRecord::purpose.eq(RecordPurpose::InboundMx))
+        .first()
+        .await?;
+    let Some(mut record) = record.filter(|_| domain.receives_directly) else {
+        return Ok(None);
+    };
+    if record.status != RecordStatus::Verified {
+        let answers = dns.lookup(record.record_type, &record.host).await.unwrap_or_default();
+        if record.expected().satisfied_by(&answers) {
+            update!(record {
+                status: RecordStatus::Verified,
+                checked_at: Some(laravel::now().timestamp()),
+            })
+            .await?;
+        }
     }
+
+    Ok(Some(record))
+}
+
+/// Why the region couldn't be set up to receive email, if it couldn't.
+async fn receiving_error(domain: &Identity) -> laravel::Result<Option<String>> {
+    let region = domain.connection_region().first_or_fail().await?;
+
+    Ok(match region.receiving_status {
+        Some(WiringStatus::Failed) => Some(region.receiving_error.unwrap_or_default()),
+        _ => None,
+    })
 }

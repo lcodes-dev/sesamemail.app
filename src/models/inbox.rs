@@ -190,8 +190,8 @@ impl Inbox {
     }
 
     /// Where SES receives the inbox's email.
-    pub fn receiving_address(&self, domain: &str) -> String {
-        format!("{}@{}", self.local_part, Identity::receiving_for(domain))
+    pub fn receiving_address(&self, domain: &Identity) -> String {
+        format!("{}@{}", self.local_part, domain.inbound_domain())
     }
 }
 

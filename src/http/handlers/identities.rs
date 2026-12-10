@@ -190,7 +190,7 @@ async fn addresses(
         };
         let link = InboxLink {
             id: inbox.id,
-            forwards_to: inbox.forwarded.then(|| inbox.receiving_address(&domain.name)),
+            forwards_to: inbox.forwarded.then(|| inbox.receiving_address(domain)),
             name: inbox.name.clone(),
         };
         let address = inbox.address(&domain.name);

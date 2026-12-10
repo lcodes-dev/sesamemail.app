@@ -1,8 +1,12 @@
 use app::http::handlers::inboxes;
-use app::models::{Conversation, ConversationStatus, Identity, IdentityStatus, Inbox, Priority, Role, Workspace};
+use app::models::{
+    Conversation, ConversationMessage, ConversationStatus, Identity, IdentityStatus, Inbox, MessageKind, Priority,
+    Role, Workspace,
+};
 use app::testing::{member, verified_domain};
 use app::workflows::{EnableReceiving, VerifyIdentity};
 use laravel::Application;
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::workflow;
@@ -264,6 +268,49 @@ async fn other_workspaces_inboxes_are_not_found(app: Application) -> laravel::Re
         .acting_as(&stranger)
         .await
         .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn switching_to_a_forward_waits_for_email_to_the_public_address(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::Owner).await?;
+    let inbox = inbox(&workspace, false).await?;
+    let first = conversation(&inbox, 1, ConversationStatus::Open).await?;
+    let email = |to: &str| {
+        create!(ConversationMessage {
+            conversation_id: first.id,
+            workspace_id: workspace.id,
+            kind: MessageKind::Inbound,
+            from_email: "jane@example.com",
+            to_addresses: db::Json(vec![to.to_owned()]),
+            cc_addresses: db::Json(Vec::<String>::new()),
+            subject: "Hi",
+            text: "Hello",
+            verdicts: db::Json(Default::default()),
+            attachments: db::Json(Vec::new()),
+        })
+    };
+    email("support@in.acme.io").await?;
+
+    app.put(route!(inboxes::delivery::update, &workspace, &inbox)?)
+        .acting_as(&user)
+        .json(json!({ "mode": "forward" }))
+        .await
+        .assert_redirect();
+    assert!(Inbox::find_or_fail(inbox.id).await?.forwarded);
+
+    let show = || {
+        app.get(route!(inboxes::show, &workspace, &inbox).unwrap())
+            .acting_as(&user)
+    };
+    show().await.assert_inertia().equals("first_email", None::<String>);
+
+    email("support@acme.io").await?;
+    show()
+        .await
+        .assert_inertia()
+        .equals("first_email.to_addresses.0", "support@acme.io");
 
     Ok(())
 }
