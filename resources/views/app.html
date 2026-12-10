@@ -8,6 +8,9 @@
                 localStorage.getItem('mode') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
         </script>
 
+        {% if sentry_dsn %}
+        <meta name="sentry-dsn" content="{{ sentry_dsn }}">
+        {% endif %}
         {% if analytics %}
         <script>
             window.__RYBBIT_OPTOUT__ = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);

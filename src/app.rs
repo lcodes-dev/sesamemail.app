@@ -6,8 +6,11 @@ use laravel::validation::InvalidInput;
 use laravel::validation::PasswordRule;
 use laravel::{Application, inertia, model};
 use serde_json::{Value, json};
+use tracing_subscriber::Layer;
+use tracing_subscriber::filter::LevelFilter;
 
 use crate::actions::sending::SendError;
+use crate::config::services::Sentry;
 
 use crate::http::middleware::HandleInertiaRequests;
 use crate::models::User;
@@ -25,7 +28,11 @@ pub fn configure() -> ApplicationBuilder {
                 config.mail.from = Address::new(from).with_name(config.app.name.clone());
             }
         })
+        .with_logging(|logging, _| {
+            logging.layer(sentry::integrations::tracing::ErrorLayer::new().with_filter(LevelFilter::ERROR));
+        })
         .with_services(|app| {
+            app.singleton(async |app| Ok(sentry::init(error_tracking(app.config()))));
             services::aws::register(app);
             services::system_mail::register(app);
             app.instance(PasswordRule::min(12));
@@ -58,6 +65,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_views(|views, config| {
             // Rybbit records any origin, localhost included, so only production may load it.
             views.share("analytics", config.app.env.is_production());
+            views.share("sentry_dsn", Sentry::reporting_dsn(config));
         })
         .with_errors(|errors, _| {
             errors.render(|error: &SendError, _, status| Some(api_error(status, error.code(), error, error.details())));
@@ -74,7 +82,9 @@ pub fn configure() -> ApplicationBuilder {
                 web.append(inertia::middleware(HandleInertiaRequests));
             });
         })
-        .booted(async |_| {
+        .booted(async |app| {
+            app.resolve::<sentry::ClientInitGuard>().await?;
+
             // A failure must not stop the boot, or `migrate` could never run to fix the schema...
             match actions::setup::complete_from_env().await {
                 Ok(Some(admin)) => tracing::info!(email = %admin.email, "created the platform owner from ADMIN_EMAIL"),
@@ -84,6 +94,13 @@ pub fn configure() -> ApplicationBuilder {
 
             Ok(())
         })
+}
+
+fn error_tracking(config: &laravel::config::Config) -> sentry::ClientOptions {
+    let dsn = Sentry::reporting_dsn(config);
+    let mut options = sentry::ClientOptions::new().environment(config.app.env.as_str().to_owned());
+    options.dsn = dsn.and_then(|dsn| dsn.parse().ok());
+    options
 }
 
 fn api_error(status: StatusCode, code: &str, error: &dyn std::fmt::Display, details: Value) -> Response {
