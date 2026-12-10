@@ -8,6 +8,13 @@
                 localStorage.getItem('mode') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
         </script>
 
+        {% if analytics %}
+        <script>
+            window.__RYBBIT_OPTOUT__ = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+        </script>
+        <script src="https://rybbit.lcodes.dev/api/script.js?siteId=9d4718bd1db5" defer></script>
+        {% endif %}
+
         {{ vite_react_refresh() }}
         {{ vite("resources/js/app.tsx", "resources/js/pages/" ~ page.component ~ ".tsx") }}
         {{ inertia_head }}

@@ -55,6 +55,10 @@ pub fn configure() -> ApplicationBuilder {
                 .channels(routes::channels::routes)
                 .health("/up");
         })
+        .with_views(|views, config| {
+            // Rybbit records any origin, localhost included, so only production may load it.
+            views.share("analytics", config.app.env.is_production());
+        })
         .with_errors(|errors, _| {
             errors.render(|error: &SendError, _, status| Some(api_error(status, error.code(), error, error.details())));
             errors.render(|error: &InvalidInput, request, status| {
