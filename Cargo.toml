@@ -40,6 +40,15 @@ aws-sdk-ses = { version = "1.128.0", default-features = false, features = ["rt-t
 aws-sdk-s3 = { version = "1.164.0", default-features = false, features = ["rt-tokio"] }
 mail-parser = "1.0.4"
 ammonia = "4.2.6"
+sentry = { version = "0.49", default-features = false, features = [
+    "backtrace",
+    "contexts",
+    "panic",
+    "tracing",
+    "reqwest",
+    "rustls",
+] }
+tracing-subscriber = "0.3"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
