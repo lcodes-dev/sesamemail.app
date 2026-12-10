@@ -2,13 +2,18 @@ package models
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base32"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/crypt"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"uuid"
@@ -213,15 +218,18 @@ func WorkConversations(workspace *Workspace) auth.Ability[User] {
 }
 
 // ReplyToken is what a plus address points at: replies carry their conversation, campaign sends their campaign.
+// A conversation token is signed (c1042-k3j9x2ab), because conversation numbers are easy to guess.
 type ReplyToken struct {
 	Conversation int32
+	Signature    string
 	Campaign     uuid.UUID
 }
 
 func ParseReplyToken(value string) (ReplyToken, bool) {
 	if number, ok := strings.CutPrefix(value, "c"); ok {
+		number, signature, _ := strings.Cut(number, "-")
 		parsed, err := strconv.ParseInt(number, 10, 32)
-		return ReplyToken{Conversation: int32(parsed)}, err == nil
+		return ReplyToken{Conversation: int32(parsed), Signature: signature}, err == nil
 	}
 	if id, ok := strings.CutPrefix(value, "k"); ok {
 		parsed, err := uuid.Parse(id)
@@ -232,11 +240,44 @@ func ParseReplyToken(value string) (ReplyToken, bool) {
 }
 
 func (t ReplyToken) Tag() string {
+	if t.Conversation != 0 && t.Signature != "" {
+		return fmt.Sprintf("c%d-%s", t.Conversation, t.Signature)
+	}
 	if t.Conversation != 0 {
 		return fmt.Sprintf("c%d", t.Conversation)
 	}
 
 	return "k" + t.Campaign.String()
+}
+
+// SignedConversationToken is the reply token for a conversation in inbox, signed with the app key.
+func SignedConversationToken(ctx context.Context, inbox *Inbox, number int32) (ReplyToken, error) {
+	encrypter, err := crypt.From(ctx)
+	if err != nil {
+		return ReplyToken{}, err
+	}
+
+	return ReplyToken{Conversation: number, Signature: replySignature(encrypter.Keys()[0], inbox, number)}, nil
+}
+
+// SignedFor reports whether Sesame wrote this conversation token for inbox, under the current or a previous app key.
+func (t ReplyToken) SignedFor(ctx context.Context, inbox *Inbox) bool {
+	encrypter, err := crypt.From(ctx)
+	if err != nil || t.Signature == "" {
+		return false
+	}
+
+	return slices.ContainsFunc(encrypter.Keys(), func(key []byte) bool {
+		return hmac.Equal([]byte(t.Signature), []byte(replySignature(key, inbox, t.Conversation)))
+	})
+}
+
+func replySignature(key []byte, inbox *Inbox, number int32) string {
+	mac := hmac.New(sha256.New, key)
+	fmt.Fprintf(mac, "reply-token:%s:%d", inbox.ID, number)
+	encoded := base32.StdEncoding.EncodeToString(mac.Sum(nil))
+
+	return strings.ToLower(encoded[:8])
 }
 
 // ReplyAddress is where an answer to something we sent comes back, and what it belongs to: support+c1042@in.acme.io.

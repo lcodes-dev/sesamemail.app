@@ -257,3 +257,30 @@ func TestAnInboundQueueSesameCannotReadDegradesTheConnection(t *testing.T) {
 		t.Errorf("status = %s", connection.Status)
 	}
 }
+
+func TestAGuessedReplyAddressFromAStrangerOpensANewConversation(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	inbox := receivingInbox(client, &workspace)
+	fake := tests.FakeAWS(client)
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", ""))
+	check(client.Tick("ses.inbound"))
+	signed := must(models.SignedConversationToken(client.Context(), &inbox, 1))
+
+	fake.ReceiveEmail("eu-west-1", "support+c1@in.acme.io", rawEmail("mallory@example.com", "Guessed", ""))
+	fake.ReceiveEmail("eu-west-1", "support+c1-aaaaaaaa@in.acme.io", rawEmail("mallory@example.com", "Forged", ""))
+	fake.ReceiveEmail("eu-west-1", "support+c1@in.acme.io", rawEmail("jane@example.com", "Old token", ""))
+	fake.ReceiveEmail("eu-west-1", "support+"+signed.Tag()+"@in.acme.io", rawEmail("colleague@example.com", "Signed", ""))
+	check(client.Tick("ses.inbound"))
+
+	var subjects []string
+	for _, conversation := range conversations(client) {
+		subjects = append(subjects, conversation.Subject)
+	}
+	if !slices.Equal(subjects, []string{"Help", "Guessed", "Forged"}) {
+		t.Errorf("conversations = %q", subjects)
+	}
+	if count := must(model.Query[models.ConversationMessage]().WhereEq("conversation_id", conversations(client)[0].ID).Count(client.Context())); count != 3 {
+		t.Errorf("messages in the first conversation = %d", count)
+	}
+}

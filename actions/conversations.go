@@ -40,6 +40,10 @@ func Reply(ctx context.Context, conversation *models.Conversation, author *model
 	}
 
 	address := inbox.Address(domain.Name)
+	token, err := models.SignedConversationToken(ctx, &inbox, conversation.Number)
+	if err != nil {
+		return stored, err
+	}
 	text := body
 	if author != nil && inbox.Signature != nil && strings.TrimSpace(*inbox.Signature) != "" {
 		text = body + "\n\n" + *inbox.Signature
@@ -52,7 +56,7 @@ func Reply(ctx context.Context, conversation *models.Conversation, author *model
 		Payload: models.Payload{
 			From:    inbox.Name + " <" + address + ">",
 			To:      []string{conversation.CustomerEmail},
-			ReplyTo: []string{models.ReplyAddress(&inbox, domain.Name, models.ReplyToken{Conversation: conversation.Number})},
+			ReplyTo: []string{models.ReplyAddress(&inbox, domain.Name, token)},
 			Subject: subject,
 			Text:    &text,
 			Headers: threading(latest, author == nil),

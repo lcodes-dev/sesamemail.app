@@ -293,7 +293,7 @@ func store(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, em
 	references := email.IDs("References")
 	now := date.Now(ctx)
 
-	conversation, err := threaded(ctx, inbox, token, append(inReplyTo, references...))
+	conversation, err := threaded(ctx, inbox, token, fromEmail, append(inReplyTo, references...))
 	if err != nil {
 		return nil, err
 	}
@@ -419,14 +419,15 @@ func open(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, ema
 	return &conversation, model.Create(ctx, &conversation)
 }
 
-// threaded is the conversation a token names, else the one whose message the email answers.
-func threaded(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, ids []string) (*models.Conversation, error) {
+// threaded is the conversation a token names, else the one whose message the email answers. A token without a
+// valid signature (a guess, or one from before tokens were signed) counts only from the conversation's customer.
+func threaded(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, fromEmail string, ids []string) (*models.Conversation, error) {
 	if token.Conversation != 0 {
 		conversation, err := model.Query[models.Conversation]().
-			WhereEq("workspace_id", inbox.WorkspaceID).WhereEq("number", token.Conversation).First(ctx)
-		if err == nil {
+			WhereEq("workspace_id", inbox.WorkspaceID).WhereEq("inbox_id", inbox.ID).WhereEq("number", token.Conversation).First(ctx)
+		if err == nil && (token.SignedFor(ctx, inbox) || conversation.CustomerEmail == fromEmail) {
 			return &conversation, nil
-		} else if !db.IsNotFound(err) {
+		} else if err != nil && !db.IsNotFound(err) {
 			return nil, err
 		}
 	}
