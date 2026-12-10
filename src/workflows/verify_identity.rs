@@ -52,7 +52,7 @@ impl VerifyIdentity {
                 return Ok(());
             }
 
-            checks.next().timeout(backoff(attempt)).await?;
+            checks.next().timeout(pace(attempt)).await?;
             attempt += 1;
         }
     }
@@ -272,6 +272,16 @@ async fn check_records(identity: &Identity, dns: &dyn Dns, now: Timestamp) -> la
     Ok(ready)
 }
 
+/// People usually publish records within minutes of adding a domain, so check often at first and back off later.
+fn pace(attempt: i32) -> SignedDuration {
+    const QUICK_CHECKS: i32 = 60;
+
+    match attempt < QUICK_CHECKS {
+        true => SignedDuration::from_secs(30),
+        false => backoff(attempt - QUICK_CHECKS),
+    }
+}
+
 async fn ses_poll_due(identity: &Identity, now: Timestamp) -> laravel::Result<bool> {
     let Some(checked) = identity.ses_checked_at else {
         return Ok(true);
@@ -290,7 +300,7 @@ async fn waiting(mut identity: Identity, attempt: i32, now: Timestamp) -> larave
 
     update!(identity {
         check_attempts: attempt + 1,
-        next_check_at: Some(now + backoff(attempt)),
+        next_check_at: Some(now + pace(attempt)),
     })
     .await?;
 
