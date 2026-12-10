@@ -1,10 +1,13 @@
 package feature_test
 
 import (
+	"errors"
 	"net/url"
 	"os"
 	"testing"
+	"time"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
@@ -142,4 +145,28 @@ func TestDevelopersCannotImport(t *testing.T) {
 
 	client.ActingAs(&user).Upload(listPath(&workspace, &list)+"/contact-imports", url.Values{"attested": {"1"}}, csvFile()).
 		AssertForbidden()
+}
+
+func TestAnImportThatFailsForGoodShowsFailedAndDropsTheFile(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	_, workspace := tests.Member(client, models.Owner)
+	list := newList(client, &workspace, true)
+	imp := uploaded(client, &list, "contacts.csv", true)
+	check(model.Update(client.Context(), &imp, db.Values{"status": models.ImportRunning}))
+	job := audience.ImportContacts{ImportID: imp.ID}
+
+	options := job.JobOptions()
+	if options.Queue != "imports" || options.Tries != 3 || options.Timeout != 30*time.Minute {
+		t.Errorf("options = %+v", options)
+	}
+
+	check(job.Failed(client.Context(), errors.New("worker stopped")))
+
+	imp = must(model.Find[models.ContactImport](client.Context(), imp.ID))
+	if imp.Status != models.ImportFailed || imp.Error == nil || imp.FinishedAt == nil {
+		t.Errorf("import = %s %v", imp.Status, imp.Error)
+	}
+	if must(storage.Exists(client.Context(), imp.Path())) {
+		t.Error("the upload wasn't deleted")
+	}
 }
