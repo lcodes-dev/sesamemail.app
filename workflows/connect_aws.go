@@ -60,14 +60,17 @@ func (c ConnectAws) Handle(run *workflow.Run) error {
 	if err != nil {
 		return err
 	}
-	for _, id := range regions {
+	// Wired regions keep sending while the connection is tested again; only new and failed ones are wired.
+	for _, id := range regions.Unwired {
 		wire := WireRegion{ConnectionRegionID: id, CredentialVersion: c.CredentialVersion}
 		if err := run.Do("wire "+id.String(), func(ctx context.Context) error { return startOnce(ctx, wire) }); err != nil {
 			return err
 		}
 	}
 
-	return run.Do("watch reviews", c.watchReviews(regions))
+	return run.Do("watch reviews", func(ctx context.Context) error {
+		return watchReviews(ctx, regions.All, c.CredentialVersion)
+	})
 }
 
 func (c ConnectAws) Failed(ctx context.Context, err error) error {
@@ -141,36 +144,46 @@ func (c ConnectAws) readAccount(region string) func(context.Context) error {
 			return err
 		}
 
-		account, err := models.Track(ctx, connection.Subject(), "ses:GetAccount "+region,
-			func() (aws.SesAccount, error) { return driver.Account(ctx, connection.Target(region)) },
-			func(account aws.SesAccount) *string { return detail(accountSummary(account)) },
-		)
-		if err != nil {
-			return err
-		}
+		return readSesAccount(ctx, &connection, driver, region)
+	}
+}
 
-		values := db.Values{
-			"workspace_id":       connection.WorkspaceID,
-			"status":             models.RegionStatusOf(account),
-			"pa_case_id":         nil,
-			"pa_review_status":   nil,
-			"wiring_status":      models.WiringPending,
-			"wiring_error":       nil,
-			"enforcement_status": account.EnforcementStatus,
-			"sending_enabled":    account.SendingEnabled,
-			"max_24h":            account.Max24h,
-			"max_rate":           account.MaxRate,
-			"sent_24h":           account.Sent24h,
-			"quota_checked_at":   date.Now(ctx),
-		}
-		if review := account.Review; review != nil {
-			values["pa_case_id"], values["pa_review_status"] = review.CaseID, review.Status
-		}
-		_, _, err = model.UpdateOrCreate[models.ConnectionRegion](ctx,
-			db.Values{"aws_connection_id": connection.ID, "region": region, "archived_at": nil}, values)
-
+// readSesAccount records the SES account's limits and access in one region. A new region starts unwired; one that
+// exists keeps its wiring, so testing a connection again never stops it sending or receiving events.
+func readSesAccount(ctx context.Context, connection *models.AwsConnection, driver aws.Driver, region string) error {
+	account, err := models.Track(ctx, connection.Subject(), "ses:GetAccount "+region,
+		func() (aws.SesAccount, error) { return driver.Account(ctx, connection.Target(region)) },
+		func(account aws.SesAccount) *string { return detail(accountSummary(account)) },
+	)
+	if err != nil {
 		return err
 	}
+
+	values := db.Values{
+		"workspace_id":       connection.WorkspaceID,
+		"status":             models.RegionStatusOf(account),
+		"pa_case_id":         nil,
+		"pa_review_status":   nil,
+		"enforcement_status": account.EnforcementStatus,
+		"sending_enabled":    account.SendingEnabled,
+		"max_24h":            account.Max24h,
+		"max_rate":           account.MaxRate,
+		"sent_24h":           account.Sent24h,
+		"quota_checked_at":   date.Now(ctx),
+	}
+	if review := account.Review; review != nil {
+		values["pa_case_id"], values["pa_review_status"] = review.CaseID, review.Status
+	}
+
+	row, _, err := model.FirstOrCreate[models.ConnectionRegion](ctx,
+		db.Values{"aws_connection_id": connection.ID, "region": region, "archived_at": nil},
+		db.Values{"workspace_id": connection.WorkspaceID, "status": models.RegionStatusOf(account), "wiring_status": models.WiringPending},
+	)
+	if err != nil {
+		return err
+	}
+
+	return model.Update(ctx, &row, values)
 }
 
 // keepRegionsInUse archives the regions a fresh account would have: in the sandbox, sending nothing, and not the
@@ -204,11 +217,17 @@ func (c ConnectAws) keepRegionsInUse(ctx context.Context) ([]string, error) {
 	return kept, err
 }
 
-func (c ConnectAws) markReady(kept []string) func(context.Context) ([]uuid.UUID, error) {
-	return func(ctx context.Context) ([]uuid.UUID, error) {
+// keptRegions are the connection's regions after a check, and those of them that still need wiring.
+type keptRegions struct {
+	All     []uuid.UUID `json:"all"`
+	Unwired []uuid.UUID `json:"unwired"`
+}
+
+func (c ConnectAws) markReady(kept []string) func(context.Context) (keptRegions, error) {
+	return func(ctx context.Context) (keptRegions, error) {
 		connection, err := models.CurrentConnection(ctx, c.ConnectionID, c.CredentialVersion)
 		if err != nil {
-			return nil, err
+			return keptRegions{}, err
 		}
 
 		err = model.Update(ctx, &connection, db.Values{
@@ -217,34 +236,36 @@ func (c ConnectAws) markReady(kept []string) func(context.Context) ([]uuid.UUID,
 			"last_verified_at": date.Now(ctx),
 		})
 		if err != nil {
-			return nil, err
+			return keptRegions{}, err
 		}
 
-		return connection.Regions().
-			WhereIn("region", kept).
-			Pluck[uuid.UUID](ctx, "id")
+		all, err := connection.Regions().WhereIn("region", kept).Pluck[uuid.UUID](ctx, "id")
+		if err != nil {
+			return keptRegions{}, err
+		}
+		unwired, err := connection.Regions().WhereIn("region", kept).WhereNe("wiring_status", models.WiringReady).Pluck[uuid.UUID](ctx, "id")
+
+		return keptRegions{All: all, Unwired: unwired}, err
 	}
 }
 
-func (c ConnectAws) watchReviews(regions []uuid.UUID) func(context.Context) error {
-	return func(ctx context.Context) error {
-		reviewing, err := model.Query[models.ConnectionRegion]().
-			WhereIn("id", regions).
-			WhereEq("status", models.RegionReview).
-			Pluck[uuid.UUID](ctx, "id")
-		if err != nil {
+// watchReviews follows each region whose production access AWS is still reviewing.
+func watchReviews(ctx context.Context, regions []uuid.UUID, credentialVersion int32) error {
+	reviewing, err := model.Query[models.ConnectionRegion]().
+		WhereIn("id", regions).
+		WhereEq("status", models.RegionReview).
+		Pluck[uuid.UUID](ctx, "id")
+	if err != nil {
+		return err
+	}
+
+	for _, id := range reviewing {
+		if err := startOnce(ctx, RequestProductionAccess{ConnectionRegionID: id, CredentialVersion: credentialVersion}); err != nil {
 			return err
 		}
-
-		for _, id := range reviewing {
-			watch := RequestProductionAccess{ConnectionRegionID: id, CredentialVersion: c.CredentialVersion}
-			if err := startOnce(ctx, watch); err != nil {
-				return err
-			}
-		}
-
-		return nil
 	}
+
+	return nil
 }
 
 func (c ConnectAws) load(ctx context.Context) (models.AwsConnection, aws.Driver, error) {

@@ -13,6 +13,7 @@ import (
 
 var All = []any{
 	ConnectAws{},
+	EnableRegion{},
 	WireRegion{},
 	RequestProductionAccess{},
 	VerifyIdentity{},

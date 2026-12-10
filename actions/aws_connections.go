@@ -31,3 +31,11 @@ func ConnectAws(ctx context.Context, connection *models.AwsConnection, regions [
 
 	return err
 }
+
+// EnableRegion turns on one more region of a connection without touching the regions it already has.
+func EnableRegion(ctx context.Context, connection *models.AwsConnection, region string) error {
+	enable := workflows.EnableRegion{ConnectionID: connection.ID, CredentialVersion: connection.CredentialVersion, Region: region}
+	_, err := workflow.StartOnce(ctx, enable.Key(), enable)
+
+	return err
+}
