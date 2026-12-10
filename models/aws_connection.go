@@ -196,3 +196,13 @@ func (c *AwsConnection) HasIdentitiesOutside(ctx context.Context, accountID stri
 func ManageAwsConnection(workspace *Workspace) auth.Ability[User] {
 	return roleAbility(workspace, "Only workspace owners and admins can change the AWS connection.", Owner, Admin)
 }
+
+// DegradeConnection marks a connection whose queues Sesame can no longer read, with the reason shown to its owners.
+func DegradeConnection(ctx context.Context, id uuid.UUID, reason string) error {
+	connection, err := model.Find[AwsConnection](ctx, id)
+	if err != nil {
+		return err
+	}
+
+	return model.Update(ctx, &connection, db.Values{"status": ConnectionDegraded, "last_error": reason})
+}

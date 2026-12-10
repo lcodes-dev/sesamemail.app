@@ -38,6 +38,8 @@ type AWS struct {
 	mu                  sync.Mutex
 	calls               []string
 	denied              map[string]bool
+	broken              map[key]bool // operations that fail in one region, keyed by region and operation
+	failNext            map[string]int
 	withoutWorkload     bool
 	root                bool
 	identities          map[key]*identity
@@ -95,6 +97,8 @@ func New(productionRegion string, throttle func(ctx context.Context, target aws.
 		productionRegion:    productionRegion,
 		throttle:            throttle,
 		denied:              map[string]bool{},
+		broken:              map[key]bool{},
+		failNext:            map[string]int{},
 		identities:          map[key]*identity{},
 		configurationSets:   map[key]map[string]aws.EventDestination{},
 		queues:              map[string][]aws.QueueMessage{},
@@ -144,6 +148,22 @@ func (f *AWS) Deny(operation string) {
 	defer f.mu.Unlock()
 
 	f.denied[operation] = true
+}
+
+// BreakIn makes every call to operation in region fail, as an outage in that one region would.
+func (f *AWS) BreakIn(region, operation string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.broken[key{region, operation}] = true
+}
+
+// FailNext makes the next times calls to operation fail.
+func (f *AWS) FailNext(operation string, times int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.failNext[operation] += times
 }
 
 func (f *AWS) WithoutWorkloadCredentials() {
@@ -273,6 +293,13 @@ func (f *AWS) call(ctx context.Context, operation string, target aws.Target) err
 	f.calls = append(f.calls, operation)
 	if f.denied[operation] {
 		return &aws.AccessDenied{Action: operation}
+	}
+	if f.broken[key{target.Region, operation}] {
+		return fmt.Errorf("%s in %s: service unavailable", operation, target.Region)
+	}
+	if f.failNext[operation] > 0 {
+		f.failNext[operation]--
+		return fmt.Errorf("%s: internal failure", operation)
 	}
 
 	return nil

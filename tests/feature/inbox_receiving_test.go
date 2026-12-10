@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
@@ -218,5 +219,41 @@ func TestANewConversationGetsOneAutomaticReplyAnHourAndRobotsNone(t *testing.T) 
 	}
 	if first := conversations(client)[0]; first.Status != models.ConversationOpen {
 		t.Errorf("status = %s, the team still owes an answer", first.Status)
+	}
+}
+
+func TestAnEmailThatFailsIsLeftForRedeliveryWhileTheRestAreStored(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	receivingInbox(client, &workspace)
+	fake := tests.FakeAWS(client)
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "First", ""))
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("john@example.com", "Second", ""))
+	fake.FailNext("s3:GetObject", 1)
+
+	check(client.Tick("ses.inbound"))
+
+	if stored := conversations(client); len(stored) != 1 || stored[0].Subject != "Second" {
+		t.Fatalf("conversations = %+v", stored)
+	}
+
+	client.Travel(2 * time.Minute)
+	check(client.Tick("ses.inbound"))
+
+	if stored := conversations(client); len(stored) != 2 {
+		t.Errorf("conversations after redelivery = %d", len(stored))
+	}
+}
+
+func TestAnInboundQueueSesameCannotReadDegradesTheConnection(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	receivingInbox(client, &workspace)
+	tests.FakeAWS(client).Deny("sqs:ReceiveMessage")
+
+	check(client.Tick("ses.inbound"))
+
+	if connection := must(models.ConnectionOf(client.Context(), &workspace)); connection.Status != models.ConnectionDegraded {
+		t.Errorf("status = %s", connection.Status)
 	}
 }

@@ -173,3 +173,19 @@ func TestOldEventsReceiptsAndDeliveriesArePruned(t *testing.T) {
 	client.AssertDatabaseEmpty("email_events")
 	client.AssertDatabaseEmpty("inbound_receipts")
 }
+
+func TestOneFailingRegionDoesNotStopEventsFromTheOthers(t *testing.T) {
+	client := tests.New(t)
+	s := sendingWorkspace(client)
+	tests.SendingRegion(client, &s.workspace, "us-east-1")
+	fake := tests.FakeAWS(client)
+	fake.BreakIn("eu-west-1", "sqs:ReceiveMessage")
+	fake.Deliver("us-east-1", "sesame-events", bounce(*s.region.ConfigSet))
+
+	check(client.Tick("ses.ingest"))
+
+	stored := events(client, &s.workspace)
+	if len(stored) != 1 || stored[0].Region != "us-east-1" {
+		t.Errorf("events = %+v", stored)
+	}
+}

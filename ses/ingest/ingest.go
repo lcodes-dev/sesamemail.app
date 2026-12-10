@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"go.laravel.com"
 	"go.laravel.com/cache"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -102,12 +104,16 @@ func Poll(ctx context.Context) error {
 		return err
 	}
 
+	// A region that fails is reported and skipped, so one broken account never holds up everyone else's events.
 	return task.Each(ctx, regions, regionsAtOnce, func(ctx context.Context, region models.ConnectionRegion) error {
 		_, err := cache.Lock("ingest:"+region.ID.String(), time.Minute).Run(ctx, func(ctx context.Context) error {
 			return pollRegion(ctx, &region)
 		})
+		if err != nil {
+			laravel.Report(ctx, fmt.Errorf("read SES events in %s for connection %s: %w", region.Region, region.AwsConnectionID, err))
+		}
 
-		return err
+		return nil
 	})
 }
 
@@ -119,15 +125,17 @@ func pollRegion(ctx context.Context, region *models.ConnectionRegion) error {
 
 	messages, err := driver.Receive(ctx, region.Target(), *region.QueueURL, batch, wait)
 	if denied, ok := errors.AsType[*aws.AccessDenied](err); ok {
-		return degrade(ctx, region, denied)
+		return models.DegradeConnection(ctx, region.AwsConnectionID, "Sesame can't read SES events in "+region.Region+": "+denied.Error())
 	} else if err != nil {
 		return err
 	}
 
+	// A message that fails stays in the queue: SQS redelivers it, and moves it to the dead-letter queue in the end.
 	var handled []string
 	for _, message := range messages {
 		if err := Ingest(ctx, region, message); err != nil {
-			return err
+			laravel.Report(ctx, fmt.Errorf("store SES event %s from %s: %w", message.MessageID, region.Region, err))
+			continue
 		}
 		handled = append(handled, message.ReceiptHandle)
 	}
@@ -136,18 +144,6 @@ func pollRegion(ctx context.Context, region *models.ConnectionRegion) error {
 	}
 
 	return driver.Delete(ctx, region.Target(), *region.QueueURL, handled)
-}
-
-func degrade(ctx context.Context, region *models.ConnectionRegion, err error) error {
-	connection, findErr := model.Find[models.AwsConnection](ctx, region.AwsConnectionID)
-	if findErr != nil {
-		return findErr
-	}
-
-	return model.Update(ctx, &connection, db.Values{
-		"status":     models.ConnectionDegraded,
-		"last_error": "Sesame can't read SES events in " + region.Region + ": " + err.Error(),
-	})
 }
 
 // Ingest stores one SQS message, in one transaction: a duplicate SNS delivery is a no-op.

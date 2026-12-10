@@ -4,12 +4,15 @@ package inbound
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/microcosm-cc/bluemonday"
+	"go.laravel.com"
 	"go.laravel.com/cache"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -42,12 +45,16 @@ func Poll(ctx context.Context) error {
 		return err
 	}
 
+	// A region that fails is reported and skipped, so one broken account never holds up everyone else's email.
 	return task.Each(ctx, regions, regionsAtOnce, func(ctx context.Context, region models.ConnectionRegion) error {
 		_, err := cache.Lock("inbound:"+region.ID.String(), time.Minute).Run(ctx, func(ctx context.Context) error {
 			return pollRegion(ctx, &region)
 		})
+		if err != nil {
+			laravel.Report(ctx, fmt.Errorf("read received email in %s for connection %s: %w", region.Region, region.AwsConnectionID, err))
+		}
 
-		return err
+		return nil
 	})
 }
 
@@ -58,13 +65,18 @@ func pollRegion(ctx context.Context, region *models.ConnectionRegion) error {
 	}
 
 	messages, err := driver.Receive(ctx, region.Target(), *region.InboundQueueURL, batch, wait)
-	if err != nil {
+	if denied, ok := errors.AsType[*aws.AccessDenied](err); ok {
+		return models.DegradeConnection(ctx, region.AwsConnectionID, "Sesame can't read received email in "+region.Region+": "+denied.Error())
+	} else if err != nil {
 		return err
 	}
+
+	// A message that fails stays in the queue: SQS redelivers it, and moves it to the dead-letter queue in the end.
 	var handled []string
 	for _, message := range messages {
 		if err := Receive(ctx, region, message); err != nil {
-			return err
+			laravel.Report(ctx, fmt.Errorf("store received email %s from %s: %w", message.MessageID, region.Region, err))
+			continue
 		}
 		handled = append(handled, message.ReceiptHandle)
 	}
