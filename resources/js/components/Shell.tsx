@@ -115,7 +115,7 @@ export default function Shell({ title, parent, nav, card, switcher = [], actions
                     {parent && (
                         <Link
                             href={parent.href}
-                            className="mb-0.5 inline-block pl-[22px] text-[13px] text-ink-muted no-underline hover:text-ink"
+                            className="mb-0.5 inline-block text-[13px] text-ink-muted no-underline hover:text-ink"
                         >
                             {parent.label} /
                         </Link>
