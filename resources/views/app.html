@@ -8,6 +8,16 @@
                 localStorage.getItem('mode') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
         </script>
 
+        {{with sentryDSN}}
+        <meta name="sentry-dsn" content="{{.}}">
+        {{end}}
+        {{if analytics}}
+        <script>
+            window.__RYBBIT_OPTOUT__ = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+        </script>
+        <script src="https://rybbit.lcodes.dev/api/script.js?siteId=9d4718bd1db5" defer></script>
+        {{end}}
+
         {{viteReactRefresh}}
         {{vite "resources/js/app.tsx" (print "resources/js/pages/" .Component ".tsx")}}
         {{.Head}}

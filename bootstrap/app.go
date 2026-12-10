@@ -34,6 +34,7 @@ import (
 
 func Options() laravel.Options {
 	smtp := &mails.SMTP{}
+	telemetry := &telemetry{}
 
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {
@@ -54,8 +55,10 @@ func Options() laravel.Options {
 			Channels:  routes.Channels,
 			Health:    "/up",
 		},
-		Errors:   web.Errors{Render: renderError},
-		Password: rule.Password.Min(12),
+		LogHandler: telemetry.start,
+		ViewFuncs:  telemetry.viewFuncs,
+		Errors:     web.Errors{Render: renderError, Report: reportError},
+		Password:   rule.Password.Min(12),
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			m.Replace(middleware.HandleCORS{Paths: []string{"v1/*"}})
 			m.Web.Append(auth.Session[models.User]{})

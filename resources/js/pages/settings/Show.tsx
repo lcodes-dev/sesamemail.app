@@ -17,7 +17,7 @@ import RegionStatus from '@/components/RegionStatus';
 import RequestProductionAccess, { type Draft } from '@/components/RequestProductionAccess';
 import AppLayout from '@/layouts/AppLayout';
 import { TRIAL_DAYS, addOns, includes, per, planNames, planWith, price, subscriptionPills } from '@/lib/billing';
-import { checked, day, number, regionName } from '@/lib/format';
+import { checked, day, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import { type InvitableRole, invitableRoles, roleNames } from '@/lib/roles';
 import type {
