@@ -196,18 +196,19 @@ type SuppressionListItem struct {
 	CreatedAt   time.Time         `json:"created_at"`
 }
 
-func SuppressionListOf(ctx context.Context, workspaceID uuid.UUID) ([]SuppressionListItem, error) {
-	return db.Select[SuppressionListItem](ctx, `
-		select suppressions.id, suppressions.email, suppressions.reason, suppressions.detail, suppressions.note,
-		       suppressions.created_at, coalesce(campaigns.name, messages.client_ref) as source_email,
-		       users.name as added_by
-		from suppressions
-		left join email_events on email_events.id = suppressions.email_event_id
-		left join campaigns on campaigns.id = email_events.campaign_id
-		left join messages on messages.id = email_events.message_id
-		left join users on users.id = suppressions.created_by
-		where suppressions.workspace_id = ?
-		order by suppressions.created_at desc`, workspaceID)
+// SuppressionList is the workspace's suppressions, newest first, for the suppressions page to page through.
+func SuppressionList(workspaceID uuid.UUID) *db.Query {
+	return db.Table("suppressions").
+		LeftJoin("email_events", "email_events.id", "=", "suppressions.email_event_id").
+		LeftJoin("campaigns", "campaigns.id", "=", "email_events.campaign_id").
+		LeftJoin("messages", "messages.id", "=", "email_events.message_id").
+		LeftJoin("users", "users.id", "=", "suppressions.created_by").
+		Select("suppressions.id", "suppressions.email", "suppressions.reason", "suppressions.detail", "suppressions.note",
+			"suppressions.created_at", "users.name as added_by").
+		SelectRaw("coalesce(campaigns.name, messages.client_ref) as source_email").
+		WhereEq("suppressions.workspace_id", workspaceID).
+		OrderByDesc("suppressions.created_at").
+		OrderByDesc("suppressions.id")
 }
 
 // MemberCounts are how many of a list's members are subscribed, pending and unsubscribed.

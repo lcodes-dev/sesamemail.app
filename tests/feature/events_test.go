@@ -59,8 +59,8 @@ func TestCampaignManagersSuppressAndReleaseAddresses(t *testing.T) {
 	}
 	as.Get(suppressions).
 		AssertProp("tabs.suppressed", 1).
-		AssertProp("suppressions.0.added_by", user.Name).
-		AssertProp("suppressions.0.note", "Asked not to be emailed")
+		AssertProp("suppressions.data.0.added_by", user.Name).
+		AssertProp("suppressions.data.0.note", "Asked not to be emailed")
 
 	as.Delete(suppressions + "/" + suppression.ID.String()).AssertRedirect(suppressions)
 	client.AssertDatabaseEmpty("suppressions")
@@ -84,7 +84,7 @@ func TestDevelopersOnlyLookAtSuppressions(t *testing.T) {
 
 	as.Get(suppressions).
 		AssertInertia("suppressions/Index").
-		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("suppressions", 1).Etc() }).
+		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("suppressions.data", 1).Etc() }).
 		AssertProp("can_manage", false)
 	as.PostJSON(suppressions, map[string]any{"email": "a@example.com"}).AssertForbidden()
 }

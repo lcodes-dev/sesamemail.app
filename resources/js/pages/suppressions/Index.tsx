@@ -1,4 +1,4 @@
-import { router, useForm } from '@inertiajs/react';
+import { InfiniteScroll, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
 import AudienceTabs, { type AudienceCounts } from '@/components/AudienceTabs';
@@ -25,7 +25,7 @@ interface Suppression {
 
 interface Props {
     tabs: AudienceCounts;
-    suppressions: Suppression[];
+    suppressions: { data: Suppression[] };
     account: { region: string; addresses: { email: string; reason: string }[] }[];
     can_manage: boolean;
 }
@@ -51,49 +51,63 @@ export default function Index({ tabs, suppressions, account, can_manage }: Props
 
             <div className="flex flex-col gap-3">
                 <Card flush>
-                    <table className="data-table">
-                        <thead>
-                            <tr>
-                                <th>Address</th>
-                                <th>Why</th>
-                                <th className="max-md:hidden">How it got here</th>
-                                <th className="max-sm:hidden">Added</th>
-                                {can_manage && <th aria-label="Actions" />}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {suppressions.map((suppression) => (
-                                <tr key={suppression.id}>
-                                    <td className="font-semibold">{suppression.email}</td>
-                                    <td>
-                                        <Pill tone={reasons[suppression.reason].tone}>
-                                            {reasons[suppression.reason].label}
-                                        </Pill>
-                                    </td>
-                                    <td className="text-ink-muted max-md:hidden">{origin(suppression)}</td>
-                                    <td className="whitespace-nowrap text-ink-muted max-sm:hidden">
-                                        {day(suppression.created_at)}, {clock(suppression.created_at)}
-                                    </td>
-                                    {can_manage && (
-                                        <td className="text-right">
-                                            <Button
-                                                variant="secondary"
-                                                className="h-8 px-2.5 text-[12.5px]"
-                                                onClick={() =>
-                                                    router.delete(`${base}/suppressions/${suppression.id}`, {
-                                                        preserveScroll: true,
-                                                    })
-                                                }
-                                            >
-                                                Remove
-                                            </Button>
-                                        </td>
-                                    )}
+                    <InfiniteScroll
+                        data="suppressions"
+                        manual
+                        next={({ loading, fetch, hasMore }) =>
+                            hasMore && (
+                                <div className="border-t border-line p-3 text-center">
+                                    <Button variant="secondary" onClick={fetch} disabled={loading}>
+                                        {loading ? 'Loading…' : 'Load more'}
+                                    </Button>
+                                </div>
+                            )
+                        }
+                    >
+                        <table className="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Address</th>
+                                    <th>Why</th>
+                                    <th className="max-md:hidden">How it got here</th>
+                                    <th className="max-sm:hidden">Added</th>
+                                    {can_manage && <th aria-label="Actions" />}
                                 </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                    {suppressions.length === 0 && (
+                            </thead>
+                            <tbody>
+                                {suppressions.data.map((suppression) => (
+                                    <tr key={suppression.id}>
+                                        <td className="font-semibold">{suppression.email}</td>
+                                        <td>
+                                            <Pill tone={reasons[suppression.reason].tone}>
+                                                {reasons[suppression.reason].label}
+                                            </Pill>
+                                        </td>
+                                        <td className="text-ink-muted max-md:hidden">{origin(suppression)}</td>
+                                        <td className="whitespace-nowrap text-ink-muted max-sm:hidden">
+                                            {day(suppression.created_at)}, {clock(suppression.created_at)}
+                                        </td>
+                                        {can_manage && (
+                                            <td className="text-right">
+                                                <Button
+                                                    variant="secondary"
+                                                    className="h-8 px-2.5 text-[12.5px]"
+                                                    onClick={() =>
+                                                        router.delete(`${base}/suppressions/${suppression.id}`, {
+                                                            preserveScroll: true,
+                                                        })
+                                                    }
+                                                >
+                                                    Remove
+                                                </Button>
+                                            </td>
+                                        )}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </InfiniteScroll>
+                    {suppressions.data.length === 0 && (
                         <p className="m-0 px-3.5 py-4 text-ink-muted">Nobody is suppressed.</p>
                     )}
                 </Card>

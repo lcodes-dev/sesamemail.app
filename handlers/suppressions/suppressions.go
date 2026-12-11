@@ -1,6 +1,7 @@
 package suppressions
 
 import (
+	"context"
 	"strings"
 
 	"go.laravel.com/auth"
@@ -26,13 +27,8 @@ func (f *SuppressAddress) Rules() validation.Rules {
 	)
 }
 
-// row is a suppressed address with how it got there: the email that bounced or was reported, or who added it.
 func Index(r *web.Request) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-	suppressions, err := models.SuppressionListOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -50,10 +46,12 @@ func Index(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("suppressions/Index", inertia.Props{
-		"tabs":         tabs,
-		"suppressions": suppressions,
-		"account":      account,
-		"can_manage":   canManage,
+		"tabs": tabs,
+		"suppressions": inertia.Scroll(func(ctx context.Context) (any, error) {
+			return models.SuppressionList(workspace.ID).Paginate[models.SuppressionListItem](ctx, r.Page(50))
+		}),
+		"account":    account,
+		"can_manage": canManage,
 	})
 }
 
