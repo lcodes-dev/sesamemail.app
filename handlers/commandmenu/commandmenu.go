@@ -91,12 +91,7 @@ func (m *menu) suggest(ctx context.Context, workspace *models.Workspace, works b
 			}
 		}
 
-		oldest, err := model.Related[models.Conversation](workspace, "conversations").
-			WhereEq("status", models.ConversationOpen).
-			WhereEq("last_from_us", false).
-			OrderBy("last_message_at").
-			Limit(1).
-			Get(ctx)
+		oldest, err := models.Unanswered(workspace).Limit(1).Get(ctx)
 		if err != nil {
 			return err
 		}
@@ -136,11 +131,7 @@ func (m *menu) search(ctx context.Context, workspace *models.Workspace, q string
 		if number, err := strconv.Atoi(strings.TrimPrefix(q, "#")); err == nil {
 			query = query.WhereEq("number", number)
 		} else {
-			query = query.WhereGroup(func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
-				return q.WhereLike("subject", like, false).
-					OrWhereLike("customer_email", like, false).
-					OrWhereLike("customer_name", like, false)
-			})
+			query = models.Mentioning(query, strings.TrimLeft(q, "#@"))
 		}
 		matches, err := query.OrderByDesc("last_message_at").Limit(5).Get(ctx)
 		if err != nil {

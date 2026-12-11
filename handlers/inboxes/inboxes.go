@@ -77,15 +77,12 @@ func (f *UpdateInbox) Rules() validation.Rules {
 type View string
 
 const (
-	Unread     View = "unread"
-	All        View = "all"
-	Mine       View = "mine"
-	Unassigned View = "unassigned"
-	Open       View = "open"
-	Waiting    View = "waiting"
-	Closed     View = "closed"
-	Spam       View = "spam"
-	Campaigns  View = "campaigns"
+	Unread  View = "unread"
+	All     View = "all"
+	Open    View = "open"
+	Waiting View = "waiting"
+	Closed  View = "closed"
+	Spam    View = "spam"
 )
 
 type Filters struct {
@@ -103,8 +100,8 @@ type Filters struct {
 
 func (f *Filters) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.View, rule.In(Unread, All, Mine, Unassigned, Open, Waiting, Closed, Spam, Campaigns)),
-		rule.Field(&f.Priority, rule.In(models.NoPriority, models.LowPriority, models.MediumPriority, models.HighPriority, models.Urgent)),
+		rule.Field(&f.View, rule.In(Unread, All, Open, Waiting, Closed, Spam)),
+		rule.Field(&f.Priority, conversations.KnownPriority),
 		rule.Field(&f.Assignee, rule.In("mine", "unassigned")),
 		rule.Field(&f.Sort, rule.In("oldest", "newest")),
 		rule.Field(&f.Q, rule.Max(200)),
@@ -176,7 +173,7 @@ func Index(r *web.Request) *web.Response {
 			filters.View = Open
 		}
 	}
-	counted, err := models.ConversationCountsOf(r, workspace.ID, user.ID, filters.Inbox)
+	counted, err := models.ConversationCountsOf(r, workspace.ID, filters.Inbox)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -223,7 +220,7 @@ func Index(r *web.Request) *web.Response {
 // conversations is the workspace's conversations in the filters' view, inbox, priority, assignee and search, in
 // their order.
 func (f Filters) conversations(workspaceID, userID uuid.UUID) *model.Builder[models.Conversation] {
-	query := inView(f.View, userID).
+	query := inView(f.View).
 		WhereEq("workspace_id", workspaceID).
 		When(f.Inbox != nil, func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
 			return q.WhereEq("inbox_id", *f.Inbox)
@@ -238,12 +235,7 @@ func (f Filters) conversations(workspaceID, userID uuid.UUID) *model.Builder[mod
 			return q.WhereNull("assignee_id")
 		}).
 		When(f.Q != "", func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
-			return q.WhereGroup(func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
-				like := "%" + f.Q + "%"
-				return q.WhereLike("subject", like, false).
-					OrWhereLike("customer_email", like, false).
-					OrWhereLike("customer_name", like, false)
-			})
+			return models.Mentioning(q, f.Q)
 		}).
 		With("assignee", "campaign")
 	if f.Sort == "oldest" {
@@ -463,7 +455,7 @@ func inboxFromRoute(r *web.Request) (models.Workspace, models.Inbox, models.Iden
 	return workspace, inbox, domain, err
 }
 
-func inView(view View, userID uuid.UUID) *model.Builder[models.Conversation] {
+func inView(view View) *model.Builder[models.Conversation] {
 	query := model.Query[models.Conversation]()
 
 	switch view {
@@ -471,18 +463,12 @@ func inView(view View, userID uuid.UUID) *model.Builder[models.Conversation] {
 		return query.WhereEq("unread", true).WhereNe("status", models.ConversationSpam)
 	case All:
 		return query.WhereIn("status", []models.ConversationStatus{models.ConversationOpen, models.ConversationWaiting})
-	case Mine:
-		return query.WhereEq("status", models.ConversationOpen).WhereEq("assignee_id", userID)
-	case Unassigned:
-		return query.WhereEq("status", models.ConversationOpen).WhereNull("assignee_id")
 	case Waiting:
 		return query.WhereEq("status", models.ConversationWaiting)
 	case Closed:
 		return query.WhereEq("status", models.ConversationClosed)
 	case Spam:
 		return query.WhereEq("status", models.ConversationSpam)
-	case Campaigns:
-		return query.WhereNotNull("campaign_id").WhereNe("status", models.ConversationSpam)
 	}
 
 	return query.WhereEq("status", models.ConversationOpen)

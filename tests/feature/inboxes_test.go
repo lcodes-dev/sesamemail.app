@@ -118,8 +118,6 @@ func TestTheInboxListsConversationsByView(t *testing.T) {
 		AssertProp("view", "all").
 		AssertProp("counts.all", 3).
 		AssertProp("counts.unread", 1).
-		AssertProp("counts.mine", 1).
-		AssertProp("counts.unassigned", 1).
 		AssertProp("counts.waiting", 1).
 		AssertProp("counts.spam", 1).
 		AssertProp("inboxes.0.address", "support@acme.io").
@@ -130,7 +128,7 @@ func TestTheInboxListsConversationsByView(t *testing.T) {
 	as.Get(inboxesPath(&workspace) + "?view=unread").
 		AssertInertiaMatches(func(props *webtest.JSON) { props.Count("conversations.data", 1).Etc() })
 
-	as.Get(inboxesPath(&workspace) + "?view=mine&priority=urgent").
+	as.Get(inboxesPath(&workspace) + "?view=open&assignee=mine&priority=urgent").
 		AssertInertiaMatches(func(props *webtest.JSON) {
 			props.Count("conversations.data", 1).First("conversations.data", func(row *webtest.JSON) {
 				row.Equals("number", 1).Equals("assignee.id", user.ID.String()).Etc()

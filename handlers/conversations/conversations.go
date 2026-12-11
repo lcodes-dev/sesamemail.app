@@ -30,11 +30,13 @@ type Change struct {
 	Unread     *bool                      `json:"unread"`
 }
 
+var (
+	KnownStatus   = rule.In(models.ConversationOpen, models.ConversationWaiting, models.ConversationClosed, models.ConversationSpam)
+	KnownPriority = rule.In(models.NoPriority, models.LowPriority, models.MediumPriority, models.HighPriority, models.Urgent)
+)
+
 func (f *Change) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.Status, rule.In(models.ConversationOpen, models.ConversationWaiting, models.ConversationClosed, models.ConversationSpam)),
-		rule.Field(&f.Priority, rule.In(models.NoPriority, models.LowPriority, models.MediumPriority, models.HighPriority, models.Urgent)),
-	)
+	return validation.For(f, rule.Field(&f.Status, KnownStatus), rule.Field(&f.Priority, KnownPriority))
 }
 
 // Refused refuses what the inbox doesn't have, since a shared inbox keeps conversations open or archived and
