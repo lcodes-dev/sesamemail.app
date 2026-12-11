@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"go.laravel.com/model"
 	"uuid"
 )
 
@@ -84,4 +85,12 @@ func (c *Campaign) LaunchSummary() string {
 	}
 
 	return fmt.Sprintf("Launched to %d recipients.", c.Total)
+}
+
+// CampaignsWaitingToSendFrom are the scheduled and sending campaigns that would still send from an identity.
+func CampaignsWaitingToSendFrom(identityID uuid.UUID) *model.Builder[Campaign] {
+	return model.Query[Campaign]().
+		WhereEq("identity_id", identityID).
+		WhereIn("status", []CampaignStatus{CampaignScheduled, CampaignSending}).
+		OrderBy("created_at")
 }

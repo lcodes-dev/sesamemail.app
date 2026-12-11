@@ -3,6 +3,7 @@ package identities
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -101,7 +102,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	campaigns, err := waitingCampaigns(&identity).Get(r)
+	campaigns, err := models.CampaignsWaitingToSendFrom(identity.ID).Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -302,46 +303,15 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	_, err = models.Audit{
-		ActorType:   models.ActorUser,
-		ActorID:     &models.CurrentUser(r).ID,
-		Action:      "identity.deleted",
-		WorkspaceID: &workspace.ID,
-		TargetType:  "identity",
-		TargetID:    identity.ID.String(),
-		Summary:     map[string]any{"name": identity.Name, "region": identity.Region},
-	}.Record(r)
-	if err != nil {
+	err = actions.DeleteIdentity(r, models.CurrentUser(r), &identity)
+	if inUse, ok := errors.AsType[*actions.IdentityInUse](err); ok {
+		return web.Invalid("identity", inUse.Error())
+	} else if err != nil {
 		return web.Fail(err)
 	}
-
-	campaigns, err := waitingCampaigns(&identity).Get(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	for i := range campaigns {
-		if _, err := actions.PauseCampaign(r, &campaigns[i], models.CurrentUser(r)); err != nil {
-			return web.Fail(err)
-		}
-	}
-
 	inertia.Flash(r, "toast", identity.Name+" was deleted.")
-	if err := model.Delete(r, &identity); err != nil {
-		return web.Fail(err)
-	}
-	if err := actions.DeleteFromSES(r, &identity); err != nil {
-		return web.Fail(err)
-	}
 
 	return web.RedirectRoute("identities.index", "workspace", workspace.Slug)
-}
-
-// waitingCampaigns would still send from the identity, so deleting it pauses them.
-func waitingCampaigns(identity *models.Identity) *model.Builder[models.Campaign] {
-	return model.Query[models.Campaign]().
-		WhereEq("identity_id", identity.ID).
-		WhereIn("status", []models.CampaignStatus{models.CampaignScheduled, models.CampaignSending}).
-		OrderBy("created_at")
 }
 
 func sentIn30Days(ctx context.Context, workspaceID uuid.UUID) (map[uuid.UUID]int64, error) {
