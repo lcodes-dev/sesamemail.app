@@ -56,6 +56,8 @@ type AWS struct {
 	activeRuleSets map[string]string
 	receiptRules   map[key][]aws.ReceiptRule
 	objects        map[key][]byte
+	// published are DNS answers the customer has outside Sesame, such as a mail provider's MX, keyed by type and host.
+	published map[key][]string
 }
 
 type key struct{ region, name string }
@@ -285,6 +287,17 @@ func (f *AWS) ReceiptRule(region, name string) (aws.ReceiptRule, bool) {
 }
 
 // WithActiveRuleSet stands in for an account that already received email with a rule set of its own.
+// Publish answers DNS lookups of the record type at host with value, as a record the customer keeps elsewhere would.
+func (f *AWS) Publish(recordType dns.Type, host, value string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.published == nil {
+		f.published = map[key][]string{}
+	}
+	f.published[key{string(recordType), host}] = append(f.published[key{string(recordType), host}], value)
+}
+
 func (f *AWS) WithActiveRuleSet(region, name string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -703,7 +716,7 @@ func (f *AWS) Lookup(ctx context.Context, recordType dns.Type, host string) ([]s
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	now := date.Now(ctx)
 
-	var answers []string
+	answers := slices.Clone(f.published[key{string(recordType), host}])
 	for key, identity := range f.identities {
 		if strings.Contains(key.name, "@") || !identity.published(now, key.name) {
 			continue

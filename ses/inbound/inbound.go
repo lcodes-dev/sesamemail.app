@@ -239,25 +239,11 @@ func inboxForRecipient(ctx context.Context, workspaceID uuid.UUID, recipient str
 	if !ok {
 		return nil, models.ReplyToken{}, nil
 	}
-	domain, ok := strings.CutPrefix(receivingDomain, "in.")
-	if !ok {
-		return nil, models.ReplyToken{}, nil
-	}
 	localPart, tag, _ := strings.Cut(local, "+")
 	token, _ := models.ParseReplyToken(tag)
 
-	receiving, err := model.Query[models.Identity]().
-		WhereEq("workspace_id", workspaceID).WhereEq("name", receivingDomain).WhereEq("receiving", true).
-		Exists(ctx)
-	if err != nil || !receiving {
-		return nil, token, err
-	}
-	identity, err := model.Query[models.Identity]().
-		WhereEq("workspace_id", workspaceID).WhereEq("name", domain).WhereEq("receiving", false).
-		First(ctx)
-	if db.IsNotFound(err) {
-		return nil, token, nil
-	} else if err != nil {
+	identity, err := inboundDomain(ctx, workspaceID, receivingDomain)
+	if err != nil || identity == nil {
 		return nil, token, err
 	}
 	inbox, err := model.Query[models.Inbox]().WhereEq("identity_id", identity.ID).WhereEq("local_part", localPart).First(ctx)
@@ -266,6 +252,37 @@ func inboxForRecipient(ctx context.Context, workspaceID uuid.UUID, recipient str
 	}
 
 	return &inbox, token, err
+}
+
+// inboundDomain is the domain whose inboxes mail to receivingDomain is for: itself when it receives directly, or
+// the domain an in. sub-domain was set up for.
+func inboundDomain(ctx context.Context, workspaceID uuid.UUID, receivingDomain string) (*models.Identity, error) {
+	domains := func(name string) *model.Builder[models.Identity] {
+		return model.Query[models.Identity]().WhereEq("workspace_id", workspaceID).WhereEq("name", name).WhereEq("receiving", false)
+	}
+
+	direct, err := domains(receivingDomain).WhereEq("receives_directly", true).First(ctx)
+	if err == nil {
+		return &direct, nil
+	} else if !db.IsNotFound(err) {
+		return nil, err
+	}
+	name, ok := strings.CutPrefix(receivingDomain, "in.")
+	if !ok {
+		return nil, nil
+	}
+	receiving, err := model.Query[models.Identity]().
+		WhereEq("workspace_id", workspaceID).WhereEq("name", receivingDomain).WhereEq("receiving", true).
+		Exists(ctx)
+	if err != nil || !receiving {
+		return nil, err
+	}
+	domain, err := domains(name).First(ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+
+	return &domain, err
 }
 
 var confirmationCode = regexp.MustCompile(`\d{6,10}`)

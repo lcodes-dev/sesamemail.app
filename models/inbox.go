@@ -27,7 +27,7 @@ type Inbox struct {
 	Name       string    `json:"name"`
 	LocalPart  string    `json:"local_part"`
 	// Forwarded addresses already get email elsewhere, which forwards a copy to Sesame.
-	Forwarded     bool    `json:"forwarded" db:",default"`
+	Forwarded     bool    `json:"forwarded"`
 	Signature     *string `json:"signature"`
 	AutoReply     bool    `json:"auto_reply" db:",default"`
 	AutoReplyText *string `json:"auto_reply_text"`
@@ -52,8 +52,8 @@ func (i *Inbox) Address(domain string) string {
 }
 
 // ReceivingAddress is where SES receives the inbox's email.
-func (i *Inbox) ReceivingAddress(domain string) string {
-	return i.LocalPart + "@" + ReceivingFor(domain)
+func (i *Inbox) ReceivingAddress(domain *Identity) string {
+	return i.LocalPart + "@" + domain.InboundDomain()
 }
 
 type Conversation struct {
@@ -275,8 +275,8 @@ func replySignature(key []byte, inbox *Inbox, number int32) string {
 }
 
 // ReplyAddress is where an answer to something we sent comes back, and what it belongs to: support+c1042@in.acme.io.
-func ReplyAddress(inbox *Inbox, domain string, token ReplyToken) string {
-	return inbox.LocalPart + "+" + token.Tag() + "@" + ReceivingFor(domain)
+func ReplyAddress(inbox *Inbox, domain *Identity, token ReplyToken) string {
+	return inbox.LocalPart + "+" + token.Tag() + "@" + domain.InboundDomain()
 }
 
 // WebhookData is what c.* webhooks carry.

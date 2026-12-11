@@ -62,15 +62,14 @@ func Expected(domain, region string, dkimTokens []string, dkimZone string) []Rec
 	)
 }
 
+// InboundMxFor hands the domain's mail to SES in its region.
+func InboundMxFor(domain, region string) Record {
+	return Record{Purpose: InboundMx, Type: MX, Host: domain, Value: "inbound-smtp." + region + ".amazonaws.com", Priority: new(int32(10))}
+}
+
 // ForReceiving is what a receiving sub-domain needs: DKIM to prove it's yours, and an MX that hands its mail to SES.
 func ForReceiving(domain, region string, dkimTokens []string, dkimZone string) []Record {
-	records := []Record{{
-		Purpose:  InboundMx,
-		Type:     MX,
-		Host:     domain,
-		Value:    "inbound-smtp." + region + ".amazonaws.com",
-		Priority: new(int32(10)),
-	}}
+	records := []Record{InboundMxFor(domain, region)}
 	for _, record := range Expected(domain, region, dkimTokens, dkimZone) {
 		if record.Purpose == Dkim {
 			records = append(records, record)

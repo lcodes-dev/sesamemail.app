@@ -45,4 +45,5 @@ var All = []db.Migration{
 	{Name: "2026_12_11_110000_reserve_send_slots", Run: reserveSendSlots},
 	{Name: "2026_12_11_120000_drop_rate_buckets", Run: dropRateBuckets},
 	{Name: "2026_12_11_130000_index_email_events", Run: indexEmailEvents},
+	{Name: "2026_12_11_140000_receive_on_the_domain_itself", Run: receiveOnTheDomainItself},
 }

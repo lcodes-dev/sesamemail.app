@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -11,6 +12,7 @@ import (
 	"uuid"
 
 	"app/aws"
+	"app/dns"
 	"app/models"
 	"app/services"
 	"app/workflows"
@@ -35,10 +37,102 @@ func Receive(ctx context.Context, user *models.User, workspace *models.Workspace
 		return identity, err
 	}
 
-	enable := workflows.EnableReceiving{IdentityID: identity.ID}
-	_, err = workflow.StartOnce(ctx, enable.Key(), enable)
+	return identity, EnableReceiving(ctx, &identity)
+}
 
-	return identity, err
+// EnableReceiving adds the receipt rule of a receiving sub-domain or a directly receiving domain, wiring its region
+// first if it must.
+func EnableReceiving(ctx context.Context, identity *models.Identity) error {
+	enable := workflows.EnableReceiving{IdentityID: identity.ID}
+	_, err := workflow.StartOnce(ctx, enable.Key(), enable)
+
+	return err
+}
+
+// ExistingMail is the mail servers the domain already hands its email to: someone's mailbox, which receiving
+// directly would cut off.
+func ExistingMail(ctx context.Context, domain *models.Identity) ([]string, error) {
+	expected := dns.InboundMxFor(domain.Name, domain.Region)
+	answers, err := services.From(ctx).DNS.Lookup(ctx, expected.Type, domain.Name)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(answers, func(answer string) bool { return expected.SatisfiedBy([]string{answer}) }), nil
+}
+
+// ReceiveDirectly receives every address on the domain once its own MX points at SES.
+func ReceiveDirectly(ctx context.Context, domain *models.Identity) error {
+	mx := dns.InboundMxFor(domain.Name, domain.Region)
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Update(ctx, domain, db.Values{"receives_directly": true}); err != nil {
+			return err
+		}
+		if err := deleteInboundMx(ctx, domain); err != nil {
+			return err
+		}
+
+		return model.Create(ctx, &models.DnsRecord{
+			IdentityID: domain.ID,
+			Purpose:    mx.Purpose,
+			RecordType: mx.Type,
+			Host:       mx.Host,
+			Value:      mx.Value,
+			Priority:   mx.Priority,
+			Status:     models.RecordPending,
+		})
+	})
+	if err != nil {
+		return err
+	}
+
+	return EnableReceiving(ctx, domain)
+}
+
+// StopReceivingDirectly goes back to receiving through the in. sub-domain. The domain's MX is the customer's to
+// change back.
+func StopReceivingDirectly(ctx context.Context, domain *models.Identity) error {
+	if err := removeReceiptRule(ctx, domain); err != nil {
+		return err
+	}
+	if err := deleteInboundMx(ctx, domain); err != nil {
+		return err
+	}
+
+	return model.Update(ctx, domain, db.Values{"receives_directly": false})
+}
+
+func deleteInboundMx(ctx context.Context, domain *models.Identity) error {
+	_, err := model.Related[models.DnsRecord](domain, "dns_records").WhereEq("purpose", dns.InboundMx).Delete(ctx)
+
+	return err
+}
+
+// RetryReceiving tries receiving again where it failed for lack of permissions, once the stack grants them.
+func RetryReceiving(ctx context.Context, connection *models.AwsConnection) error {
+	if connection.PermissionsOutdated() {
+		return nil
+	}
+	failed, err := connection.Regions().WhereEq("receiving_status", models.WiringFailed).Pluck[uuid.UUID](ctx, "id")
+	if err != nil || len(failed) == 0 {
+		return err
+	}
+	receiving, err := model.Query[models.Identity]().
+		WhereIn("connection_region_id", failed).
+		WhereGroup(func(q *model.Builder[models.Identity]) *model.Builder[models.Identity] {
+			return q.WhereEq("receiving", true).OrWhereEq("receives_directly", true)
+		}).
+		Get(ctx)
+	if err != nil {
+		return err
+	}
+	for _, identity := range receiving {
+		if err := EnableReceiving(ctx, &identity); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func addIdentity(ctx context.Context, user *models.User, workspace *models.Workspace, kind models.IdentityKind, name, region string, receiving bool) (models.Identity, error) {

@@ -196,7 +196,7 @@ func addressesOf(ctx context.Context, workspace *models.Workspace, identities []
 		}
 		link := &inboxLink{ID: inbox.ID, Name: inbox.Name}
 		if inbox.Forwarded {
-			link.ForwardsTo = new(inbox.ReceivingAddress(domain.Name))
+			link.ForwardsTo = new(inbox.ReceivingAddress(domain))
 		}
 		at := inbox.Address(domain.Name)
 		if i := slices.IndexFunc(addresses, func(row address) bool { return row.Address == at }); i >= 0 {

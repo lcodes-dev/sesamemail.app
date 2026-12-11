@@ -24,7 +24,10 @@ type Identity struct {
 	// Imported identities were in SES before Sesame: it sends from them but never changes or deletes them in AWS.
 	Imported bool `json:"imported" db:",default"`
 	// Receiving identities are the in. sub-domains Sesame receives a domain's email at.
-	Receiving        bool                `json:"receiving" db:",default"`
+	Receiving bool `json:"receiving" db:",default"`
+	// ReceivesDirectly is a domain whose own MX points at SES, so every address on it reaches Sesame without an in.
+	// sub-domain.
+	ReceivesDirectly bool                `json:"receives_directly" db:",default"`
 	Status           IdentityStatus      `json:"status"`
 	DkimStatus       *aws.DkimStatus     `json:"dkim_status"`
 	MailFromDomain   *string             `json:"mail_from_domain"`
@@ -111,6 +114,15 @@ func SenderOptions(ctx context.Context, workspace *Workspace) ([]SenderOption, e
 // mail is untouched.
 func ReceivingFor(domain string) string {
 	return "in." + domain
+}
+
+// InboundDomain is where SES receives this domain's inbox email.
+func (i *Identity) InboundDomain() string {
+	if i.ReceivesDirectly {
+		return i.Name
+	}
+
+	return ReceivingFor(i.Name)
 }
 
 func (i *Identity) Target() aws.Target {

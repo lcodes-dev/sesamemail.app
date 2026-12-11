@@ -19,6 +19,8 @@ func mailboxRoutes(route *routing.Router) {
 	route.Prefix("/inboxes/{inbox}").Name("inboxes.").Group(func(route *routing.Router) {
 		route.Singleton("forward", routing.Singleton{Store: inboxes.Forward{}.Store, Destroy: inboxes.Forward{}.Destroy})
 		route.Singleton("forward-confirmation", routing.Singleton{Store: inboxes.ForwardConfirmation{}.Store})
+		route.Singleton("receiving", routing.Singleton{Store: inboxes.Receiving{}.Store})
+		route.Singleton("delivery", routing.Singleton{Update: inboxes.Delivery{}.Update})
 	})
 	route.Resource("conversations", routing.Resource{Show: conversations.Show, Update: conversations.Update})
 	route.Prefix("/conversations/{conversation}").Name("conversations.").Group(func(route *routing.Router) {

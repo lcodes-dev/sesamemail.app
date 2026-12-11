@@ -2,10 +2,14 @@
 package inboxes
 
 import (
+	"cmp"
 	"context"
 	"net/url"
+	"slices"
+	"strings"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -15,18 +19,23 @@ import (
 	"uuid"
 
 	"app/actions"
+	"app/aws/onboarding"
+	"app/dns"
 	"app/models"
+	"app/services"
 )
 
 type CreateInbox struct {
 	workspace *models.Workspace
 
-	Name          string    `json:"name"`
-	LocalPart     string    `json:"local_part" transform:"lowercase"`
-	IdentityID    uuid.UUID `json:"identity_id"`
-	Forwarded     bool      `json:"forwarded"`
-	AutoReply     bool      `json:"auto_reply"`
-	AutoReplyText *string   `json:"auto_reply_text"`
+	Name       string    `json:"name"`
+	LocalPart  string    `json:"local_part" transform:"lowercase"`
+	IdentityID uuid.UUID `json:"identity_id"`
+	Forwarded  bool      `json:"forwarded"`
+	// Direct points the whole domain at Sesame instead of receiving through a forward or the in. address.
+	Direct        bool    `json:"direct"`
+	AutoReply     bool    `json:"auto_reply"`
+	AutoReplyText *string `json:"auto_reply_text"`
 }
 
 func (f *CreateInbox) Rules() validation.Rules {
@@ -152,10 +161,13 @@ func Index(r *web.Request) *web.Response {
 
 			return page.Appends(filters.values()), nil
 		}),
-		"view":       filters.View,
-		"inboxes":    inboxes,
-		"counts":     counted,
-		"domains":    domains,
+		"view":    filters.View,
+		"inboxes": inboxes,
+		"counts":  counted,
+		"domains": domains,
+		"update_permissions_url": inertia.Lazy(func(ctx context.Context) (*string, error) {
+			return updatePermissionsURL(ctx, &workspace)
+		}),
 		"can_manage": canManage,
 	})
 }
@@ -196,6 +208,11 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	if url, err := updatePermissionsURL(r, &workspace); err != nil {
+		return web.Fail(err)
+	} else if url != nil {
+		return web.Invalid("identity_id", "Update Sesame's AWS permissions first, so it can receive email.")
+	}
 	domain, err := model.Find[models.Identity](r, form.IdentityID)
 	if err != nil {
 		return web.Fail(err)
@@ -208,15 +225,23 @@ func Store(r *web.Request) *web.Response {
 		return web.Invalid("local_part", form.LocalPart+"@"+domain.Name+" already has an inbox.")
 	}
 
-	if _, err := actions.Receive(r, models.CurrentUser(r), &workspace, &domain); err != nil {
-		return web.Fail(err)
+	direct := domain.ReceivesDirectly || form.Direct
+	switch {
+	case direct && !domain.ReceivesDirectly:
+		if refused, err := receiveDirectly(r, &domain, "identity_id"); refused != nil || err != nil {
+			return cmp.Or(refused, web.Fail(err))
+		}
+	case !direct:
+		if _, err := actions.Receive(r, models.CurrentUser(r), &workspace, &domain); err != nil {
+			return web.Fail(err)
+		}
 	}
 	inbox := models.Inbox{
 		WorkspaceID:   workspace.ID,
 		IdentityID:    domain.ID,
 		Name:          form.Name,
 		LocalPart:     form.LocalPart,
-		Forwarded:     form.Forwarded,
+		Forwarded:     form.Forwarded && !direct,
 		AutoReply:     form.AutoReply,
 		AutoReplyText: form.AutoReplyText,
 	}
@@ -227,39 +252,61 @@ func Store(r *web.Request) *web.Response {
 	return web.RedirectRoute("inboxes.show", "workspace", &workspace, "inbox", &inbox)
 }
 
-// Show is setting the inbox up: forward the address, confirm the forward, then send a test.
+// Show is setting the inbox up: point mail at Sesame, then send a test.
 func Show(r *web.Request) *web.Response {
 	workspace, inbox, domain, err := inboxFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-
-	var firstEmail *models.ConversationMessage
-	first, err := model.Related[models.Conversation](&inbox, "conversations").OrderBy("created_at").First(r)
-	switch {
-	case err == nil:
-		message, err := model.Related[models.ConversationMessage](&first, "messages").
-			WhereEq("kind", models.InboundMessage).OrderBy("created_at").First(r)
-		if err == nil {
-			firstEmail = &message
-		} else if !db.IsNotFound(err) {
-			return web.Fail(err)
-		}
-	case !db.IsNotFound(err):
+	firstEmail, err := firstEmailTo(r, &inbox, &domain)
+	if err != nil {
 		return web.Fail(err)
 	}
 	receiving, err := receivingAt(r, &workspace, &domain)
 	if err != nil {
 		return web.Fail(err)
 	}
+	inboundMx, err := checkInboundMx(r, &domain)
+	if err != nil {
+		return web.Fail(err)
+	}
+	receivingError, err := receivingErrorOf(r, &domain)
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	return inertia.Render("inboxes/Show", inertia.Props{
 		"address":           inbox.Address(domain.Name),
-		"receiving_address": inbox.ReceivingAddress(domain.Name),
+		"receiving_address": inbox.ReceivingAddress(&domain),
 		"receiving":         receiving,
+		"receiving_error":   receivingError,
+		"direct":            domain.ReceivesDirectly,
+		"inbound_mx":        inboundMx,
 		"first_email":       firstEmail,
 		"inbox":             inbox,
 	})
+}
+
+// firstEmailTo is the first email the inbox received. Once forwarding or receiving directly, only an email written
+// to the address people use proves that works, so one sent to the in. address doesn't count.
+func firstEmailTo(ctx context.Context, inbox *models.Inbox, domain *models.Identity) (*models.ConversationMessage, error) {
+	address := inbox.Address(domain.Name)
+	received, err := model.Query[models.ConversationMessage]().
+		WhereIn("conversation_id", model.Related[models.Conversation](inbox, "conversations").Select("id")).
+		WhereEq("kind", models.InboundMessage).
+		OrderBy("created_at").
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, message := range received {
+		if !inbox.Forwarded && !domain.ReceivesDirectly ||
+			slices.Contains(message.ToAddresses.V, address) || slices.Contains(message.CcAddresses.V, address) {
+			return &message, nil
+		}
+	}
+
+	return nil, nil
 }
 
 func Edit(r *web.Request) *web.Response {
@@ -278,7 +325,8 @@ func Edit(r *web.Request) *web.Response {
 
 	return inertia.Render("inboxes/Edit", inertia.Props{
 		"address":           inbox.Address(domain.Name),
-		"receiving_address": inbox.ReceivingAddress(domain.Name),
+		"receiving_address": inbox.ReceivingAddress(&domain),
+		"direct":            domain.ReceivesDirectly,
 		"saved_replies":     savedReplies,
 		"can_manage":        canManage,
 		"inbox":             inbox,
@@ -400,6 +448,16 @@ func domainChoices(ctx context.Context, workspace *models.Workspace) ([]domainCh
 
 // receivingAt is the domain's in. sub-domain, which has to verify before any email arrives.
 func receivingAt(ctx context.Context, workspace *models.Workspace, domain *models.Identity) (*models.Receiving, error) {
+	subDomain, err := subDomainOf(ctx, workspace, domain)
+	if err != nil || subDomain == nil {
+		return nil, err
+	}
+	receiving, err := models.ReceivingOf(ctx, subDomain)
+
+	return &receiving, err
+}
+
+func subDomainOf(ctx context.Context, workspace *models.Workspace, domain *models.Identity) (*models.Identity, error) {
 	subDomain, err := model.Query[models.Identity]().
 		WhereEq("workspace_id", workspace.ID).
 		WhereEq("region", domain.Region).
@@ -408,10 +466,73 @@ func receivingAt(ctx context.Context, workspace *models.Workspace, domain *model
 		First(ctx)
 	if db.IsNotFound(err) {
 		return nil, nil
+	}
+
+	return &subDomain, err
+}
+
+// receiveDirectly points the whole domain at Sesame, unless it already gets email elsewhere: then it refuses on
+// field, because receiving there would cut that mailbox off.
+func receiveDirectly(ctx context.Context, domain *models.Identity, field string) (*web.Response, error) {
+	existing, err := actions.ExistingMail(ctx, domain)
+	if err != nil {
+		return nil, err
+	}
+	if len(existing) > 0 {
+		return web.Invalid(field, domain.Name+" already gets email through "+strings.Join(existing, ", ")+
+			". Receiving it all in Sesame would cut that off, so forward the address instead."), nil
+	}
+
+	return nil, actions.ReceiveDirectly(ctx, domain)
+}
+
+// checkInboundMx is the MX record of a directly receiving domain, checked again until it's in place.
+func checkInboundMx(ctx context.Context, domain *models.Identity) (*models.DnsRecord, error) {
+	if !domain.ReceivesDirectly {
+		return nil, nil
+	}
+	record, err := model.Related[models.DnsRecord](domain, "dns_records").WhereEq("purpose", dns.InboundMx).First(ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
 	} else if err != nil {
 		return nil, err
 	}
-	receiving, err := models.ReceivingOf(ctx, &subDomain)
+	if record.Status != models.RecordVerified {
+		answers, _ := services.From(ctx).DNS.Lookup(ctx, record.RecordType, record.Host)
+		if dns.InboundMxFor(domain.Name, domain.Region).SatisfiedBy(answers) {
+			if err := model.Update(ctx, &record, db.Values{"status": models.RecordVerified, "checked_at": date.Now(ctx)}); err != nil {
+				return nil, err
+			}
+		}
+	}
 
-	return &receiving, err
+	return &record, nil
+}
+
+// receivingErrorOf is why the domain's region couldn't be set up to receive email, if it couldn't.
+func receivingErrorOf(ctx context.Context, domain *models.Identity) (*string, error) {
+	region, err := model.Find[models.ConnectionRegion](ctx, domain.ConnectionRegionID)
+	if err != nil || region.ReceivingStatus == nil || *region.ReceivingStatus != models.WiringFailed {
+		return nil, err
+	}
+
+	return cmp.Or(region.ReceivingError, new("")), nil
+}
+
+// updatePermissionsURL is where to give the workspace's role the receiving permissions that roles made from an
+// older template lack, or nil when it has them.
+func updatePermissionsURL(ctx context.Context, workspace *models.Workspace) (*string, error) {
+	connection, err := models.ConnectionOf(ctx, workspace)
+	if err != nil || connection == nil {
+		return nil, err
+	}
+	setup, err := onboarding.OfServer(ctx)
+	if err != nil || setup == nil {
+		return nil, err
+	}
+	if url := setup.UpdatePermissionsURL(connection); url != "" {
+		return &url, nil
+	}
+
+	return nil, nil
 }
