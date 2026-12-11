@@ -25,7 +25,7 @@ row when the code it describes changes.
 | Raw reads live next to their models? | Yes. `handlers/` has no `db.Select`; page reports are in `models/overview.go`, `models/campaign_reports.go` and `models/reports.go`. Every status in a query is bound from its constant. |
 | Foreign keys followed as relationships, loaded with `With`? | Yes where a page shows the related row (memberships with users, conversations with inboxes, campaigns with identities). Reports that only need a name join in SQL instead, because one query beats a relationship load per list. |
 | Repeated conditions as scopes? | Workspace ownership is a relationship (`model.Related(workspace, ...)`) everywhere. There is no `archived_at` column left to scope. |
-| Unbounded `Get`? | The long lists are paginated (events, conversations, list members and the API lists); schedule tasks read due rows with a `Limit` and `SkipLocked`. Regions, identities, inboxes, templates and campaigns are a workspace's own setup and stay small. **Open:** the suppressions page loads every suppression, and a workspace with a large bounce history should get pagination there. |
+| Unbounded `Get`? | The long lists are paginated (events, conversations, list members, suppressions and the API lists); schedule tasks read due rows with a `Limit` and `SkipLocked`. Regions, identities, inboxes, templates and campaigns are a workspace's own setup and stay small. |
 | Multi-write actions in one transaction, with jobs and notifications inside? | Yes. `queue.Dispatch` and `notification.QueueAll` inside `db.Transaction` push after commit. |
 
 ## Queues (`queues.md`)
