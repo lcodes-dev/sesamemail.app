@@ -125,8 +125,11 @@ func pollRegion(ctx context.Context, region *models.ConnectionRegion) error {
 
 	messages, err := driver.Receive(ctx, region.Target(), *region.QueueURL, batch, wait)
 	if denied, ok := errors.AsType[*aws.AccessDenied](err); ok {
-		return models.DegradeConnection(ctx, region.AwsConnectionID, "Sesame can't read SES events in "+region.Region+": "+denied.Error())
+		return models.DegradeConnection(ctx, region.AwsConnectionID, models.CantReadEvents(region.Region), denied.Error())
 	} else if err != nil {
+		return err
+	}
+	if err := models.RestoreConnection(ctx, region.AwsConnectionID, models.CantReadEvents(region.Region)); err != nil {
 		return err
 	}
 

@@ -189,3 +189,25 @@ func TestOneFailingRegionDoesNotStopEventsFromTheOthers(t *testing.T) {
 		t.Errorf("events = %+v", stored)
 	}
 }
+
+func TestAQueueSesameCanReadAgainMakesTheConnectionReady(t *testing.T) {
+	client := tests.New(t)
+	s := sendingWorkspace(client)
+	tests.SendingRegion(client, &s.workspace, "us-east-1")
+	fake := tests.FakeAWS(client)
+	status := func() models.ConnectionStatus {
+		return must(models.ConnectionOf(client.Context(), &s.workspace)).Status
+	}
+	fake.DenyIn("eu-west-1", "sqs:ReceiveMessage")
+
+	check(client.Tick("ses.ingest"))
+	if status() != models.ConnectionDegraded {
+		t.Fatalf("status = %s; want degraded while eu-west-1 is denied", status())
+	}
+
+	fake.AllowIn("eu-west-1", "sqs:ReceiveMessage")
+	check(client.Tick("ses.ingest"))
+	if status() != models.ConnectionReady {
+		t.Errorf("status = %s; want ready once eu-west-1 reads again", status())
+	}
+}
