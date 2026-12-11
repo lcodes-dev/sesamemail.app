@@ -327,7 +327,7 @@ func Handle(ctx context.Context, body []byte) error {
 			if checkout.Subscription.Metadata.WorkspaceID == "" {
 				checkout.Subscription.Metadata = checkout.Metadata
 			}
-			return sync(ctx, checkout.Subscription, e.occurredAt(ctx))
+			return syncSubscriptionFromCreem(ctx, checkout.Subscription, e.occurredAt(ctx))
 		case e.EventType == "dispute.created":
 			var dispute struct {
 				Subscription ref `json:"subscription"`
@@ -343,15 +343,15 @@ func Handle(ctx context.Context, body []byte) error {
 			if err := json.Unmarshal(e.Object, &s); err != nil {
 				return err
 			}
-			return sync(ctx, s, e.occurredAt(ctx))
+			return syncSubscriptionFromCreem(ctx, s, e.occurredAt(ctx))
 		}
 
 		return nil
 	})
 }
 
-// sync brings the workspace's subscription row in line with a Creem subscription, unless a newer event already did.
-func sync(ctx context.Context, s subscription, occurredAt time.Time) error {
+// syncSubscriptionFromCreem brings the workspace's subscription row in line with a Creem subscription, unless a newer event already did.
+func syncSubscriptionFromCreem(ctx context.Context, s subscription, occurredAt time.Time) error {
 	if s.ID == "" || !slices.Contains(statuses, s.Status) {
 		return nil
 	}

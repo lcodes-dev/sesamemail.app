@@ -42,10 +42,10 @@ func backoff(attempt int) time.Duration {
 	return min(time.Minute<<min(attempt, 6), time.Hour)
 }
 
-func detail(text string) *string { return &text }
+func stringPointer(text string) *string { return &text }
 
-// done adapts a call that returns only an error to models.Track.
-func done(err error) (struct{}, error) { return struct{}{}, err }
+// withoutResult adapts a call that returns only an error to models.RecordAWSCall.
+func withoutResult(err error) (struct{}, error) { return struct{}{}, err }
 
 // ignoreNotFound lets a Failed hook skip a record that was deleted while the run was in flight.
 func ignoreNotFound(err error) error {

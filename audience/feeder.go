@@ -46,7 +46,7 @@ func Feed(ctx context.Context) error {
 		if err := giveUpStale(ctx, campaign.ID); err != nil {
 			return err
 		}
-		feeding, err := prepare(ctx, campaign)
+		feeding, err := loadCampaignFeeding(ctx, campaign)
 		if err != nil {
 			return err
 		}
@@ -63,8 +63,8 @@ func Feed(ctx context.Context) error {
 	return nil
 }
 
-// prepare loads what the campaign's emails share, or pauses the campaign and returns nil when it can't send.
-func prepare(ctx context.Context, campaign *models.Campaign) (*feeding, error) {
+// loadCampaignFeeding loads what the campaign's emails share, or pauses the campaign and returns nil when it can't send.
+func loadCampaignFeeding(ctx context.Context, campaign *models.Campaign) (*feeding, error) {
 	workspace, err := model.Find[models.Workspace](ctx, campaign.WorkspaceID)
 	if err != nil {
 		return nil, err
@@ -140,7 +140,7 @@ func feedDue(ctx context.Context, f *feeding) error {
 		return nil
 	}
 
-	recipients, err := claim(ctx, f.campaign.ID, due)
+	recipients, err := claimDueRecipients(ctx, f.campaign.ID, due)
 	if err != nil || len(recipients) == 0 {
 		return err
 	}
@@ -150,7 +150,7 @@ func feedDue(ctx context.Context, f *feeding) error {
 	}
 
 	for i := range recipients {
-		keepGoing, err := admit(ctx, f, &recipients[i])
+		keepGoing, err := admitRecipient(ctx, f, &recipients[i])
 		if err != nil {
 			return err
 		}
@@ -167,8 +167,8 @@ func feedDue(ctx context.Context, f *feeding) error {
 	return nil
 }
 
-// claim takes up to n due recipients and marks them sending, skipping ones another runner holds.
-func claim(ctx context.Context, campaignID uuid.UUID, n int) ([]models.CampaignRecipient, error) {
+// claimDueRecipients takes up to n due recipients and marks them sending, skipping ones another runner holds.
+func claimDueRecipients(ctx context.Context, campaignID uuid.UUID, n int) ([]models.CampaignRecipient, error) {
 	return db.TransactionValue(ctx, func(ctx context.Context) ([]models.CampaignRecipient, error) {
 		recipients, err := model.Query[models.CampaignRecipient]().
 			WhereEq("campaign_id", campaignID).
@@ -193,12 +193,12 @@ func claim(ctx context.Context, campaignID uuid.UUID, n int) ([]models.CampaignR
 	})
 }
 
-// admit turns one recipient into a message on the send pipeline, or settles them when they won't get one. It
+// admitRecipient turns one recipient into a message on the send pipeline, or settles them when they won't get one. It
 // reports false when the campaign was paused and should stop for now.
-func admit(ctx context.Context, f *feeding, recipient *models.CampaignRecipient) (bool, error) {
+func admitRecipient(ctx context.Context, f *feeding, recipient *models.CampaignRecipient) (bool, error) {
 	contact, err := model.Find[models.Contact](ctx, recipient.ContactID)
 	if db.IsNotFound(err) {
-		return true, settle(ctx, recipient, models.RecipientSkipped, "contact deleted")
+		return true, finishRecipient(ctx, recipient, models.RecipientSkipped, "contact deleted")
 	} else if err != nil {
 		return false, err
 	}
@@ -207,11 +207,11 @@ func admit(ctx context.Context, f *feeding, recipient *models.CampaignRecipient)
 		return false, err
 	}
 	if reason != "" {
-		return true, settle(ctx, recipient, models.RecipientSkipped, reason)
+		return true, finishRecipient(ctx, recipient, models.RecipientSkipped, reason)
 	}
 	payload, err := compose(ctx, f, &contact, recipient)
 	if err != nil {
-		return true, settle(ctx, recipient, models.RecipientFailed, err.Error())
+		return true, finishRecipient(ctx, recipient, models.RecipientFailed, err.Error())
 	}
 
 	err = db.Transaction(ctx, func(ctx context.Context) error {
@@ -234,12 +234,12 @@ func admit(ctx context.Context, f *feeding, recipient *models.CampaignRecipient)
 	case !isRefusal:
 		return false, err
 	case refused.Code == "suppression":
-		return true, settle(ctx, recipient, models.RecipientSkipped, "suppressed")
+		return true, finishRecipient(ctx, recipient, models.RecipientSkipped, "suppressed")
 	case refused.Code == "quota":
 		return false, errors.Join(requeue(ctx, recipient.ID), pause(ctx, &f.workspace, &f.campaign, refused.Message))
 	}
 
-	return true, settle(ctx, recipient, models.RecipientFailed, refused.Message)
+	return true, finishRecipient(ctx, recipient, models.RecipientFailed, refused.Message)
 }
 
 // skipReason says why someone who left, bounced or was suppressed after launch doesn't get the email.
@@ -305,7 +305,7 @@ func requeue(ctx context.Context, recipientIDs ...uuid.UUID) error {
 	return err
 }
 
-func settle(ctx context.Context, recipient *models.CampaignRecipient, status models.RecipientStatus, reason string) error {
+func finishRecipient(ctx context.Context, recipient *models.CampaignRecipient, status models.RecipientStatus, reason string) error {
 	values := db.Values{"status": status}
 	if reason != "" {
 		values["last_error"] = reason

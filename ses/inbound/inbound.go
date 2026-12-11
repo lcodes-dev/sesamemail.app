@@ -154,7 +154,7 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 
 		delivered := false
 		for _, recipient := range receipt.Recipients {
-			inbox, token, err := addressed(ctx, region.WorkspaceID, strings.ToLower(recipient))
+			inbox, token, err := inboxForRecipient(ctx, region.WorkspaceID, strings.ToLower(recipient))
 			if err != nil {
 				return err
 			}
@@ -172,7 +172,7 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 			if confirmed {
 				continue
 			}
-			conversation, err := store(ctx, inbox, token, email, verdicts, key)
+			conversation, err := storeInboundMessage(ctx, inbox, token, email, verdicts, key)
 			if err != nil {
 				return err
 			}
@@ -199,8 +199,8 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 	return nil
 }
 
-// addressed reads support+c1042@in.acme.io as the Support inbox at acme.io, about conversation #1042.
-func addressed(ctx context.Context, workspaceID uuid.UUID, recipient string) (*models.Inbox, models.ReplyToken, error) {
+// inboxForRecipient reads support+c1042@in.acme.io as the Support inbox at acme.io, about conversation #1042.
+func inboxForRecipient(ctx context.Context, workspaceID uuid.UUID, recipient string) (*models.Inbox, models.ReplyToken, error) {
 	local, receivingDomain, ok := strings.Cut(recipient, "@")
 	if !ok {
 		return nil, models.ReplyToken{}, nil
@@ -274,8 +274,8 @@ func confirmsForward(ctx context.Context, inbox *models.Inbox, email *Email, ver
 	return true, model.Update(ctx, inbox, values)
 }
 
-// store files the email, and returns the conversation when it opened a new one that isn't spam.
-func store(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, email *Email, verdicts models.Verdicts, rawKey string) (*models.Conversation, error) {
+// storeInboundMessage files the email, and returns the conversation when it opened a new one that isn't spam.
+func storeInboundMessage(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, email *Email, verdicts models.Verdicts, rawKey string) (*models.Conversation, error) {
 	fromEmail, fromName := email.From()
 	subject := email.Subject()
 	if subject == "" {
@@ -285,13 +285,13 @@ func store(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, em
 	references := email.IDs("References")
 	now := date.Now(ctx)
 
-	conversation, err := threaded(ctx, inbox, token, fromEmail, append(inReplyTo, references...))
+	conversation, err := conversationForReply(ctx, inbox, token, fromEmail, append(inReplyTo, references...))
 	if err != nil {
 		return nil, err
 	}
 	created := conversation == nil
 	if created {
-		if conversation, err = open(ctx, inbox, token, email, verdicts); err != nil {
+		if conversation, err = openConversation(ctx, inbox, token, email, verdicts); err != nil {
 			return nil, err
 		}
 	} else {
@@ -367,7 +367,7 @@ func store(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, em
 	return conversation, nil
 }
 
-func open(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, email *Email, verdicts models.Verdicts) (*models.Conversation, error) {
+func openConversation(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, email *Email, verdicts models.Verdicts) (*models.Conversation, error) {
 	fromEmail, fromName := email.From()
 	number, err := models.NextConversationNumber(ctx, inbox.WorkspaceID)
 	if err != nil {
@@ -411,9 +411,9 @@ func open(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, ema
 	return &conversation, model.Create(ctx, &conversation)
 }
 
-// threaded is the conversation a token names, else the one whose message the email answers. A token without a
+// conversationForReply is the conversation a token names, else the one whose message the email answers. A token without a
 // valid signature (a guess, or one from before tokens were signed) counts only from the conversation's customer.
-func threaded(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, fromEmail string, ids []string) (*models.Conversation, error) {
+func conversationForReply(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, fromEmail string, ids []string) (*models.Conversation, error) {
 	if token.Conversation != 0 {
 		conversation, err := model.Query[models.Conversation]().
 			WhereEq("workspace_id", inbox.WorkspaceID).WhereEq("inbox_id", inbox.ID).WhereEq("number", token.Conversation).First(ctx)

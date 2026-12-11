@@ -49,16 +49,16 @@ func (j SendMessage) Failed(ctx context.Context, _ error) error {
 	}
 	switch message.State {
 	case models.Queued:
-		return finish(ctx, &message, models.Rejected, "send_failed")
+		return finishMessage(ctx, &message, models.Rejected, "send_failed")
 	case models.Sending:
-		return finish(ctx, &message, models.Uncertain, "send_failed")
+		return finishMessage(ctx, &message, models.Uncertain, "send_failed")
 	}
 
 	return nil
 }
 
 func (j SendMessage) Handle(ctx context.Context) error {
-	message, claimed, err := claim(ctx, j.MessageID)
+	message, claimed, err := claimMessageForSending(ctx, j.MessageID)
 	switch {
 	case err != nil:
 		return err
@@ -66,7 +66,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 		return nil
 	case !claimed:
 		// A run that crashed mid-send may have reached SES, so resending could deliver the email twice.
-		return finish(ctx, message, models.Uncertain, "recovered_sending_attempt")
+		return finishMessage(ctx, message, models.Uncertain, "recovered_sending_attempt")
 	}
 
 	workspace, err := model.Find[models.Workspace](ctx, message.WorkspaceID)
@@ -78,7 +78,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 	}
 	payload, err := model.Find[models.TransientPayload](ctx, message.ID)
 	if db.IsNotFound(err) {
-		return finish(ctx, message, models.Rejected, "payload_expired")
+		return finishMessage(ctx, message, models.Rejected, "payload_expired")
 	} else if err != nil {
 		return err
 	}
@@ -88,7 +88,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 		return err
 	}
 	if suppressed {
-		return finish(ctx, message, models.Rejected, "suppressed")
+		return finishMessage(ctx, message, models.Rejected, "suppressed")
 	}
 
 	region, err := model.Find[models.ConnectionRegion](ctx, message.ConnectionRegionID)
@@ -115,14 +115,14 @@ func (j SendMessage) Handle(ctx context.Context) error {
 		if err := model.Update(ctx, message, db.Values{"ses_message_id": outcome.MessageID}); err != nil {
 			return err
 		}
-		return finish(ctx, message, models.Accepted, "")
+		return finishMessage(ctx, message, models.Accepted, "")
 	case aws.Throttled:
 		maxRetries, err := models.Policy[int32](ctx, "send.max_throttle_retries")
 		if err != nil {
 			return err
 		}
 		if message.ThrottleCount >= maxRetries {
-			return finish(ctx, message, models.Rejected, "throttled")
+			return finishMessage(ctx, message, models.Rejected, "throttled")
 		}
 		throttles := message.ThrottleCount + 1
 		if err := model.Update(ctx, message, db.Values{"throttle_count": throttles}); err != nil {
@@ -130,11 +130,11 @@ func (j SendMessage) Handle(ctx context.Context) error {
 		}
 		return reschedule(ctx, message, &region, time.Second<<min(throttles, 6))
 	case aws.Rejected:
-		return finish(ctx, message, models.Rejected, "ses_rejected:"+outcome.Code)
+		return finishMessage(ctx, message, models.Rejected, "ses_rejected:"+outcome.Code)
 	}
 
 	// SES may have the email, so sending again could deliver it twice.
-	return finish(ctx, message, models.Uncertain, "transport_ambiguous")
+	return finishMessage(ctx, message, models.Uncertain, "transport_ambiguous")
 }
 
 // notSent is a send that failed before it reached SES, which is always safe to try again.
@@ -191,9 +191,9 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	return outcome, err
 }
 
-// claim locks the message and marks it sending. It returns nil when there's nothing left to do, and claimed false
+// claimMessageForSending locks the message and marks it sending. It returns nil when there's nothing left to do, and claimed false
 // when an earlier run already claimed it.
-func claim(ctx context.Context, id uuid.UUID) (message *models.Message, claimed bool, err error) {
+func claimMessageForSending(ctx context.Context, id uuid.UUID) (message *models.Message, claimed bool, err error) {
 	err = db.Transaction(ctx, func(ctx context.Context) error {
 		found, err := model.Query[models.Message]().WhereEq("id", id).LockForUpdate().First(ctx)
 		if db.IsNotFound(err) {
@@ -239,7 +239,7 @@ func requeue(ctx context.Context, message *models.Message, delay time.Duration) 
 	return queue.Release(delay)
 }
 
-func finish(ctx context.Context, message *models.Message, state models.MessageState, reason string) error {
+func finishMessage(ctx context.Context, message *models.Message, state models.MessageState, reason string) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
 		err := model.Update(ctx, message, db.Values{
 			"state":        state,
@@ -348,7 +348,7 @@ func GiveUpStaleClaims(ctx context.Context) error {
 	}
 
 	for i := range stale {
-		if err := finish(ctx, &stale[i], models.Uncertain, "recovered_stale_claim"); err != nil {
+		if err := finishMessage(ctx, &stale[i], models.Uncertain, "recovered_stale_claim"); err != nil {
 			return err
 		}
 	}

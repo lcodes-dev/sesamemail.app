@@ -67,7 +67,7 @@ func (w WireRegion) Handle(run *workflow.Run) error {
 	setUp := make([]*workflow.Task[struct{}], len(streams))
 	for i, stream := range streams {
 		setUp[i] = run.Go("create "+stream.label+" configuration set", func(ctx context.Context) (struct{}, error) {
-			return done(w.createConfigurationSet(db.Concurrent(ctx), stream))
+			return withoutResult(w.createConfigurationSet(db.Concurrent(ctx), stream))
 		}, throttled)
 	}
 	if err := waitAll(setUp); err != nil {
@@ -75,7 +75,7 @@ func (w WireRegion) Handle(run *workflow.Run) error {
 	}
 	for i, stream := range streams {
 		setUp[i] = run.Go("put "+stream.label+" event destination", func(ctx context.Context) (struct{}, error) {
-			return done(w.putEventDestination(db.Concurrent(ctx), stream, wired.TopicARN))
+			return withoutResult(w.putEventDestination(db.Concurrent(ctx), stream, wired.TopicARN))
 		}, throttled)
 	}
 	if err := waitAll(setUp); err != nil {
@@ -120,11 +120,11 @@ func (w WireRegion) enableSuppression(ctx context.Context) error {
 		return err
 	}
 
-	_, err = models.Track(ctx, connection.Subject(), "ses:PutAccountSuppressionAttributes · "+region.Region,
+	_, err = models.RecordAWSCall(ctx, connection.Subject(), "ses:PutAccountSuppressionAttributes · "+region.Region,
 		func() (struct{}, error) {
-			return done(driver.EnableAccountSuppression(ctx, connection.Target(region.Region)))
+			return withoutResult(driver.EnableAccountSuppression(ctx, connection.Target(region.Region)))
 		},
-		func(struct{}) *string { return detail("bounces and complaints") },
+		func(struct{}) *string { return stringPointer("bounces and complaints") },
 	)
 
 	return err
@@ -150,11 +150,11 @@ func (w WireRegion) createConfigurationSet(ctx context.Context, stream stream) e
 	}
 	name := stream.configurationSet(&workspace)
 
-	_, err = models.Track(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSet %s · %s", name, region.Region),
+	_, err = models.RecordAWSCall(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSet %s · %s", name, region.Region),
 		func() (struct{}, error) {
-			return done(driver.CreateConfigurationSet(ctx, connection.Target(region.Region), name))
+			return withoutResult(driver.CreateConfigurationSet(ctx, connection.Target(region.Region), name))
 		},
-		models.NoDetail,
+		models.NoCallDetail,
 	)
 	if err != nil {
 		return err
@@ -175,11 +175,11 @@ func (w WireRegion) putEventDestination(ctx context.Context, stream stream, topi
 	name := stream.configurationSet(&workspace)
 	destination := aws.EventDestination{Name: events, TopicARN: topicARN, EventTypes: stream.events}
 
-	_, err = models.Track(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSetEventDestination %s · %s", name, region.Region),
+	_, err = models.RecordAWSCall(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSetEventDestination %s · %s", name, region.Region),
 		func() (struct{}, error) {
-			return done(driver.PutEventDestination(ctx, connection.Target(region.Region), name, destination))
+			return withoutResult(driver.PutEventDestination(ctx, connection.Target(region.Region), name, destination))
 		},
-		func(struct{}) *string { return detail("→ " + events) },
+		func(struct{}) *string { return stringPointer("→ " + events) },
 	)
 
 	return err

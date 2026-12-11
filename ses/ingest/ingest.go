@@ -149,11 +149,11 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 	if region.TopicARN == nil || *region.TopicARN != envelope.TopicArn {
 		return models.CountDrop(ctx, "unregistered_source")
 	}
-	kind, ok := models.EventTypeFromSes(text(event, "eventType"))
+	kind, ok := models.EventTypeFromSes(jsonString(event, "eventType"))
 	if !ok {
 		return models.CountDrop(ctx, "malformed")
 	}
-	stream, ok := registered(region, text(event, "mail", "tags", "ses:configuration-set", "0"))
+	stream, ok := streamForConfigurationSet(region, jsonString(event, "mail", "tags", "ses:configuration-set", "0"))
 	if !ok {
 		return models.CountDrop(ctx, "unregistered_config_set")
 	}
@@ -163,8 +163,8 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 			return err
 		}
 
-		sesMessageID := text(event, "mail", "messageId")
-		message, err := attributed(ctx, region, event, sesMessageID)
+		sesMessageID := jsonString(event, "mail", "messageId")
+		message, err := messageForEvent(ctx, region, event, sesMessageID)
 		if err != nil {
 			return err
 		}
@@ -212,7 +212,7 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 			if err := webhooks.Notify(ctx, &workspace, string(kind), &stored.ID, stored.WebhookData()); err != nil {
 				return err
 			}
-			if err := count(ctx, region, kind); err != nil {
+			if err := countEventUsage(ctx, region, kind); err != nil {
 				return err
 			}
 			if err := suppress(ctx, &stored, event); err != nil {
@@ -220,7 +220,7 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 			}
 		}
 		if recipient != nil {
-			if err := settleRecipient(ctx, recipient, sesMessageID); err != nil {
+			if err := markRecipientSentFromEvent(ctx, recipient, sesMessageID); err != nil {
 				return err
 			}
 		}
@@ -240,8 +240,8 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 	})
 }
 
-// registered tells the stream of an event from the region's own configuration sets, never from the payload.
-func registered(region *models.ConnectionRegion, configurationSet string) (models.Stream, bool) {
+// streamForConfigurationSet tells the stream of an event from the region's own configuration sets, never from the payload.
+func streamForConfigurationSet(region *models.ConnectionRegion, configurationSet string) (models.Stream, bool) {
 	switch {
 	case region.ConfigSet != nil && *region.ConfigSet == configurationSet:
 		return models.TransactionalStream, true
@@ -252,9 +252,9 @@ func registered(region *models.ConnectionRegion, configurationSet string) (model
 	return "", false
 }
 
-func attributed(ctx context.Context, region *models.ConnectionRegion, event map[string]any, sesMessageID string) (*models.Message, error) {
+func messageForEvent(ctx context.Context, region *models.ConnectionRegion, event map[string]any, sesMessageID string) (*models.Message, error) {
 	query := model.Query[models.Message]().WhereEq("workspace_id", region.WorkspaceID)
-	if id, err := uuid.Parse(text(event, "mail", "tags", "sesame_message_id", "0")); err == nil {
+	if id, err := uuid.Parse(jsonString(event, "mail", "tags", "sesame_message_id", "0")); err == nil {
 		query = query.WhereEq("id", id)
 	} else {
 		query = query.WhereEq("ses_message_id", sesMessageID)
@@ -269,7 +269,7 @@ func attributed(ctx context.Context, region *models.ConnectionRegion, event map[
 }
 
 func campaignRecipient(ctx context.Context, region *models.ConnectionRegion, event map[string]any) (*models.CampaignRecipient, error) {
-	id, err := uuid.Parse(text(event, "mail", "tags", "sesame_recipient", "0"))
+	id, err := uuid.Parse(jsonString(event, "mail", "tags", "sesame_recipient", "0"))
 	if err != nil {
 		return nil, nil
 	}
@@ -281,8 +281,8 @@ func campaignRecipient(ctx context.Context, region *models.ConnectionRegion, eve
 	return &recipient, err
 }
 
-// settleRecipient treats any event as proof SES took the email, which settles a send nobody could be sure about.
-func settleRecipient(ctx context.Context, recipient *models.CampaignRecipient, sesMessageID string) error {
+// markRecipientSentFromEvent treats any event as proof SES took the email, which settles a send nobody could be sure about.
+func markRecipientSentFromEvent(ctx context.Context, recipient *models.CampaignRecipient, sesMessageID string) error {
 	if recipient.Status != models.RecipientUncertain && recipient.Status != models.RecipientSending {
 		return nil
 	}
@@ -316,12 +316,12 @@ func recipients(event map[string]any, kind models.EventType) []string {
 		list = []string{"mail", "destination"}
 	}
 
-	items, _ := get(event, list...).([]any)
+	items, _ := jsonValueAt(event, list...).([]any)
 	var addresses []string
 	for _, item := range items {
 		address, ok := item.(string)
 		if !ok {
-			address = text(item, "emailAddress")
+			address = jsonString(item, "emailAddress")
 		}
 		if address != "" {
 			addresses = append(addresses, strings.ToLower(address))
@@ -332,7 +332,7 @@ func recipients(event map[string]any, kind models.EventType) []string {
 }
 
 func occurredAt(ctx context.Context, event map[string]any, kind models.EventType) time.Time {
-	for _, timestamp := range []string{text(event, sections[kind], "timestamp"), text(event, "mail", "timestamp")} {
+	for _, timestamp := range []string{jsonString(event, sections[kind], "timestamp"), jsonString(event, "mail", "timestamp")} {
 		if at, err := time.Parse(time.RFC3339, timestamp); err == nil {
 			return at
 		}
@@ -344,11 +344,11 @@ func occurredAt(ctx context.Context, event map[string]any, kind models.EventType
 func subtype(event map[string]any, kind models.EventType) string {
 	switch kind {
 	case models.BounceEvent:
-		return text(event, "bounce", "bounceType")
+		return jsonString(event, "bounce", "bounceType")
 	case models.ComplaintEvent:
-		return text(event, "complaint", "complaintFeedbackType")
+		return jsonString(event, "complaint", "complaintFeedbackType")
 	case models.DeliveryDelayEvent:
-		return text(event, "deliveryDelay", "delayType")
+		return jsonString(event, "deliveryDelay", "delayType")
 	}
 
 	return ""
@@ -368,7 +368,7 @@ func detail(event map[string]any, kind models.EventType) string {
 
 	var parts []string
 	for _, field := range fields {
-		if part := text(event, append([]string{sections[kind]}, strings.Split(field, ".")...)...); part != "" {
+		if part := jsonString(event, append([]string{sections[kind]}, strings.Split(field, ".")...)...); part != "" {
 			parts = append(parts, part)
 		}
 	}
@@ -415,8 +415,8 @@ func suppress(ctx context.Context, stored *models.EmailEvent, event map[string]a
 	var status models.ContactStatus
 	var detail string
 	switch {
-	case stored.EventType == models.BounceEvent && text(event, "bounce", "bounceType") == "Permanent":
-		reason, status, detail = models.Bounced, models.ContactBounced, bounceReason(text(event, "bounce", "bounceSubType"))
+	case stored.EventType == models.BounceEvent && jsonString(event, "bounce", "bounceType") == "Permanent":
+		reason, status, detail = models.Bounced, models.ContactBounced, bounceReason(jsonString(event, "bounce", "bounceSubType"))
 	case stored.EventType == models.ComplaintEvent:
 		reason, status, detail = models.Complained, models.ContactComplained, "Marked as spam"
 	default:
@@ -462,7 +462,7 @@ var metrics = map[models.EventType]string{
 	models.RejectEvent:    "rejected",
 }
 
-func count(ctx context.Context, region *models.ConnectionRegion, kind models.EventType) error {
+func countEventUsage(ctx context.Context, region *models.ConnectionRegion, kind models.EventType) error {
 	metric, ok := metrics[kind]
 	if !ok {
 		return nil
@@ -487,8 +487,8 @@ func Prune(ctx context.Context) error {
 	return err
 }
 
-// get walks a decoded JSON value: keys index objects, and numbers index arrays.
-func get(value any, path ...string) any {
+// jsonValueAt walks a decoded JSON value: keys index objects, and numbers index arrays.
+func jsonValueAt(value any, path ...string) any {
 	for _, key := range path {
 		switch node := value.(type) {
 		case map[string]any:
@@ -507,8 +507,8 @@ func get(value any, path ...string) any {
 	return value
 }
 
-func text(value any, path ...string) string {
-	s, _ := get(value, path...).(string)
+func jsonString(value any, path ...string) string {
+	s, _ := jsonValueAt(value, path...).(string)
 
 	return s
 }

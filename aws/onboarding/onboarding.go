@@ -169,7 +169,7 @@ func (o *Onboarding) pollRegion(ctx context.Context, driver aws.Driver, region s
 		if !ok {
 			return nil
 		}
-		err := answer(ctx, driver, message.MessageID, request)
+		err := handleStackRequest(ctx, driver, message.MessageID, request)
 		if errors.Is(err, errNotAssumableYet) {
 			return aws.ErrLeaveInQueue
 		}
@@ -215,25 +215,25 @@ func requestFrom(message aws.QueueMessage) (stackRequest, bool) {
 	return request, ok && plain && strings.HasSuffix(host, ".amazonaws.com")
 }
 
-func answer(ctx context.Context, driver aws.Driver, messageID string, request stackRequest) error {
+func handleStackRequest(ctx context.Context, driver aws.Driver, messageID string, request stackRequest) error {
 	var reason string
 	var err error
 	switch request.RequestType {
 	case "Create", "Update":
-		reason, err = connect(ctx, driver, messageID, request)
+		reason, err = connectStackRole(ctx, driver, messageID, request)
 	case "Delete":
-		err = forget(ctx, request)
+		err = failConnectionForDeletedRole(ctx, request)
 	}
 	if err != nil {
 		return err
 	}
 
-	return respond(ctx, request, reason)
+	return respondToCloudFormation(ctx, request, reason)
 }
 
-// connect takes the role the stack made as the connection's credentials, once Sesame can actually assume it.
+// connectStackRole takes the role the stack made as the connection's credentials, once Sesame can actually assume it.
 // It returns why the stack should fail, or "".
-func connect(ctx context.Context, driver aws.Driver, messageID string, request stackRequest) (string, error) {
+func connectStackRole(ctx context.Context, driver aws.Driver, messageID string, request stackRequest) (string, error) {
 	stack := request.Properties
 	connection, err := models.ConnectionByExternalID(ctx, stack.ExternalID)
 	if connection == nil || err != nil {
@@ -288,8 +288,8 @@ func withinPropagationGrace(ctx context.Context, messageID string) (bool, error)
 	return now.Sub(firstSeen) < propagationGrace, err
 }
 
-// forget fails the connection: deleting the stack deletes the role, so the connection can no longer work.
-func forget(ctx context.Context, request stackRequest) error {
+// failConnectionForDeletedRole fails the connection: deleting the stack deletes the role, so the connection can no longer work.
+func failConnectionForDeletedRole(ctx context.Context, request stackRequest) error {
 	connection, err := models.ConnectionByExternalID(ctx, request.Properties.ExternalID)
 	if connection == nil || err != nil || connection.RoleARN == nil || *connection.RoleARN != request.PhysicalResourceID {
 		return err
@@ -301,8 +301,8 @@ func forget(ctx context.Context, request stackRequest) error {
 	})
 }
 
-// respond answers CloudFormation at a presigned S3 URL, which is signed without a content type.
-func respond(ctx context.Context, request stackRequest, reason string) error {
+// respondToCloudFormation answers CloudFormation at a presigned S3 URL, which is signed without a content type.
+func respondToCloudFormation(ctx context.Context, request stackRequest, reason string) error {
 	status, physicalResourceID := "SUCCESS", request.Properties.RoleARN
 	if reason != "" {
 		status = "FAILED"

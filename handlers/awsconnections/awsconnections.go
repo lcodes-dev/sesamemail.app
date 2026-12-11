@@ -86,7 +86,7 @@ func Create(r *web.Request) *web.Response {
 	var problem *Problem
 	regions := []models.ConnectionRegion{}
 	if existing != nil {
-		problem = problemOf(existing)
+		problem = connectionProblemFromLastError(existing)
 		if regions, err = existing.SortedRegions(r); err != nil {
 			return web.Fail(err)
 		}
@@ -276,7 +276,7 @@ type Problem struct {
 	Code   *string `json:"code"`
 }
 
-func problemOf(connection *models.AwsConnection) *Problem {
+func connectionProblemFromLastError(connection *models.AwsConnection) *Problem {
 	if connection.Status != models.ConnectionFailed {
 		return nil
 	}
