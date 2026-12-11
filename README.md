@@ -29,6 +29,10 @@ Jobs run on three queues, each with its own worker pool, so a large import or a 
 
 Run the scheduler with a cron entry for `schedule:run` every minute (Laravel Cloud runs it for you); its tasks run on one server only. In development, `npm run dev` starts one worker that serves all three queues.
 
+## Building a local binary
+
+`npm run build:local` builds the frontend and the app binary at `storage/framework/local/sesame`. It first removes the previous frontend build, the SSR bundle and the dev rebuild folders, and afterwards clears cached test results, so old build output never piles up. Go's own build cache trims itself, dropping anything unused for five days.
+
 ## Learning Laravel
 
 Laravel for Go has extensive and thorough [documentation](https://laravel.com/go/docs), making it a breeze to get started with the framework. If you're new to Laravel for Go, start with the [installation guide](https://laravel.com/go/docs/installation).
