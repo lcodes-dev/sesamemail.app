@@ -98,6 +98,57 @@ func (v verdict) failed() bool { return v.Status == "FAIL" }
 
 // Receive stores one received email, in one transaction: a duplicate SNS delivery is a no-op.
 func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.QueueMessage) error {
+	receipt, dropReason := parseReceipt(region, message)
+	if dropReason != "" {
+		return models.CountDrop(ctx, dropReason)
+	}
+	driver, err := services.From(ctx).AWS()
+	if err != nil {
+		return err
+	}
+	raw, err := driver.InboundObject(ctx, region.Target(), receipt.bucket, receipt.key)
+	if err != nil {
+		return err
+	}
+	email, ok := Parse(raw)
+	if !ok {
+		return models.CountDrop(ctx, "inbound_malformed")
+	}
+
+	var opened []openedConversation
+	err = db.Transaction(ctx, func(ctx context.Context) (err error) {
+		if first, err := models.FirstReceipt(ctx, receipt.snsMessageID, region.ID); err != nil || !first {
+			return err
+		}
+		opened, err = deliverToInboxes(ctx, region, receipt, email)
+
+		return err
+	})
+	// A sender failing DMARC is likely forged, and an automatic reply would go to whoever was impersonated.
+	if err != nil || email.Automatic() || receipt.verdicts.Dmarc {
+		return err
+	}
+	for _, conversation := range opened {
+		if err := actions.AutoReply(ctx, conversation.conversation, conversation.inbox); err != nil {
+			slog.WarnContext(ctx, "automatic reply wasn't sent", "conversation", conversation.conversation.ID, "error", err)
+		}
+	}
+
+	return nil
+}
+
+// inboundReceipt is what SES says about one received email, read from its SNS envelope.
+type inboundReceipt struct {
+	snsMessageID string
+	recipients   []string
+	bucket       string
+	key          string
+	verdicts     models.Verdicts
+}
+
+// parseReceipt reads the receipt out of its envelope, or says why the email is dropped. Which workspace mail
+// belongs to comes from Sesame's own records (topic, bucket, key prefix), never from the payload.
+func parseReceipt(region *models.ConnectionRegion, message aws.QueueMessage) (inboundReceipt, string) {
 	var envelope struct {
 		MessageID string
 		TopicArn  string
@@ -106,97 +157,79 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 	var received notification
 	if json.Unmarshal([]byte(message.Body), &envelope) != nil || json.Unmarshal([]byte(envelope.Message), &received) != nil ||
 		envelope.MessageID == "" {
-		return models.CountDrop(ctx, "inbound_malformed")
+		return inboundReceipt{}, "inbound_malformed"
 	}
 	receipt := received.Receipt
 	bucket, key := receipt.Action.BucketName, receipt.Action.ObjectKey
 	if bucket == "" || key == "" {
-		return models.CountDrop(ctx, "inbound_malformed")
+		return inboundReceipt{}, "inbound_malformed"
 	}
-	// Which workspace mail belongs to comes from our own records, never from the payload...
 	if region.InboundTopicARN == nil || *region.InboundTopicARN != envelope.TopicArn ||
 		region.InboundBucket == nil || *region.InboundBucket != bucket ||
 		!strings.HasPrefix(key, region.WorkspaceID.String()+"/") {
-		return models.CountDrop(ctx, "inbound_unregistered_source")
+		return inboundReceipt{}, "inbound_unregistered_source"
 	}
 	if receipt.VirusVerdict.failed() {
-		return models.CountDrop(ctx, "inbound_virus")
+		return inboundReceipt{}, "inbound_virus"
 	}
 
-	driver, err := services.From(ctx).AWS()
-	if err != nil {
-		return err
-	}
-	raw, err := driver.InboundObject(ctx, region.Target(), bucket, key)
-	if err != nil {
-		return err
-	}
-	email, ok := Parse(raw)
-	if !ok {
-		return models.CountDrop(ctx, "inbound_malformed")
-	}
-	verdicts := models.Verdicts{
-		Spf:   receipt.SpfVerdict.failed(),
-		Dkim:  receipt.DkimVerdict.failed(),
-		Dmarc: receipt.DmarcVerdict.failed(),
-		Spam:  receipt.SpamVerdict.failed(),
-	}
+	return inboundReceipt{
+		snsMessageID: envelope.MessageID,
+		recipients:   receipt.Recipients,
+		bucket:       bucket,
+		key:          key,
+		verdicts: models.Verdicts{
+			Spf:   receipt.SpfVerdict.failed(),
+			Dkim:  receipt.DkimVerdict.failed(),
+			Dmarc: receipt.DmarcVerdict.failed(),
+			Spam:  receipt.SpamVerdict.failed(),
+		},
+	}, ""
+}
 
-	type opened struct {
-		conversation *models.Conversation
-		inbox        *models.Inbox
-	}
-	var answer []opened
-	err = db.Transaction(ctx, func(ctx context.Context) error {
-		if first, err := models.FirstReceipt(ctx, envelope.MessageID, region.ID); err != nil || !first {
-			return err
+// openedConversation is a conversation a received email opened, which may get the inbox's automatic reply.
+type openedConversation struct {
+	conversation *models.Conversation
+	inbox        *models.Inbox
+}
+
+// deliverToInboxes files the email in each inbox it was addressed to. A forward confirmation is kept on its inbox
+// instead of opening a conversation.
+func deliverToInboxes(ctx context.Context, region *models.ConnectionRegion, receipt inboundReceipt, email *Email) ([]openedConversation, error) {
+	var opened []openedConversation
+	delivered := false
+	for _, recipient := range receipt.recipients {
+		inbox, token, err := inboxForRecipient(ctx, region.WorkspaceID, strings.ToLower(recipient))
+		if err != nil {
+			return nil, err
 		}
-
-		delivered := false
-		for _, recipient := range receipt.Recipients {
-			inbox, token, err := inboxForRecipient(ctx, region.WorkspaceID, strings.ToLower(recipient))
-			if err != nil {
-				return err
-			}
-			if inbox == nil {
-				continue
-			}
-			delivered = true
-			if err := model.Update(ctx, inbox, db.Values{"last_email_at": date.Now(ctx)}); err != nil {
-				return err
-			}
-			confirmed, err := confirmsForward(ctx, inbox, email, verdicts)
-			if err != nil {
-				return err
-			}
-			if confirmed {
-				continue
-			}
-			conversation, err := storeInboundMessage(ctx, inbox, token, email, verdicts, key)
-			if err != nil {
-				return err
-			}
-			if conversation != nil {
-				answer = append(answer, opened{conversation, inbox})
-			}
+		if inbox == nil {
+			continue
 		}
-		if !delivered {
-			return models.CountDrop(ctx, "inbound_unknown_address")
+		delivered = true
+		if err := model.Update(ctx, inbox, db.Values{"last_email_at": date.Now(ctx)}); err != nil {
+			return nil, err
 		}
-
-		return nil
-	})
-	// A sender failing DMARC is likely forged, and an automatic reply would go to whoever was impersonated.
-	if err != nil || email.Automatic() || verdicts.Dmarc {
-		return err
-	}
-	for _, opened := range answer {
-		if err := actions.AutoReply(ctx, opened.conversation, opened.inbox); err != nil {
-			slog.WarnContext(ctx, "automatic reply wasn't sent", "conversation", opened.conversation.ID, "error", err)
+		confirmed, err := confirmsForward(ctx, inbox, email, receipt.verdicts)
+		if err != nil {
+			return nil, err
+		}
+		if confirmed {
+			continue
+		}
+		conversation, err := storeInboundMessage(ctx, inbox, token, email, receipt.verdicts, receipt.key)
+		if err != nil {
+			return nil, err
+		}
+		if conversation != nil {
+			opened = append(opened, openedConversation{conversation, inbox})
 		}
 	}
+	if !delivered {
+		return nil, models.CountDrop(ctx, "inbound_unknown_address")
+	}
 
-	return nil
+	return opened, nil
 }
 
 // inboxForRecipient reads support+c1042@in.acme.io as the Support inbox at acme.io, about conversation #1042.
