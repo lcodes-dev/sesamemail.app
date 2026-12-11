@@ -59,18 +59,17 @@ func (Stacks) Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	externalID := ExternalID(r, &workspace, existing)
-	connection := SaveConnection{Method: models.AssumeRole}
+	externalID := externalIDFor(r, &workspace, existing)
 	_, err = db.TransactionValue(r, func(ctx context.Context) (models.AwsConnection, error) {
 		if err := model.Update(ctx, &workspace, db.Values{"home_region": form.Region}); err != nil {
 			return models.AwsConnection{}, err
 		}
-		return Save(ctx, &workspace, connection, externalID)
+		return actions.SaveAwsConnection(ctx, &workspace, actions.AwsCredentials{Method: models.AssumeRole}, externalID)
 	})
 	if err != nil {
 		return web.Fail(err)
 	}
-	ForgetExternalID(r, &workspace)
+	forgetExternalID(r, &workspace)
 
 	return web.RedirectRoute("aws-connections.create", "workspace", workspace.Slug)
 }
@@ -87,7 +86,7 @@ func (Stacks) Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	ForgetExternalID(r, &workspace)
+	forgetExternalID(r, &workspace)
 	existing, err := models.ConnectionOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
