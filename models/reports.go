@@ -131,6 +131,8 @@ func WebhookSuccessRatesOf(ctx context.Context, workspaceID uuid.UUID) ([]Webhoo
 
 // ConversationCounts are how many conversations each inbox view holds, for the inbox's sidebar.
 type ConversationCounts struct {
+	Unread     int64 `json:"unread"`
+	All        int64 `json:"all"`
 	Mine       int64 `json:"mine"`
 	Unassigned int64 `json:"unassigned"`
 	Open       int64 `json:"open"`
@@ -143,6 +145,8 @@ type ConversationCounts struct {
 func ConversationCountsOf(ctx context.Context, workspaceID, userID uuid.UUID) (ConversationCounts, error) {
 	rows, err := db.Select[ConversationCounts](ctx, `
 		select
+			count(*) filter (where unread and status <> ?) as unread,
+			count(*) filter (where status in (?, ?)) as "all",
 			count(*) filter (where status = ? and assignee_id = ?) as mine,
 			count(*) filter (where status = ? and assignee_id is null) as unassigned,
 			count(*) filter (where status = ?) as open,
@@ -151,7 +155,7 @@ func ConversationCountsOf(ctx context.Context, workspaceID, userID uuid.UUID) (C
 			count(*) filter (where status = ?) as spam,
 			count(*) filter (where campaign_id is not null and status <> ?) as campaigns
 		from conversations where workspace_id = ?`,
-		ConversationOpen, userID, ConversationOpen, ConversationOpen, ConversationWaiting, ConversationClosed,
+		ConversationSpam, ConversationOpen, ConversationWaiting, ConversationOpen, userID, ConversationOpen, ConversationOpen, ConversationWaiting, ConversationClosed,
 		ConversationSpam, ConversationSpam, workspaceID)
 	if err != nil {
 		return ConversationCounts{}, err
@@ -163,25 +167,26 @@ func ConversationCountsOf(ctx context.Context, workspaceID, userID uuid.UUID) (C
 	return rows[0], nil
 }
 
-// OpenConversationsPerInbox counts each inbox's open conversations.
-func OpenConversationsPerInbox(ctx context.Context, workspaceID uuid.UUID) (map[uuid.UUID]int64, error) {
-	type openCount struct {
+// UnreadPerInbox counts each inbox's unread conversations, spam aside.
+func UnreadPerInbox(ctx context.Context, workspaceID uuid.UUID) (map[uuid.UUID]int64, error) {
+	type unreadCount struct {
 		InboxID uuid.UUID
-		Open    int64
+		Unread  int64
 	}
 	counts, err := db.Table("conversations").
 		Select("inbox_id").
-		SelectRaw("count(*) as open").
+		SelectRaw("count(*) as unread").
 		WhereEq("workspace_id", workspaceID).
-		WhereEq("status", ConversationOpen).
+		WhereEq("unread", true).
+		WhereNe("status", ConversationSpam).
 		GroupBy("inbox_id").
-		Get[openCount](ctx)
-	open := make(map[uuid.UUID]int64, len(counts))
+		Get[unreadCount](ctx)
+	unread := make(map[uuid.UUID]int64, len(counts))
 	for _, count := range counts {
-		open[count.InboxID] = count.Open
+		unread[count.InboxID] = count.Unread
 	}
 
-	return open, err
+	return unread, err
 }
 
 // SuppressionListItem is a suppressed address with the email that caused it and who added it.

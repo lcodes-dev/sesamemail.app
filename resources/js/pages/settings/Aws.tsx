@@ -9,7 +9,7 @@ import PageHeader from '@/components/PageHeader';
 import Pill from '@/components/Pill';
 import AppLayout from '@/layouts/AppLayout';
 import { dateTime } from '@/lib/format';
-import { useWorkspace } from '@/lib/hooks';
+import { useQuery, useWorkspace } from '@/lib/hooks';
 import type { AwsConnection, ConnectionRegion } from '@/types';
 
 interface Props {
@@ -41,7 +41,7 @@ const connectionPills = {
 
 export default function Aws({ connection, external_id, update_permissions_url, regions, available }: Props) {
     const { base } = useWorkspace();
-    const [enabling, setEnabling] = useState(false);
+    const [enabling, setEnabling] = useState(useQuery().get('enable') !== null && available.length > 0);
 
     if (!connection) {
         return (

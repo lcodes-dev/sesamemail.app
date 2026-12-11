@@ -3,7 +3,6 @@ package settings
 
 import (
 	"context"
-	"slices"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
@@ -16,7 +15,6 @@ import (
 	"app/aws/onboarding"
 	"app/billing"
 	"app/models"
-	"app/services"
 )
 
 type member struct {
@@ -82,7 +80,7 @@ func Show(r *web.Request) *web.Response {
 	return inertia.Render("settings/Show", inertia.Props{
 		"connection":       connection,
 		"regions":          regions,
-		"available":        regionsNotConnected(r, regions),
+		"available":        actions.RegionsNotConnected(r, regions),
 		"team":             team,
 		"draft":            draft,
 		"billing":          summary,
@@ -90,18 +88,6 @@ func Show(r *web.Request) *web.Response {
 		"can_manage_team":  canManageTeam,
 		"receiving_update": update,
 	})
-}
-
-// regionsNotConnected is the regions Sesame offers that the connection doesn't send from yet.
-func regionsNotConnected(ctx context.Context, connected []models.ConnectionRegion) []string {
-	available := []string{}
-	for _, offered := range services.From(ctx).Sesame.OfferedRegions() {
-		if !slices.ContainsFunc(connected, func(region models.ConnectionRegion) bool { return region.Region == offered }) {
-			available = append(available, offered)
-		}
-	}
-
-	return available
 }
 
 func teamOf(ctx context.Context, workspace *models.Workspace, you *models.User) ([]member, error) {

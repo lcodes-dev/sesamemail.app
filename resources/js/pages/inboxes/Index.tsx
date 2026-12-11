@@ -16,14 +16,14 @@ import { useQuery, useWorkspace } from '@/lib/hooks';
 import InboxKindChoice from '@/components/InboxKindChoice';
 import type { Conversation, ConversationStatus, InboxKind, Priority } from '@/types';
 
-type View = 'mine' | 'unassigned' | 'open' | 'waiting' | 'closed' | 'spam' | 'campaigns';
+type View = 'unread' | 'all' | 'mine' | 'unassigned' | 'open' | 'waiting' | 'closed' | 'spam' | 'campaigns';
 
 interface InboxRow {
     id: string;
     name: string;
     address: string;
     kind: InboxKind;
-    open: number;
+    unread: number;
 }
 
 interface Props {
@@ -36,14 +36,31 @@ interface Props {
     can_manage: boolean;
 }
 
-const views: { view: View; label: string }[] = [
-    { view: 'mine', label: 'Mine' },
-    { view: 'unassigned', label: 'Unassigned' },
-    { view: 'open', label: 'All open' },
-    { view: 'waiting', label: 'Waiting' },
-    { view: 'closed', label: 'Closed' },
+type ViewLink = { view: View; label: string };
+
+const everywhere: ViewLink[] = [
+    { view: 'unread', label: 'Unread' },
+    { view: 'all', label: 'All' },
+    { view: 'closed', label: 'Done' },
     { view: 'spam', label: 'Spam' },
 ];
+
+/** What one inbox can be narrowed to: a shared inbox is just in or archived, a support inbox is a ticket queue. */
+const within: Record<InboxKind, ViewLink[]> = {
+    shared: [
+        { view: 'all', label: 'Inbox' },
+        { view: 'unread', label: 'Unread' },
+        { view: 'closed', label: 'Archived' },
+    ],
+    support: [
+        { view: 'all', label: 'All' },
+        { view: 'mine', label: 'Mine' },
+        { view: 'unassigned', label: 'Unassigned' },
+        { view: 'open', label: 'Open' },
+        { view: 'waiting', label: 'Waiting' },
+        { view: 'closed', label: 'Closed' },
+    ],
+};
 
 const statusLabels: Record<ConversationStatus, string> = {
     open: 'Open',
@@ -51,17 +68,6 @@ const statusLabels: Record<ConversationStatus, string> = {
     closed: 'Closed',
     spam: 'Spam',
 };
-
-const sharedViews: { view: View; label: string }[] = [
-    { view: 'open', label: 'Open' },
-    { view: 'closed', label: 'Archived' },
-    { view: 'spam', label: 'Spam' },
-];
-
-/** The views that make sense: the ticket views only once there's a support inbox. */
-function viewsFor(inboxes: InboxRow[]) {
-    return inboxes.some((row) => row.kind === 'support') ? views : sharedViews;
-}
 
 const statusTones = { open: 'warn', waiting: 'neutral', closed: 'ok', spam: 'bad' } as const;
 
@@ -202,7 +208,7 @@ function Views({
 
     return (
         <nav className="flex flex-col gap-0.5 max-lg:flex-row max-lg:flex-wrap" aria-label="Views">
-            {viewsFor(inboxes).map(({ view: target, label }) => (
+            {everywhere.map(({ view: target, label }) => (
                 <Link
                     key={target}
                     href={link({ view: target })}
@@ -210,14 +216,14 @@ function Views({
                 >
                     {label}
                     <span className="ml-auto text-xs text-ink-muted">
-                        {counts[target] > 0 && number(counts[target])}
+                        {(target === 'unread' || target === 'all') && counts[target] > 0 && number(counts[target])}
                     </span>
                 </Link>
             ))}
             {counts.campaigns > 0 && (
                 <Link
                     href={link({ view: 'campaigns' })}
-                    className={`${item} mt-2 ${view === 'campaigns' && !inbox ? selected : 'hover:bg-fill'}`}
+                    className={`${item} ${view === 'campaigns' && !inbox ? selected : 'hover:bg-fill'}`}
                 >
                     Campaign replies
                     <span className="ml-auto text-xs text-ink-muted">{number(counts.campaigns)}</span>
@@ -226,27 +232,54 @@ function Views({
 
             <span className="mt-3 px-2.5 pb-1 text-xs font-semibold text-ink-muted max-lg:hidden">Inboxes</span>
             {inboxes.map((row) => (
-                <div
-                    key={row.id}
-                    className={`group flex items-center rounded-[10px] ${inbox === row.id ? selected : 'hover:bg-fill'}`}
-                >
-                    <Link
-                        href={link({ view: 'open', inbox: row.id })}
-                        className="flex min-w-0 flex-1 flex-col px-2.5 py-1.5 text-ink no-underline"
+                <div key={row.id} className="flex flex-col">
+                    <div
+                        className={`group flex items-center rounded-[10px] ${inbox === row.id && view === 'all' ? selected : 'hover:bg-fill'}`}
                     >
-                        <span className="truncate text-[13.5px] font-semibold">{row.name}</span>
-                        <span className="truncate text-xs text-ink-muted">{row.address}</span>
-                    </Link>
-                    <span className="px-1 text-xs text-ink-muted">{row.open > 0 && number(row.open)}</span>
-                    {canManage && (
                         <Link
-                            href={`${base}/inboxes/${row.id}/edit`}
-                            aria-label={`${row.name} settings`}
-                            title="Inbox settings"
-                            className="mr-1.5 grid size-7 place-items-center rounded-lg text-ink-muted opacity-0 group-hover:opacity-100 hover:bg-surface focus:opacity-100"
+                            href={link({ view: 'all', inbox: row.id })}
+                            className="flex min-w-0 flex-1 flex-col px-2.5 py-1.5 text-ink no-underline"
                         >
-                            <Icon name="settings" className="size-4" />
+                            <span
+                                className={`truncate text-[13.5px] ${row.unread > 0 ? 'font-bold' : 'font-semibold'}`}
+                            >
+                                {row.name}
+                            </span>
+                            <span className="truncate text-xs text-ink-muted">
+                                {row.kind === 'support' ? 'Support · ' : ''}
+                                {row.address}
+                            </span>
                         </Link>
+                        <span className="px-1 text-xs font-semibold text-ink">
+                            {row.unread > 0 && number(row.unread)}
+                        </span>
+                        {canManage && (
+                            <Link
+                                href={`${base}/inboxes/${row.id}/edit`}
+                                aria-label={`${row.name} settings`}
+                                title="Inbox settings"
+                                className="mr-1.5 grid size-7 place-items-center rounded-lg text-ink-muted opacity-0 group-hover:opacity-100 hover:bg-surface focus:opacity-100"
+                            >
+                                <Icon name="settings" className="size-4" />
+                            </Link>
+                        )}
+                    </div>
+                    {inbox === row.id && (
+                        <div className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l border-line pl-2 max-lg:hidden">
+                            {within[row.kind]
+                                .filter(({ view: target }) => target !== 'all')
+                                .map(({ view: target, label }) => (
+                                    <Link
+                                        key={target}
+                                        href={link({ view: target, inbox: row.id })}
+                                        className={`flex min-h-8 items-center rounded-lg px-2 text-[13px] font-semibold no-underline ${
+                                            view === target ? `${selected} text-ink` : 'text-ink-muted hover:bg-fill'
+                                        }`}
+                                    >
+                                        {label}
+                                    </Link>
+                                ))}
+                        </div>
                     )}
                 </div>
             ))}
@@ -269,13 +302,16 @@ function Conversations({
     const query = useQuery();
     const [search, setSearch] = useState(query.get('q') ?? '');
     const inbox = inboxes.find((row) => row.id === query.get('inbox'));
-    const support = inbox ? inbox.kind === 'support' : inboxes.some((row) => row.kind === 'support');
+    const support = inbox?.kind === 'support';
     const kinds = new Map(inboxes.map((row) => [row.id, row.kind]));
+    const label = (inbox ? within[inbox.kind] : everywhere).find((item) => item.view === view)?.label;
     const title = inbox
-        ? inbox.name
+        ? view === 'all'
+            ? inbox.name
+            : `${inbox.name} · ${label ?? view}`
         : view === 'campaigns'
           ? 'Campaign replies'
-          : viewsFor(inboxes).find((item) => item.view === view)?.label;
+          : (label ?? statusLabels[view as ConversationStatus]);
     const filter = (changes: Record<string, string>) => {
         const params: Record<string, string> = { ...Object.fromEntries(query.entries()), view, ...changes };
         router.get(`${base}/inboxes`, Object.fromEntries(Object.entries(params).filter(([, value]) => value !== '')), {
@@ -291,7 +327,7 @@ function Conversations({
             <header className="flex flex-wrap items-center gap-2 border-b border-line px-3.5 py-2.5">
                 <h2 className="m-0 mr-auto flex items-center gap-2 text-[14.5px]">
                     {title}
-                    {!inbox && (
+                    {!inbox && counts[view] > 0 && (
                         <span className="rounded-full bg-fill px-2 text-xs text-ink-muted">{number(counts[view])}</span>
                     )}
                 </h2>
@@ -368,7 +404,11 @@ function Conversations({
 
             {conversations.data.length === 0 ? (
                 <p className="m-0 px-3.5 py-6 text-center text-ink-muted">
-                    {query.get('q') ? 'No conversations match.' : 'Nothing here. Nice.'}
+                    {query.get('q')
+                        ? 'No conversations match.'
+                        : view === 'unread'
+                          ? 'You’re all caught up.'
+                          : 'Nothing here.'}
                 </p>
             ) : (
                 support && (
@@ -383,23 +423,26 @@ function Conversations({
 
 function Row({ conversation, support }: { conversation: Conversation; support: boolean }) {
     const { base } = useWorkspace();
-    const unanswered = !conversation.last_from_us && conversation.status === 'open';
+    const weight = conversation.unread ? 'font-bold' : 'font-medium';
 
     return (
         <Link
             href={`${base}/conversations/${conversation.id}`}
-            className="grid grid-cols-[14px_28px_minmax(0,150px)_minmax(0,1fr)_auto] items-center gap-x-2 border-b border-line px-3.5 py-2.5 text-ink no-underline last:border-b-0 hover:bg-fill hover:no-underline max-md:grid-cols-[14px_28px_minmax(0,1fr)_auto]"
+            className={`grid grid-cols-[14px_28px_minmax(0,150px)_minmax(0,1fr)_auto] items-center gap-x-2 border-b border-line px-3.5 py-2.5 text-ink no-underline last:border-b-0 hover:bg-fill hover:no-underline max-md:grid-cols-[14px_28px_minmax(0,1fr)_auto] ${conversation.unread ? '' : 'bg-subtle/40'}`}
         >
-            <span className={`size-1.5 rounded-full ${unanswered ? 'bg-primary' : ''}`} />
+            <span
+                className={`size-2 rounded-full ${conversation.unread ? 'bg-primary' : ''}`}
+                aria-label={conversation.unread ? 'Unread' : undefined}
+            />
             {support ? <PriorityBars priority={conversation.priority} /> : <span />}
             <span className="min-w-0 max-md:hidden">
-                <b className={`block truncate ${unanswered ? 'font-bold' : 'font-medium'}`}>
+                <b className={`block truncate ${weight}`}>
                     {conversation.customer_name ?? conversation.customer_email}
                 </b>
                 <small className="block truncate text-xs text-ink-muted">{conversation.customer_email}</small>
             </span>
             <span className="min-w-0">
-                <b className={`block truncate ${unanswered ? 'font-bold' : 'font-medium'}`}>{conversation.subject}</b>
+                <b className={`block truncate ${weight}`}>{conversation.subject}</b>
                 <small className="flex min-w-0 items-center gap-1.5 text-xs text-ink-muted">
                     {conversation.campaign && (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line bg-(--section-campaigns)/40 px-1.5 font-semibold text-ink">
@@ -414,28 +457,30 @@ function Row({ conversation, support }: { conversation: Conversation; support: b
                 </small>
             </span>
             <span className="flex items-center gap-2.5 text-xs whitespace-nowrap">
-                {support && <code className="font-mono text-ink-muted max-sm:hidden">#{conversation.number}</code>}
-                <Pill tone={statusTones[conversation.status]}>
-                    {!support && conversation.status === 'closed' ? 'Archived' : statusLabels[conversation.status]}
-                </Pill>
                 {support && (
-                    <span className="flex w-28 items-center gap-1.5 truncate text-ink-muted max-lg:hidden">
-                        {conversation.assignee ? (
-                            <>
-                                <span className="grid size-6 place-items-center rounded-full bg-(--section-overview) text-[10px] font-bold text-ink">
-                                    {initials(conversation.assignee.name)}
-                                </span>
-                                <span className="truncate text-ink">{conversation.assignee.name.split(' ')[0]}</span>
-                            </>
-                        ) : (
-                            <>
-                                <span className="size-6 rounded-full border border-dashed border-field" />
-                                Unassigned
-                            </>
-                        )}
-                    </span>
+                    <>
+                        <code className="font-mono text-ink-muted max-sm:hidden">#{conversation.number}</code>
+                        <Pill tone={statusTones[conversation.status]}>{statusLabels[conversation.status]}</Pill>
+                        <span className="flex w-28 items-center gap-1.5 truncate text-ink-muted max-lg:hidden">
+                            {conversation.assignee ? (
+                                <>
+                                    <span className="grid size-6 place-items-center rounded-full bg-(--section-overview) text-[10px] font-bold text-ink">
+                                        {initials(conversation.assignee.name)}
+                                    </span>
+                                    <span className="truncate text-ink">
+                                        {conversation.assignee.name.split(' ')[0]}
+                                    </span>
+                                </>
+                            ) : (
+                                <>
+                                    <span className="size-6 rounded-full border border-dashed border-field" />
+                                    Unassigned
+                                </>
+                            )}
+                        </span>
+                    </>
                 )}
-                <span className={`w-16 text-right ${unanswered ? 'font-bold text-ink' : 'text-ink-muted'}`}>
+                <span className={`w-16 text-right ${conversation.unread ? 'font-bold text-ink' : 'text-ink-muted'}`}>
                     {when(conversation.last_message_at)}
                 </span>
             </span>

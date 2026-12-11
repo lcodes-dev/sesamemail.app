@@ -374,3 +374,18 @@ func TestADomainSESWouldNotDeleteStays(t *testing.T) {
 	client.AssertModelExists(&domain)
 	client.AssertDatabaseMissing("audit_logs", db.Values{"action": "identity.deleted"})
 }
+
+func TestAddressesShowTheirRegionAndTheRegionsLeftToAdd(t *testing.T) {
+	client := multiRegion(t)
+	ctx := client.Context()
+	owner, workspace, region := sendingMember(client, models.Owner)
+	domain := addedDomain(client, &region, "acme.io", models.IdentityVerified)
+	check(model.Create(ctx, &models.Sender{WorkspaceID: workspace.ID, IdentityID: domain.ID, LocalPart: "hello"}))
+
+	client.ActingAs(&owner).Get("/w/"+workspace.Slug+"/identities").
+		AssertInertia("identities/Index").
+		AssertProp("addresses.0.region", "eu-west-1").
+		AssertProp("identities.0.region", "eu-west-1").
+		AssertProp("can_manage_aws", true).
+		AssertProp("available", []any{"us-east-1"})
+}

@@ -90,7 +90,9 @@ type Conversation struct {
 	// Preview is the start of the latest message, for the list.
 	Preview string `json:"preview" db:",default"`
 	// LastFromUs means the latest message was ours, so the customer has the next word.
-	LastFromUs    bool      `json:"last_from_us" db:",default"`
+	LastFromUs bool `json:"last_from_us" db:",default"`
+	// Unread is a conversation with news nobody on the team has opened yet.
+	Unread        bool      `json:"unread" db:",default"`
 	LastMessageAt time.Time `json:"last_message_at"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
@@ -207,14 +209,12 @@ func NextConversationNumber(ctx context.Context, workspaceID uuid.UUID) (int32, 
 	return workspace.ConversationCount, nil
 }
 
-// WaitingOn counts open conversations that are the member's to answer: theirs, or nobody's yet.
-func WaitingOn(ctx context.Context, workspace *Workspace, user *User) (int, error) {
+// UnreadIn counts conversations with news nobody on the team has opened, for the sidebar badge.
+func UnreadIn(ctx context.Context, workspace *Workspace) (int, error) {
 	return model.Query[Conversation]().
 		WhereEq("workspace_id", workspace.ID).
-		WhereEq("status", ConversationOpen).
-		WhereGroup(func(q *model.Builder[Conversation]) *model.Builder[Conversation] {
-			return q.WhereNull("assignee_id").OrWhereEq("assignee_id", user.ID)
-		}).
+		WhereEq("unread", true).
+		WhereNe("status", ConversationSpam).
 		Count(ctx)
 }
 

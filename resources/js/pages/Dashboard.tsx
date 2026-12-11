@@ -174,9 +174,12 @@ export default function Dashboard(props: Props) {
                     <Card
                         title="Latest events"
                         actions={
-                            <Link href={`${workspace.base}/events`} className="text-[13px] font-semibold no-underline">
-                                All events
-                            </Link>
+                            <CardLinks
+                                links={[
+                                    { label: 'Webhooks', href: `${workspace.base}/webhooks` },
+                                    { label: 'All events', href: `${workspace.base}/events` },
+                                ]}
+                            />
                         }
                         flush
                     >
@@ -502,6 +505,23 @@ function FailingWebhook({ webhook }: { webhook: Props['failing_webhooks'][number
     );
 }
 
+/** The small links in a card's header: where to go next from what the card shows. */
+function CardLinks({ links }: { links: { label: string; href: string }[] }) {
+    return (
+        <span className="flex items-center gap-3">
+            {links.map((link) => (
+                <Link
+                    key={link.href}
+                    href={link.href}
+                    className="text-[13px] font-semibold whitespace-nowrap no-underline"
+                >
+                    {link.label}
+                </Link>
+            ))}
+        </span>
+    );
+}
+
 function SendingNowCard({ campaign }: { campaign: SendingNow }) {
     const { base } = useWorkspace();
     const path = `${base}/campaigns/${campaign.id}`;
@@ -514,16 +534,19 @@ function SendingNowCard({ campaign }: { campaign: SendingNow }) {
         <Card
             title="Sending now"
             actions={
-                <Button
-                    variant="secondary"
-                    onClick={() =>
-                        paused
-                            ? router.delete(`${path}/pause`, { preserveScroll: true })
-                            : router.post(`${path}/pause`, {}, { preserveScroll: true })
-                    }
-                >
-                    {paused ? '▶ Resume' : '❚❚ Pause'}
-                </Button>
+                <>
+                    <CardLinks links={[{ label: 'View campaign', href: path }]} />
+                    <Button
+                        variant="secondary"
+                        onClick={() =>
+                            paused
+                                ? router.delete(`${path}/pause`, { preserveScroll: true })
+                                : router.post(`${path}/pause`, {}, { preserveScroll: true })
+                        }
+                    >
+                        {paused ? '▶ Resume' : '❚❚ Pause'}
+                    </Button>
+                </>
             }
             flush
         >
@@ -654,9 +677,12 @@ function InboxesCard({ inboxes }: { inboxes: InboxSummary[] }) {
         <Card
             title="Inboxes"
             actions={
-                <Link href={`${base}/inboxes`} className="text-[13px] font-semibold no-underline">
-                    Go to inbox
-                </Link>
+                <CardLinks
+                    links={[
+                        { label: 'Go to inbox', href: `${base}/inboxes` },
+                        { label: 'New inbox', href: `${base}/inboxes?add=1` },
+                    ]}
+                />
             }
             flush
         >
@@ -701,7 +727,18 @@ function RegionsCard({ regions, firstRun }: { regions: Region[]; firstRun: boole
     return (
         <Card
             title="Regions"
-            actions={firstRun && <span className="text-[12.5px] text-ink-muted">Found in your AWS account</span>}
+            actions={
+                firstRun ? (
+                    <span className="text-[12.5px] text-ink-muted">Found in your AWS account</span>
+                ) : (
+                    <CardLinks
+                        links={[
+                            { label: 'Add region', href: `${base}/settings/aws?enable=1` },
+                            { label: 'Manage regions', href: `${base}/settings/aws` },
+                        ]}
+                    />
+                )
+            }
             flush
         >
             <table className="data-table">

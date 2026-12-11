@@ -50,6 +50,7 @@ type address struct {
 	// IdentityID is the identity it sends through: itself, or its domain.
 	IdentityID uuid.UUID             `json:"identity_id"`
 	Kind       models.IdentityKind   `json:"kind"`
+	Region     string                `json:"region"`
 	Status     models.IdentityStatus `json:"status"`
 	Imported   bool                  `json:"imported"`
 	Sent       *int64                `json:"sent"`
@@ -147,14 +148,34 @@ func addressesPage(r *web.Request, workspace *models.Workspace) (inertia.Props, 
 	if err != nil {
 		return nil, err
 	}
+	canManageAws, err := auth.Can(r, models.ManageAwsConnection(workspace))
+	if err != nil {
+		return nil, err
+	}
+	connection, err := models.ConnectionOf(r, workspace)
+	if err != nil {
+		return nil, err
+	}
+	var account *string
+	available := []string{}
+	if connection != nil {
+		connected, err := connection.SortedRegions(r)
+		if err != nil {
+			return nil, err
+		}
+		account, available = connection.AccountID, actions.RegionsNotConnected(r, connected)
+	}
 
 	return inertia.Props{
-		"identities": slices.DeleteFunc(identities, func(identity models.Identity) bool { return identity.Receiving }),
-		"addresses":  addresses,
-		"receiving":  receiving,
-		"sent":       sent,
-		"regions":    regions,
-		"can_manage": canManage,
+		"identities":     slices.DeleteFunc(identities, func(identity models.Identity) bool { return identity.Receiving }),
+		"addresses":      addresses,
+		"receiving":      receiving,
+		"sent":           sent,
+		"regions":        regions,
+		"available":      available,
+		"account":        account,
+		"can_manage":     canManage,
+		"can_manage_aws": canManageAws,
 	}, nil
 }
 
@@ -170,6 +191,7 @@ func addressesOf(ctx context.Context, workspace *models.Workspace, identities []
 				Address:    identity.Name,
 				IdentityID: identity.ID,
 				Kind:       models.EmailIdentity,
+				Region:     identity.Region,
 				Status:     identity.Status,
 				Imported:   identity.Imported,
 				Sent:       new(sent[identity.ID]),
@@ -219,6 +241,7 @@ func atDomain(domain *models.Identity, localPart string) address {
 		Address:    localPart + "@" + domain.Name,
 		IdentityID: domain.ID,
 		Kind:       models.DomainIdentity,
+		Region:     domain.Region,
 		Status:     domain.Status,
 		Imported:   domain.Imported,
 	}

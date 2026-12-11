@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"slices"
 
 	"go.laravel.com/crypt"
 	"go.laravel.com/date"
@@ -93,4 +94,16 @@ func SaveAwsConnection(ctx context.Context, workspace *models.Workspace, form Aw
 	}
 
 	return connection, err
+}
+
+// RegionsNotConnected is the regions Sesame offers that the connection doesn't send from yet.
+func RegionsNotConnected(ctx context.Context, connected []models.ConnectionRegion) []string {
+	available := []string{}
+	for _, offered := range services.From(ctx).Sesame.OfferedRegions() {
+		if !slices.ContainsFunc(connected, func(region models.ConnectionRegion) bool { return region.Region == offered }) {
+			available = append(available, offered)
+		}
+	}
+
+	return available
 }
