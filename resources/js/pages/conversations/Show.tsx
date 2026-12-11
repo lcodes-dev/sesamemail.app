@@ -9,11 +9,11 @@ import { initials } from '@/components/Shell';
 import AppLayout from '@/layouts/AppLayout';
 import { day, when } from '@/lib/format';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
-import type { Conversation, ConversationMessage, ConversationStatus, Priority } from '@/types';
+import type { Conversation, ConversationMessage, ConversationStatus, InboxKind, Priority } from '@/types';
 
 interface Props {
     conversation: Conversation;
-    inbox: { id: string; name: string; address: string; signature: string | null };
+    inbox: { id: string; name: string; kind: InboxKind; address: string; signature: string | null };
     messages: ConversationMessage[];
     deliveries: Record<string, Delivery>;
     members: { id: string; name: string }[];
@@ -52,6 +52,7 @@ export default function Show(props: Props) {
     const change = (data: Record<string, string | boolean>) =>
         router.put(path, data, { preserveScroll: true, preserveState: true });
 
+    const support = inbox.kind === 'support';
     const [watching, setWatching] = useState<string | null>(null);
     const watched = watching ? props.deliveries[watching] : undefined;
     const wentOut = watched?.status === 'sent' || watched?.status === 'delivered';
@@ -67,7 +68,13 @@ export default function Show(props: Props) {
                         <Link href={`${base}/inboxes`} className="text-ink-muted">
                             Inbox
                         </Link>{' '}
-                        / {inbox.name} / <span className="font-mono">#{conversation.number}</span>
+                        / {inbox.name}
+                        {support && (
+                            <>
+                                {' '}
+                                / <span className="font-mono">#{conversation.number}</span>
+                            </>
+                        )}
                     </div>
                     <h1 className="truncate text-2xl font-extrabold tracking-tight">{conversation.subject}</h1>
                 </div>
@@ -76,6 +83,13 @@ export default function Show(props: Props) {
                     {conversation.status === 'spam' ? (
                         <Button variant="secondary" onClick={() => change({ status: 'open' })}>
                             Not spam
+                        </Button>
+                    ) : !support ? (
+                        <Button
+                            variant="secondary"
+                            onClick={() => change({ status: conversation.status === 'closed' ? 'open' : 'closed' })}
+                        >
+                            {conversation.status === 'closed' ? 'Move back to inbox' : 'Archive'}
                         </Button>
                     ) : (
                         <span className="flex h-9 items-center rounded-control border border-line bg-surface p-0.5">
@@ -96,37 +110,41 @@ export default function Show(props: Props) {
                         </span>
                     )}
 
-                    <label className="flex items-center gap-1.5">
-                        <PriorityBars priority={conversation.priority} />
+                    {support && (
+                        <label className="flex items-center gap-1.5">
+                            <PriorityBars priority={conversation.priority} />
+                            <select
+                                aria-label="Priority"
+                                value={conversation.priority}
+                                onChange={(event) => change({ priority: event.target.value })}
+                                className={select}
+                            >
+                                {priorities.map((priority) => (
+                                    <option key={priority} value={priority}>
+                                        {priority === 'none' ? 'No priority' : `Priority ${priority}`}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                    )}
+
+                    {support && (
                         <select
-                            aria-label="Priority"
-                            value={conversation.priority}
-                            onChange={(event) => change({ priority: event.target.value })}
+                            aria-label="Assignee"
+                            value={conversation.assignee_id ?? ''}
+                            onChange={(event) =>
+                                change(event.target.value ? { assignee_id: event.target.value } : { unassign: true })
+                            }
                             className={select}
                         >
-                            {priorities.map((priority) => (
-                                <option key={priority} value={priority}>
-                                    {priority === 'none' ? 'No priority' : `Priority ${priority}`}
+                            <option value="">Unassigned</option>
+                            {members.map((member) => (
+                                <option key={member.id} value={member.id}>
+                                    {member.name}
                                 </option>
                             ))}
                         </select>
-                    </label>
-
-                    <select
-                        aria-label="Assignee"
-                        value={conversation.assignee_id ?? ''}
-                        onChange={(event) =>
-                            change(event.target.value ? { assignee_id: event.target.value } : { unassign: true })
-                        }
-                        className={select}
-                    >
-                        <option value="">Unassigned</option>
-                        {members.map((member) => (
-                            <option key={member.id} value={member.id}>
-                                {member.name}
-                            </option>
-                        ))}
-                    </select>
+                    )}
 
                     {conversation.status !== 'spam' && (
                         <Button variant="secondary" onClick={() => change({ status: 'spam' })}>
@@ -147,7 +165,7 @@ export default function Show(props: Props) {
                             path={path}
                         />
                     ))}
-                    {wentOut && (
+                    {wentOut && support && (
                         <SentNotice
                             waiting={conversation.status === 'waiting'}
                             customer={conversation.customer_name ?? conversation.customer_email}

@@ -26,7 +26,7 @@ func receivingInbox(client *laraveltest.Client, workspace *models.Workspace) mod
 	check(model.Update(ctx, &subDomain, db.Values{"receiving": true, "status": models.IdentityVerified}))
 	workflowtest.Start(client, workflows.EnableReceiving{IdentityID: subDomain.ID}).AssertCompleted()
 
-	inbox := models.Inbox{WorkspaceID: workspace.ID, IdentityID: domain.ID, Name: "Support", LocalPart: "support", Forwarded: true}
+	inbox := models.Inbox{WorkspaceID: workspace.ID, IdentityID: domain.ID, Name: "Support", LocalPart: "support", Forwarded: true, Kind: models.SupportInbox}
 	check(model.Create(ctx, &inbox))
 
 	return inbox
@@ -337,7 +337,7 @@ func TestDeletingTheLastInboxOfADomainStopsReceivingItsEmail(t *testing.T) {
 	client := tests.New(t)
 	user, workspace := tests.Member(client, models.Admin)
 	support := receivingInbox(client, &workspace)
-	sales := models.Inbox{WorkspaceID: workspace.ID, IdentityID: support.IdentityID, Name: "Sales", LocalPart: "sales"}
+	sales := models.Inbox{WorkspaceID: workspace.ID, IdentityID: support.IdentityID, Name: "Sales", LocalPart: "sales", Kind: models.SupportInbox}
 	check(model.Create(client.Context(), &sales))
 	subDomain := must(model.Query[models.Identity]().WhereEq("name", "in.acme.io").First(client.Context()))
 	fake := tests.FakeAWS(client)

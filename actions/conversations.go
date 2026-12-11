@@ -49,7 +49,7 @@ func reply(ctx context.Context, conversation *models.Conversation, author *model
 		return stored, err
 	}
 
-	return stored, markAnsweredBy(ctx, conversation, author, body)
+	return stored, markAnsweredBy(ctx, conversation, &thread.inbox, author, body)
 }
 
 // RetryReply sends a reply that failed again, as written, and points the conversation's copy at the new send.
@@ -156,12 +156,12 @@ func storeReplyCopy(ctx context.Context, conversation *models.Conversation, thre
 
 // markAnsweredBy moves an open conversation to waiting on the customer, and gives it to the member who answered if
 // nobody had it.
-func markAnsweredBy(ctx context.Context, conversation *models.Conversation, author *models.User, body string) error {
+func markAnsweredBy(ctx context.Context, conversation *models.Conversation, inbox *models.Inbox, author *models.User, body string) error {
 	status, assignee := conversation.Status, conversation.AssigneeID
-	if status == models.ConversationOpen {
+	if inbox.ForSupport() && status == models.ConversationOpen {
 		status = models.ConversationWaiting
 	}
-	if assignee == nil {
+	if inbox.ForSupport() && assignee == nil {
 		assignee = &author.ID
 	}
 
@@ -196,7 +196,7 @@ func Note(ctx context.Context, conversation *models.Conversation, user *models.U
 
 // AutoReply is the inbox's automatic reply to a new conversation, at most once an hour per customer.
 func AutoReply(ctx context.Context, conversation *models.Conversation, inbox *models.Inbox) error {
-	if !inbox.AutoReply || inbox.AutoReplyText == nil {
+	if !inbox.ForSupport() || !inbox.AutoReply || inbox.AutoReplyText == nil {
 		return nil
 	}
 	answeredLately, err := db.Table("conversation_messages").
@@ -227,7 +227,7 @@ func Close(ctx context.Context, conversation *models.Conversation) error {
 			return err
 		}
 		inbox, err := model.Find[models.Inbox](ctx, conversation.InboxID)
-		if err != nil || !inbox.CloseEmail || inbox.CloseEmailText == nil || strings.TrimSpace(*inbox.CloseEmailText) == "" {
+		if err != nil || !inbox.ForSupport() || !inbox.CloseEmail || inbox.CloseEmailText == nil || strings.TrimSpace(*inbox.CloseEmailText) == "" {
 			return err
 		}
 		_, err = reply(ctx, conversation, nil, withNumber(*inbox.CloseEmailText, conversation))

@@ -18,7 +18,7 @@ import (
 
 func supportInbox(client *laraveltest.Client, workspace *models.Workspace, forwarded bool) models.Inbox {
 	domain := tests.VerifiedDomain(client, workspace, "acme.io")
-	inbox := models.Inbox{WorkspaceID: workspace.ID, IdentityID: domain.ID, Name: "Support", LocalPart: "support", Forwarded: forwarded}
+	inbox := models.Inbox{WorkspaceID: workspace.ID, IdentityID: domain.ID, Name: "Support", LocalPart: "support", Forwarded: forwarded, Kind: models.SupportInbox}
 	check(model.Create(client.Context(), &inbox))
 
 	return inbox
@@ -176,7 +176,7 @@ func TestInboxSettingsAreSavedAndInboxesDeleted(t *testing.T) {
 	as.Get(path+"/edit").AssertInertia("inboxes/Edit").AssertProp("saved_replies", 0)
 
 	as.PutJSON(path, map[string]any{
-		"name": "Help desk", "signature": "Acme Support", "auto_reply": true, "auto_reply_text": "Got it (#{{conversation.number}}).",
+		"name": "Help desk", "kind": "support", "signature": "Acme Support", "auto_reply": true, "auto_reply_text": "Got it (#{{conversation.number}}).",
 		"close_email": true, "close_email_text": "We closed #{{conversation.number}}.",
 	}).AssertRedirect(path + "/edit")
 	saved := must(model.Find[models.Inbox](ctx, inbox.ID))
