@@ -1,8 +1,12 @@
 package models
 
 import (
+	"context"
+	"database/sql"
 	"time"
 
+	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"uuid"
 
@@ -27,6 +31,7 @@ type ConnectionRegion struct {
 	SendingEnabled    bool              `json:"sending_enabled" db:",default"`
 	Max24h            float64           `json:"max_24h" db:"max_24h,default"`
 	MaxRate           float64           `json:"max_rate" db:",default"`
+	NextSendAt        *time.Time        `json:"-"`
 	Sent24h           float64           `json:"sent_24h" db:"sent_24h,default"`
 	QuotaCheckedAt    *time.Time        `json:"quota_checked_at"`
 	PaMailType        *aws.MailType     `json:"pa_mail_type"`
@@ -91,4 +96,47 @@ func ReadyRegion(workspace *Workspace) model.ExistsRule[ConnectionRegion] {
 
 func (r *ConnectionRegion) Target() aws.Target {
 	return aws.Target{Connection: r.AwsConnectionID, Region: r.Region}
+}
+
+// SendInterval is the time between two sends in the region: Sesame keeps to a share of the account's SES rate,
+// leaving the rest to anything else in the account.
+func (r *ConnectionRegion) SendInterval(ctx context.Context) (time.Duration, error) {
+	fraction, err := Policy[float64](ctx, "send.account_rate_fraction")
+	if err != nil {
+		return 0, err
+	}
+
+	return time.Duration(float64(time.Second) / max(r.MaxRate*fraction, 0.1)), nil
+}
+
+// ReserveSendSlot books the region's next send slot.
+func (r *ConnectionRegion) ReserveSendSlot(ctx context.Context) (time.Time, error) {
+	interval, err := r.SendInterval(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	return r.ReserveSendSlots(ctx, 1, interval)
+}
+
+// ReserveSendSlots books n sends in the region, interval apart, and returns when the first may go. It is one
+// statement, so concurrent callers never get the same slot. A region that was idle may send a second's worth at
+// once, as SES allows.
+func (r *ConnectionRegion) ReserveSendSlots(ctx context.Context, n int, interval time.Duration) (time.Time, error) {
+	now := date.Now(ctx)
+	booked := time.Duration(n) * interval
+	slots, err := db.Select[time.Time](ctx, `
+		update connection_regions
+		set next_send_at = greatest(coalesce(next_send_at, ?), ?) + ? * interval '1 microsecond'
+		where id = ?
+		returning next_send_at - ? * interval '1 microsecond'`,
+		now, now.Add(-time.Second), booked.Microseconds(), r.ID, booked.Microseconds())
+	if err != nil {
+		return time.Time{}, err
+	}
+	if len(slots) == 0 {
+		return time.Time{}, sql.ErrNoRows
+	}
+
+	return slots[0], nil
 }

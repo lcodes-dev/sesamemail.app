@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/webtest"
 
 	"app/audience"
+	"app/jobs"
 	"app/models"
 	"app/tests"
 )
@@ -16,7 +17,7 @@ import (
 // Phase 6's checkpoint: an AI app signs in, writes a template, a person approves it, and a campaign sends it.
 func TestAnAIDraftedTemplateReachesInboxesOnlyAfterAPersonApprovesIt(t *testing.T) {
 	client := tests.New(t)
-	queuetest.New(client)
+	queuetest.New(client, queuetest.Except(jobs.SendMessage{}))
 	ctx := client.Context()
 	owner, workspace := tests.Member(client, models.Owner)
 	tests.VerifiedDomain(client, &workspace, "acme.io")
@@ -56,7 +57,7 @@ func TestAnAIDraftedTemplateReachesInboxesOnlyAfterAPersonApprovesIt(t *testing.
 	as.PostJSON(templatePath(&workspace, &template)+"/approvals", map[string]any{"version_id": template.DraftVersionID}).AssertRedirectContains(templatePath(&workspace, &template))
 
 	campaign := launchCampaign(t, client, &owner, &workspace, "Winter")
-	check(audience.Pace(ctx))
+	check(audience.Feed(ctx))
 
 	campaign = must(model.Find[models.Campaign](ctx, campaign.ID))
 	if campaign.Status != models.CampaignCompleted || campaign.Sent != 2 {

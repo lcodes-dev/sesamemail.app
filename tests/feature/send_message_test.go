@@ -232,3 +232,40 @@ func TestASendThatNeverReachedSESIsRetried(t *testing.T) {
 		t.Errorf("state after the retry = %s; want accepted", message.State)
 	}
 }
+
+func TestEachSendWaitsForTheRegionsNextSlot(t *testing.T) {
+	client := tests.New(t)
+	client.Freeze()
+	queued := queuetest.New(client)
+	s := sendingWorkspace(client)
+	for range 30 {
+		client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).AssertAccepted()
+	}
+
+	// 14 a second at a 0.9 share is one send every 79 ms.
+	jobs := queued.Pushed[jobs.SendMessage]()
+	last := jobs[len(jobs)-1]
+	if last.Queue != "sends" || last.Delay < 2200*time.Millisecond || last.Delay > 2400*time.Millisecond {
+		t.Errorf("last send on %q waits %v; want about 2.3 s on sends", last.Queue, last.Delay)
+	}
+	if first := jobs[0]; first.Delay != 0 {
+		t.Errorf("the first send waits %v; want none", first.Delay)
+	}
+}
+
+func TestASendThatRunsLateTakesANewSlot(t *testing.T) {
+	client := tests.New(t)
+	queuetest.New(client)
+	_, message := admitted(client, "a@example.com")
+
+	client.Travel(time.Minute)
+	client.Attempt(jobs.SendMessage{MessageID: message.ID}).AssertReleased()
+
+	message = messageNow(client, message)
+	if message.State != models.Queued || message.SendAfter == nil || message.SendAfter.Before(date.Now(client.Context()).Add(-2*time.Second)) {
+		t.Errorf("message = %s, send after %v", message.State, message.SendAfter)
+	}
+	if sends := sesSends(client); sends != 0 {
+		t.Errorf("SES sends = %d", sends)
+	}
+}

@@ -166,29 +166,6 @@ func LaunchDueCampaigns(ctx context.Context) error {
 	return nil
 }
 
-// FinishCampaignIfDone brings the counters up to date, and completes the campaign once nobody is waiting or in flight.
-func FinishCampaignIfDone(ctx context.Context, campaignID uuid.UUID) error {
-	now := date.Now(ctx)
-	_, err := db.Exec(ctx, `
-		update campaigns set
-			sent = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
-			failed = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
-			uncertain = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
-			updated_at = ?
-		where id = ?`,
-		models.RecipientSent, models.RecipientFailed, models.RecipientUncertain, now, campaignID)
-	if err != nil {
-		return err
-	}
-	_, err = db.Exec(ctx, `
-		update campaigns set status = ?, completed_at = ?
-		where id = ? and status = ?
-		  and not exists (select 1 from campaign_recipients where campaign_id = campaigns.id and status in (?, ?))`,
-		models.CampaignCompleted, now, campaignID, models.CampaignSending, models.RecipientQueued, models.RecipientSending)
-
-	return err
-}
-
 // PauseCampaign stops sending until someone resumes it; queued recipients stay queued.
 func PauseCampaign(ctx context.Context, campaign *models.Campaign, user *models.User) (bool, error) {
 	if campaign.Status != models.CampaignSending && campaign.Status != models.CampaignScheduled {
@@ -219,7 +196,7 @@ func ResumeCampaign(ctx context.Context, campaign *models.Campaign) (string, err
 		return "", err
 	}
 
-	return "", FinishCampaignIfDone(ctx, campaign.ID)
+	return "", models.FinishCampaignIfDone(ctx, campaign.ID)
 }
 
 // CancelCampaign ends the campaign; nobody still waiting gets the email.
@@ -241,7 +218,7 @@ func CancelCampaign(ctx context.Context, campaign *models.Campaign) (bool, error
 			return err
 		}
 
-		return FinishCampaignIfDone(ctx, campaign.ID)
+		return models.FinishCampaignIfDone(ctx, campaign.ID)
 	})
 }
 
@@ -276,8 +253,16 @@ func DiscardFailedRecipients(ctx context.Context, campaign *models.Campaign) (in
 }
 
 func moveFailed(ctx context.Context, campaignID uuid.UUID, status models.RecipientStatus) (int64, error) {
-	return recipientsOf(campaignID, models.RecipientFailed).
-		Update(ctx, db.Values{"status": status, "attempts": 0, "next_attempt_at": date.Now(ctx)})
+	return db.TransactionValue(ctx, func(ctx context.Context) (int64, error) {
+		failed := recipientsOf(campaignID, models.RecipientFailed).Select("id")
+		// The failed sends stay in the message log, no longer tied to the recipient, so a retry sends a new one.
+		if _, err := model.Query[models.Message]().WhereIn("campaign_recipient_id", failed).Update(ctx, db.Values{"campaign_recipient_id": nil}); err != nil {
+			return 0, err
+		}
+
+		return recipientsOf(campaignID, models.RecipientFailed).
+			Update(ctx, db.Values{"status": status, "attempts": 0, "next_attempt_at": date.Now(ctx), "message_id": nil})
+	})
 }
 
 func recipientsOf(campaignID uuid.UUID, status models.RecipientStatus) *model.Builder[models.CampaignRecipient] {
@@ -285,7 +270,7 @@ func recipientsOf(campaignID uuid.UUID, status models.RecipientStatus) *model.Bu
 }
 
 func reloadAfterFinish(ctx context.Context, campaign *models.Campaign) error {
-	if err := FinishCampaignIfDone(ctx, campaign.ID); err != nil {
+	if err := models.FinishCampaignIfDone(ctx, campaign.ID); err != nil {
 		return err
 	}
 	reloaded, err := model.Find[models.Campaign](ctx, campaign.ID)

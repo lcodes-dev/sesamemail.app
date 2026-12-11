@@ -1,9 +1,12 @@
 package models
 
 import (
+	"context"
 	"fmt"
 	"time"
 
+	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"uuid"
 )
@@ -29,6 +32,7 @@ type Campaign struct {
 	Uncertain    int        `json:"uncertain"`
 	StartedAt    *time.Time `json:"started_at"`
 	CompletedAt  *time.Time `json:"completed_at"`
+	FedUntil     *time.Time `json:"-"`
 	PausedBy     *uuid.UUID `json:"paused_by"`
 	PauseReason  *string    `json:"pause_reason"`
 	CreatedBy    *uuid.UUID `json:"created_by"`
@@ -62,6 +66,7 @@ type CampaignRecipient struct {
 	LastError     *string         `json:"last_error"`
 	SesMessageID  *string         `json:"ses_message_id"`
 	SentAt        *time.Time      `json:"sent_at"`
+	MessageID     *uuid.UUID      `json:"message_id"`
 	CreatedAt     time.Time       `json:"created_at"`
 	UpdatedAt     time.Time       `json:"updated_at"`
 }
@@ -93,4 +98,60 @@ func CampaignsWaitingToSendFrom(identityID uuid.UUID) *model.Builder[Campaign] {
 		WhereEq("identity_id", identityID).
 		WhereIn("status", []CampaignStatus{CampaignScheduled, CampaignSending}).
 		OrderBy("created_at")
+}
+
+// FinishCampaignIfDone brings the counters up to date, and completes the campaign once nobody is waiting or in flight.
+func FinishCampaignIfDone(ctx context.Context, campaignID uuid.UUID) error {
+	now := date.Now(ctx)
+	_, err := db.Exec(ctx, `
+		update campaigns set
+			sent = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
+			failed = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
+			uncertain = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
+			updated_at = ?
+		where id = ?`,
+		RecipientSent, RecipientFailed, RecipientUncertain, now, campaignID)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `
+		update campaigns set status = ?, completed_at = ?
+		where id = ? and status = ?
+		  and not exists (select 1 from campaign_recipients where campaign_id = campaigns.id and status in (?, ?))`,
+		CampaignCompleted, now, campaignID, CampaignSending, RecipientQueued, RecipientSending)
+
+	return err
+}
+
+// recipientStatusFor is what a campaign recipient becomes when the email to them settles.
+var recipientStatusFor = map[MessageState]RecipientStatus{
+	Accepted:  RecipientSent,
+	Rejected:  RecipientFailed,
+	Uncertain: RecipientUncertain,
+}
+
+// FinishCampaignRecipient settles the recipient a campaign email was for, once the email has.
+func FinishCampaignRecipient(ctx context.Context, message *Message) error {
+	status, settled := recipientStatusFor[message.State]
+	if message.CampaignRecipientID == nil || !settled {
+		return nil
+	}
+	recipient, err := model.Find[CampaignRecipient](ctx, *message.CampaignRecipientID)
+	if db.IsNotFound(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	values := db.Values{"status": status, "ses_message_id": message.SesMessageID, "message_id": message.ID}
+	if status == RecipientSent {
+		values["sent_at"] = date.Now(ctx)
+	}
+	if message.StateReason != nil {
+		values["last_error"] = *message.StateReason
+	}
+	if err := model.Update(ctx, &recipient, values); err != nil {
+		return err
+	}
+
+	return FinishCampaignIfDone(ctx, recipient.CampaignID)
 }

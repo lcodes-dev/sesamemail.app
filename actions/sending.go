@@ -62,13 +62,128 @@ func KeySend(key *models.ApiKey) Origin {
 	return Origin{Source: models.FromAPI, Key: key}
 }
 
-// Admit runs every admission gate and, if all pass, stores the message and its content in one transaction. created is
-// false when an idempotency key replayed an earlier send.
-func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outgoing Outgoing, idempotencyKey string) (message models.Message, created bool, err error) {
-	source, keyID := origin.Source, (*uuid.UUID)(nil)
-	if key := origin.Key; key != nil {
+// Admission is a sender cleared to send: its identity, its region and the workspace's billing, checked once. A
+// campaign opens one per tick and sends each recipient's email through it.
+type Admission struct {
+	workspace *models.Workspace
+	identity  models.Identity
+	region    models.ConnectionRegion
+	from      string
+	interval  time.Duration
+}
+
+// OpenAdmission checks what every email from one address shares: the address is a verified sender, its region can
+// send, and the workspace's billing allows sending.
+func OpenAdmission(ctx context.Context, workspace *models.Workspace, from, region string) (*Admission, error) {
+	identity, err := sender(ctx, workspace, from, region)
+	if err != nil {
+		return nil, err
+	}
+	connectionRegion, err := model.Find[models.ConnectionRegion](ctx, identity.ConnectionRegionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := usable(&connectionRegion); err != nil {
+		return nil, err
+	}
+	gate, err := billing.GateOf(ctx, workspace)
+	if err != nil {
+		return nil, err
+	}
+	if !gate.CanSend() {
+		return nil, refuse(http.StatusPaymentRequired, "billing_required", billing.Required)
+	}
+	interval, err := connectionRegion.SendInterval(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Admission{workspace: workspace, identity: identity, region: connectionRegion, from: from, interval: interval}, nil
+}
+
+// Region is the region the sender sends from.
+func (a *Admission) Region() *models.ConnectionRegion { return &a.region }
+
+// Message is one email to admit through an open admission.
+type Message struct {
+	Origin              Origin
+	Payload             models.Payload
+	ClientRef           *string
+	KeyDigest           *string
+	RequestDigest       string
+	CampaignRecipientID *uuid.UUID
+}
+
+// Send runs the checks of one email (sandbox, quota, suppressions), gives it the region's next send slot, and stores
+// it with its content and its job in one transaction.
+func (a *Admission) Send(ctx context.Context, email Message) (models.Message, error) {
+	payload := email.Payload
+	recipients := payload.Recipients()
+	if err := sandbox(ctx, &a.region, recipients); err != nil {
+		return models.Message{}, err
+	}
+	if err := quota(&a.region, len(recipients)); err != nil {
+		return models.Message{}, err
+	}
+	if err := suppressed(ctx, a.workspace, recipients); err != nil {
+		return models.Message{}, err
+	}
+	slot, err := a.region.ReserveSendSlots(ctx, 1, a.interval)
+	if err != nil {
+		return models.Message{}, err
+	}
+
+	var keyID *uuid.UUID
+	if key := email.Origin.Key; key != nil {
 		keyID = &key.ID
 	}
+	message := models.Message{
+		WorkspaceID:          a.workspace.ID,
+		ConnectionRegionID:   a.region.ID,
+		IdentityID:           &a.identity.ID,
+		Region:               a.region.Region,
+		Source:               email.Origin.Source,
+		ApiKeyID:             keyID,
+		IdempotencyKeyDigest: email.KeyDigest,
+		RequestDigest:        email.RequestDigest,
+		FromAddress:          a.from,
+		ToCount:              int32(len(payload.To)),
+		CcCount:              int32(len(payload.Cc)),
+		BccCount:             int32(len(payload.Bcc)),
+		RecipientsPreview:    preview(recipients),
+		ClientRef:            email.ClientRef,
+		State:                models.Queued,
+		DispatchedAt:         new(date.Now(ctx)),
+		SendAfter:            &slot,
+		CampaignRecipientID:  email.CampaignRecipientID,
+	}
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Create(ctx, &message); err != nil {
+			return err
+		}
+		ttl, err := models.Policy[int](ctx, "send.payload_ttl_seconds")
+		if err != nil {
+			return err
+		}
+		content := models.TransientPayload{ID: message.ID, ExpiresAt: date.Now(ctx).Add(time.Duration(ttl) * time.Second)}
+		content.Content.Value = payload
+		if err := model.Create(ctx, &content); err != nil {
+			return err
+		}
+		if err := countAccepted(ctx, &message, len(recipients)); err != nil {
+			return err
+		}
+		_, err = queue.DelayUntil(slot).Dispatch(ctx, jobs.SendMessage{MessageID: message.ID})
+
+		return err
+	})
+
+	return message, err
+}
+
+// Admit runs every admission gate for one email and, if all pass, stores the message and its content. created is
+// false when an idempotency key replayed an earlier send.
+func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outgoing Outgoing, idempotencyKey string) (message models.Message, created bool, err error) {
 	request, err := json.Marshal([]any{outgoing.Payload, outgoing.Region})
 	if err != nil {
 		return message, false, err
@@ -82,81 +197,19 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 	if existing, found, err := replayed(ctx, workspace, keyDigest, requestDigest); found || err != nil {
 		return existing, false, err
 	}
-	payload := outgoing.Payload
-	if err := validate(ctx, payload, request); err != nil {
+	if err := validate(ctx, outgoing.Payload, request); err != nil {
 		return message, false, err
 	}
-	from, err := addressOf(payload.From)
+	from, err := addressOf(outgoing.Payload.From)
 	if err != nil {
 		return message, false, err
 	}
-	identity, err := sender(ctx, workspace, from, outgoing.Region)
+	admission, err := OpenAdmission(ctx, workspace, from, outgoing.Region)
 	if err != nil {
 		return message, false, err
 	}
-	connectionRegion, err := model.Find[models.ConnectionRegion](ctx, identity.ConnectionRegionID)
-	if err != nil {
-		return message, false, err
-	}
-	recipients := payload.Recipients()
-	if err := usable(&connectionRegion); err != nil {
-		return message, false, err
-	}
-	if err := sandbox(ctx, &connectionRegion, recipients); err != nil {
-		return message, false, err
-	}
-	if err := quota(&connectionRegion, len(recipients)); err != nil {
-		return message, false, err
-	}
-	if err := suppressed(ctx, workspace, recipients); err != nil {
-		return message, false, err
-	}
-
-	message = models.Message{
-		WorkspaceID:          workspace.ID,
-		ConnectionRegionID:   connectionRegion.ID,
-		IdentityID:           &identity.ID,
-		Region:               connectionRegion.Region,
-		Source:               source,
-		ApiKeyID:             keyID,
-		IdempotencyKeyDigest: keyDigest,
-		RequestDigest:        requestDigest,
-		FromAddress:          from,
-		ToCount:              int32(len(payload.To)),
-		CcCount:              int32(len(payload.Cc)),
-		BccCount:             int32(len(payload.Bcc)),
-		RecipientsPreview:    preview(recipients),
-		ClientRef:            outgoing.ClientRef,
-		State:                models.Queued,
-		DispatchedAt:         new(date.Now(ctx)),
-	}
-	err = db.Transaction(ctx, func(ctx context.Context) error {
-		if err := model.Create(ctx, &message); err != nil {
-			return err
-		}
-		gate, err := billing.GateOf(ctx, workspace)
-		if err != nil {
-			return err
-		}
-		if !gate.CanSend() {
-			return refuse(http.StatusPaymentRequired, "billing_required", billing.Required)
-		}
-
-		ttl, err := models.Policy[int](ctx, "send.payload_ttl_seconds")
-		if err != nil {
-			return err
-		}
-		content := models.TransientPayload{ID: message.ID, ExpiresAt: date.Now(ctx).Add(time.Duration(ttl) * time.Second)}
-		content.Content.Value = payload
-		if err := model.Create(ctx, &content); err != nil {
-			return err
-		}
-		if err := countAccepted(ctx, &message, len(recipients)); err != nil {
-			return err
-		}
-		_, err = queue.Dispatch(ctx, jobs.SendMessage{MessageID: message.ID})
-
-		return err
+	message, err = admission.Send(ctx, Message{
+		Origin: origin, Payload: outgoing.Payload, ClientRef: outgoing.ClientRef, KeyDigest: keyDigest, RequestDigest: requestDigest,
 	})
 	if err == nil {
 		return message, true, nil
