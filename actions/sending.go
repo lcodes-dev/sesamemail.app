@@ -134,11 +134,11 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 		if err := model.Create(ctx, &message); err != nil {
 			return err
 		}
-		allowed, err := billing.CanSend(ctx, workspace)
+		gate, err := billing.GateOf(ctx, workspace)
 		if err != nil {
 			return err
 		}
-		if !allowed {
+		if !gate.CanSend() {
 			return refuse(http.StatusPaymentRequired, "billing_required", billing.Required)
 		}
 

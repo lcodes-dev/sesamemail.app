@@ -97,7 +97,7 @@ func subscriptionStatus(client *laraveltest.Client, workspace *models.Workspace)
 }
 
 func canSend(client *laraveltest.Client, workspace *models.Workspace) bool {
-	return must(billing.CanSend(client.Context(), workspace))
+	return must(billing.GateOf(client.Context(), workspace)).CanSend()
 }
 
 func TestBillingOffShowsNothingAndNeverBlocks(t *testing.T) {

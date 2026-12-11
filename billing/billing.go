@@ -59,40 +59,39 @@ func Enabled(ctx context.Context) bool {
 	return services.From(ctx).Creem.Enabled
 }
 
-func CanSend(ctx context.Context, workspace *models.Workspace) (bool, error) {
-	if !Enabled(ctx) || workspace.InTrial(ctx) {
-		return true, nil
-	}
-	subscription, err := models.SubscriptionOf(ctx, workspace.ID)
-
-	return subscription != nil && subscription.AllowsSending(ctx), err
+// Gate is what the workspace's plan lets it do right now. Everything is open during the trial and when billing is
+// off.
+type Gate struct {
+	sending bool
+	locked  []models.Feature
 }
 
-// Has says whether the workspace may use an add-on's feature: always during the trial, and when billing is off.
-func Has(ctx context.Context, workspace *models.Workspace, feature models.Feature) (bool, error) {
-	locked, err := Locked(ctx, workspace)
-
-	return !slices.Contains(locked, feature), err
-}
-
-// Locked lists the add-ons' features the workspace may not use.
-func Locked(ctx context.Context, workspace *models.Workspace) ([]models.Feature, error) {
-	locked := []models.Feature{}
+// GateOf reads the workspace's subscription once, for every check a request or a tick makes.
+func GateOf(ctx context.Context, workspace *models.Workspace) (Gate, error) {
 	if !Enabled(ctx) || workspace.InTrial(ctx) {
-		return locked, nil
+		return Gate{sending: true, locked: []models.Feature{}}, nil
 	}
 	subscription, err := models.SubscriptionOf(ctx, workspace.ID)
 	if err != nil {
-		return nil, err
+		return Gate{}, err
 	}
+	gate := Gate{sending: subscription != nil && subscription.AllowsSending(ctx), locked: []models.Feature{}}
 	for _, feature := range models.Features {
 		if subscription == nil || !subscription.Includes(ctx, feature) {
-			locked = append(locked, feature)
+			gate.locked = append(gate.locked, feature)
 		}
 	}
 
-	return locked, nil
+	return gate, nil
 }
+
+func (g Gate) CanSend() bool { return g.sending }
+
+// Has says whether the workspace may use an add-on's feature.
+func (g Gate) Has(feature models.Feature) bool { return !slices.Contains(g.locked, feature) }
+
+// Locked lists the add-ons' features the workspace may not use.
+func (g Gate) Locked() []models.Feature { return g.locked }
 
 func SummaryOf(ctx context.Context, workspace *models.Workspace) (*Summary, error) {
 	if !Enabled(ctx) {

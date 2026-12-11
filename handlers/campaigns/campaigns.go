@@ -384,8 +384,8 @@ type replyInbox struct {
 
 // replyInboxes can collect a campaign's replies, if the plan includes them.
 func replyInboxes(ctx context.Context, workspace *models.Workspace) ([]replyInbox, error) {
-	has, err := billing.Has(ctx, workspace, models.Mailboxes)
-	if err != nil || !has {
+	gate, err := billing.GateOf(ctx, workspace)
+	if err != nil || !gate.Has(models.Mailboxes) {
 		return []replyInbox{}, err
 	}
 	inboxes, err := model.Related[models.Inbox](workspace, "inboxes").OrderBy("name").Get(ctx)
