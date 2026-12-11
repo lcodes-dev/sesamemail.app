@@ -105,21 +105,21 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 	var received notification
 	if json.Unmarshal([]byte(message.Body), &envelope) != nil || json.Unmarshal([]byte(envelope.Message), &received) != nil ||
 		envelope.MessageID == "" {
-		return dropOne(ctx, "inbound_malformed")
+		return models.CountDrop(ctx, "inbound_malformed")
 	}
 	receipt := received.Receipt
 	bucket, key := receipt.Action.BucketName, receipt.Action.ObjectKey
 	if bucket == "" || key == "" {
-		return dropOne(ctx, "inbound_malformed")
+		return models.CountDrop(ctx, "inbound_malformed")
 	}
 	// Which workspace mail belongs to comes from our own records, never from the payload...
 	if region.InboundTopicARN == nil || *region.InboundTopicARN != envelope.TopicArn ||
 		region.InboundBucket == nil || *region.InboundBucket != bucket ||
 		!strings.HasPrefix(key, region.WorkspaceID.String()+"/") {
-		return dropOne(ctx, "inbound_unregistered_source")
+		return models.CountDrop(ctx, "inbound_unregistered_source")
 	}
 	if receipt.VirusVerdict.failed() {
-		return dropOne(ctx, "inbound_virus")
+		return models.CountDrop(ctx, "inbound_virus")
 	}
 
 	driver, err := services.From(ctx).AWS()
@@ -132,7 +132,7 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 	}
 	email, ok := Parse(raw)
 	if !ok {
-		return dropOne(ctx, "inbound_malformed")
+		return models.CountDrop(ctx, "inbound_malformed")
 	}
 	verdicts := models.Verdicts{
 		Spf:   receipt.SpfVerdict.failed(),
@@ -147,14 +147,7 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 	}
 	var answer []opened
 	err = db.Transaction(ctx, func(ctx context.Context) error {
-		inserted, err := db.Exec(ctx, `
-			insert into inbound_receipts (sns_message_id, connection_region_id, received_at) values (?, ?, ?)
-			on conflict do nothing`,
-			envelope.MessageID, region.ID, date.Now(ctx))
-		if err != nil {
-			return err
-		}
-		if rows, err := inserted.RowsAffected(); err != nil || rows == 0 {
+		if first, err := models.FirstReceipt(ctx, envelope.MessageID, region.ID); err != nil || !first {
 			return err
 		}
 
@@ -187,7 +180,7 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 			}
 		}
 		if !delivered {
-			return dropOne(ctx, "inbound_unknown_address")
+			return models.CountDrop(ctx, "inbound_unknown_address")
 		}
 
 		return nil
@@ -490,12 +483,3 @@ func truncate(text string) string {
 }
 
 func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
-
-func dropOne(ctx context.Context, reason string) error {
-	_, err := db.Exec(ctx, `
-		insert into ingest_drops (day, reason, count) values (?, ?, 1)
-		on conflict (day, reason) do update set count = ingest_drops.count + 1`,
-		date.Of(date.Now(ctx)), reason)
-
-	return err
-}

@@ -360,12 +360,7 @@ func suppressed(ctx context.Context, workspace *models.Workspace, recipients []s
 }
 
 func countAccepted(ctx context.Context, message *models.Message, sends int) error {
-	_, err := db.Exec(ctx, `
-		insert into usage_daily (workspace_id, region, day, metric, count) values (?, ?, ?, 'accepted', ?)
-		on conflict (workspace_id, region, day, metric) do update set count = usage_daily.count + excluded.count`,
-		message.WorkspaceID, message.Region, date.Of(date.Now(ctx)), sends)
-
-	return err
+	return models.CountUsage(ctx, message.WorkspaceID, message.Region, "accepted", sends)
 }
 
 // addressOf is the bare address of a From value such as `Acme <hello@acme.io>`.

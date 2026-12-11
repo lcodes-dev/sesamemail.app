@@ -5,7 +5,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base32"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -183,17 +182,12 @@ func PreviewOf(text string) string {
 
 // NextConversationNumber counts conversations per workspace, like #1042.
 func NextConversationNumber(ctx context.Context, workspaceID uuid.UUID) (int32, error) {
-	numbers, err := db.Select[int32](ctx, `
-		update workspaces set conversation_count = conversation_count + 1 where id = ? returning conversation_count`,
-		workspaceID)
-	if err != nil {
+	workspace := Workspace{ID: workspaceID}
+	if err := model.Increment(ctx, &workspace, "conversation_count", 1); err != nil {
 		return 0, err
 	}
-	if len(numbers) == 0 {
-		return 0, errors.New("the workspace is gone")
-	}
 
-	return numbers[0], nil
+	return workspace.ConversationCount, nil
 }
 
 // WaitingOn counts open conversations that are the member's to answer: theirs, or nobody's yet.

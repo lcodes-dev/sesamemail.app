@@ -156,8 +156,9 @@ func replaceRecords(ctx context.Context, identity *models.Identity, expected []d
 		if _, err := model.Related[models.DnsRecord](identity, "dns_records").Delete(ctx); err != nil {
 			return err
 		}
-		for _, record := range expected {
-			err := model.Create(ctx, &models.DnsRecord{
+		records := make([]models.DnsRecord, len(expected))
+		for i, record := range expected {
+			records[i] = models.DnsRecord{
 				IdentityID: identity.ID,
 				Purpose:    record.Purpose,
 				RecordType: record.Type,
@@ -165,13 +166,10 @@ func replaceRecords(ctx context.Context, identity *models.Identity, expected []d
 				Value:      record.Value,
 				Priority:   record.Priority,
 				Status:     models.RecordPending,
-			})
-			if err != nil {
-				return err
 			}
 		}
 
-		return nil
+		return model.CreateMany(ctx, records)
 	})
 }
 

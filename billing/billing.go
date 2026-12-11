@@ -309,13 +309,9 @@ func Handle(ctx context.Context, body []byte) error {
 	}
 
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		inserted, err := db.Exec(ctx, `
-			insert into billing_events (id, event_type, received_at) values (?, ?, ?) on conflict (id) do nothing`,
-			e.ID, e.EventType, date.Now(ctx))
-		if err != nil {
-			return err
-		}
-		if fresh, err := inserted.RowsAffected(); err != nil || fresh == 0 {
+		inserted, err := db.Table("billing_events").InsertOrIgnore(ctx,
+			db.Values{"id": e.ID, "event_type": e.EventType, "received_at": date.Now(ctx)})
+		if err != nil || inserted == 0 {
 			return err
 		}
 
@@ -339,8 +335,8 @@ func Handle(ctx context.Context, body []byte) error {
 			if err := json.Unmarshal(e.Object, &dispute); err != nil {
 				return err
 			}
-			_, err := db.Exec(ctx, "update billing_subscriptions set status = ?, updated_at = ? where creem_subscription_id = ?",
-				models.SubscriptionDisputed, date.Now(ctx), string(dispute.Subscription))
+			_, err := model.Query[models.BillingSubscription]().WhereEq("creem_subscription_id", string(dispute.Subscription)).
+				Update(ctx, db.Values{"status": models.SubscriptionDisputed})
 			return err
 		case strings.HasPrefix(e.EventType, "subscription."):
 			var s subscription

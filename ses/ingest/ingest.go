@@ -143,29 +143,22 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 	var event map[string]any
 	if json.Unmarshal([]byte(message.Body), &envelope) != nil || json.Unmarshal([]byte(envelope.Message), &event) != nil ||
 		envelope.MessageID == "" {
-		return dropOne(ctx, "malformed")
+		return models.CountDrop(ctx, "malformed")
 	}
 	if region.TopicARN == nil || *region.TopicARN != envelope.TopicArn {
-		return dropOne(ctx, "unregistered_source")
+		return models.CountDrop(ctx, "unregistered_source")
 	}
 	kind, ok := models.EventTypeFromSes(text(event, "eventType"))
 	if !ok {
-		return dropOne(ctx, "malformed")
+		return models.CountDrop(ctx, "malformed")
 	}
 	stream, ok := registered(region, text(event, "mail", "tags", "ses:configuration-set", "0"))
 	if !ok {
-		return dropOne(ctx, "unregistered_config_set")
+		return models.CountDrop(ctx, "unregistered_config_set")
 	}
 
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		inserted, err := db.Exec(ctx, `
-			insert into inbound_receipts (sns_message_id, connection_region_id, received_at) values (?, ?, ?)
-			on conflict do nothing`,
-			envelope.MessageID, region.ID, date.Now(ctx))
-		if err != nil {
-			return err
-		}
-		if rows, err := inserted.RowsAffected(); err != nil || rows == 0 {
+		if first, err := models.FirstReceipt(ctx, envelope.MessageID, region.ID); err != nil || !first {
 			return err
 		}
 
@@ -474,21 +467,7 @@ func count(ctx context.Context, region *models.ConnectionRegion, kind models.Eve
 		return nil
 	}
 
-	_, err := db.Exec(ctx, `
-		insert into usage_daily (workspace_id, region, day, metric, count) values (?, ?, ?, ?, 1)
-		on conflict (workspace_id, region, day, metric) do update set count = usage_daily.count + 1`,
-		region.WorkspaceID, region.Region, date.Of(date.Now(ctx)), metric)
-
-	return err
-}
-
-func dropOne(ctx context.Context, reason string) error {
-	_, err := db.Exec(ctx, `
-		insert into ingest_drops (day, reason, count) values (?, ?, 1)
-		on conflict (day, reason) do update set count = ingest_drops.count + 1`,
-		date.Of(date.Now(ctx)), reason)
-
-	return err
+	return models.CountUsage(ctx, region.WorkspaceID, region.Region, metric, 1)
 }
 
 // Prune keeps events for events.retention_days, and SNS ids only as long as SNS might redeliver.

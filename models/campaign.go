@@ -102,23 +102,24 @@ func CampaignsWaitingToSendFrom(identityID uuid.UUID) *model.Builder[Campaign] {
 
 // FinishCampaignIfDone brings the counters up to date, and completes the campaign once nobody is waiting or in flight.
 func FinishCampaignIfDone(ctx context.Context, campaignID uuid.UUID) error {
-	now := date.Now(ctx)
-	_, err := db.Exec(ctx, `
-		update campaigns set
-			sent = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
-			failed = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
-			uncertain = (select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?),
-			updated_at = ?
-		where id = ?`,
-		RecipientSent, RecipientFailed, RecipientUncertain, now, campaignID)
+	countOf := func(status RecipientStatus) db.Expr {
+		return db.Raw("(select count(*) from campaign_recipients where campaign_id = campaigns.id and status = ?)", status)
+	}
+	_, err := model.Query[Campaign]().WhereEq("id", campaignID).Update(ctx, db.Values{
+		"sent":      countOf(RecipientSent),
+		"failed":    countOf(RecipientFailed),
+		"uncertain": countOf(RecipientUncertain),
+	})
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(ctx, `
-		update campaigns set status = ?, completed_at = ?
-		where id = ? and status = ?
-		  and not exists (select 1 from campaign_recipients where campaign_id = campaigns.id and status in (?, ?))`,
-		CampaignCompleted, now, campaignID, CampaignSending, RecipientQueued, RecipientSending)
+	_, err = model.Query[Campaign]().
+		WhereEq("id", campaignID).
+		WhereEq("status", CampaignSending).
+		WhereDoesntHave[CampaignRecipient]("recipients", func(q *model.Builder[CampaignRecipient]) *model.Builder[CampaignRecipient] {
+		return q.WhereIn("status", []RecipientStatus{RecipientQueued, RecipientSending})
+	}).
+		Update(ctx, db.Values{"status": CampaignCompleted, "completed_at": date.Now(ctx)})
 
 	return err
 }
