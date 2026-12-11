@@ -33,7 +33,7 @@ type SendMessage struct {
 func (SendMessage) JobName() string { return "send_message" }
 
 func (SendMessage) JobOptions() queue.Options {
-	return queue.Options{RetryFor: 24 * time.Hour, MaxErrors: 3}
+	return queue.Options{Queue: "sends", RetryFor: 24 * time.Hour, MaxErrors: 3}
 }
 
 func (j SendMessage) Handle(ctx context.Context) error {
