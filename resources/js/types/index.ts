@@ -195,6 +195,8 @@ export interface Campaign {
     started_at: string | null;
     completed_at: string | null;
     pause_reason: string | null;
+    hold_reason: string | null;
+    skip_unengaged: boolean;
     created_at: string;
 }
 

@@ -19,6 +19,8 @@ import (
 
 const (
 	pausedWait = time.Minute
+	// blockedWait is how long a region waits after SES refused all its sends, as AWS advises for a used-up quota.
+	blockedWait = 10 * time.Minute
 	// lateAfter is how far past its slot a send may run before it takes a new one: after workers were down, the
 	// waiting sends go out at the region's rate instead of all at once.
 	lateAfter = 5 * time.Second
@@ -95,7 +97,14 @@ func (j SendMessage) Handle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if message.SendAfter != nil && date.Now(ctx).Sub(*message.SendAfter) > lateAfter {
+	now := date.Now(ctx)
+	if region.Blocked(now) {
+		return requeue(ctx, message, region.BlockedUntil.Sub(now))
+	}
+	if !region.SendingEnabled {
+		return requeue(ctx, message, blockedWait)
+	}
+	if message.SendAfter != nil && now.Sub(*message.SendAfter) > lateAfter {
 		return reschedule(ctx, message, &region, 0)
 	}
 
@@ -123,6 +132,13 @@ func recordOutcome(ctx context.Context, message *models.Message, region *models.
 		return finishMessage(ctx, message, models.Accepted, "")
 	case aws.Throttled:
 		return retryThrottled(ctx, message, region)
+	case aws.Blocked:
+		// The email is fine; the whole region waits, and this email with it.
+		sendingOff := outcome.Code == "SendingPausedException" || outcome.Code == "AccountSuspendedException"
+		if err := region.Block(ctx, date.Now(ctx).Add(blockedWait), sendingOff); err != nil {
+			return err
+		}
+		return requeue(ctx, message, blockedWait)
 	case aws.Rejected:
 		return finishMessage(ctx, message, models.Rejected, "ses_rejected:"+outcome.Code)
 	}
@@ -188,6 +204,7 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	recorded := map[aws.SendOutcomeKind]models.AttemptOutcome{
 		aws.Accepted:  models.AttemptAccepted,
 		aws.Throttled: models.AttemptThrottled,
+		aws.Blocked:   models.AttemptThrottled,
 		aws.Rejected:  models.AttemptRejected,
 	}[outcome.Kind]
 	if recorded == "" {

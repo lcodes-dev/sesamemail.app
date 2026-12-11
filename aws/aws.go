@@ -257,6 +257,9 @@ const (
 	Rejected          SendOutcomeKind = "rejected"
 	ServerError       SendOutcomeKind = "server_error"
 	TimedOut          SendOutcomeKind = "timed_out"
+	// Blocked is SES refusing every send of the account in the region for now: the daily quota is used up or AWS
+	// paused sending. The email itself is fine and waits for the region to send again.
+	Blocked SendOutcomeKind = "blocked"
 )
 
 // SendOutcome is how SES answered a send: MessageID is set when it accepted it, Code and Message when it didn't.

@@ -598,6 +598,9 @@ func outcome(err error) aws.SendOutcome {
 	var apiErr smithy.APIError
 	var response *smithyhttp.ResponseError
 	switch {
+	case accountBlocked(err):
+		errors.As(err, &apiErr)
+		return aws.SendOutcome{Kind: aws.Blocked, Code: apiErr.ErrorCode(), Message: apiErr.ErrorMessage()}
 	case hasCode(err, "TooManyRequestsException", "Throttling", "ThrottlingException"):
 		return aws.SendOutcome{Kind: aws.Throttled}
 	case errors.As(err, &response) && response.HTTPStatusCode() >= 500:
@@ -608,6 +611,18 @@ func outcome(err error) aws.SendOutcome {
 
 	// No answer from SES: the request may have reached it, so whether it sent is unknown.
 	return aws.SendOutcome{Kind: aws.TimedOut, Message: err.Error()}
+}
+
+// accountBlocked is SES refusing all of the account's sends in the region: AWS paused or suspended sending, or the
+// daily quota is used up. SES names the quota only in the message, under whichever throttling or limit code.
+func accountBlocked(err error) bool {
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+
+	return hasCode(err, "SendingPausedException", "AccountSuspendedException") ||
+		strings.Contains(strings.ToLower(apiErr.ErrorMessage()), "daily message quota exceeded")
 }
 
 func (a *AWS) CreateTopic(ctx context.Context, target aws.Target, name string) (string, error) {

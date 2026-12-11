@@ -14,42 +14,45 @@ import (
 )
 
 type ConnectionRegion struct {
-	ID                uuid.UUID         `json:"id"`
-	AwsConnectionID   uuid.UUID         `json:"aws_connection_id"`
-	WorkspaceID       uuid.UUID         `json:"workspace_id"`
-	Region            string            `json:"region"`
-	Status            RegionStatus      `json:"status"`
-	WiringStatus      WiringStatus      `json:"wiring_status"`
-	WiringError       *string           `json:"wiring_error"`
-	TopicARN          *string           `json:"topic_arn" db:"topic_arn"`
-	QueueURL          *string           `json:"queue_url" db:"queue_url"`
-	QueueARN          *string           `json:"queue_arn" db:"queue_arn"`
-	SubscriptionARN   *string           `json:"subscription_arn" db:"subscription_arn"`
-	ConfigSet         *string           `json:"config_set"`
-	MktgConfigSet     *string           `json:"mktg_config_set"`
-	EnforcementStatus *string           `json:"enforcement_status"`
-	SendingEnabled    bool              `json:"sending_enabled" db:",default"`
-	Max24h            float64           `json:"max_24h" db:"max_24h,default"`
-	MaxRate           float64           `json:"max_rate" db:",default"`
-	NextSendAt        *time.Time        `json:"-"`
-	Sent24h           float64           `json:"sent_24h" db:"sent_24h,default"`
-	QuotaCheckedAt    *time.Time        `json:"quota_checked_at"`
-	PaMailType        *aws.MailType     `json:"pa_mail_type"`
-	PaWebsiteURL      *string           `json:"pa_website_url" db:"pa_website_url"`
-	PaUseCase         *string           `json:"pa_use_case"`
-	PaCaseID          *string           `json:"pa_case_id"`
-	PaReviewStatus    *aws.ReviewStatus `json:"pa_review_status"`
-	PaRequestedAt     *time.Time        `json:"pa_requested_at"`
-	LastEventAt       *time.Time        `json:"last_event_at"`
-	ReceivingStatus   *WiringStatus     `json:"receiving_status"`
-	ReceivingError    *string           `json:"receiving_error"`
-	InboundBucket     *string           `json:"inbound_bucket"`
-	InboundTopicARN   *string           `json:"inbound_topic_arn" db:"inbound_topic_arn"`
-	InboundQueueURL   *string           `json:"inbound_queue_url" db:"inbound_queue_url"`
-	InboundRuleSet    *string           `json:"inbound_rule_set"`
-	ArchivedAt        *time.Time        `json:"archived_at"`
-	CreatedAt         time.Time         `json:"created_at"`
-	UpdatedAt         time.Time         `json:"updated_at"`
+	ID                uuid.UUID    `json:"id"`
+	AwsConnectionID   uuid.UUID    `json:"aws_connection_id"`
+	WorkspaceID       uuid.UUID    `json:"workspace_id"`
+	Region            string       `json:"region"`
+	Status            RegionStatus `json:"status"`
+	WiringStatus      WiringStatus `json:"wiring_status"`
+	WiringError       *string      `json:"wiring_error"`
+	TopicARN          *string      `json:"topic_arn" db:"topic_arn"`
+	QueueURL          *string      `json:"queue_url" db:"queue_url"`
+	QueueARN          *string      `json:"queue_arn" db:"queue_arn"`
+	SubscriptionARN   *string      `json:"subscription_arn" db:"subscription_arn"`
+	ConfigSet         *string      `json:"config_set"`
+	MktgConfigSet     *string      `json:"mktg_config_set"`
+	EnforcementStatus *string      `json:"enforcement_status"`
+	SendingEnabled    bool         `json:"sending_enabled" db:",default"`
+	Max24h            float64      `json:"max_24h" db:"max_24h,default"`
+	MaxRate           float64      `json:"max_rate" db:",default"`
+	NextSendAt        *time.Time   `json:"-"`
+	// BlockedUntil is when to try SES again after it refused every send of the region: a used-up daily quota or
+	// sending paused by AWS.
+	BlockedUntil    *time.Time        `json:"blocked_until"`
+	Sent24h         float64           `json:"sent_24h" db:"sent_24h,default"`
+	QuotaCheckedAt  *time.Time        `json:"quota_checked_at"`
+	PaMailType      *aws.MailType     `json:"pa_mail_type"`
+	PaWebsiteURL    *string           `json:"pa_website_url" db:"pa_website_url"`
+	PaUseCase       *string           `json:"pa_use_case"`
+	PaCaseID        *string           `json:"pa_case_id"`
+	PaReviewStatus  *aws.ReviewStatus `json:"pa_review_status"`
+	PaRequestedAt   *time.Time        `json:"pa_requested_at"`
+	LastEventAt     *time.Time        `json:"last_event_at"`
+	ReceivingStatus *WiringStatus     `json:"receiving_status"`
+	ReceivingError  *string           `json:"receiving_error"`
+	InboundBucket   *string           `json:"inbound_bucket"`
+	InboundTopicARN *string           `json:"inbound_topic_arn" db:"inbound_topic_arn"`
+	InboundQueueURL *string           `json:"inbound_queue_url" db:"inbound_queue_url"`
+	InboundRuleSet  *string           `json:"inbound_rule_set"`
+	ArchivedAt      *time.Time        `json:"archived_at"`
+	CreatedAt       time.Time         `json:"created_at"`
+	UpdatedAt       time.Time         `json:"updated_at"`
 
 	AwsConnection *AwsConnection `json:"aws_connection,omitzero" model:"belongs_to"`
 	Workspace     *Workspace     `json:"workspace,omitzero" model:"belongs_to"`
@@ -139,4 +142,45 @@ func (r *ConnectionRegion) ReserveSendSlots(ctx context.Context, n int, interval
 	}
 
 	return slots[0], nil
+}
+
+// Blocked says whether SES refused the region's sends recently enough that Sesame still waits.
+func (r *ConnectionRegion) Blocked(now time.Time) bool {
+	return r.BlockedUntil != nil && r.BlockedUntil.After(now)
+}
+
+// QuotaUsedUp says whether the region sent its 24-hour quota, as far as Sesame knows.
+func (r *ConnectionRegion) QuotaUsedUp() bool {
+	return r.Sent24h >= r.Max24h
+}
+
+// Block holds the region's sends until then. sendingOff also marks sending as turned off by AWS, until the next
+// quota refresh reads it back on.
+func (r *ConnectionRegion) Block(ctx context.Context, until time.Time, sendingOff bool) error {
+	values := db.Values{"blocked_until": until}
+	if sendingOff {
+		values["sending_enabled"] = false
+	}
+
+	return model.Update(ctx, r, values)
+}
+
+// CountTowardQuota adds n sends to the region's 24-hour count, so sends between two quota refreshes count too. It
+// reports false, counting nothing, when they would go over the quota or the region is blocked.
+func (r *ConnectionRegion) CountTowardQuota(ctx context.Context, n int) (bool, error) {
+	now := date.Now(ctx)
+	counted, err := db.Exec(ctx, `
+		update connection_regions set sent_24h = sent_24h + ?
+		where id = ? and sent_24h + ? <= max_24h and (blocked_until is null or blocked_until <= ?)`,
+		n, r.ID, n, now)
+	if err != nil {
+		return false, err
+	}
+	rows, err := counted.RowsAffected()
+	if err != nil || rows == 0 {
+		return false, err
+	}
+	r.Sent24h += float64(n)
+
+	return true, nil
 }

@@ -603,6 +603,10 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 	switch {
 	case strings.Contains(first, "+timeout"):
 		return aws.SendOutcome{Kind: aws.TimedOut}, nil
+	case strings.Contains(first, "+quota"):
+		return aws.SendOutcome{Kind: aws.Blocked, Code: "LimitExceededException", Message: "Daily message quota exceeded."}, nil
+	case strings.Contains(first, "+paused"):
+		return aws.SendOutcome{Kind: aws.Blocked, Code: "SendingPausedException", Message: "Sending is paused for this account."}, nil
 	case strings.Contains(first, "+throttle"):
 		return aws.SendOutcome{Kind: aws.Throttled}, nil
 	case strings.Contains(first, "+error"):
