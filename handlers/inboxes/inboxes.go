@@ -144,25 +144,7 @@ func Index(r *web.Request) *web.Response {
 
 	return inertia.Render("inboxes/Index", inertia.Props{
 		"conversations": inertia.Scroll(func(ctx context.Context) (any, error) {
-			page, err := inView(filters.View, user.ID).
-				WhereEq("workspace_id", workspace.ID).
-				When(filters.Inbox != nil, func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
-					return q.WhereEq("inbox_id", *filters.Inbox)
-				}).
-				When(filters.Priority != "", func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
-					return q.WhereEq("priority", filters.Priority)
-				}).
-				When(filters.Q != "", func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
-					return q.WhereGroup(func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
-						like := "%" + filters.Q + "%"
-						return q.WhereLike("subject", like, false).
-							OrWhereLike("customer_email", like, false).
-							OrWhereLike("customer_name", like, false)
-					})
-				}).
-				With("assignee", "campaign").
-				OrderByDesc("last_message_at").
-				OrderByDesc("id").
+			page, err := filters.conversations(workspace.ID, user.ID).
 				Paginate(ctx, r.Page(50))
 			if err != nil {
 				return nil, err
@@ -176,6 +158,29 @@ func Index(r *web.Request) *web.Response {
 		"domains":    domains,
 		"can_manage": canManage,
 	})
+}
+
+// conversations is the workspace's conversations in the filters' view, inbox, priority and search, newest first.
+func (f Filters) conversations(workspaceID, userID uuid.UUID) *model.Builder[models.Conversation] {
+	return inView(f.View, userID).
+		WhereEq("workspace_id", workspaceID).
+		When(f.Inbox != nil, func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
+			return q.WhereEq("inbox_id", *f.Inbox)
+		}).
+		When(f.Priority != "", func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
+			return q.WhereEq("priority", f.Priority)
+		}).
+		When(f.Q != "", func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
+			return q.WhereGroup(func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
+				like := "%" + f.Q + "%"
+				return q.WhereLike("subject", like, false).
+					OrWhereLike("customer_email", like, false).
+					OrWhereLike("customer_name", like, false)
+			})
+		}).
+		With("assignee", "campaign").
+		OrderByDesc("last_message_at").
+		OrderByDesc("id")
 }
 
 func Store(r *web.Request) *web.Response {

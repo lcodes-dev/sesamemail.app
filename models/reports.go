@@ -219,14 +219,17 @@ type MemberCounts struct {
 	Unsubscribed int64     `json:"unsubscribed"`
 }
 
-func MemberCountsOf(ctx context.Context, workspaceID uuid.UUID) ([]MemberCounts, error) {
-	return db.Select[MemberCounts](ctx, `
-		select list_id,
-			count(*) filter (where list_members.status = ?) as subscribed,
+// MemberCountsOf counts the members of each of the workspace's lists, or only of the lists given.
+func MemberCountsOf(ctx context.Context, workspaceID uuid.UUID, lists ...uuid.UUID) ([]MemberCounts, error) {
+	return db.Table("list_members").
+		Join("contact_lists", "contact_lists.id", "=", "list_members.list_id").
+		Select("list_id").
+		SelectRaw(`count(*) filter (where list_members.status = ?) as subscribed,
 			count(*) filter (where list_members.status = ?) as pending,
-			count(*) filter (where list_members.status = ?) as unsubscribed
-		from list_members join contact_lists on contact_lists.id = list_members.list_id
-		where contact_lists.workspace_id = ?
-		group by list_id`,
-		MemberSubscribed, MemberPending, MemberUnsubscribed, workspaceID)
+			count(*) filter (where list_members.status = ?) as unsubscribed`,
+			MemberSubscribed, MemberPending, MemberUnsubscribed).
+		WhereEq("contact_lists.workspace_id", workspaceID).
+		When(len(lists) > 0, func(q *db.Query) *db.Query { return q.WhereIn("list_id", lists) }).
+		GroupBy("list_id").
+		Get[MemberCounts](ctx)
 }

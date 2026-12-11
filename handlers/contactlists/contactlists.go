@@ -89,15 +89,13 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	status := filters.Status
-	counts, err := models.MemberCountsOf(r, workspace.ID)
+	counts, err := models.MemberCountsOf(r, workspace.ID, list.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
 	var listCounts *models.MemberCounts
-	for _, count := range counts {
-		if count.ListID == list.ID {
-			listCounts = &count
-		}
+	if len(counts) > 0 {
+		listCounts = &counts[0]
 	}
 	senders, err := models.SenderOptions(r, &workspace)
 	if err != nil {

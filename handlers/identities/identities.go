@@ -176,16 +176,6 @@ func addressesOf(ctx context.Context, workspace *models.Workspace, identities []
 			})
 		}
 	}
-	atDomain := func(domain *models.Identity, localPart string) address {
-		return address{
-			Address:    localPart + "@" + domain.Name,
-			IdentityID: domain.ID,
-			Kind:       models.DomainIdentity,
-			Status:     domain.Status,
-			Imported:   domain.Imported,
-		}
-	}
-
 	senders, err := model.Query[models.Sender]().WhereEq("workspace_id", workspace.ID).Get(ctx)
 	if err != nil {
 		return nil, err
@@ -222,6 +212,16 @@ func addressesOf(ctx context.Context, workspace *models.Workspace, identities []
 	})
 
 	return addresses, nil
+}
+
+func atDomain(domain *models.Identity, localPart string) address {
+	return address{
+		Address:    localPart + "@" + domain.Name,
+		IdentityID: domain.ID,
+		Kind:       models.DomainIdentity,
+		Status:     domain.Status,
+		Imported:   domain.Imported,
+	}
 }
 
 func boolRank(b bool) int {

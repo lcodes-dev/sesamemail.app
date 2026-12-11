@@ -119,13 +119,7 @@ type Message struct {
 func (a *Admission) Send(ctx context.Context, email Message) (models.Message, error) {
 	payload := email.Payload
 	recipients := payload.Recipients()
-	if err := checkSandboxAllowsRecipients(ctx, &a.region, recipients); err != nil {
-		return models.Message{}, err
-	}
-	if err := checkDailyQuota(&a.region, len(recipients)); err != nil {
-		return models.Message{}, err
-	}
-	if err := checkNoSuppressedRecipients(ctx, a.workspace, recipients); err != nil {
+	if err := a.checkRecipients(ctx, recipients); err != nil {
 		return models.Message{}, err
 	}
 	slot, err := a.region.ReserveSendSlots(ctx, 1, a.interval)
@@ -133,30 +127,7 @@ func (a *Admission) Send(ctx context.Context, email Message) (models.Message, er
 		return models.Message{}, err
 	}
 
-	var keyID *uuid.UUID
-	if key := email.Origin.Key; key != nil {
-		keyID = &key.ID
-	}
-	message := models.Message{
-		WorkspaceID:          a.workspace.ID,
-		ConnectionRegionID:   a.region.ID,
-		IdentityID:           &a.identity.ID,
-		Region:               a.region.Region,
-		Source:               email.Origin.Source,
-		ApiKeyID:             keyID,
-		IdempotencyKeyDigest: email.KeyDigest,
-		RequestDigest:        email.RequestDigest,
-		FromAddress:          a.from,
-		ToCount:              int32(len(payload.To)),
-		CcCount:              int32(len(payload.Cc)),
-		BccCount:             int32(len(payload.Bcc)),
-		RecipientsPreview:    preview(recipients),
-		ClientRef:            email.ClientRef,
-		State:                models.Queued,
-		DispatchedAt:         new(date.Now(ctx)),
-		SendAfter:            &slot,
-		CampaignRecipientID:  email.CampaignRecipientID,
-	}
+	message := a.messageFor(ctx, email, slot)
 	err = db.Transaction(ctx, func(ctx context.Context) error {
 		if err := model.Create(ctx, &message); err != nil {
 			return err
@@ -179,6 +150,48 @@ func (a *Admission) Send(ctx context.Context, email Message) (models.Message, er
 	})
 
 	return message, err
+}
+
+func (a *Admission) checkRecipients(ctx context.Context, recipients []string) error {
+	if err := checkSandboxAllowsRecipients(ctx, &a.region, recipients); err != nil {
+		return err
+	}
+	if err := checkDailyQuota(&a.region, len(recipients)); err != nil {
+		return err
+	}
+
+	return checkNoSuppressedRecipients(ctx, a.workspace, recipients)
+}
+
+// messageFor is the queued messages row for the email, to be sent at slot.
+func (a *Admission) messageFor(ctx context.Context, email Message, slot time.Time) models.Message {
+	payload := email.Payload
+	recipients := payload.Recipients()
+	var keyID *uuid.UUID
+	if key := email.Origin.Key; key != nil {
+		keyID = &key.ID
+	}
+
+	return models.Message{
+		WorkspaceID:          a.workspace.ID,
+		ConnectionRegionID:   a.region.ID,
+		IdentityID:           &a.identity.ID,
+		Region:               a.region.Region,
+		Source:               email.Origin.Source,
+		ApiKeyID:             keyID,
+		IdempotencyKeyDigest: email.KeyDigest,
+		RequestDigest:        email.RequestDigest,
+		FromAddress:          a.from,
+		ToCount:              int32(len(payload.To)),
+		CcCount:              int32(len(payload.Cc)),
+		BccCount:             int32(len(payload.Bcc)),
+		RecipientsPreview:    preview(recipients),
+		ClientRef:            email.ClientRef,
+		State:                models.Queued,
+		DispatchedAt:         new(date.Now(ctx)),
+		SendAfter:            &slot,
+		CampaignRecipientID:  email.CampaignRecipientID,
+	}
 }
 
 // Admit runs every admission gate for one email and, if all pass, stores the message and its content. created is
