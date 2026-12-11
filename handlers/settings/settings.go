@@ -33,8 +33,6 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	user := models.CurrentUser(r)
-
 	connection, err := models.ConnectionOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
@@ -45,20 +43,9 @@ func Show(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 	}
-	available := []string{}
-	for _, offered := range services.From(r).Sesame.OfferedRegions() {
-		if !slices.ContainsFunc(regions, func(region models.ConnectionRegion) bool { return region.Region == offered }) {
-			available = append(available, offered)
-		}
-	}
-
-	memberships, err := model.Related[models.Membership](&workspace, "memberships").With("user").OrderBy("created_at").Get(r)
+	team, err := teamOf(r, &workspace, models.CurrentUser(r))
 	if err != nil {
 		return web.Fail(err)
-	}
-	team := make([]member, len(memberships))
-	for i, membership := range memberships {
-		team[i] = member{membership.ID, membership.User.Name, membership.User.Email, membership.Role, membership.Status, membership.UserID == user.ID}
 	}
 
 	canManageAws, err := auth.Can(r, models.ManageAwsConnection(&workspace))
@@ -95,7 +82,7 @@ func Show(r *web.Request) *web.Response {
 	return inertia.Render("settings/Show", inertia.Props{
 		"connection":       connection,
 		"regions":          regions,
-		"available":        available,
+		"available":        regionsNotConnected(r, regions),
 		"team":             team,
 		"draft":            draft,
 		"billing":          summary,
@@ -103,6 +90,28 @@ func Show(r *web.Request) *web.Response {
 		"can_manage_team":  canManageTeam,
 		"receiving_update": update,
 	})
+}
+
+// regionsNotConnected is the regions Sesame offers that the connection doesn't send from yet.
+func regionsNotConnected(ctx context.Context, connected []models.ConnectionRegion) []string {
+	available := []string{}
+	for _, offered := range services.From(ctx).Sesame.OfferedRegions() {
+		if !slices.ContainsFunc(connected, func(region models.ConnectionRegion) bool { return region.Region == offered }) {
+			available = append(available, offered)
+		}
+	}
+
+	return available
+}
+
+func teamOf(ctx context.Context, workspace *models.Workspace, you *models.User) ([]member, error) {
+	memberships, err := model.Related[models.Membership](workspace, "memberships").With("user").OrderBy("created_at").Get(ctx)
+	team := make([]member, len(memberships))
+	for i, membership := range memberships {
+		team[i] = member{membership.ID, membership.User.Name, membership.User.Email, membership.Role, membership.Status, membership.UserID == you.ID}
+	}
+
+	return team, err
 }
 
 type receivingUpdate struct {

@@ -128,3 +128,14 @@ func roleAbility(workspace *Workspace, message string, allowed ...Role) auth.Abi
 		return nil
 	}
 }
+
+// MembersWithRoles are the workspace's active members who hold one of the roles, such as the owners and admins
+// who hear when sending stops.
+func MembersWithRoles(ctx context.Context, workspace *Workspace, roles ...Role) ([]User, error) {
+	return model.Query[User]().
+		WhereIn("id", model.Query[Membership]().Select("user_id").
+			WhereEq("workspace_id", workspace.ID).
+			WhereEq("status", MembershipActive).
+			WhereIn("role", roles)).
+		Get(ctx)
+}

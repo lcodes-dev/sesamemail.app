@@ -15,6 +15,7 @@ import (
 	"app/aws"
 	"app/dns"
 	"app/models"
+	"app/notifications"
 	"app/services"
 )
 
@@ -67,11 +68,7 @@ func (v VerifyIdentity) Failed(ctx context.Context, err error) error {
 		return ignoreNotFound(findErr)
 	}
 
-	return model.Update(ctx, &identity, db.Values{
-		"status":        models.IdentityFailed,
-		"last_error":    failureMessage(err),
-		"next_check_at": nil,
-	})
+	return notifications.FailVerification(ctx, &identity, failureMessage(err))
 }
 
 func (v VerifyIdentity) createIdentity(ctx context.Context) error {
@@ -156,8 +153,9 @@ func replaceRecords(ctx context.Context, identity *models.Identity, expected []d
 		if _, err := model.Related[models.DnsRecord](identity, "dns_records").Delete(ctx); err != nil {
 			return err
 		}
-		for _, record := range expected {
-			err := model.Create(ctx, &models.DnsRecord{
+		records := make([]models.DnsRecord, len(expected))
+		for i, record := range expected {
+			records[i] = models.DnsRecord{
 				IdentityID: identity.ID,
 				Purpose:    record.Purpose,
 				RecordType: record.Type,
@@ -165,13 +163,10 @@ func replaceRecords(ctx context.Context, identity *models.Identity, expected []d
 				Value:      record.Value,
 				Priority:   record.Priority,
 				Status:     models.RecordPending,
-			})
-			if err != nil {
-				return err
 			}
 		}
 
-		return nil
+		return model.CreateMany(ctx, records)
 	})
 }
 

@@ -21,6 +21,7 @@ import (
 	"app/aws"
 	"app/dns"
 	"app/models"
+	"app/notifications"
 	"app/services"
 	"app/webhooks"
 )
@@ -125,7 +126,7 @@ func pollRegion(ctx context.Context, region *models.ConnectionRegion) error {
 		return Ingest(ctx, region, message)
 	})
 	if denied, ok := errors.AsType[*aws.AccessDenied](err); ok {
-		return models.DegradeConnection(ctx, region.AwsConnectionID, models.CantReadEvents(region.Region), denied.Error())
+		return notifications.DegradeConnection(ctx, region.AwsConnectionID, models.CantReadEvents(region.Region), denied.Error())
 	} else if err != nil {
 		return err
 	}
@@ -135,119 +136,166 @@ func pollRegion(ctx context.Context, region *models.ConnectionRegion) error {
 
 // Ingest stores one SQS message, in one transaction: a duplicate SNS delivery is a no-op.
 func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.QueueMessage) error {
-	var envelope struct {
-		MessageID string
-		TopicArn  string
-		Message   string
-	}
-	var event map[string]any
-	if json.Unmarshal([]byte(message.Body), &envelope) != nil || json.Unmarshal([]byte(envelope.Message), &event) != nil ||
-		envelope.MessageID == "" {
-		return dropOne(ctx, "malformed")
-	}
-	if region.TopicARN == nil || *region.TopicARN != envelope.TopicArn {
-		return dropOne(ctx, "unregistered_source")
-	}
-	kind, ok := models.EventTypeFromSes(text(event, "eventType"))
-	if !ok {
-		return dropOne(ctx, "malformed")
-	}
-	stream, ok := registered(region, text(event, "mail", "tags", "ses:configuration-set", "0"))
-	if !ok {
-		return dropOne(ctx, "unregistered_config_set")
+	event, dropReason := parseEvent(ctx, region, message)
+	if dropReason != "" {
+		return models.CountDrop(ctx, dropReason)
 	}
 
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		inserted, err := db.Exec(ctx, `
-			insert into inbound_receipts (sns_message_id, connection_region_id, received_at) values (?, ?, ?)
-			on conflict do nothing`,
-			envelope.MessageID, region.ID, date.Now(ctx))
-		if err != nil {
+		if first, err := models.FirstReceipt(ctx, event.snsMessageID, region.ID); err != nil || !first {
 			return err
 		}
-		if rows, err := inserted.RowsAffected(); err != nil || rows == 0 {
+		if err := attributeEvent(ctx, region, &event); err != nil {
 			return err
 		}
-
-		sesMessageID := text(event, "mail", "messageId")
-		message, err := attributed(ctx, region, event, sesMessageID)
-		if err != nil {
+		if err := storeEventPerRecipient(ctx, region, &event); err != nil {
 			return err
 		}
-		recipient, err := campaignRecipient(ctx, region, event)
-		if err != nil {
+		if err := settleWhatTheEventProves(ctx, &event); err != nil {
 			return err
-		}
-		// A transactional config set event with no Sesame message was sent straight through SES.
-		if stream == models.TransactionalStream && message == nil {
-			stream = models.ExternalStream
-		}
-		occurredAt := occurredAt(ctx, event, kind)
-		workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
-		if err != nil {
-			return err
-		}
-		payload, err := json.Marshal(sanitised(event))
-		if err != nil {
-			return err
-		}
-
-		for _, address := range recipients(event, kind) {
-			stored := models.EmailEvent{
-				WorkspaceID:  workspace.ID,
-				Region:       region.Region,
-				Stream:       stream,
-				EventType:    kind,
-				Subtype:      optional(subtype(event, kind)),
-				Recipient:    address,
-				SesMessageID: sesMessageID,
-				Detail:       optional(detail(event, kind)),
-				Payload:      db.JSON[json.RawMessage]{V: payload},
-				OccurredAt:   occurredAt,
-				ReceivedAt:   date.Now(ctx),
-			}
-			if message != nil {
-				stored.MessageID, stored.ClientRef = &message.ID, message.ClientRef
-			}
-			if recipient != nil {
-				stored.CampaignID, stored.CampaignRecipientID = &recipient.CampaignID, &recipient.ID
-			}
-			if err := model.Create(ctx, &stored); err != nil {
-				return err
-			}
-			if err := webhooks.Notify(ctx, &workspace, string(kind), &stored.ID, stored.WebhookData()); err != nil {
-				return err
-			}
-			if err := count(ctx, region, kind); err != nil {
-				return err
-			}
-			if err := suppress(ctx, &stored, event); err != nil {
-				return err
-			}
-		}
-		if recipient != nil {
-			if err := settleRecipient(ctx, recipient, sesMessageID); err != nil {
-				return err
-			}
-		}
-
-		if message != nil {
-			values := db.Values{"last_event": string(kind), "last_event_at": occurredAt}
-			if message.State == models.Uncertain {
-				// Any event is proof SES took the email.
-				values["state"], values["ses_message_id"] = models.Accepted, sesMessageID
-			}
-			if err := model.Update(ctx, message, values); err != nil {
-				return err
-			}
 		}
 
 		return model.Update(ctx, region, db.Values{"last_event_at": date.Now(ctx)})
 	})
 }
 
-// registered tells the stream of an event from the region's own configuration sets, never from the payload.
-func registered(region *models.ConnectionRegion, configurationSet string) (models.Stream, bool) {
+// sesEvent is one SES event as Sesame reads it from its SNS envelope, with what it belongs to once attributed.
+type sesEvent struct {
+	snsMessageID string
+	sesMessageID string
+	kind         models.EventType
+	stream       models.Stream
+	occurredAt   time.Time
+	body         map[string]any
+
+	message   *models.Message
+	recipient *models.CampaignRecipient
+}
+
+// parseEvent reads the event out of its envelope, or says why it is dropped: only the region's own topic and
+// configuration sets are trusted.
+func parseEvent(ctx context.Context, region *models.ConnectionRegion, message aws.QueueMessage) (sesEvent, string) {
+	var envelope struct {
+		MessageID string
+		TopicArn  string
+		Message   string
+	}
+	var body map[string]any
+	if json.Unmarshal([]byte(message.Body), &envelope) != nil || json.Unmarshal([]byte(envelope.Message), &body) != nil ||
+		envelope.MessageID == "" {
+		return sesEvent{}, "malformed"
+	}
+	if region.TopicARN == nil || *region.TopicARN != envelope.TopicArn {
+		return sesEvent{}, "unregistered_source"
+	}
+	kind, ok := models.EventTypeFromSes(jsonString(body, "eventType"))
+	if !ok {
+		return sesEvent{}, "malformed"
+	}
+	stream, ok := streamForConfigurationSet(region, jsonString(body, "mail", "tags", "ses:configuration-set", "0"))
+	if !ok {
+		return sesEvent{}, "unregistered_config_set"
+	}
+
+	return sesEvent{
+		snsMessageID: envelope.MessageID,
+		sesMessageID: jsonString(body, "mail", "messageId"),
+		kind:         kind,
+		stream:       stream,
+		occurredAt:   occurredAt(ctx, body, kind),
+		body:         body,
+	}, ""
+}
+
+// attributeEvent finds the Sesame message and campaign recipient the event is about, if any.
+func attributeEvent(ctx context.Context, region *models.ConnectionRegion, event *sesEvent) error {
+	message, err := messageForEvent(ctx, region, event.body, event.sesMessageID)
+	if err != nil {
+		return err
+	}
+	recipient, err := campaignRecipient(ctx, region, event.body)
+	if err != nil {
+		return err
+	}
+	event.message, event.recipient = message, recipient
+	// A transactional config set event with no Sesame message was sent straight through SES.
+	if event.stream == models.TransactionalStream && message == nil {
+		event.stream = models.ExternalStream
+	}
+
+	return nil
+}
+
+// storeEventPerRecipient stores the event once for each address it names, and for each notifies webhooks, counts
+// usage and suppresses the address if it bounced or complained.
+func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion, event *sesEvent) error {
+	workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(sanitised(event.body))
+	if err != nil {
+		return err
+	}
+
+	for _, address := range recipients(event.body, event.kind) {
+		stored := models.EmailEvent{
+			WorkspaceID:  workspace.ID,
+			Region:       region.Region,
+			Stream:       event.stream,
+			EventType:    event.kind,
+			Subtype:      optional(subtype(event.body, event.kind)),
+			Recipient:    address,
+			SesMessageID: event.sesMessageID,
+			Detail:       optional(detail(event.body, event.kind)),
+			Payload:      db.JSON[json.RawMessage]{V: payload},
+			OccurredAt:   event.occurredAt,
+			ReceivedAt:   date.Now(ctx),
+		}
+		if event.message != nil {
+			stored.MessageID, stored.ClientRef = &event.message.ID, event.message.ClientRef
+		}
+		if event.recipient != nil {
+			stored.CampaignID, stored.CampaignRecipientID = &event.recipient.CampaignID, &event.recipient.ID
+		}
+		if err := model.Create(ctx, &stored); err != nil {
+			return err
+		}
+		if err := webhooks.Notify(ctx, &workspace, string(event.kind), &stored.ID, stored.WebhookData()); err != nil {
+			return err
+		}
+		if err := countEventUsage(ctx, region, event.kind); err != nil {
+			return err
+		}
+		if err := suppress(ctx, &stored, event.body); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// settleWhatTheEventProves treats any event as proof SES took the email: an uncertain message or campaign
+// recipient becomes sent.
+func settleWhatTheEventProves(ctx context.Context, event *sesEvent) error {
+	if event.recipient != nil {
+		if err := markRecipientSentFromEvent(ctx, event.recipient, event.sesMessageID); err != nil {
+			return err
+		}
+	}
+	if event.message == nil {
+		return nil
+	}
+	values := db.Values{"last_event": string(event.kind), "last_event_at": event.occurredAt}
+	if event.message.State == models.Uncertain {
+		values["state"], values["ses_message_id"] = models.Accepted, event.sesMessageID
+	}
+
+	return model.Update(ctx, event.message, values)
+}
+
+// streamForConfigurationSet tells the stream of an event from the region's own configuration sets, never from the payload.
+func streamForConfigurationSet(region *models.ConnectionRegion, configurationSet string) (models.Stream, bool) {
 	switch {
 	case region.ConfigSet != nil && *region.ConfigSet == configurationSet:
 		return models.TransactionalStream, true
@@ -258,9 +306,9 @@ func registered(region *models.ConnectionRegion, configurationSet string) (model
 	return "", false
 }
 
-func attributed(ctx context.Context, region *models.ConnectionRegion, event map[string]any, sesMessageID string) (*models.Message, error) {
+func messageForEvent(ctx context.Context, region *models.ConnectionRegion, event map[string]any, sesMessageID string) (*models.Message, error) {
 	query := model.Query[models.Message]().WhereEq("workspace_id", region.WorkspaceID)
-	if id, err := uuid.Parse(text(event, "mail", "tags", "sesame_message_id", "0")); err == nil {
+	if id, err := uuid.Parse(jsonString(event, "mail", "tags", "sesame_message_id", "0")); err == nil {
 		query = query.WhereEq("id", id)
 	} else {
 		query = query.WhereEq("ses_message_id", sesMessageID)
@@ -275,7 +323,7 @@ func attributed(ctx context.Context, region *models.ConnectionRegion, event map[
 }
 
 func campaignRecipient(ctx context.Context, region *models.ConnectionRegion, event map[string]any) (*models.CampaignRecipient, error) {
-	id, err := uuid.Parse(text(event, "mail", "tags", "sesame_recipient", "0"))
+	id, err := uuid.Parse(jsonString(event, "mail", "tags", "sesame_recipient", "0"))
 	if err != nil {
 		return nil, nil
 	}
@@ -287,8 +335,8 @@ func campaignRecipient(ctx context.Context, region *models.ConnectionRegion, eve
 	return &recipient, err
 }
 
-// settleRecipient treats any event as proof SES took the email, which settles a send nobody could be sure about.
-func settleRecipient(ctx context.Context, recipient *models.CampaignRecipient, sesMessageID string) error {
+// markRecipientSentFromEvent treats any event as proof SES took the email, which settles a send nobody could be sure about.
+func markRecipientSentFromEvent(ctx context.Context, recipient *models.CampaignRecipient, sesMessageID string) error {
 	if recipient.Status != models.RecipientUncertain && recipient.Status != models.RecipientSending {
 		return nil
 	}
@@ -322,12 +370,12 @@ func recipients(event map[string]any, kind models.EventType) []string {
 		list = []string{"mail", "destination"}
 	}
 
-	items, _ := get(event, list...).([]any)
+	items, _ := jsonValueAt(event, list...).([]any)
 	var addresses []string
 	for _, item := range items {
 		address, ok := item.(string)
 		if !ok {
-			address = text(item, "emailAddress")
+			address = jsonString(item, "emailAddress")
 		}
 		if address != "" {
 			addresses = append(addresses, strings.ToLower(address))
@@ -338,7 +386,7 @@ func recipients(event map[string]any, kind models.EventType) []string {
 }
 
 func occurredAt(ctx context.Context, event map[string]any, kind models.EventType) time.Time {
-	for _, timestamp := range []string{text(event, sections[kind], "timestamp"), text(event, "mail", "timestamp")} {
+	for _, timestamp := range []string{jsonString(event, sections[kind], "timestamp"), jsonString(event, "mail", "timestamp")} {
 		if at, err := time.Parse(time.RFC3339, timestamp); err == nil {
 			return at
 		}
@@ -350,11 +398,11 @@ func occurredAt(ctx context.Context, event map[string]any, kind models.EventType
 func subtype(event map[string]any, kind models.EventType) string {
 	switch kind {
 	case models.BounceEvent:
-		return text(event, "bounce", "bounceType")
+		return jsonString(event, "bounce", "bounceType")
 	case models.ComplaintEvent:
-		return text(event, "complaint", "complaintFeedbackType")
+		return jsonString(event, "complaint", "complaintFeedbackType")
 	case models.DeliveryDelayEvent:
-		return text(event, "deliveryDelay", "delayType")
+		return jsonString(event, "deliveryDelay", "delayType")
 	}
 
 	return ""
@@ -374,7 +422,7 @@ func detail(event map[string]any, kind models.EventType) string {
 
 	var parts []string
 	for _, field := range fields {
-		if part := text(event, append([]string{sections[kind]}, strings.Split(field, ".")...)...); part != "" {
+		if part := jsonString(event, append([]string{sections[kind]}, strings.Split(field, ".")...)...); part != "" {
 			parts = append(parts, part)
 		}
 	}
@@ -421,8 +469,8 @@ func suppress(ctx context.Context, stored *models.EmailEvent, event map[string]a
 	var status models.ContactStatus
 	var detail string
 	switch {
-	case stored.EventType == models.BounceEvent && text(event, "bounce", "bounceType") == "Permanent":
-		reason, status, detail = models.Bounced, models.ContactBounced, bounceReason(text(event, "bounce", "bounceSubType"))
+	case stored.EventType == models.BounceEvent && jsonString(event, "bounce", "bounceType") == "Permanent":
+		reason, status, detail = models.Bounced, models.ContactBounced, bounceReason(jsonString(event, "bounce", "bounceSubType"))
 	case stored.EventType == models.ComplaintEvent:
 		reason, status, detail = models.Complained, models.ContactComplained, "Marked as spam"
 	default:
@@ -458,37 +506,23 @@ func bounceReason(subtype string) string {
 	return "Address refused by the receiving server"
 }
 
-var metrics = map[models.EventType]string{
-	models.SendEvent:      "sent",
-	models.DeliveryEvent:  "delivered",
-	models.BounceEvent:    "bounced",
-	models.ComplaintEvent: "complained",
-	models.OpenEvent:      "opened",
-	models.ClickEvent:     "clicked",
-	models.RejectEvent:    "rejected",
+var metrics = map[models.EventType]models.UsageMetric{
+	models.SendEvent:      models.UsageSent,
+	models.DeliveryEvent:  models.UsageDelivered,
+	models.BounceEvent:    models.UsageBounced,
+	models.ComplaintEvent: models.UsageComplained,
+	models.OpenEvent:      models.UsageOpened,
+	models.ClickEvent:     models.UsageClicked,
+	models.RejectEvent:    models.UsageRejected,
 }
 
-func count(ctx context.Context, region *models.ConnectionRegion, kind models.EventType) error {
+func countEventUsage(ctx context.Context, region *models.ConnectionRegion, kind models.EventType) error {
 	metric, ok := metrics[kind]
 	if !ok {
 		return nil
 	}
 
-	_, err := db.Exec(ctx, `
-		insert into usage_daily (workspace_id, region, day, metric, count) values (?, ?, ?, ?, 1)
-		on conflict (workspace_id, region, day, metric) do update set count = usage_daily.count + 1`,
-		region.WorkspaceID, region.Region, date.Of(date.Now(ctx)), metric)
-
-	return err
-}
-
-func dropOne(ctx context.Context, reason string) error {
-	_, err := db.Exec(ctx, `
-		insert into ingest_drops (day, reason, count) values (?, ?, 1)
-		on conflict (day, reason) do update set count = ingest_drops.count + 1`,
-		date.Of(date.Now(ctx)), reason)
-
-	return err
+	return models.CountUsage(ctx, region.WorkspaceID, region.Region, metric, 1)
 }
 
 // Prune keeps events for events.retention_days, and SNS ids only as long as SNS might redeliver.
@@ -507,8 +541,8 @@ func Prune(ctx context.Context) error {
 	return err
 }
 
-// get walks a decoded JSON value: keys index objects, and numbers index arrays.
-func get(value any, path ...string) any {
+// jsonValueAt walks a decoded JSON value: keys index objects, and numbers index arrays.
+func jsonValueAt(value any, path ...string) any {
 	for _, key := range path {
 		switch node := value.(type) {
 		case map[string]any:
@@ -527,8 +561,8 @@ func get(value any, path ...string) any {
 	return value
 }
 
-func text(value any, path ...string) string {
-	s, _ := get(value, path...).(string)
+func jsonString(value any, path ...string) string {
+	s, _ := jsonValueAt(value, path...).(string)
 
 	return s
 }

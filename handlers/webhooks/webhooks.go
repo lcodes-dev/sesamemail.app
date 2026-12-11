@@ -4,17 +4,14 @@ import (
 	"cmp"
 	"slices"
 	"strings"
-	"time"
 
 	"go.laravel.com/auth"
-	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
-	"uuid"
 
 	"app/actions"
 	"app/models"
@@ -49,12 +46,6 @@ func (f *SaveEndpoint) Rules() validation.Rules {
 	)
 }
 
-type successRate struct {
-	EndpointID uuid.UUID `json:"endpoint_id"`
-	Delivered  int64     `json:"delivered"`
-	Total      int64     `json:"total"`
-}
-
 func Index(r *web.Request) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
@@ -68,11 +59,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	rates, err := db.Select[successRate](r, `
-		select endpoint_id, count(*) filter (where status = ?) as delivered, count(*) as total
-		from webhook_deliveries where workspace_id = ? and created_at >= ?
-		group by endpoint_id`,
-		models.DeliveryDelivered, workspace.ID, date.Now(r).Add(-7*24*time.Hour))
+	rates, err := models.WebhookSuccessRatesOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}

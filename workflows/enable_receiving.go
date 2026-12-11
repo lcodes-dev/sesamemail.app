@@ -122,14 +122,14 @@ func (e EnableReceiving) createBucket(ctx context.Context) (string, error) {
 	accountID := accountIDOf(&at.connection)
 	bucket := fmt.Sprintf("sesame-inbound-%s-%s", accountID, at.region)
 
-	return trackCall(ctx, e.loadTarget, "s3:CreateBucket "+bucket, func(at regionTarget) (string, error) {
+	return recordRegionCall(ctx, e.loadTarget, "s3:CreateBucket "+bucket, func(at regionTarget) (string, error) {
 		return bucket, at.driver.CreateInboundBucket(ctx, at.target(), bucket, accountID)
 	})
 }
 
 func (e EnableReceiving) allowSesPublish(ctx context.Context, topicARN string) error {
-	_, err := trackCall(ctx, e.loadTarget, "sns:SetTopicAttributes "+Inbound, func(at regionTarget) (struct{}, error) {
-		return done(at.driver.AllowSesPublish(ctx, at.target(), topicARN, accountIDOf(&at.connection)))
+	_, err := recordRegionCall(ctx, e.loadTarget, "sns:SetTopicAttributes "+Inbound, func(at regionTarget) (struct{}, error) {
+		return withoutResult(at.driver.AllowSesPublish(ctx, at.target(), topicARN, accountIDOf(&at.connection)))
 	})
 
 	return err
@@ -145,7 +145,7 @@ func accountIDOf(connection *models.AwsConnection) string {
 
 // activateRuleSet keeps a rule set the account already receives with, and activates Sesame's own otherwise.
 func (e EnableReceiving) activateRuleSet(ctx context.Context) (string, error) {
-	return trackCall(ctx, e.loadTarget, "ses:SetActiveReceiptRuleSet", func(at regionTarget) (string, error) {
+	return recordRegionCall(ctx, e.loadTarget, "ses:SetActiveReceiptRuleSet", func(at regionTarget) (string, error) {
 		active, err := at.driver.ActiveRuleSet(ctx, at.target())
 		if err != nil || active != "" {
 			return active, err

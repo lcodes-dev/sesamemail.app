@@ -33,14 +33,21 @@ type NewCampaign struct {
 	Launch bool `json:"launch"`
 }
 
-func (f *NewCampaign) Rules() validation.Rules {
+func (f *NewCampaign) Rules(r *web.Request) (validation.Rules, error) {
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return validation.Rules{}, err
+	}
+	ourLists := model.Exists[models.ContactList]().Where("workspace_id", workspace.ID)
+
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
-		rule.Field(&f.ListID, rule.Required),
+		rule.Field(&f.ListID, rule.Required, rule.Message(ourLists, "Pick one of this workspace's lists.")),
 		rule.Field(&f.FromAddress, rule.Required, rule.Email, rule.Max(254)),
 		rule.Field(&f.TemplateVersionID, rule.Required),
 		rule.Field(&f.SubjectOverride, rule.Max(998)),
-	)
+		rule.Field(&f.ScheduledAt, rule.Message(rule.After(date.Now(r)), "Pick a time in the future, or send it now.")),
+	), nil
 }
 
 type Throttle struct {
@@ -51,74 +58,16 @@ func (f *Throttle) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Rate, rule.Required, rule.Between(0.1, 500)))
 }
 
-type eventCount struct {
-	EventType models.EventType `json:"event_type"`
-	Count     int64            `json:"count"`
-}
-
-// ApprovedEmail is an approved version of a marketing template, as the new campaign sheet offers it.
-type ApprovedEmail struct {
-	VersionID  uuid.UUID  `json:"version_id"`
-	TemplateID uuid.UUID  `json:"template_id"`
-	Template   string     `json:"template"`
-	Number     int        `json:"number"`
-	Subject    string     `json:"subject"`
-	ApprovedAt *time.Time `json:"approved_at"`
-}
-
-// audience is a list with how many people a campaign to it reaches: confirmed subscribers who can still receive mail.
-type audience struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	FromAddress *string   `json:"from_address"`
-	Subscribed  int64     `json:"subscribed"`
-}
-
-type row struct {
-	ID          uuid.UUID             `json:"id"`
-	Name        string                `json:"name"`
-	Status      models.CampaignStatus `json:"status"`
-	Total       int                   `json:"total"`
-	Sent        int                   `json:"sent"`
-	Failed      int                   `json:"failed"`
-	List        string                `json:"list"`
-	Template    string                `json:"template"`
-	Number      int                   `json:"number"`
-	ScheduledAt *time.Time            `json:"scheduled_at"`
-}
-
-type recipientCount struct {
-	Status models.RecipientStatus `json:"status"`
-	Count  int64                  `json:"count"`
-}
-
 func Index(r *web.Request) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
 		return web.Fail(err)
 	}
-	campaigns, err := db.Table("campaigns").
-		Join("contact_lists", "contact_lists.id", "=", "campaigns.list_id").
-		Join("template_versions", "template_versions.id", "=", "campaigns.template_version_id").
-		Join("templates", "templates.id", "=", "template_versions.template_id").
-		Select("campaigns.id", "campaigns.name", "campaigns.status", "campaigns.total", "campaigns.sent", "campaigns.failed",
-			"campaigns.scheduled_at", "contact_lists.name as list", "templates.name as template", "template_versions.number").
-		WhereEq("campaigns.workspace_id", workspace.ID).
-		OrderByDesc("campaigns.created_at").
-		Get[row](r)
+	campaigns, err := models.CampaignListOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
-	lists, err := db.Select[audience](r, `
-		select contact_lists.id, contact_lists.name, contact_lists.from_address,
-		       (select count(*) from list_members join contacts on contacts.id = list_members.contact_id
-		        where list_members.list_id = contact_lists.id and list_members.status = ? and contacts.status = ?
-		          and not exists (select 1 from suppressions
-		                          where suppressions.workspace_id = contact_lists.workspace_id
-		                            and suppressions.email = contacts.email)) as subscribed
-		from contact_lists
-		where contact_lists.workspace_id = ?
-		order by contact_lists.name`, models.MemberSubscribed, models.ContactActive, workspace.ID)
+	lists, err := models.AudiencesOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -126,7 +75,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	emails, err := approvedEmails(r, &workspace)
+	emails, err := models.ApprovedEmailsOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -167,21 +116,11 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	recipients, err := db.Table("campaign_recipients").
-		Select("status").
-		SelectRaw("count(*) as count").
-		WhereEq("campaign_id", campaign.ID).
-		GroupBy("status").
-		Get[recipientCount](r)
+	recipients, err := models.RecipientCountsOf(r, campaign.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
-	events, err := db.Table("email_events").
-		Select("event_type").
-		SelectRaw("count(*) as count").
-		WhereEq("campaign_id", campaign.ID).
-		GroupBy("event_type").
-		Get[eventCount](r)
+	events, err := models.EventCountsOf(r, campaign.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -236,18 +175,11 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	ours, err := model.Related[models.ContactList](&workspace, "contact_lists").WhereEq("id", form.ListID).Exists(r)
+	emails, err := models.ApprovedEmailsOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
-	if !ours {
-		return web.Invalid("list_id", "Pick one of this workspace's lists.")
-	}
-	emails, err := approvedEmails(r, &workspace)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if !slices.ContainsFunc(emails, func(email ApprovedEmail) bool { return email.VersionID == form.TemplateVersionID }) {
+	if !slices.ContainsFunc(emails, func(email models.ApprovedEmail) bool { return email.VersionID == form.TemplateVersionID }) {
 		return web.Invalid("template_version_id", "Pick an approved marketing email.")
 	}
 	sender, err := model.Related[models.Identity](&workspace, "identities").Scope(models.SendsAs(form.FromAddress)).First(r)
@@ -264,9 +196,6 @@ func Store(r *web.Request) *web.Response {
 		if !slices.ContainsFunc(inboxes, func(inbox replyInbox) bool { return inbox.ID == *form.ReplyInboxID }) {
 			return web.Invalid("reply_inbox_id", "Pick one of this workspace's inboxes.")
 		}
-	}
-	if form.ScheduledAt != nil && !form.ScheduledAt.After(date.Now(r)) {
-		return web.Invalid("scheduled_at", "Pick a time in the future, or send it now.")
 	}
 	if form.SubjectOverride != nil && strings.TrimSpace(*form.SubjectOverride) == "" {
 		form.SubjectOverride = nil
@@ -347,17 +276,6 @@ func Destroy(r *web.Request) *web.Response {
 	inertia.Flash(r, "toast", "Campaign deleted.")
 
 	return web.RedirectRoute("campaigns.index", "workspace", workspace.Slug)
-}
-
-func approvedEmails(ctx context.Context, workspace *models.Workspace) ([]ApprovedEmail, error) {
-	return db.Select[ApprovedEmail](ctx, `
-		select template_versions.id as version_id, templates.id as template_id, templates.name as template,
-		       template_versions.number, template_versions.subject,
-		       (select max(created_at) from template_approvals
-		        where template_version_id = template_versions.id) as approved_at
-		from templates join template_versions on template_versions.id = templates.approved_version_id
-		where templates.workspace_id = ? and templates.kind = ?
-		order by templates.name`, workspace.ID, models.TemplateMarketing)
 }
 
 // sendRate is how many emails a second the campaign's region sends in all, shared with transactional mail.

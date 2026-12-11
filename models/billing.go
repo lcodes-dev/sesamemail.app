@@ -48,19 +48,6 @@ const (
 
 var Plans = []Plan{PlanSend, PlanSendInbox, PlanSendMarketing, PlanEngage}
 
-func PlanWith(inbox, marketing bool) Plan {
-	switch {
-	case inbox && marketing:
-		return PlanEngage
-	case inbox:
-		return PlanSendInbox
-	case marketing:
-		return PlanSendMarketing
-	}
-
-	return PlanSend
-}
-
 // Feature is what the Inbox and Marketing add-ons unlock on top of Send.
 type Feature string
 

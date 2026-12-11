@@ -18,14 +18,13 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/httpclient"
-	"go.laravel.com/mail"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
 	"go.laravel.com/urls"
 	"uuid"
 
-	"app/mails"
 	"app/models"
+	"app/notifications"
 	"app/services"
 )
 
@@ -208,25 +207,18 @@ func RemindTrials(ctx context.Context) error {
 }
 
 func remind(ctx context.Context, workspace *models.Workspace) error {
-	owners, err := model.Related[models.Membership](workspace, "memberships").
-		WhereEq("role", models.Owner).
-		WhereEq("status", models.MembershipActive).
-		With("user").
-		Get(ctx)
-	if err != nil {
-		return err
-	}
 	overview, err := urls.Route(ctx, "dashboard.show", "workspace", workspace.Slug)
 	if err != nil {
 		return err
 	}
-	for _, owner := range owners {
-		if err := mail.To(owner.User).Queue(ctx, mails.TrialEnding{Workspace: workspace.Name, URL: overview}); err != nil {
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Update(ctx, workspace, db.Values{"trial_reminded_at": date.Now(ctx)}); err != nil {
 			return err
 		}
-	}
 
-	return model.Update(ctx, workspace, db.Values{"trial_reminded_at": date.Now(ctx)})
+		return notifications.TellOwners(ctx, workspace, notifications.TrialEnding{Workspace: workspace.Name, URL: overview})
+	})
 }
 
 // Portal is a link into Creem's customer portal, where the owner changes card, cancels or downloads invoices.
@@ -309,13 +301,9 @@ func Handle(ctx context.Context, body []byte) error {
 	}
 
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		inserted, err := db.Exec(ctx, `
-			insert into billing_events (id, event_type, received_at) values (?, ?, ?) on conflict (id) do nothing`,
-			e.ID, e.EventType, date.Now(ctx))
-		if err != nil {
-			return err
-		}
-		if fresh, err := inserted.RowsAffected(); err != nil || fresh == 0 {
+		inserted, err := db.Table("billing_events").InsertOrIgnore(ctx,
+			db.Values{"id": e.ID, "event_type": e.EventType, "received_at": date.Now(ctx)})
+		if err != nil || inserted == 0 {
 			return err
 		}
 
@@ -331,7 +319,7 @@ func Handle(ctx context.Context, body []byte) error {
 			if checkout.Subscription.Metadata.WorkspaceID == "" {
 				checkout.Subscription.Metadata = checkout.Metadata
 			}
-			return sync(ctx, checkout.Subscription, e.occurredAt(ctx))
+			return syncSubscriptionFromCreem(ctx, checkout.Subscription, e.occurredAt(ctx))
 		case e.EventType == "dispute.created":
 			var dispute struct {
 				Subscription ref `json:"subscription"`
@@ -339,23 +327,23 @@ func Handle(ctx context.Context, body []byte) error {
 			if err := json.Unmarshal(e.Object, &dispute); err != nil {
 				return err
 			}
-			_, err := db.Exec(ctx, "update billing_subscriptions set status = ?, updated_at = ? where creem_subscription_id = ?",
-				models.SubscriptionDisputed, date.Now(ctx), string(dispute.Subscription))
+			_, err := model.Query[models.BillingSubscription]().WhereEq("creem_subscription_id", string(dispute.Subscription)).
+				Update(ctx, db.Values{"status": models.SubscriptionDisputed})
 			return err
 		case strings.HasPrefix(e.EventType, "subscription."):
 			var s subscription
 			if err := json.Unmarshal(e.Object, &s); err != nil {
 				return err
 			}
-			return sync(ctx, s, e.occurredAt(ctx))
+			return syncSubscriptionFromCreem(ctx, s, e.occurredAt(ctx))
 		}
 
 		return nil
 	})
 }
 
-// sync brings the workspace's subscription row in line with a Creem subscription, unless a newer event already did.
-func sync(ctx context.Context, s subscription, occurredAt time.Time) error {
+// syncSubscriptionFromCreem brings the workspace's subscription row in line with a Creem subscription, unless a newer event already did.
+func syncSubscriptionFromCreem(ctx context.Context, s subscription, occurredAt time.Time) error {
 	if s.ID == "" || !slices.Contains(statuses, s.Status) {
 		return nil
 	}

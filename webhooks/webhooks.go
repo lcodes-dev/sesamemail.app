@@ -93,6 +93,7 @@ func (DeliverWebhook) JobOptions() queue.Options {
 		Queue:   "default",
 		Tries:   6,
 		Backoff: []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 6 * time.Hour},
+		Timeout: time.Minute,
 	}
 }
 
@@ -108,7 +109,7 @@ func (j DeliverWebhook) Handle(ctx context.Context) error {
 }
 
 func (j DeliverWebhook) Failed(ctx context.Context, _ error) error {
-	_, err := db.Table("webhook_deliveries").WhereEq("id", j.DeliveryID).Update(ctx, db.Values{"status": models.DeliveryFailed})
+	_, err := model.Query[models.WebhookDelivery]().WhereEq("id", j.DeliveryID).Update(ctx, db.Values{"status": models.DeliveryFailed})
 
 	return err
 }

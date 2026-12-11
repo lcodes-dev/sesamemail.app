@@ -67,9 +67,9 @@ func stepsOf(subjects []Subject) *model.Builder[ProvisionStep] {
 	})
 }
 
-// Track runs a workflow step's AWS call as a line of the setup log. A retried step reuses its line, so the log
+// RecordAWSCall runs a workflow step's AWS call as a line of the setup log. A retried step reuses its line, so the log
 // shows each call once with its latest outcome, and a throttled try leaves it running rather than failed.
-func Track[T any](ctx context.Context, subject Subject, label string, work func() (T, error), detail func(T) *string) (T, error) {
+func RecordAWSCall[T any](ctx context.Context, subject Subject, label string, work func() (T, error), detail func(T) *string) (T, error) {
 	line, err := startStep(ctx, subject, label)
 	if err != nil {
 		return *new(T), err
@@ -116,5 +116,5 @@ func startStep(ctx context.Context, subject Subject, label string) (ProvisionSte
 	return line, model.Create(ctx, &line)
 }
 
-// NoDetail is for a tracked call whose result says nothing worth logging.
-func NoDetail[T any](T) *string { return nil }
+// NoCallDetail is for a tracked call whose result says nothing worth logging.
+func NoCallDetail[T any](T) *string { return nil }

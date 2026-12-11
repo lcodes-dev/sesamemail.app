@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/url"
 
-	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -23,11 +22,6 @@ func (f *Filters) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Recipient, rule.Max(254)))
 }
 
-type count struct {
-	EventType string `json:"event_type"`
-	Count     int64  `json:"count"`
-}
-
 func Index(r *web.Request) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
@@ -37,11 +31,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	counts, err := db.Select[count](r, `
-		select event_type, count(*) as count from email_events
-		where workspace_id = ? and (?::text = '' or recipient = ?)
-		group by event_type order by count desc`,
-		workspace.ID, filters.Recipient, filters.Recipient)
+	counts, err := models.EventTypeCountsOf(r, workspace.ID, filters.Recipient)
 	if err != nil {
 		return web.Fail(err)
 	}

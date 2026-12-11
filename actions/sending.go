@@ -75,7 +75,7 @@ type Admission struct {
 // OpenAdmission checks what every email from one address shares: the address is a verified sender, its region can
 // send, and the workspace's billing allows sending.
 func OpenAdmission(ctx context.Context, workspace *models.Workspace, from, region string) (*Admission, error) {
-	identity, err := sender(ctx, workspace, from, region)
+	identity, err := findSendingIdentity(ctx, workspace, from, region)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +83,7 @@ func OpenAdmission(ctx context.Context, workspace *models.Workspace, from, regio
 	if err != nil {
 		return nil, err
 	}
-	if err := usable(&connectionRegion); err != nil {
+	if err := checkRegionCanSend(&connectionRegion); err != nil {
 		return nil, err
 	}
 	gate, err := billing.GateOf(ctx, workspace)
@@ -119,13 +119,7 @@ type Message struct {
 func (a *Admission) Send(ctx context.Context, email Message) (models.Message, error) {
 	payload := email.Payload
 	recipients := payload.Recipients()
-	if err := sandbox(ctx, &a.region, recipients); err != nil {
-		return models.Message{}, err
-	}
-	if err := quota(&a.region, len(recipients)); err != nil {
-		return models.Message{}, err
-	}
-	if err := suppressed(ctx, a.workspace, recipients); err != nil {
+	if err := a.checkRecipients(ctx, recipients); err != nil {
 		return models.Message{}, err
 	}
 	slot, err := a.region.ReserveSendSlots(ctx, 1, a.interval)
@@ -133,30 +127,7 @@ func (a *Admission) Send(ctx context.Context, email Message) (models.Message, er
 		return models.Message{}, err
 	}
 
-	var keyID *uuid.UUID
-	if key := email.Origin.Key; key != nil {
-		keyID = &key.ID
-	}
-	message := models.Message{
-		WorkspaceID:          a.workspace.ID,
-		ConnectionRegionID:   a.region.ID,
-		IdentityID:           &a.identity.ID,
-		Region:               a.region.Region,
-		Source:               email.Origin.Source,
-		ApiKeyID:             keyID,
-		IdempotencyKeyDigest: email.KeyDigest,
-		RequestDigest:        email.RequestDigest,
-		FromAddress:          a.from,
-		ToCount:              int32(len(payload.To)),
-		CcCount:              int32(len(payload.Cc)),
-		BccCount:             int32(len(payload.Bcc)),
-		RecipientsPreview:    preview(recipients),
-		ClientRef:            email.ClientRef,
-		State:                models.Queued,
-		DispatchedAt:         new(date.Now(ctx)),
-		SendAfter:            &slot,
-		CampaignRecipientID:  email.CampaignRecipientID,
-	}
+	message := a.messageFor(ctx, email, slot)
 	err = db.Transaction(ctx, func(ctx context.Context) error {
 		if err := model.Create(ctx, &message); err != nil {
 			return err
@@ -181,6 +152,48 @@ func (a *Admission) Send(ctx context.Context, email Message) (models.Message, er
 	return message, err
 }
 
+func (a *Admission) checkRecipients(ctx context.Context, recipients []string) error {
+	if err := checkSandboxAllowsRecipients(ctx, &a.region, recipients); err != nil {
+		return err
+	}
+	if err := checkDailyQuota(&a.region, len(recipients)); err != nil {
+		return err
+	}
+
+	return checkNoSuppressedRecipients(ctx, a.workspace, recipients)
+}
+
+// messageFor is the queued messages row for the email, to be sent at slot.
+func (a *Admission) messageFor(ctx context.Context, email Message, slot time.Time) models.Message {
+	payload := email.Payload
+	recipients := payload.Recipients()
+	var keyID *uuid.UUID
+	if key := email.Origin.Key; key != nil {
+		keyID = &key.ID
+	}
+
+	return models.Message{
+		WorkspaceID:          a.workspace.ID,
+		ConnectionRegionID:   a.region.ID,
+		IdentityID:           &a.identity.ID,
+		Region:               a.region.Region,
+		Source:               email.Origin.Source,
+		ApiKeyID:             keyID,
+		IdempotencyKeyDigest: email.KeyDigest,
+		RequestDigest:        email.RequestDigest,
+		FromAddress:          a.from,
+		ToCount:              int32(len(payload.To)),
+		CcCount:              int32(len(payload.Cc)),
+		BccCount:             int32(len(payload.Bcc)),
+		RecipientsPreview:    preview(recipients),
+		ClientRef:            email.ClientRef,
+		State:                models.Queued,
+		DispatchedAt:         new(date.Now(ctx)),
+		SendAfter:            &slot,
+		CampaignRecipientID:  email.CampaignRecipientID,
+	}
+}
+
 // Admit runs every admission gate for one email and, if all pass, stores the message and its content. created is
 // false when an idempotency key replayed an earlier send.
 func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outgoing Outgoing, idempotencyKey string) (message models.Message, created bool, err error) {
@@ -200,7 +213,7 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 	if err := validate(ctx, outgoing.Payload, request); err != nil {
 		return message, false, err
 	}
-	from, err := addressOf(outgoing.Payload.From)
+	from, err := bareEmailAddress(outgoing.Payload.From)
 	if err != nil {
 		return message, false, err
 	}
@@ -264,7 +277,7 @@ func validate(ctx context.Context, payload models.Payload, request []byte) error
 	return nil
 }
 
-func sender(ctx context.Context, workspace *models.Workspace, from, region string) (models.Identity, error) {
+func findSendingIdentity(ctx context.Context, workspace *models.Workspace, from, region string) (models.Identity, error) {
 	identities, err := model.Related[models.Identity](workspace, "identities").
 		Scope(models.SendsAs(from)).
 		When(region != "", func(q *model.Builder[models.Identity]) *model.Builder[models.Identity] {
@@ -287,7 +300,7 @@ func sender(ctx context.Context, workspace *models.Workspace, from, region strin
 	return identities[max(home, 0)], nil
 }
 
-func usable(connectionRegion *models.ConnectionRegion) error {
+func checkRegionCanSend(connectionRegion *models.ConnectionRegion) error {
 	var reason string
 	switch {
 	case !slices.Contains([]models.RegionStatus{models.RegionSandbox, models.RegionReview, models.RegionProduction}, connectionRegion.Status),
@@ -303,7 +316,7 @@ func usable(connectionRegion *models.ConnectionRegion) error {
 	return refuse(http.StatusConflict, "region", connectionRegion.Region+" "+reason+".")
 }
 
-func sandbox(ctx context.Context, connectionRegion *models.ConnectionRegion, recipients []string) error {
+func checkSandboxAllowsRecipients(ctx context.Context, connectionRegion *models.ConnectionRegion, recipients []string) error {
 	if connectionRegion.Status == models.RegionProduction {
 		return nil
 	}
@@ -339,7 +352,7 @@ func sandbox(ctx context.Context, connectionRegion *models.ConnectionRegion, rec
 	return sandboxed
 }
 
-func quota(connectionRegion *models.ConnectionRegion, sends int) error {
+func checkDailyQuota(connectionRegion *models.ConnectionRegion, sends int) error {
 	if connectionRegion.Sent24h+float64(sends) > connectionRegion.Max24h {
 		return refuse(http.StatusTooManyRequests, "quota", "This would go over the region's 24-hour sending quota.")
 	}
@@ -347,7 +360,7 @@ func quota(connectionRegion *models.ConnectionRegion, sends int) error {
 	return nil
 }
 
-func suppressed(ctx context.Context, workspace *models.Workspace, recipients []string) error {
+func checkNoSuppressedRecipients(ctx context.Context, workspace *models.Workspace, recipients []string) error {
 	found, err := model.Related[models.Suppression](workspace, "suppressions").WhereIn("email", recipients).Pluck[string](ctx, "email")
 	if err != nil || len(found) == 0 {
 		return err
@@ -360,16 +373,11 @@ func suppressed(ctx context.Context, workspace *models.Workspace, recipients []s
 }
 
 func countAccepted(ctx context.Context, message *models.Message, sends int) error {
-	_, err := db.Exec(ctx, `
-		insert into usage_daily (workspace_id, region, day, metric, count) values (?, ?, ?, 'accepted', ?)
-		on conflict (workspace_id, region, day, metric) do update set count = usage_daily.count + excluded.count`,
-		message.WorkspaceID, message.Region, date.Of(date.Now(ctx)), sends)
-
-	return err
+	return models.CountUsage(ctx, message.WorkspaceID, message.Region, models.UsageAccepted, sends)
 }
 
-// addressOf is the bare address of a From value such as `Acme <hello@acme.io>`.
-func addressOf(from string) (string, error) {
+// bareEmailAddress is the bare address of a From value such as `Acme <hello@acme.io>`.
+func bareEmailAddress(from string) (string, error) {
 	address := from
 	if i := strings.LastIndex(from, "<"); i >= 0 {
 		address = strings.TrimSuffix(from[i+1:], ">")

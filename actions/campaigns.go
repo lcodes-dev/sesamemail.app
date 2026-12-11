@@ -98,6 +98,8 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 			return -1, err
 		}
 
+		// One insert-select, so a list of any size becomes recipients without loading it; the builder's InsertUsing
+		// can't skip the rows a retried start already inserted.
 		inserted, err := db.Exec(ctx, `
 			insert into campaign_recipients
 				(id, campaign_id, workspace_id, contact_id, email, status, next_attempt_at, created_at, updated_at)

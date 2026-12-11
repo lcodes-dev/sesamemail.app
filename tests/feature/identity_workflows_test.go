@@ -12,12 +12,14 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
+	"go.laravel.com/notificationtest"
 	"go.laravel.com/workflowtest"
 
 	"app/aws"
 	"app/database/factories"
 	"app/dns"
 	"app/models"
+	"app/notifications"
 	"app/services"
 	"app/tests"
 	"app/workflows"
@@ -111,8 +113,15 @@ func TestADkimFailureInSESFailsTheIdentityWithTheReason(t *testing.T) {
 	client := tests.New(t)
 	// The fake never publishes records for names containing "fail".
 	domain := pendingIdentity(client, models.DomainIdentity, "fail.acme.io")
+	workspace := must(model.Find[models.Workspace](client.Context(), domain.WorkspaceID))
+	owner := tests.MemberOf(client, &workspace, models.Owner)
+	sent := notificationtest.New(client)
 
 	workflowtest.Start(client, workflows.VerifyIdentity{IdentityID: domain.ID}).AssertFailed()
+
+	sent.AssertSentTo(&owner, func(failed notificationtest.Sent[notifications.IdentityVerificationFailed]) bool {
+		return failed.Notification.Identity == "fail.acme.io" && strings.Contains(failed.Notification.Reason, "DNS records")
+	})
 
 	failed := identityNow(client, domain)
 	if failed.Status != models.IdentityFailed || !strings.Contains(*failed.LastError, "couldn't find the DNS records") {

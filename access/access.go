@@ -71,10 +71,6 @@ func (Member) Handle(r *web.Request, next web.Next) *web.Response {
 	return next(r)
 }
 
-func safe(r *web.Request) bool {
-	return r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
-}
-
 // Recording every request would add a write to each send; a minute is close enough for "last used".
 const recordUseEvery = time.Minute
 

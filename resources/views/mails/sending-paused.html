@@ -1,0 +1,13 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>Sending is paused for {{.Workspace}}</h1>
+<p>Sesame stopped sending email for the {{.Workspace}} workspace: {{.Note}}.</p>
+<p>Nothing is lost. Emails sent through the API are refused until sending resumes, and campaigns wait where they are. The overview shows what happened and how to resume.</p>
+
+{{template "mail::button" (dict "Label" "Open the overview" "URL" .URL)}}
+{{end}}
+
+{{define "subcopy"}}{{template "mail::subcopy" (render "link" .)}}{{end}}
+
+{{define "link"}}If the button doesn't work, open this link: {{.URL}}{{end}}

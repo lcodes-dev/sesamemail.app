@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"uuid"
 
 	"app/models"
 )
@@ -27,82 +28,113 @@ func Reply(ctx context.Context, conversation *models.Conversation, author *model
 }
 
 func reply(ctx context.Context, conversation *models.Conversation, author *models.User, body string) (models.ConversationMessage, error) {
-	var stored models.ConversationMessage
-	inbox, err := model.Find[models.Inbox](ctx, conversation.InboxID)
+	thread, err := loadReplyThread(ctx, conversation)
 	if err != nil {
-		return stored, err
+		return models.ConversationMessage{}, err
 	}
-	domain, err := model.Find[models.Identity](ctx, inbox.IdentityID)
+	payload, err := composeReply(ctx, conversation, &thread, author, body)
 	if err != nil {
-		return stored, err
+		return models.ConversationMessage{}, err
 	}
-	workspace, err := model.Find[models.Workspace](ctx, conversation.WorkspaceID)
+	message, _, err := Admit(ctx, &thread.workspace, InboxSend, Outgoing{Payload: payload, Region: thread.domain.Region}, "")
 	if err != nil {
-		return stored, err
+		return models.ConversationMessage{}, err
 	}
-	answered, err := model.Related[models.ConversationMessage](conversation, "messages").
-		WhereEq("kind", models.InboundMessage).OrderByDesc("created_at").First(ctx)
-	if err != nil && !db.IsNotFound(err) {
+	stored, err := storeReplyCopy(ctx, conversation, &thread, author, payload, message.ID)
+	if err != nil || author == nil {
 		return stored, err
-	}
-	var latest *models.ConversationMessage
-	if err == nil {
-		latest = &answered
 	}
 
-	address := inbox.Address(domain.Name)
-	token, err := models.SignedConversationToken(ctx, &inbox, conversation.Number)
+	return stored, markAnsweredBy(ctx, conversation, author, body)
+}
+
+// replyThread is what a reply needs to know about the conversation it answers.
+type replyThread struct {
+	inbox     models.Inbox
+	domain    models.Identity
+	workspace models.Workspace
+	// latestInbound is the customer's last email, which the reply threads under; nil if they never wrote.
+	latestInbound *models.ConversationMessage
+}
+
+func loadReplyThread(ctx context.Context, conversation *models.Conversation) (replyThread, error) {
+	var thread replyThread
+	var err error
+	if thread.inbox, err = model.Find[models.Inbox](ctx, conversation.InboxID); err != nil {
+		return thread, err
+	}
+	if thread.domain, err = model.Find[models.Identity](ctx, thread.inbox.IdentityID); err != nil {
+		return thread, err
+	}
+	if thread.workspace, err = model.Find[models.Workspace](ctx, conversation.WorkspaceID); err != nil {
+		return thread, err
+	}
+	latest, err := model.Related[models.ConversationMessage](conversation, "messages").
+		WhereEq("kind", models.InboundMessage).OrderByDesc("created_at").First(ctx)
+	if db.IsNotFound(err) {
+		return thread, nil
+	}
+	thread.latestInbound = &latest
+
+	return thread, err
+}
+
+// composeReply addresses the reply from the inbox, with a signed reply-to so the customer's answer comes back to
+// this conversation, and signs a member's reply with the inbox's signature.
+func composeReply(ctx context.Context, conversation *models.Conversation, thread *replyThread, author *models.User, body string) (models.Payload, error) {
+	token, err := models.SignedConversationToken(ctx, &thread.inbox, conversation.Number)
 	if err != nil {
-		return stored, err
+		return models.Payload{}, err
 	}
 	text := body
-	if author != nil && inbox.Signature != nil && strings.TrimSpace(*inbox.Signature) != "" {
-		text = body + "\n\n" + *inbox.Signature
+	if author != nil && thread.inbox.Signature != nil && strings.TrimSpace(*thread.inbox.Signature) != "" {
+		text = body + "\n\n" + *thread.inbox.Signature
 	}
 	subject := conversation.Subject
 	if !strings.HasPrefix(strings.ToLower(subject), "re:") {
 		subject = "Re: " + subject
 	}
-	message, _, err := Admit(ctx, &workspace, InboxSend, Outgoing{
-		Payload: models.Payload{
-			From:    inbox.Name + " <" + address + ">",
-			To:      []string{conversation.CustomerEmail},
-			ReplyTo: []string{models.ReplyAddress(&inbox, domain.Name, token)},
-			Subject: subject,
-			Text:    &text,
-			Headers: threading(latest, author == nil),
-		},
-		Region: domain.Region,
-	}, "")
-	if err != nil {
-		return stored, err
-	}
 
+	return models.Payload{
+		From:    thread.inbox.Name + " <" + thread.inbox.Address(thread.domain.Name) + ">",
+		To:      []string{conversation.CustomerEmail},
+		ReplyTo: []string{models.ReplyAddress(&thread.inbox, thread.domain.Name, token)},
+		Subject: subject,
+		Text:    &text,
+		Headers: threading(thread.latestInbound, author == nil),
+	}, nil
+}
+
+// storeReplyCopy is the conversation's copy of the reply, linked to the message that sends it.
+func storeReplyCopy(ctx context.Context, conversation *models.Conversation, thread *replyThread, author *models.User, payload models.Payload, messageID uuid.UUID) (models.ConversationMessage, error) {
 	label := "Automatic reply"
 	if author != nil {
 		label = author.Name
 	}
-	stored = models.ConversationMessage{
+	stored := models.ConversationMessage{
 		ConversationID: conversation.ID,
 		WorkspaceID:    conversation.WorkspaceID,
 		Kind:           models.OutboundMessage,
 		AuthorLabel:    &label,
-		FromEmail:      address,
-		FromName:       &inbox.Name,
+		FromEmail:      thread.inbox.Address(thread.domain.Name),
+		FromName:       &thread.inbox.Name,
 		ToAddresses:    db.NewJSON([]string{conversation.CustomerEmail}),
 		CcAddresses:    db.NewJSON([]string{}),
-		Subject:        subject,
-		Text:           text,
+		Subject:        payload.Subject,
+		Text:           *payload.Text,
 		Attachments:    db.NewJSON([]models.Attachment{}),
-		MessageID:      &message.ID,
+		MessageID:      &messageID,
 	}
 	if author != nil {
 		stored.AuthorID = &author.ID
 	}
-	if err := model.Create(ctx, &stored); err != nil || author == nil {
-		return stored, err
-	}
 
+	return stored, model.Create(ctx, &stored)
+}
+
+// markAnsweredBy moves an open conversation to waiting on the customer, and gives it to the member who answered if
+// nobody had it.
+func markAnsweredBy(ctx context.Context, conversation *models.Conversation, author *models.User, body string) error {
 	status, assignee := conversation.Status, conversation.AssigneeID
 	if status == models.ConversationOpen {
 		status = models.ConversationWaiting
@@ -111,7 +143,7 @@ func reply(ctx context.Context, conversation *models.Conversation, author *model
 		assignee = &author.ID
 	}
 
-	return stored, model.Update(ctx, conversation, db.Values{
+	return model.Update(ctx, conversation, db.Values{
 		"status":          status,
 		"assignee_id":     assignee,
 		"preview":         models.PreviewOf(body),
@@ -145,15 +177,15 @@ func AutoReply(ctx context.Context, conversation *models.Conversation, inbox *mo
 	if !inbox.AutoReply || inbox.AutoReplyText == nil {
 		return nil
 	}
-	answeredLately, err := db.Select[bool](ctx, `
-		select exists (
-			select 1 from conversation_messages
-			join conversations on conversations.id = conversation_messages.conversation_id
-			where conversations.inbox_id = ? and conversations.customer_email = ?
-			  and conversation_messages.kind = 'outbound' and conversation_messages.author_id is null
-			  and conversation_messages.created_at > ?)`,
-		inbox.ID, conversation.CustomerEmail, date.Now(ctx).Add(-time.Hour))
-	if err != nil || answeredLately[0] {
+	answeredLately, err := db.Table("conversation_messages").
+		Join("conversations", "conversations.id", "=", "conversation_messages.conversation_id").
+		WhereEq("conversations.inbox_id", inbox.ID).
+		WhereEq("conversations.customer_email", conversation.CustomerEmail).
+		WhereEq("conversation_messages.kind", models.OutboundMessage).
+		WhereNull("conversation_messages.author_id").
+		Where("conversation_messages.created_at", ">", date.Now(ctx).Add(-time.Hour)).
+		Exists(ctx)
+	if err != nil || answeredLately {
 		return err
 	}
 	body := strings.ReplaceAll(*inbox.AutoReplyText, "{{conversation.number}}", strconv.Itoa(int(conversation.Number)))

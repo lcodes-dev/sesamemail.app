@@ -38,7 +38,7 @@ func (t regionTarget) target() aws.Target { return t.connection.Target(t.region)
 // resumes at the call that failed.
 func (p pipeline) wire(run *workflow.Run, load func(context.Context) (regionTarget, error)) (wiredPipeline, error) {
 	topicARN, err := run.Step("create topic", func(ctx context.Context) (string, error) {
-		return trackCall(ctx, load, "sns:CreateTopic "+p.topic, func(at regionTarget) (string, error) {
+		return recordRegionCall(ctx, load, "sns:CreateTopic "+p.topic, func(at regionTarget) (string, error) {
 			return at.driver.CreateTopic(ctx, at.target(), p.topic)
 		})
 	})
@@ -46,7 +46,7 @@ func (p pipeline) wire(run *workflow.Run, load func(context.Context) (regionTarg
 		return wiredPipeline{}, err
 	}
 	deadLetters, err := run.Step("create dead-letter queue", func(ctx context.Context) (aws.QueueRef, error) {
-		return trackCall(ctx, load, "sqs:CreateQueue "+p.deadLetters, func(at regionTarget) (aws.QueueRef, error) {
+		return recordRegionCall(ctx, load, "sqs:CreateQueue "+p.deadLetters, func(at regionTarget) (aws.QueueRef, error) {
 			return at.driver.CreateQueue(ctx, at.target(), aws.QueueSpec{Name: p.deadLetters})
 		})
 	})
@@ -54,7 +54,7 @@ func (p pipeline) wire(run *workflow.Run, load func(context.Context) (regionTarg
 		return wiredPipeline{}, err
 	}
 	queue, err := run.Step("create queue", func(ctx context.Context) (aws.QueueRef, error) {
-		return trackCall(ctx, load, "sqs:CreateQueue "+p.queue, func(at regionTarget) (aws.QueueRef, error) {
+		return recordRegionCall(ctx, load, "sqs:CreateQueue "+p.queue, func(at regionTarget) (aws.QueueRef, error) {
 			return at.driver.CreateQueue(ctx, at.target(), aws.QueueSpec{Name: p.queue, DeadLetterARN: deadLetters.ARN, PublisherTopicARN: topicARN})
 		})
 	})
@@ -62,7 +62,7 @@ func (p pipeline) wire(run *workflow.Run, load func(context.Context) (regionTarg
 		return wiredPipeline{}, err
 	}
 	subscriptionARN, err := run.Step("subscribe", func(ctx context.Context) (string, error) {
-		return trackCall(ctx, load, fmt.Sprintf("sns:Subscribe %s → %s", p.topic, p.queue), func(at regionTarget) (string, error) {
+		return recordRegionCall(ctx, load, fmt.Sprintf("sns:Subscribe %s → %s", p.topic, p.queue), func(at regionTarget) (string, error) {
 			return at.driver.Subscribe(ctx, at.target(), topicARN, queue.ARN)
 		})
 	})
@@ -70,12 +70,12 @@ func (p pipeline) wire(run *workflow.Run, load func(context.Context) (regionTarg
 	return wiredPipeline{TopicARN: topicARN, Queue: queue, SubscriptionARN: subscriptionARN}, err
 }
 
-// trackCall makes one AWS call in a region and records it in the connection's setup log.
-func trackCall[T any](ctx context.Context, load func(context.Context) (regionTarget, error), label string, call func(regionTarget) (T, error)) (T, error) {
+// recordRegionCall makes one AWS call in a region and records it in the connection's setup log.
+func recordRegionCall[T any](ctx context.Context, load func(context.Context) (regionTarget, error), label string, call func(regionTarget) (T, error)) (T, error) {
 	at, err := load(ctx)
 	if err != nil {
 		return *new(T), err
 	}
 
-	return models.Track(ctx, at.connection.Subject(), label+" · "+at.region, func() (T, error) { return call(at) }, models.NoDetail)
+	return models.RecordAWSCall(ctx, at.connection.Subject(), label+" · "+at.region, func() (T, error) { return call(at) }, models.NoCallDetail)
 }

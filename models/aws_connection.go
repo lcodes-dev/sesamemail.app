@@ -206,13 +206,16 @@ func CantReadReceivedEmail(region string) string {
 }
 
 // DegradeConnection marks a connection whose queue Sesame can no longer read, with the problem shown to its owners.
-func DegradeConnection(ctx context.Context, id uuid.UUID, problem, detail string) error {
-	connection, err := model.Find[AwsConnection](ctx, id)
+//
+// newly is false when the connection was already degraded by the same problem, so its owners hear about it once.
+func DegradeConnection(ctx context.Context, id uuid.UUID, problem, detail string) (connection AwsConnection, newly bool, err error) {
+	connection, err = model.Find[AwsConnection](ctx, id)
 	if err != nil {
-		return err
+		return connection, false, err
 	}
+	newly = connection.Status != ConnectionDegraded || connection.LastError == nil || !strings.HasPrefix(*connection.LastError, problem+":")
 
-	return model.Update(ctx, &connection, db.Values{"status": ConnectionDegraded, "last_error": problem + ": " + detail})
+	return connection, newly, model.Update(ctx, &connection, db.Values{"status": ConnectionDegraded, "last_error": problem + ": " + detail})
 }
 
 // RestoreConnection makes a connection degraded by problem ready again, once Sesame reads that queue again. A

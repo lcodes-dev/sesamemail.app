@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -230,6 +231,20 @@ func TestASendThatNeverReachedSESIsRetried(t *testing.T) {
 	client.Attempt(jobs.SendMessage{MessageID: message.ID}).AssertSucceeded()
 	if message = messageNow(client, message); message.State != models.Accepted {
 		t.Errorf("state after the retry = %s; want accepted", message.State)
+	}
+}
+
+func TestASendThatKeepsFailingEndsRejected(t *testing.T) {
+	client := tests.New(t)
+	queuetest.New(client)
+	_, message := admitted(client, "a@example.com")
+	tests.FakeAWS(client).FailNext("ses:SendEmail", 1)
+	client.Attempt(jobs.SendMessage{MessageID: message.ID}).AssertFailed()
+
+	check(jobs.SendMessage{MessageID: message.ID}.Failed(client.Context(), errors.New("SES unreachable")))
+
+	if message = messageNow(client, message); message.State != models.Rejected || message.StateReason == nil || *message.StateReason != "send_failed" {
+		t.Errorf("state = %s %v; want rejected send_failed", message.State, message.StateReason)
 	}
 }
 

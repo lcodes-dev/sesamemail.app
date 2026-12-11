@@ -95,7 +95,7 @@ func (c ConnectAws) verifyIdentity(ctx context.Context) error {
 		target = connection.Target(c.Regions[0])
 	}
 
-	caller, err := models.Track(ctx, connection.Subject(), "sts:GetCallerIdentity",
+	caller, err := models.RecordAWSCall(ctx, connection.Subject(), "sts:GetCallerIdentity",
 		func() (aws.CallerIdentity, error) {
 			caller, err := driver.CallerIdentity(ctx, target)
 			if err != nil {
@@ -106,7 +106,7 @@ func (c ConnectAws) verifyIdentity(ctx context.Context) error {
 			}
 			return caller, c.checkAccount(ctx, &connection, caller.AccountID)
 		},
-		func(caller aws.CallerIdentity) *string { return detail("account " + caller.AccountID) },
+		func(caller aws.CallerIdentity) *string { return stringPointer("account " + caller.AccountID) },
 	)
 	if err != nil {
 		return err
@@ -152,9 +152,9 @@ func (c ConnectAws) readAccount(ctx context.Context, region string) error {
 // readSesAccount records the SES account's limits and access in one region. A new region starts unwired; one that
 // exists keeps its wiring, so testing a connection again never stops it sending or receiving events.
 func readSesAccount(ctx context.Context, connection *models.AwsConnection, driver aws.Driver, region string) error {
-	account, err := models.Track(ctx, connection.Subject(), "ses:GetAccount "+region,
+	account, err := models.RecordAWSCall(ctx, connection.Subject(), "ses:GetAccount "+region,
 		func() (aws.SesAccount, error) { return driver.Account(ctx, connection.Target(region)) },
-		func(account aws.SesAccount) *string { return detail(accountSummary(account)) },
+		func(account aws.SesAccount) *string { return stringPointer(accountSummary(account)) },
 	)
 	if err != nil {
 		return err

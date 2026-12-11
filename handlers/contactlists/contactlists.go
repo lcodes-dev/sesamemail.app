@@ -11,7 +11,6 @@ import (
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
-	"uuid"
 
 	"app/actions"
 	"app/models"
@@ -40,13 +39,6 @@ func (f *MemberFilters) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Status, rule.In(models.MemberPending, models.MemberSubscribed, models.MemberUnsubscribed)))
 }
 
-type MemberCounts struct {
-	ListID       uuid.UUID `json:"list_id"`
-	Subscribed   int64     `json:"subscribed"`
-	Pending      int64     `json:"pending"`
-	Unsubscribed int64     `json:"unsubscribed"`
-}
-
 func Index(r *web.Request) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
@@ -56,7 +48,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	counts, err := memberCounts(r, &workspace)
+	counts, err := models.MemberCountsOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -97,15 +89,13 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	status := filters.Status
-	counts, err := memberCounts(r, &workspace)
+	counts, err := models.MemberCountsOf(r, workspace.ID, list.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
-	var listCounts *MemberCounts
-	for _, count := range counts {
-		if count.ListID == list.ID {
-			listCounts = &count
-		}
+	var listCounts *models.MemberCounts
+	if len(counts) > 0 {
+		listCounts = &counts[0]
 	}
 	senders, err := models.SenderOptions(r, &workspace)
 	if err != nil {
@@ -241,16 +231,4 @@ func validated(r *web.Request) (models.Workspace, SaveList, error) {
 	}
 
 	return workspace, form, nil
-}
-
-func memberCounts(ctx context.Context, workspace *models.Workspace) ([]MemberCounts, error) {
-	return db.Select[MemberCounts](ctx, `
-		select list_id,
-			count(*) filter (where list_members.status = ?) as subscribed,
-			count(*) filter (where list_members.status = ?) as pending,
-			count(*) filter (where list_members.status = ?) as unsubscribed
-		from list_members join contact_lists on contact_lists.id = list_members.list_id
-		where contact_lists.workspace_id = ?
-		group by list_id`,
-		models.MemberSubscribed, models.MemberPending, models.MemberUnsubscribed, workspace.ID)
 }
