@@ -100,3 +100,17 @@ func (m CampaignPaused) Build() mail.Message {
 		Data:    m,
 	}
 }
+
+type ConnectionNeedsAttention struct {
+	Workspace string
+	Problem   string
+	URL       string
+}
+
+func (m ConnectionNeedsAttention) Build() mail.Message {
+	return mail.Message{
+		Subject: "Sesame needs you to check the AWS connection of " + m.Workspace,
+		View:    "mails.connection-needs-attention",
+		Data:    m,
+	}
+}

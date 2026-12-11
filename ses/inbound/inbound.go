@@ -24,6 +24,7 @@ import (
 	"app/actions"
 	"app/aws"
 	"app/models"
+	"app/notifications"
 	"app/services"
 	"app/webhooks"
 )
@@ -68,7 +69,7 @@ func pollRegion(ctx context.Context, region *models.ConnectionRegion) error {
 		return Receive(ctx, region, message)
 	})
 	if denied, ok := errors.AsType[*aws.AccessDenied](err); ok {
-		return models.DegradeConnection(ctx, region.AwsConnectionID, models.CantReadReceivedEmail(region.Region), denied.Error())
+		return notifications.DegradeConnection(ctx, region.AwsConnectionID, models.CantReadReceivedEmail(region.Region), denied.Error())
 	} else if err != nil {
 		return err
 	}

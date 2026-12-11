@@ -48,3 +48,20 @@ func TestACampaignSesamePausesTellsItsOwners(t *testing.T) {
 		return paused.Notification.Campaign == campaign.Name && paused.Notification.Reason != ""
 	})
 }
+
+func TestAConnectionSesameCanNoLongerReadTellsItsManagersOnce(t *testing.T) {
+	client := tests.New(t)
+	sent := notificationtest.New(client)
+	s := sendingWorkspace(client)
+	owner := tests.MemberOf(client, &s.workspace, models.Owner)
+	tests.FakeAWS(client).DenyIn("eu-west-1", "sqs:ReceiveMessage")
+
+	check(client.Tick("ses.ingest"))
+	check(client.Tick("ses.ingest"))
+
+	sent.AssertSentTo(&owner, func(attention notificationtest.Sent[notifications.ConnectionNeedsAttention]) bool {
+		return attention.Notification.Problem != ""
+	})
+	// The workspace's two owners hear once each, though the queue was denied on both ticks.
+	sent.AssertSentTimes[notifications.ConnectionNeedsAttention](2)
+}

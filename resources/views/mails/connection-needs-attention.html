@@ -1,0 +1,13 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>The AWS connection of {{.Workspace}} needs attention</h1>
+<p>{{.Problem}}. Sesame keeps trying, and the connection is ready again by itself once AWS lets it in.</p>
+<p>This usually means the role or keys Sesame uses lost a permission. Settings shows what is missing and how to fix it.</p>
+
+{{template "mail::button" (dict "Label" "Open AWS settings" "URL" .URL)}}
+{{end}}
+
+{{define "subcopy"}}{{template "mail::subcopy" (render "link" .)}}{{end}}
+
+{{define "link"}}If the button doesn't work, open this link: {{.URL}}{{end}}
