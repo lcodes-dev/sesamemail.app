@@ -20,7 +20,7 @@ func DeleteInbox(ctx context.Context, inbox *models.Inbox) error {
 		return err
 	}
 	if !others {
-		if err := removeReceiptRule(ctx, inbox.IdentityID); err != nil {
+		if err := stopReceiving(ctx, inbox.IdentityID); err != nil {
 			return err
 		}
 	}
@@ -28,10 +28,15 @@ func DeleteInbox(ctx context.Context, inbox *models.Inbox) error {
 	return model.Delete(ctx, inbox)
 }
 
-func removeReceiptRule(ctx context.Context, domainID uuid.UUID) error {
+// stopReceiving removes the receipt rule that brings the domain's email to Sesame: the domain's own when it
+// receives directly, else its in. sub-domain's.
+func stopReceiving(ctx context.Context, domainID uuid.UUID) error {
 	domain, err := model.Find[models.Identity](ctx, domainID)
 	if err != nil {
 		return err
+	}
+	if domain.ReceivesDirectly {
+		return removeReceiptRule(ctx, &domain)
 	}
 	subDomain, err := models.TakenIdentity(ctx, domain.AwsConnectionID, domain.Region, models.ReceivingFor(domain.Name))
 	if db.IsNotFound(err) || err == nil && !subDomain.Receiving {
@@ -39,7 +44,13 @@ func removeReceiptRule(ctx context.Context, domainID uuid.UUID) error {
 	} else if err != nil {
 		return err
 	}
-	region, err := model.Find[models.ConnectionRegion](ctx, subDomain.ConnectionRegionID)
+
+	return removeReceiptRule(ctx, &subDomain)
+}
+
+// removeReceiptRule deletes the identity's receipt rule from its region's rule set.
+func removeReceiptRule(ctx context.Context, identity *models.Identity) error {
+	region, err := model.Find[models.ConnectionRegion](ctx, identity.ConnectionRegionID)
 	if err != nil || region.InboundRuleSet == nil {
 		return err
 	}
@@ -48,5 +59,5 @@ func removeReceiptRule(ctx context.Context, domainID uuid.UUID) error {
 		return err
 	}
 
-	return driver.DeleteReceiptRule(ctx, subDomain.Target(), *region.InboundRuleSet, workflows.RuleName(&subDomain))
+	return driver.DeleteReceiptRule(ctx, identity.Target(), *region.InboundRuleSet, workflows.RuleName(identity))
 }

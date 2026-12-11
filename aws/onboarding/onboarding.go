@@ -264,6 +264,10 @@ func connectStackRole(ctx context.Context, driver aws.Driver, messageID string, 
 		values := db.Values{"status": models.ConnectionFailed, "last_error": err.Error()}
 		return "Sesame couldn't assume the role: " + err.Error(), model.Update(ctx, connection, values)
 	}
+	// A stack update may have granted the permissions receiving failed for.
+	if err := actions.RetryReceiving(ctx, connection); err != nil {
+		return "", err
+	}
 	// A pending connection hasn't been checked yet, which is also the case when an earlier delivery waited for the role.
 	if !fresh && connection.Status != models.ConnectionPending {
 		return "", nil

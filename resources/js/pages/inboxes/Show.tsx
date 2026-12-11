@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 
 import Button, { ButtonLink } from '@/components/Button';
@@ -17,32 +17,64 @@ interface Props {
     address: string;
     receiving_address: string;
     receiving: { id: string; name: string; status: Identity['status']; records: DnsRecord[] } | null;
+    receiving_error: string | null;
+    direct: boolean;
+    inbound_mx: DnsRecord | null;
     first_email: ConversationMessage | null;
 }
 
-type StepKey = 'records' | 'forward' | 'confirm' | 'test';
+type StepKey = 'mx' | 'records' | 'forward' | 'confirm' | 'test';
 
-export default function Show({ inbox, address, receiving_address, receiving, first_email }: Props) {
+export default function Show({
+    inbox,
+    address,
+    receiving_address,
+    receiving,
+    receiving_error,
+    direct,
+    inbound_mx,
+    first_email,
+}: Props) {
     const { base } = useWorkspace();
     const path = `${base}/inboxes/${inbox.id}`;
+    const domain = address.split('@')[1];
     const done: Record<StepKey, boolean> = {
+        mx: inbound_mx?.status === 'verified' || first_email !== null,
         records: receiving?.status === 'verified',
         forward: inbox.forward_set_up_at !== null || first_email !== null,
         confirm: inbox.forward_confirmed_at !== null || first_email !== null,
         test: first_email !== null,
     };
-    const steps: StepKey[] = [
-        ...(done.records ? [] : (['records'] as const)),
-        ...(inbox.forwarded ? (['forward', 'confirm'] as const) : []),
-        'test',
-    ];
+    const steps: StepKey[] = direct
+        ? ['mx', 'test']
+        : [
+              ...(done.records ? [] : (['records'] as const)),
+              ...(inbox.forwarded ? (['forward', 'confirm'] as const) : []),
+              'test',
+          ];
     const current = steps.find((step) => !done[step]);
 
-    usePollWhile(current !== undefined, 4000, ['inbox', 'receiving', 'first_email']);
+    usePollWhile(current !== undefined, 4000, ['inbox', 'receiving', 'receiving_error', 'inbound_mx', 'first_email']);
 
     return (
         <AppLayout title={`Set up ${inbox.name}`} parent={{ label: 'Inbox', href: `${base}/inboxes` }}>
             <PageHeader title={`Set up ${inbox.name}`} description={address} />
+
+            {receiving_error !== null && (
+                <div className="mb-3 flex max-w-[680px] items-center gap-3 rounded-lg bg-bad-bg px-3.5 py-3 text-[13px]">
+                    <span>
+                        <b className="block">Sesame couldn’t set up receiving in your AWS account.</b>
+                        {receiving_error}
+                    </span>
+                    <Button
+                        variant="secondary"
+                        className="ml-auto shrink-0"
+                        onClick={() => router.post(`${path}/receiving`, {}, { preserveScroll: true })}
+                    >
+                        Try again
+                    </Button>
+                </div>
+            )}
 
             <section className="max-w-[680px] overflow-hidden rounded-card border border-line bg-surface shadow-card">
                 {steps.map((step, index) => {
@@ -50,6 +82,18 @@ export default function Show({ inbox, address, receiving_address, receiving, fir
 
                     return (
                         <div key={step} className="border-b border-line last:border-b-0">
+                            {step === 'mx' && (
+                                <Step number={index + 1} state={state} title={`Point ${domain}’s email at Sesame`}>
+                                    <p className="mt-0.5 mb-2.5 text-[13px] text-ink-muted">
+                                        Add this record where you manage {domain}, and remove any other MX records
+                                        there. From then on, every email to an address @{domain} comes to Sesame.
+                                    </p>
+                                    {inbound_mx && <ReceivingRecords records={[inbound_mx]} />}
+                                    <p className="mt-2.5 mb-0 text-[13px] text-ink-muted">
+                                        We check every few seconds while this page is open.
+                                    </p>
+                                </Step>
+                            )}
                             {step === 'records' && (
                                 <Step number={index + 1} state={state} title={`Point ${receiving?.name} at Sesame`}>
                                     <p className="mt-0.5 mb-2.5 text-[13px] text-ink-muted">
@@ -114,7 +158,8 @@ export default function Show({ inbox, address, receiving_address, receiving, fir
                                     ) : (
                                         <>
                                             <p className="mt-0.5 mb-2.5 text-[13px] text-ink-muted">
-                                                Write to {address} from any email address.
+                                                Write to {inbox.forwarded || direct ? address : receiving_address} from
+                                                any email address.
                                             </p>
                                             <Waiting title="Waiting for your test email…">
                                                 It shows up here as soon as it arrives.
@@ -128,7 +173,10 @@ export default function Show({ inbox, address, receiving_address, receiving, fir
                 })}
             </section>
             <p className="mx-1 mt-2.5 mb-0 text-xs text-ink-muted">
-                Emails up to 40 MB. Spam goes to the Spam view; emails with viruses are blocked.
+                Emails up to 40 MB. Spam goes to the Spam view; emails with viruses are blocked.{' '}
+                <Link href={`${path}/edit`} className="font-semibold text-ink-muted">
+                    Change how email arrives
+                </Link>
             </p>
         </AppLayout>
     );

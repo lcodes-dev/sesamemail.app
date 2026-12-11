@@ -98,7 +98,7 @@ func composeReply(ctx context.Context, conversation *models.Conversation, thread
 	return models.Payload{
 		From:    thread.inbox.Name + " <" + thread.inbox.Address(thread.domain.Name) + ">",
 		To:      []string{conversation.CustomerEmail},
-		ReplyTo: []string{models.ReplyAddress(&thread.inbox, thread.domain.Name, token)},
+		ReplyTo: []string{models.ReplyAddress(&thread.inbox, &thread.domain, token)},
 		Subject: subject,
 		Text:    &text,
 		Headers: threading(thread.latestInbound, author == nil),
