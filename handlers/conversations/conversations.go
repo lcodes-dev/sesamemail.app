@@ -35,6 +35,22 @@ func (f *ChangeConversation) Rules() validation.Rules {
 	)
 }
 
+// beyond refuses what a shared inbox doesn't have: it keeps conversations open or archived, nothing more.
+func (f *ChangeConversation) beyond(inbox *models.Inbox) *web.Response {
+	switch {
+	case inbox.ForSupport():
+		return nil
+	case f.Status != nil && *f.Status == models.ConversationWaiting:
+		return web.Invalid("status", "A shared inbox only keeps conversations open or archived.")
+	case f.Priority != nil:
+		return web.Invalid("priority", "Only support inboxes have priorities.")
+	case f.AssigneeID != nil || f.Unassign:
+		return web.Invalid("assignee_id", "Only support inboxes assign conversations.")
+	}
+
+	return nil
+}
+
 type member struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
@@ -98,6 +114,7 @@ func Show(r *web.Request) *web.Response {
 		"inbox": map[string]any{
 			"id":        inbox.ID,
 			"name":      inbox.Name,
+			"kind":      inbox.Kind,
 			"address":   inbox.Address(inbox.Identity.Name),
 			"signature": inbox.Signature,
 		},
@@ -122,6 +139,13 @@ func Update(r *web.Request) *web.Response {
 	var form ChangeConversation
 	if err := r.ValidateInto(&form); err != nil {
 		return web.Fail(err)
+	}
+	inbox, err := model.Find[models.Inbox](r, conversation.InboxID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if refused := form.beyond(&inbox); refused != nil {
+		return refused
 	}
 
 	values := db.Values{}

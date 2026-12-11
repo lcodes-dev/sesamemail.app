@@ -18,6 +18,15 @@ import (
 	"uuid"
 )
 
+// InboxKind is how much workflow an inbox has. A shared inbox, such as one for campaign replies, keeps
+// conversations open or archived; a support inbox adds statuses, priority, assignees, numbers and automatic emails.
+type InboxKind string
+
+const (
+	SharedInbox  InboxKind = "shared"
+	SupportInbox InboxKind = "support"
+)
+
 // Inbox is an address people write to, such as support@acme.io, whose email lands in the app for the whole team.
 type Inbox struct {
 	ID          uuid.UUID `json:"id"`
@@ -26,6 +35,7 @@ type Inbox struct {
 	IdentityID uuid.UUID `json:"identity_id"`
 	Name       string    `json:"name"`
 	LocalPart  string    `json:"local_part"`
+	Kind       InboxKind `json:"kind" db:",default"`
 	// Forwarded addresses already get email elsewhere, which forwards a copy to Sesame.
 	Forwarded     bool    `json:"forwarded"`
 	Signature     *string `json:"signature"`
@@ -55,6 +65,10 @@ func (i *Inbox) Address(domain string) string {
 }
 
 // ReceivingAddress is where SES receives the inbox's email.
+func (i *Inbox) ForSupport() bool {
+	return i.Kind == SupportInbox
+}
+
 func (i *Inbox) ReceivingAddress(domain *Identity) string {
 	return i.LocalPart + "@" + domain.InboundDomain()
 }

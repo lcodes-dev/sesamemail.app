@@ -4,6 +4,7 @@ import { useState } from 'react';
 import AutoReply from '@/components/AutoReply';
 import Button from '@/components/Button';
 import CopyField from '@/components/CopyField';
+import InboxKindChoice from '@/components/InboxKindChoice';
 import DeliveryChoice, { type Delivery as DeliveryMode } from '@/components/DeliveryChoice';
 import Dialog from '@/components/Dialog';
 import PageHeader from '@/components/PageHeader';
@@ -53,6 +54,7 @@ export default function Edit({
     const [deleting, setDeleting] = useState(false);
     const form = useForm({
         name: inbox.name,
+        kind: inbox.kind,
         signature: inbox.signature ?? '',
         auto_reply: inbox.auto_reply,
         auto_reply_text: inbox.auto_reply_text ?? '',
@@ -123,6 +125,14 @@ export default function Edit({
                     </label>
 
                     <div className={field}>
+                        <InboxKindChoice
+                            value={form.data.kind}
+                            onChange={(kind) => can_manage && form.setData('kind', kind)}
+                        />
+                        {form.errors.kind && <span className="text-[13px] text-bad">{form.errors.kind}</span>}
+                    </div>
+
+                    <div className={field}>
                         <span className="text-[13px] font-semibold">Address</span>
                         <code className="font-mono text-[15px]">{address}</code>
                         {!direct && (
@@ -148,34 +158,38 @@ export default function Edit({
                         <span className="text-xs text-ink-muted">Added under every reply from this inbox.</span>
                     </label>
 
-                    <div className="border-b border-line p-3">
-                        <AutoReply
-                            enabled={form.data.auto_reply}
-                            text={form.data.auto_reply_text}
-                            onToggle={(enabled) => can_manage && form.setData('auto_reply', enabled)}
-                            onText={(text) => form.setData('auto_reply_text', text)}
-                        />
-                    </div>
+                    {form.data.kind === 'support' && (
+                        <>
+                            <div className="border-b border-line p-3">
+                                <AutoReply
+                                    enabled={form.data.auto_reply}
+                                    text={form.data.auto_reply_text}
+                                    onToggle={(enabled) => can_manage && form.setData('auto_reply', enabled)}
+                                    onText={(text) => form.setData('auto_reply_text', text)}
+                                />
+                            </div>
 
-                    <div className="border-b border-line p-3">
-                        <AutoReply
-                            title="Email the customer when a conversation is closed"
-                            hint="Tells them it’s done, and that replying opens it again."
-                            enabled={form.data.close_email}
-                            text={form.data.close_email_text}
-                            onToggle={(enabled) => {
-                                if (!can_manage) {
-                                    return;
-                                }
-                                form.setData((data) => ({
-                                    ...data,
-                                    close_email: enabled,
-                                    close_email_text: data.close_email_text || closeEmailText,
-                                }));
-                            }}
-                            onText={(text) => form.setData('close_email_text', text)}
-                        />
-                    </div>
+                            <div className="border-b border-line p-3">
+                                <AutoReply
+                                    title="Email the customer when a conversation is closed"
+                                    hint="Tells them it’s done, and that replying opens it again."
+                                    enabled={form.data.close_email}
+                                    text={form.data.close_email_text}
+                                    onToggle={(enabled) => {
+                                        if (!can_manage) {
+                                            return;
+                                        }
+                                        form.setData((data) => ({
+                                            ...data,
+                                            close_email: enabled,
+                                            close_email_text: data.close_email_text || closeEmailText,
+                                        }));
+                                    }}
+                                    onText={(text) => form.setData('close_email_text', text)}
+                                />
+                            </div>
+                        </>
+                    )}
 
                     <div className="flex items-center gap-2 border-b border-line px-4 py-3.5">
                         <span className="text-[13px] font-semibold">Saved replies</span>

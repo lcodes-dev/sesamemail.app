@@ -28,10 +28,11 @@ import (
 type CreateInbox struct {
 	workspace *models.Workspace
 
-	Name       string    `json:"name"`
-	LocalPart  string    `json:"local_part" transform:"lowercase"`
-	IdentityID uuid.UUID `json:"identity_id"`
-	Forwarded  bool      `json:"forwarded"`
+	Name       string           `json:"name"`
+	LocalPart  string           `json:"local_part" transform:"lowercase"`
+	IdentityID uuid.UUID        `json:"identity_id"`
+	Kind       models.InboxKind `json:"kind"`
+	Forwarded  bool             `json:"forwarded"`
 	// Direct points the whole domain at Sesame instead of receiving through a forward or the in. address.
 	Direct        bool    `json:"direct"`
 	AutoReply     bool    `json:"auto_reply"`
@@ -47,22 +48,25 @@ func (f *CreateInbox) Rules() validation.Rules {
 				"Use letters, numbers and dots, like support.",
 			)).Label("address"),
 		rule.Field(&f.IdentityID, rule.Required, models.ReceivingDomain(f.workspace)).Label("domain"),
+		rule.Field(&f.Kind, rule.In(models.SharedInbox, models.SupportInbox)).Label("type"),
 		rule.Field(&f.AutoReplyText, rule.Max(2000)),
 	)
 }
 
 type UpdateInbox struct {
-	Name           string  `json:"name"`
-	Signature      *string `json:"signature"`
-	AutoReply      bool    `json:"auto_reply"`
-	AutoReplyText  *string `json:"auto_reply_text"`
-	CloseEmail     bool    `json:"close_email"`
-	CloseEmailText *string `json:"close_email_text"`
+	Name           string           `json:"name"`
+	Kind           models.InboxKind `json:"kind"`
+	Signature      *string          `json:"signature"`
+	AutoReply      bool             `json:"auto_reply"`
+	AutoReplyText  *string          `json:"auto_reply_text"`
+	CloseEmail     bool             `json:"close_email"`
+	CloseEmailText *string          `json:"close_email_text"`
 }
 
 func (f *UpdateInbox) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(80)),
+		rule.Field(&f.Kind, rule.Required, rule.In(models.SharedInbox, models.SupportInbox)).Label("type"),
 		rule.Field(&f.Signature, rule.Max(2000)),
 		rule.Field(&f.AutoReplyText, rule.Max(2000)),
 		rule.Field(&f.CloseEmailText, rule.Max(2000)),
@@ -112,10 +116,11 @@ func (f *Filters) values() url.Values {
 }
 
 type inboxRow struct {
-	ID      uuid.UUID `json:"id"`
-	Name    string    `json:"name"`
-	Address string    `json:"address"`
-	Open    int64     `json:"open"`
+	ID      uuid.UUID        `json:"id"`
+	Name    string           `json:"name"`
+	Address string           `json:"address"`
+	Kind    models.InboxKind `json:"kind"`
+	Open    int64            `json:"open"`
 }
 
 type domainChoice struct {
@@ -244,6 +249,7 @@ func Store(r *web.Request) *web.Response {
 		IdentityID:    domain.ID,
 		Name:          form.Name,
 		LocalPart:     form.LocalPart,
+		Kind:          form.Kind,
 		Forwarded:     form.Forwarded && !direct,
 		AutoReply:     form.AutoReply,
 		AutoReplyText: form.AutoReplyText,
@@ -361,6 +367,7 @@ func Update(r *web.Request) *web.Response {
 
 	err = model.Update(r, &inbox, db.Values{
 		"name":             form.Name,
+		"kind":             form.Kind,
 		"signature":        form.Signature,
 		"auto_reply":       form.AutoReply,
 		"auto_reply_text":  form.AutoReplyText,
@@ -439,7 +446,7 @@ func inboxRows(ctx context.Context, workspace *models.Workspace) ([]inboxRow, er
 	}
 	rows := make([]inboxRow, len(inboxes))
 	for i, inbox := range inboxes {
-		rows[i] = inboxRow{ID: inbox.ID, Name: inbox.Name, Address: inbox.Address(inbox.Identity.Name), Open: openIn[inbox.ID]}
+		rows[i] = inboxRow{ID: inbox.ID, Name: inbox.Name, Address: inbox.Address(inbox.Identity.Name), Kind: inbox.Kind, Open: openIn[inbox.ID]}
 	}
 
 	return rows, nil

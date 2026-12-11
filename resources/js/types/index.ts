@@ -250,6 +250,8 @@ export type ConversationStatus = 'open' | 'waiting' | 'closed' | 'spam';
 export type Priority = 'none' | 'low' | 'medium' | 'high' | 'urgent';
 export type MessageKind = 'inbound' | 'outbound' | 'note' | 'draft';
 
+export type InboxKind = 'shared' | 'support';
+
 export interface Inbox {
     id: string;
     identity_id: string;
@@ -259,6 +261,7 @@ export interface Inbox {
     signature: string | null;
     auto_reply: boolean;
     auto_reply_text: string | null;
+    kind: InboxKind;
     close_email: boolean;
     close_email_text: string | null;
     forward_code: string | null;

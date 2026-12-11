@@ -23,7 +23,7 @@ func vatConversation(client *laraveltest.Client, workspace *models.Workspace) mo
 	ctx := client.Context()
 	domain := tests.VerifiedDomain(client, workspace, "acme.io")
 	inbox := models.Inbox{
-		WorkspaceID: workspace.ID, IdentityID: domain.ID, Name: "Support", LocalPart: "support", Forwarded: true,
+		WorkspaceID: workspace.ID, IdentityID: domain.ID, Name: "Support", LocalPart: "support", Forwarded: true, Kind: models.SupportInbox,
 		Signature: new("Acme Support"),
 	}
 	check(model.Create(ctx, &inbox))

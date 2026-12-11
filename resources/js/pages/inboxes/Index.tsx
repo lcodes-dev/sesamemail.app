@@ -13,7 +13,8 @@ import AppLayout from '@/layouts/AppLayout';
 import { initials } from '@/components/Shell';
 import { number, when } from '@/lib/format';
 import { useQuery, useWorkspace } from '@/lib/hooks';
-import type { Conversation, ConversationStatus, Priority } from '@/types';
+import InboxKindChoice from '@/components/InboxKindChoice';
+import type { Conversation, ConversationStatus, InboxKind, Priority } from '@/types';
 
 type View = 'mine' | 'unassigned' | 'open' | 'waiting' | 'closed' | 'spam' | 'campaigns';
 
@@ -21,6 +22,7 @@ interface InboxRow {
     id: string;
     name: string;
     address: string;
+    kind: InboxKind;
     open: number;
 }
 
@@ -49,6 +51,17 @@ const statusLabels: Record<ConversationStatus, string> = {
     closed: 'Closed',
     spam: 'Spam',
 };
+
+const sharedViews: { view: View; label: string }[] = [
+    { view: 'open', label: 'Open' },
+    { view: 'closed', label: 'Archived' },
+    { view: 'spam', label: 'Spam' },
+];
+
+/** The views that make sense: the ticket views only once there's a support inbox. */
+function viewsFor(inboxes: InboxRow[]) {
+    return inboxes.some((row) => row.kind === 'support') ? views : sharedViews;
+}
 
 const statusTones = { open: 'warn', waiting: 'neutral', closed: 'ok', spam: 'bad' } as const;
 
@@ -189,7 +202,7 @@ function Views({
 
     return (
         <nav className="flex flex-col gap-0.5 max-lg:flex-row max-lg:flex-wrap" aria-label="Views">
-            {views.map(({ view: target, label }) => (
+            {viewsFor(inboxes).map(({ view: target, label }) => (
                 <Link
                     key={target}
                     href={link({ view: target })}
@@ -256,11 +269,13 @@ function Conversations({
     const query = useQuery();
     const [search, setSearch] = useState(query.get('q') ?? '');
     const inbox = inboxes.find((row) => row.id === query.get('inbox'));
+    const support = inbox ? inbox.kind === 'support' : inboxes.some((row) => row.kind === 'support');
+    const kinds = new Map(inboxes.map((row) => [row.id, row.kind]));
     const title = inbox
         ? inbox.name
         : view === 'campaigns'
           ? 'Campaign replies'
-          : views.find((item) => item.view === view)?.label;
+          : viewsFor(inboxes).find((item) => item.view === view)?.label;
     const filter = (changes: Record<string, string>) => {
         const params: Record<string, string> = { ...Object.fromEntries(query.entries()), view, ...changes };
         router.get(`${base}/inboxes`, Object.fromEntries(Object.entries(params).filter(([, value]) => value !== '')), {
@@ -310,19 +325,23 @@ function Conversations({
                         </option>
                     ))}
                 </select>
-                <select
-                    aria-label="Priority"
-                    value={query.get('priority') ?? ''}
-                    onChange={(event) => filter({ priority: event.target.value })}
-                    className={select}
-                >
-                    <option value="">Any priority</option>
-                    {priorities.map((priority) => (
-                        <option key={priority} value={priority}>
-                            {priority === 'none' ? 'No priority' : priority.charAt(0).toUpperCase() + priority.slice(1)}
-                        </option>
-                    ))}
-                </select>
+                {support && (
+                    <select
+                        aria-label="Priority"
+                        value={query.get('priority') ?? ''}
+                        onChange={(event) => filter({ priority: event.target.value })}
+                        className={select}
+                    >
+                        <option value="">Any priority</option>
+                        {priorities.map((priority) => (
+                            <option key={priority} value={priority}>
+                                {priority === 'none'
+                                    ? 'No priority'
+                                    : priority.charAt(0).toUpperCase() + priority.slice(1)}
+                            </option>
+                        ))}
+                    </select>
+                )}
             </header>
 
             <InfiniteScroll
@@ -339,7 +358,11 @@ function Conversations({
                 }
             >
                 {conversations.data.map((conversation) => (
-                    <Row key={conversation.id} conversation={conversation} />
+                    <Row
+                        key={conversation.id}
+                        conversation={conversation}
+                        support={kinds.get(conversation.inbox_id) === 'support'}
+                    />
                 ))}
             </InfiniteScroll>
 
@@ -348,15 +371,17 @@ function Conversations({
                     {query.get('q') ? 'No conversations match.' : 'Nothing here. Nice.'}
                 </p>
             ) : (
-                <footer className="border-t border-line px-3.5 py-2.5 text-xs text-ink-muted">
-                    Replying moves a conversation to Waiting until the customer writes back.
-                </footer>
+                support && (
+                    <footer className="border-t border-line px-3.5 py-2.5 text-xs text-ink-muted">
+                        Replying to a support conversation moves it to Waiting until the customer writes back.
+                    </footer>
+                )
             )}
         </section>
     );
 }
 
-function Row({ conversation }: { conversation: Conversation }) {
+function Row({ conversation, support }: { conversation: Conversation; support: boolean }) {
     const { base } = useWorkspace();
     const unanswered = !conversation.last_from_us && conversation.status === 'open';
 
@@ -366,7 +391,7 @@ function Row({ conversation }: { conversation: Conversation }) {
             className="grid grid-cols-[14px_28px_minmax(0,150px)_minmax(0,1fr)_auto] items-center gap-x-2 border-b border-line px-3.5 py-2.5 text-ink no-underline last:border-b-0 hover:bg-fill hover:no-underline max-md:grid-cols-[14px_28px_minmax(0,1fr)_auto]"
         >
             <span className={`size-1.5 rounded-full ${unanswered ? 'bg-primary' : ''}`} />
-            <PriorityBars priority={conversation.priority} />
+            {support ? <PriorityBars priority={conversation.priority} /> : <span />}
             <span className="min-w-0 max-md:hidden">
                 <b className={`block truncate ${unanswered ? 'font-bold' : 'font-medium'}`}>
                     {conversation.customer_name ?? conversation.customer_email}
@@ -389,23 +414,27 @@ function Row({ conversation }: { conversation: Conversation }) {
                 </small>
             </span>
             <span className="flex items-center gap-2.5 text-xs whitespace-nowrap">
-                <code className="font-mono text-ink-muted max-sm:hidden">#{conversation.number}</code>
-                <Pill tone={statusTones[conversation.status]}>{statusLabels[conversation.status]}</Pill>
-                <span className="flex w-28 items-center gap-1.5 truncate text-ink-muted max-lg:hidden">
-                    {conversation.assignee ? (
-                        <>
-                            <span className="grid size-6 place-items-center rounded-full bg-(--section-overview) text-[10px] font-bold text-ink">
-                                {initials(conversation.assignee.name)}
-                            </span>
-                            <span className="truncate text-ink">{conversation.assignee.name.split(' ')[0]}</span>
-                        </>
-                    ) : (
-                        <>
-                            <span className="size-6 rounded-full border border-dashed border-field" />
-                            Unassigned
-                        </>
-                    )}
-                </span>
+                {support && <code className="font-mono text-ink-muted max-sm:hidden">#{conversation.number}</code>}
+                <Pill tone={statusTones[conversation.status]}>
+                    {!support && conversation.status === 'closed' ? 'Archived' : statusLabels[conversation.status]}
+                </Pill>
+                {support && (
+                    <span className="flex w-28 items-center gap-1.5 truncate text-ink-muted max-lg:hidden">
+                        {conversation.assignee ? (
+                            <>
+                                <span className="grid size-6 place-items-center rounded-full bg-(--section-overview) text-[10px] font-bold text-ink">
+                                    {initials(conversation.assignee.name)}
+                                </span>
+                                <span className="truncate text-ink">{conversation.assignee.name.split(' ')[0]}</span>
+                            </>
+                        ) : (
+                            <>
+                                <span className="size-6 rounded-full border border-dashed border-field" />
+                                Unassigned
+                            </>
+                        )}
+                    </span>
+                )}
                 <span className={`w-16 text-right ${unanswered ? 'font-bold text-ink' : 'text-ink-muted'}`}>
                     {when(conversation.last_message_at)}
                 </span>
@@ -445,6 +474,7 @@ function CreateInbox({
         name: '',
         local_part: '',
         identity_id: domains[0]?.id ?? '',
+        kind: 'shared' as InboxKind,
         forwarded: true,
         direct: false,
         auto_reply: false,
@@ -567,12 +597,16 @@ function CreateInbox({
                         }
                     />
 
-                    <AutoReply
-                        enabled={form.data.auto_reply}
-                        text={form.data.auto_reply_text}
-                        onToggle={(enabled) => form.setData('auto_reply', enabled)}
-                        onText={(text) => form.setData('auto_reply_text', text)}
-                    />
+                    <InboxKindChoice value={form.data.kind} onChange={(kind) => form.setData('kind', kind)} />
+
+                    {form.data.kind === 'support' && (
+                        <AutoReply
+                            enabled={form.data.auto_reply}
+                            text={form.data.auto_reply_text}
+                            onToggle={(enabled) => form.setData('auto_reply', enabled)}
+                            onText={(text) => form.setData('auto_reply_text', text)}
+                        />
+                    )}
                 </form>
             )}
         </Drawer>
