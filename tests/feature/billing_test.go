@@ -221,6 +221,22 @@ func TestARedeliveredEventChangesNothing(t *testing.T) {
 	}
 }
 
+func TestAnEventThatArrivesLateDoesNotUndoANewerOne(t *testing.T) {
+	client := billed(t)
+	_, workspace := afterTrial(client, models.Owner)
+	canceled := subscriptionEvent("evt_2", "subscription.canceled", &workspace, "canceled")
+	canceled["created_at"] = client.Now().UnixMilli()
+	active := subscriptionEvent("evt_1", "subscription.active", &workspace, "active")
+	active["created_at"] = client.Now().Add(-time.Minute).UnixMilli()
+
+	deliver(client, canceled).AssertOK()
+	deliver(client, active).AssertOK()
+
+	if status := subscriptionStatus(client, &workspace); status != models.SubscriptionCanceled {
+		t.Errorf("status = %s", status)
+	}
+}
+
 func TestAnAPISendWithoutASubscriptionIsRefused(t *testing.T) {
 	client := billed(t)
 	s := sendingWorkspace(client)

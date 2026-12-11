@@ -31,6 +31,7 @@ type BillingSubscription struct {
 	CurrentPeriodStart  *time.Time         `json:"current_period_start"`
 	CurrentPeriodEnd    *time.Time         `json:"current_period_end"`
 	PastDueSince        *time.Time         `json:"past_due_since"`
+	LastEventAt         *time.Time         `json:"-"`
 	CreatedAt           time.Time          `json:"created_at"`
 	UpdatedAt           time.Time          `json:"updated_at"`
 }

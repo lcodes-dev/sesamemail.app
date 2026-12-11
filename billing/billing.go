@@ -255,7 +255,17 @@ func Verify(ctx context.Context, body []byte, signature string) bool {
 type event struct {
 	ID        string          `json:"id"`
 	EventType string          `json:"eventType"`
+	CreatedAt int64           `json:"created_at"`
 	Object    json.RawMessage `json:"object"`
+}
+
+// occurredAt is when Creem says the event happened, or now for an event without a time.
+func (e event) occurredAt(ctx context.Context) time.Time {
+	if e.CreatedAt == 0 {
+		return date.Now(ctx)
+	}
+
+	return time.UnixMilli(e.CreatedAt).UTC()
 }
 
 type subscription struct {
@@ -322,7 +332,7 @@ func Handle(ctx context.Context, body []byte) error {
 			if checkout.Subscription.Metadata.WorkspaceID == "" {
 				checkout.Subscription.Metadata = checkout.Metadata
 			}
-			return sync(ctx, checkout.Subscription)
+			return sync(ctx, checkout.Subscription, e.occurredAt(ctx))
 		case e.EventType == "dispute.created":
 			var dispute struct {
 				Subscription ref `json:"subscription"`
@@ -338,15 +348,15 @@ func Handle(ctx context.Context, body []byte) error {
 			if err := json.Unmarshal(e.Object, &s); err != nil {
 				return err
 			}
-			return sync(ctx, s)
+			return sync(ctx, s, e.occurredAt(ctx))
 		}
 
 		return nil
 	})
 }
 
-// sync brings the workspace's subscription row in line with a Creem subscription.
-func sync(ctx context.Context, s subscription) error {
+// sync brings the workspace's subscription row in line with a Creem subscription, unless a newer event already did.
+func sync(ctx context.Context, s subscription, occurredAt time.Time) error {
 	if s.ID == "" || !slices.Contains(statuses, s.Status) {
 		return nil
 	}
@@ -372,7 +382,11 @@ func sync(ctx context.Context, s subscription) error {
 	if err != nil {
 		return err
 	}
+	if current.LastEventAt != nil && occurredAt.Before(*current.LastEventAt) {
+		return nil
+	}
 
+	current.LastEventAt = &occurredAt
 	current.Status = s.Status
 	current.CreemSubscriptionID = &s.ID
 	current.PastDueSince = pastDueSince(ctx, s.Status, current.PastDueSince)
