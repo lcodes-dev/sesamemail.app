@@ -7,23 +7,46 @@ import CopyField from '@/components/CopyField';
 import DeliveryChoice, { type Delivery as DeliveryMode } from '@/components/DeliveryChoice';
 import Dialog from '@/components/Dialog';
 import PageHeader from '@/components/PageHeader';
+import ReceivingRecords from '@/components/ReceivingRecords';
+import type { DnsRecord } from '@/components/RecordTable';
 import AppLayout from '@/layouts/AppLayout';
 import { ago } from '@/lib/format';
-import { useWorkspace } from '@/lib/hooks';
-import type { Inbox } from '@/types';
+import { usePollWhile, useWorkspace } from '@/lib/hooks';
+import type { Identity, Inbox } from '@/types';
 
 interface Props {
     inbox: Inbox;
     address: string;
     receiving_address: string;
     direct: boolean;
+    receiving: {
+        id: string;
+        name: string;
+        status: Identity['status'];
+        records: DnsRecord[];
+    } | null;
+    inbound_mx: DnsRecord | null;
     saved_replies: number;
     can_manage: boolean;
 }
 
-export default function Edit({ inbox, address, receiving_address, direct, saved_replies, can_manage }: Props) {
+export default function Edit({
+    inbox,
+    address,
+    receiving_address,
+    direct,
+    receiving,
+    inbound_mx,
+    saved_replies,
+    can_manage,
+}: Props) {
     const { base } = useWorkspace();
     const path = `${base}/inboxes/${inbox.id}`;
+    const domain = address.split('@')[1];
+    const ready = direct ? inbound_mx?.status === 'verified' : receiving?.status === 'verified';
+    const records = direct ? (inbound_mx ? [inbound_mx] : []) : (receiving?.records ?? []);
+
+    usePollWhile(!ready, 30000, ['receiving', 'inbound_mx']);
     const [deleting, setDeleting] = useState(false);
     const form = useForm({
         name: inbox.name,
@@ -48,7 +71,18 @@ export default function Edit({ inbox, address, receiving_address, direct, saved_
 
             <div className="flex max-w-[640px] flex-col gap-3">
                 <div className="flex items-center gap-2 rounded-card border border-line bg-surface px-3.5 py-2.5 text-[13.5px] shadow-card">
-                    {inbox.last_email_at ? (
+                    {!ready ? (
+                        <>
+                            <span className="size-2 rounded-full bg-warn" />
+                            <b>Not receiving</b>
+                            <span className="text-ink-muted">
+                                ·{' '}
+                                {direct
+                                    ? `${domain}’s MX record isn’t in place yet`
+                                    : `${receiving?.name ?? `in.${domain}`} isn’t verified yet`}
+                            </span>
+                        </>
+                    ) : inbox.last_email_at ? (
                         <>
                             <span className="size-2 rounded-full bg-ok" />
                             <b>Receiving</b>
@@ -142,6 +176,7 @@ export default function Edit({ inbox, address, receiving_address, direct, saved_
                         path={path}
                         address={address}
                         current={direct ? 'direct' : inbox.forwarded ? 'forward' : 'subdomain'}
+                        pending={ready ? [] : records}
                     />
                 )}
 
@@ -177,7 +212,17 @@ export default function Edit({ inbox, address, receiving_address, direct, saved_
     );
 }
 
-function Delivery({ path, address, current }: { path: string; address: string; current: DeliveryMode }) {
+function Delivery({
+    path,
+    address,
+    current,
+    pending,
+}: {
+    path: string;
+    address: string;
+    current: DeliveryMode;
+    pending: DnsRecord[];
+}) {
     const { errors } = usePage().props;
     const [mode, setMode] = useState(current);
     const [local, domain] = address.split('@');
@@ -194,6 +239,21 @@ function Delivery({ path, address, current }: { path: string; address: string; c
                 )}
                 {errors.mode && <p className="m-0 text-[13px] text-bad">{errors.mode}</p>}
             </div>
+            {mode === current && pending.length > 0 && (
+                <div className="flex flex-col gap-2.5 border-t border-line bg-warn-bg px-4 py-3.5">
+                    <p className="m-0 text-[13px]">
+                        <b className="block">Email can’t reach this inbox yet.</b>
+                        {current === 'direct'
+                            ? `Add this record where you manage ${domain}, and remove any other MX records there. Until it’s in place, email to @${domain} bounces, and replies come back through in.${domain} instead.`
+                            : `Add these records where you manage ${domain}. They only touch in.${domain}, so your normal email keeps working.`}
+                    </p>
+                    <ReceivingRecords records={pending} />
+                    <p className="m-0 text-xs text-ink-muted">
+                        We check every 30 seconds while this page is open. New DNS records can take up to 30 minutes to
+                        reach every mail server.
+                    </p>
+                </div>
+            )}
             <footer className="flex justify-end bg-subtle px-4 py-3">
                 <Button
                     disabled={mode === current || saving}
@@ -201,7 +261,10 @@ function Delivery({ path, address, current }: { path: string; address: string; c
                         router.put(
                             `${path}/delivery`,
                             { mode },
-                            { onStart: () => setSaving(true), onFinish: () => setSaving(false) },
+                            {
+                                onStart: () => setSaving(true),
+                                onFinish: () => setSaving(false),
+                            },
                         )
                     }
                 >

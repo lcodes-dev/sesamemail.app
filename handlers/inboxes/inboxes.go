@@ -322,11 +322,21 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	receiving, err := receivingAt(r, &workspace, &domain)
+	if err != nil {
+		return web.Fail(err)
+	}
+	inboundMx, err := checkInboundMx(r, &domain)
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	return inertia.Render("inboxes/Edit", inertia.Props{
 		"address":           inbox.Address(domain.Name),
 		"receiving_address": inbox.ReceivingAddress(&domain),
 		"direct":            domain.ReceivesDirectly,
+		"receiving":         receiving,
+		"inbound_mx":        inboundMx,
 		"saved_replies":     savedReplies,
 		"can_manage":        canManage,
 		"inbox":             inbox,
