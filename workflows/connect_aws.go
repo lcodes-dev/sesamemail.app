@@ -68,9 +68,7 @@ func (c ConnectAws) Handle(run *workflow.Run) error {
 		}
 	}
 
-	return run.Do("watch reviews", func(ctx context.Context) error {
-		return watchReviews(ctx, regions.All, c.CredentialVersion)
-	})
+	return nil
 }
 
 func (c ConnectAws) Failed(ctx context.Context, err error) error {
@@ -247,25 +245,6 @@ func (c ConnectAws) markReady(kept []string) func(context.Context) (keptRegions,
 
 		return keptRegions{All: all, Unwired: unwired}, err
 	}
-}
-
-// watchReviews follows each region whose production access AWS is still reviewing.
-func watchReviews(ctx context.Context, regions []uuid.UUID, credentialVersion int32) error {
-	reviewing, err := model.Query[models.ConnectionRegion]().
-		WhereIn("id", regions).
-		WhereEq("status", models.RegionReview).
-		Pluck[uuid.UUID](ctx, "id")
-	if err != nil {
-		return err
-	}
-
-	for _, id := range reviewing {
-		if err := startOnce(ctx, RequestProductionAccess{ConnectionRegionID: id, CredentialVersion: credentialVersion}); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 func (c ConnectAws) load(ctx context.Context) (models.AwsConnection, aws.Driver, error) {

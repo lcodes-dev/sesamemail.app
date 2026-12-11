@@ -37,13 +37,7 @@ func (e EnableRegion) Handle(run *workflow.Run) error {
 		return err
 	}
 	wire := WireRegion{ConnectionRegionID: regionID, CredentialVersion: e.CredentialVersion}
-	if err := run.Do("wire", func(ctx context.Context) error { return startOnce(ctx, wire) }); err != nil {
-		return err
-	}
-
-	return run.Do("watch review", func(ctx context.Context) error {
-		return watchReviews(ctx, []uuid.UUID{regionID}, e.CredentialVersion)
-	})
+	return run.Do("wire", func(ctx context.Context) error { return startOnce(ctx, wire) })
 }
 
 // Failed shows why on the region when it got as far as having one; the setup log names the failed call either way.
