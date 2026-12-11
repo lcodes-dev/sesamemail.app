@@ -16,9 +16,9 @@ import (
 // RequestProductionAccess files a production access request for a region. The regions.refresh_quotas task reads
 // AWS's review afterwards, as it reads every region's account, and settles the region once AWS decides.
 type RequestProductionAccess struct {
-	ConnectionRegionID uuid.UUID `json:"connection_region_id"`
-	CredentialVersion  int32     `json:"credential_version"`
-	Request *aws.ProductionAccessRequest `json:"request"`
+	ConnectionRegionID uuid.UUID                    `json:"connection_region_id"`
+	CredentialVersion  int32                        `json:"credential_version"`
+	Request            *aws.ProductionAccessRequest `json:"request"`
 }
 
 func (RequestProductionAccess) WorkflowName() string { return "region.production_access" }

@@ -22,7 +22,7 @@ const (
 	// lateAfter is how far past its slot a send may run before it takes a new one: after workers were down, the
 	// waiting sends go out at the region's rate instead of all at once.
 	lateAfter = 5 * time.Second
-	orphanAge  = 10 * time.Minute
+	orphanAge = 10 * time.Minute
 	// queueBehindAfter is how long the oldest waiting job may wait before the queue counts as behind.
 	queueBehindAfter = time.Minute
 )
@@ -231,6 +231,9 @@ func finish(ctx context.Context, message *models.Message, state models.MessageSt
 			return err
 		}
 		if _, err := model.Query[models.TransientPayload]().WhereEq("message_id", message.ID).Delete(ctx); err != nil {
+			return err
+		}
+		if err := models.FinishCampaignRecipient(ctx, message); err != nil {
 			return err
 		}
 

@@ -19,7 +19,7 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("sends.requeue_orphans", jobs.RequeueOrphans).EveryMinute().OnOneRunner()
 	s.Call("sends.give_up_stale_claims", jobs.GiveUpStaleClaims).EveryMinute().OnOneRunner()
 	s.Call("sends.prune_expired_payloads", jobs.PruneExpiredPayloads).Hourly().OnOneRunner()
-	s.Call("campaigns.pace", audience.Pace).EverySecond().OnOneRunner()
+	s.Call("campaigns.feed", audience.Feed).EverySecond().OnOneRunner()
 	s.Call("campaigns.launch_due", actions.LaunchDueCampaigns).EveryFifteenSeconds().OnOneRunner()
 	s.Call("guardrails.pause_unhealthy", sending.PauseUnhealthy).EveryFifteenMinutes().OnOneRunner()
 	s.Call("regions.refresh_quotas", sending.RefreshQuotas).EveryFiveMinutes().OnOneRunner()

@@ -12,6 +12,7 @@ import (
 
 	"app/audience"
 	"app/aws"
+	"app/jobs"
 	"app/models"
 	"app/tests"
 )
@@ -36,7 +37,7 @@ func launchCampaign(t *testing.T, client *laraveltest.Client, owner *models.User
 // Phase 5's checkpoint: a campaign to a confirmed list completes, and unsubscribes and bounces are reflected.
 func TestACampaignToAConfirmedListCompletesAndItsFalloutIsReflected(t *testing.T) {
 	client := tests.New(t)
-	queuetest.New(client)
+	queuetest.New(client, queuetest.Except(jobs.SendMessage{}))
 	ctx := client.Context()
 	owner, workspace := tests.Member(client, models.Owner)
 	tests.VerifiedDomain(client, &workspace, "acme.io")
@@ -65,7 +66,7 @@ func TestACampaignToAConfirmedListCompletesAndItsFalloutIsReflected(t *testing.T
 	if campaign.Status != models.CampaignSending || campaign.Total != 4 {
 		t.Fatalf("campaign = %s %d", campaign.Status, campaign.Total)
 	}
-	check(audience.Pace(ctx))
+	check(audience.Feed(ctx))
 	check(client.Tick("ses.ingest"))
 
 	if campaign = reloadCampaign(client, &campaign); campaign.Status != models.CampaignCompleted || campaign.Sent != 4 {
@@ -93,7 +94,7 @@ func TestACampaignToAConfirmedListCompletesAndItsFalloutIsReflected(t *testing.T
 	if again.Total != 1 {
 		t.Errorf("total = %d", again.Total)
 	}
-	check(audience.Pace(ctx))
+	check(audience.Feed(ctx))
 	if sent := tests.FakeAWS(client).Sent(); sent[len(sent)-1].To[0] != "fay@example.com" {
 		t.Errorf("last = %v", sent[len(sent)-1].To)
 	}

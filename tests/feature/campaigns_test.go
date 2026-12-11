@@ -15,6 +15,7 @@ import (
 
 	"app/actions"
 	"app/audience"
+	"app/jobs"
 	"app/models"
 	"app/tests"
 )
@@ -48,7 +49,7 @@ func setupCampaign(client *laraveltest.Client) campaignSetup {
 	from := "news@acme.io"
 	list := models.ContactList{WorkspaceID: workspace.ID, Name: "News", DoubleOptIn: true, FromAddress: &from}
 	check(model.Create(ctx, &list))
-	queuetest.New(client)
+	queuetest.New(client, queuetest.Except(jobs.SendMessage{}))
 	must2(audience.Subscribe(ctx, &list, audience.NewMember{Email: "bo@example.com"}, audience.Consent{Kind: models.ConsentAPI}))
 	for _, email := range []string{"ana@example.com", "fay@example.com", "eve@example.com"} {
 		join(client, &list, email)
@@ -254,7 +255,7 @@ func TestThePacerSendsMarketingMailAndCompletesTheCampaign(t *testing.T) {
 	s := setupCampaign(client)
 	campaign := s.sending(client)
 
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
 
 	sent := tests.FakeAWS(client).Sent()
 	if len(sent) != 2 {
@@ -297,38 +298,36 @@ func TestThePacerKeepsToTheCampaignRate(t *testing.T) {
 	client.Freeze()
 	fake := tests.FakeAWS(client)
 
-	check(audience.Pace(client.Context()))
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
+	check(audience.Feed(client.Context()))
 	if len(fake.Sent()) != 1 {
 		t.Errorf("sent = %d, want 1", len(fake.Sent()))
 	}
 
 	client.Travel(2 * time.Second)
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
 	if len(fake.Sent()) != 2 {
 		t.Errorf("sent = %d, want 2", len(fake.Sent()))
 	}
 }
 
-func TestThrottledSendsRetryThreeTimesThenFail(t *testing.T) {
+func TestThrottledSendsRetryOnTheSendQueueThenFail(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)
 	campaign := s.sending(client, "gil+throttle@example.com")
 
-	check(audience.Pace(client.Context()))
-	for attempts, wait := range []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute} {
-		if gil := recipientOf(client, &campaign, "gil+throttle@example.com"); gil.Status != models.RecipientQueued || gil.Attempts != attempts+1 {
-			t.Errorf("gil = %s %d", gil.Status, gil.Attempts)
-		}
-		check(audience.Pace(client.Context()))
-		if gil := recipientOf(client, &campaign, "gil+throttle@example.com"); gil.Attempts != attempts+1 {
-			t.Errorf("retried early: %d", gil.Attempts)
-		}
-		client.Travel(wait)
-		check(audience.Pace(client.Context()))
-	}
-
+	// The feeder's run is the first try; each throttle releases the job to try again later.
+	check(audience.Feed(client.Context()))
 	gil := recipientOf(client, &campaign, "gil+throttle@example.com")
+	if gil.Status != models.RecipientSending || gil.MessageID == nil {
+		t.Fatalf("gil = %s %v", gil.Status, gil.MessageID)
+	}
+	for range 4 {
+		queuetest.Attempt(t, client.Context(), jobs.SendMessage{MessageID: *gil.MessageID}).AssertReleased()
+	}
+	queuetest.Attempt(t, client.Context(), jobs.SendMessage{MessageID: *gil.MessageID}).AssertSucceeded()
+
+	gil = recipientOf(client, &campaign, "gil+throttle@example.com")
 	if gil.Status != models.RecipientFailed || gil.LastError == nil || *gil.LastError != "throttled" {
 		t.Errorf("gil = %s %v", gil.Status, gil.LastError)
 	}
@@ -337,14 +336,56 @@ func TestThrottledSendsRetryThreeTimesThenFail(t *testing.T) {
 	}
 }
 
+func TestCampaignEmailsAreMessagesThatTakeTheRegionsSendSlots(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	campaign := s.sending(client)
+
+	check(audience.Feed(client.Context()))
+
+	messages := must(model.Query[models.Message]().WhereEq("source", models.FromCampaign).OrderBy("send_after").Get(client.Context()))
+	if len(messages) != 2 {
+		t.Fatalf("messages = %d", len(messages))
+	}
+	for _, message := range messages {
+		recipient := must(model.Find[models.CampaignRecipient](client.Context(), *message.CampaignRecipientID))
+		if recipient.CampaignID != campaign.ID || recipient.MessageID == nil || *recipient.MessageID != message.ID {
+			t.Errorf("recipient = %v %v", recipient.CampaignID, recipient.MessageID)
+		}
+		if message.State != models.Accepted {
+			t.Errorf("message = %s", message.State)
+		}
+	}
+	if !messages[1].SendAfter.After(*messages[0].SendAfter) {
+		t.Errorf("slots = %v %v", messages[0].SendAfter, messages[1].SendAfter)
+	}
+}
+
+func TestACampaignInTheSandboxOnlyReachesVerifiedAddresses(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	campaign := s.sending(client)
+	must(model.Query[models.ConnectionRegion]().WhereEq("id", s.sender.ConnectionRegionID).Update(client.Context(), db.Values{"status": models.RegionSandbox}))
+
+	check(audience.Feed(client.Context()))
+
+	if calls := tests.FakeAWS(client).CallsTo("ses:SendEmail"); calls != 0 {
+		t.Errorf("calls = %d", calls)
+	}
+	ana := recipientOf(client, &campaign, "ana@example.com")
+	if ana.Status != models.RecipientFailed || ana.LastError == nil || !strings.Contains(*ana.LastError, "sandbox") {
+		t.Errorf("ana = %s %v", ana.Status, ana.LastError)
+	}
+}
+
 func TestRejectedAndAmbiguousSendsAreNeverRetried(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)
 	campaign := s.sending(client, "gil+reject@example.com", "hal+timeout@example.com")
 
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
 	client.Travel(time.Hour)
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
 
 	if status := recipientOf(client, &campaign, "gil+reject@example.com").Status; status != models.RecipientFailed {
 		t.Errorf("gil = %s", status)
@@ -367,7 +408,7 @@ func TestPeopleWhoLeaveAfterLaunchAreSkipped(t *testing.T) {
 	ana := must(model.Related[models.Contact](&s.workspace, "contacts").WhereEq("email", "ana@example.com").First(client.Context()))
 	check(audience.Unsubscribe(client.Context(), &s.list, &ana, audience.Consent{Kind: models.ConsentUnsubscribed, Attested: true}))
 
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
 
 	sent := tests.FakeAWS(client).Sent()
 	if len(sent) != 1 || sent[0].To[0] != "fay@example.com" {
@@ -387,7 +428,7 @@ func TestAPausedWorkspacePausesItsCampaigns(t *testing.T) {
 	campaign := s.sending(client)
 	check(model.Update(client.Context(), &s.workspace, db.Values{"sending_status": models.Paused}))
 
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
 
 	if calls := tests.FakeAWS(client).CallsTo("ses:SendEmail"); calls != 0 {
 		t.Errorf("calls = %d", calls)
@@ -410,7 +451,7 @@ func TestLosingMarketingPausesRunningCampaigns(t *testing.T) {
 		ProductID:   "prod_send",
 	}))
 
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
 
 	if calls := tests.FakeAWS(client).CallsTo("ses:SendEmail"); calls != 0 {
 		t.Errorf("calls = %d", calls)
@@ -429,7 +470,7 @@ func TestASendThatNeverSettledBecomesUncertain(t *testing.T) {
 	check(model.Update(client.Context(), &stuck, db.Values{"status": models.RecipientSending}))
 
 	client.Travel(time.Hour)
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
 
 	if status := recipientOf(client, &campaign, "ana@example.com").Status; status != models.RecipientUncertain {
 		t.Errorf("ana = %s", status)
@@ -455,7 +496,7 @@ func TestCampaignManagersPauseResumeAndCancelCampaigns(t *testing.T) {
 	client.ActingAs(&developer).Get("/w/"+s.workspace.Slug).
 		AssertProp("sending.0.status", "paused").
 		AssertProp("sending.0.remaining", 2)
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
 	if calls := fake.CallsTo("ses:SendEmail"); calls != 0 {
 		t.Errorf("calls = %d", calls)
 	}
@@ -472,7 +513,7 @@ func TestCampaignManagersPauseResumeAndCancelCampaigns(t *testing.T) {
 	if status := recipientOf(client, &campaign, "ana@example.com").Status; status != models.RecipientCancelled {
 		t.Errorf("ana = %s", status)
 	}
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
 	if calls := fake.CallsTo("ses:SendEmail"); calls != 0 {
 		t.Errorf("calls = %d", calls)
 	}
@@ -484,7 +525,7 @@ func TestFailedRecipientsCanBeRetriedOrDiscarded(t *testing.T) {
 	s := setupCampaign(client)
 	campaign := s.sending(client, "gil+reject@example.com")
 	path := campaignPath(&s.workspace, &campaign)
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
 	if status := reloadCampaign(client, &campaign).Status; status != models.CampaignCompleted {
 		t.Errorf("campaign = %s", status)
 	}
@@ -500,7 +541,7 @@ func TestFailedRecipientsCanBeRetriedOrDiscarded(t *testing.T) {
 	if status := recipientOf(client, &campaign, "gil+reject@example.com").Status; status != models.RecipientQueued {
 		t.Errorf("gil = %s", status)
 	}
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
 	if failed := reloadCampaign(client, &campaign).Failed; failed != 1 {
 		t.Errorf("failed = %d", failed)
 	}
@@ -532,10 +573,12 @@ func TestAnEventFromSESSettlesAnUncertainSend(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)
 	campaign := s.sending(client)
-	check(audience.Pace(client.Context()))
+	check(audience.Feed(client.Context()))
 	ana := recipientOf(client, &campaign, "ana@example.com")
 	check(model.Update(client.Context(), &ana, db.Values{"status": models.RecipientUncertain}))
-	check(actions.FinishCampaignIfDone(client.Context(), campaign.ID))
+	message := must(model.Find[models.Message](client.Context(), *ana.MessageID))
+	check(model.Update(client.Context(), &message, db.Values{"state": models.Uncertain}))
+	check(models.FinishCampaignIfDone(client.Context(), campaign.ID))
 	if uncertain := reloadCampaign(client, &campaign).Uncertain; uncertain != 1 {
 		t.Errorf("uncertain = %d", uncertain)
 	}
@@ -544,6 +587,9 @@ func TestAnEventFromSESSettlesAnUncertainSend(t *testing.T) {
 
 	if status := recipientOf(client, &campaign, "ana@example.com").Status; status != models.RecipientSent {
 		t.Errorf("ana = %s", status)
+	}
+	if message = must(model.Find[models.Message](client.Context(), message.ID)); message.State != models.Accepted {
+		t.Errorf("message = %s", message.State)
 	}
 	if campaign = reloadCampaign(client, &campaign); campaign.Sent != 2 || campaign.Uncertain != 0 {
 		t.Errorf("campaign = %d %d", campaign.Sent, campaign.Uncertain)
@@ -610,7 +656,7 @@ func TestRepliesToACampaignComeBackToTheChosenInbox(t *testing.T) {
 		AssertInertiaMatches(func(props *webtest.JSON) { props.Count("inboxes", 1).Etc() })
 
 	check(actions.StartCampaign(ctx, &campaign, &s.sender))
-	check(audience.Pace(ctx))
+	check(audience.Feed(ctx))
 	if sent := tests.FakeAWS(client).Sent(); !slices.Equal(sent[0].ReplyTo, []string{"hello+k" + campaign.ID.String() + "@in.acme.io"}) {
 		t.Errorf("reply to = %v", sent[0].ReplyTo)
 	}

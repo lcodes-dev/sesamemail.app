@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -572,7 +573,9 @@ func (a *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 		ConfigurationSetName: &email.ConfigurationSet,
 		EmailTags:            tags,
 	})
-	if err != nil {
+	if neverReached(err) {
+		return aws.SendOutcome{}, fmt.Errorf("reach SES in %s: %w", target.Region, err)
+	} else if err != nil {
 		return outcome(err), nil
 	}
 	if sent.MessageId == nil {
@@ -580,6 +583,15 @@ func (a *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 	}
 
 	return aws.SendOutcome{Kind: aws.Accepted, MessageID: *sent.MessageId}, nil
+}
+
+// neverReached is a failure to connect to SES at all, such as a DNS lookup or a refused connection, so the email
+// certainly wasn't sent.
+func neverReached(err error) bool {
+	var dnsErr *net.DNSError
+	var opErr *net.OpError
+
+	return errors.As(err, &dnsErr) || errors.As(err, &opErr) && opErr.Op == "dial"
 }
 
 func outcome(err error) aws.SendOutcome {

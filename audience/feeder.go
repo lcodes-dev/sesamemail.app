@@ -1,0 +1,362 @@
+package audience
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"math"
+	"time"
+
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+	"uuid"
+
+	"app/actions"
+	"app/billing"
+	"app/models"
+)
+
+// regionBacklogLimit is how far ahead a region's send slots may be booked before campaigns stop feeding it, so
+// transactional mail sent meanwhile isn't stuck behind a whole campaign.
+const regionBacklogLimit = 5 * time.Second
+
+// feeding is everything a campaign's emails share, loaded once per tick.
+type feeding struct {
+	campaign  models.Campaign
+	workspace models.Workspace
+	list      models.ContactList
+	version   models.TemplateVersion
+	admission *actions.Admission
+	replyTo   []string
+}
+
+// Feed is one tick: each sending campaign hands the recipients its rate allows since the last tick to the send
+// pipeline, as messages like any other email, then finishes if nothing is left.
+func Feed(ctx context.Context) error {
+	campaigns, err := model.Query[models.Campaign]().WhereEq("status", models.CampaignSending).OrderBy("started_at").Get(ctx)
+	if err != nil {
+		return err
+	}
+
+	for i := range campaigns {
+		campaign := &campaigns[i]
+		if err := giveUpStale(ctx, campaign.ID); err != nil {
+			return err
+		}
+		feeding, err := prepare(ctx, campaign)
+		if err != nil {
+			return err
+		}
+		if feeding != nil {
+			if err := feedDue(ctx, feeding); err != nil {
+				return err
+			}
+		}
+		if err := models.FinishCampaignIfDone(ctx, campaign.ID); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// prepare loads what the campaign's emails share, or pauses the campaign and returns nil when it can't send.
+func prepare(ctx context.Context, campaign *models.Campaign) (*feeding, error) {
+	workspace, err := model.Find[models.Workspace](ctx, campaign.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if workspace.SendingStatus == models.Paused {
+		return nil, pause(ctx, campaign, "the workspace can't send right now")
+	}
+	if stop, err := stopReason(ctx, &workspace); err != nil || stop != "" {
+		return nil, errors.Join(err, pause(ctx, campaign, stop))
+	}
+	admission, err := actions.OpenAdmission(ctx, &workspace, campaign.FromAddress, campaign.Region)
+	if refused, ok := errors.AsType[*actions.SendError](err); ok {
+		return nil, pause(ctx, campaign, refused.Message)
+	} else if err != nil {
+		return nil, err
+	}
+	if admission.Region().MktgConfigSet == nil {
+		return nil, pause(ctx, campaign, "the sending region isn't ready")
+	}
+	list, err := model.Find[models.ContactList](ctx, campaign.ListID)
+	if err != nil {
+		return nil, err
+	}
+	version, err := model.Find[models.TemplateVersion](ctx, campaign.TemplateVersionID)
+	if err != nil {
+		return nil, err
+	}
+	replyTo, err := campaignReplyTo(ctx, campaign)
+	if err != nil {
+		return nil, err
+	}
+
+	return &feeding{
+		campaign:  *campaign,
+		workspace: workspace,
+		list:      list,
+		version:   version,
+		admission: admission,
+		replyTo:   replyTo,
+	}, nil
+}
+
+func campaignReplyTo(ctx context.Context, campaign *models.Campaign) ([]string, error) {
+	if campaign.ReplyInboxID == nil {
+		return nil, nil
+	}
+	inbox, err := model.Query[models.Inbox]().With("identity").WhereEq("id", *campaign.ReplyInboxID).First(ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+
+	return []string{models.ReplyAddress(&inbox, inbox.Identity.Name, models.ReplyToken{Campaign: campaign.ID})}, nil
+}
+
+// feedDue admits as many recipients as the campaign's rate allows since it was last fed, up to one second's worth.
+func feedDue(ctx context.Context, f *feeding) error {
+	now := date.Now(ctx)
+	if next := f.admission.Region().NextSendAt; next != nil && next.After(now.Add(regionBacklogLimit)) {
+		return nil
+	}
+
+	rate := f.campaign.Rate
+	burst := max(rate, 1)
+	from := now.Add(-time.Second)
+	if f.campaign.FedUntil != nil {
+		from = *f.campaign.FedUntil
+	}
+	from = latest(from, now.Add(-seconds(burst/rate)))
+	due := int(math.Floor(rate * now.Sub(from).Seconds()))
+	if due == 0 {
+		return nil
+	}
+
+	recipients, err := claim(ctx, f.campaign.ID, due)
+	if err != nil || len(recipients) == 0 {
+		return err
+	}
+	fedUntil := from.Add(seconds(float64(len(recipients)) / rate))
+	if err := model.Update(ctx, &f.campaign, db.Values{"fed_until": fedUntil}); err != nil {
+		return err
+	}
+
+	for i := range recipients {
+		keepGoing, err := admit(ctx, f, &recipients[i])
+		if err != nil {
+			return err
+		}
+		if !keepGoing {
+			// The rest wait for the campaign to be resumed.
+			ids := make([]uuid.UUID, 0, len(recipients)-i-1)
+			for _, recipient := range recipients[i+1:] {
+				ids = append(ids, recipient.ID)
+			}
+			return requeue(ctx, ids...)
+		}
+	}
+
+	return nil
+}
+
+// claim takes up to n due recipients and marks them sending, skipping ones another runner holds.
+func claim(ctx context.Context, campaignID uuid.UUID, n int) ([]models.CampaignRecipient, error) {
+	return db.TransactionValue(ctx, func(ctx context.Context) ([]models.CampaignRecipient, error) {
+		recipients, err := model.Query[models.CampaignRecipient]().
+			WhereEq("campaign_id", campaignID).
+			WhereEq("status", models.RecipientQueued).
+			Where("next_attempt_at", "<=", date.Now(ctx)).
+			OrderBy("next_attempt_at").
+			Limit(n).
+			LockForUpdate().
+			SkipLocked().
+			Get(ctx)
+		if err != nil || len(recipients) == 0 {
+			return nil, err
+		}
+		ids := make([]uuid.UUID, len(recipients))
+		for i := range recipients {
+			ids[i] = recipients[i].ID
+			recipients[i].Status = models.RecipientSending
+		}
+		_, err = model.Query[models.CampaignRecipient]().WhereIn("id", ids).Update(ctx, db.Values{"status": models.RecipientSending})
+
+		return recipients, err
+	})
+}
+
+// admit turns one recipient into a message on the send pipeline, or settles them when they won't get one. It
+// reports false when the campaign was paused and should stop for now.
+func admit(ctx context.Context, f *feeding, recipient *models.CampaignRecipient) (bool, error) {
+	contact, err := model.Find[models.Contact](ctx, recipient.ContactID)
+	if db.IsNotFound(err) {
+		return true, settle(ctx, recipient, models.RecipientSkipped, "contact deleted")
+	} else if err != nil {
+		return false, err
+	}
+	reason, err := skipReason(ctx, f, &contact)
+	if err != nil {
+		return false, err
+	}
+	if reason != "" {
+		return true, settle(ctx, recipient, models.RecipientSkipped, reason)
+	}
+	payload, err := compose(ctx, f, &contact, recipient)
+	if err != nil {
+		return true, settle(ctx, recipient, models.RecipientFailed, err.Error())
+	}
+
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		message, err := f.admission.Send(ctx, actions.Message{
+			Origin:              actions.Origin{Source: models.FromCampaign},
+			Payload:             payload,
+			RequestDigest:       models.HashToken("campaign:" + recipient.ID.String()),
+			CampaignRecipientID: &recipient.ID,
+		})
+		if err != nil {
+			return err
+		}
+
+		return model.Update(ctx, recipient, db.Values{"message_id": message.ID})
+	})
+	refused, isRefusal := errors.AsType[*actions.SendError](err)
+	switch {
+	case err == nil:
+		return true, nil
+	case !isRefusal:
+		return false, err
+	case refused.Code == "suppression":
+		return true, settle(ctx, recipient, models.RecipientSkipped, "suppressed")
+	case refused.Code == "quota":
+		return false, errors.Join(requeue(ctx, recipient.ID), pause(ctx, &f.campaign, refused.Message))
+	}
+
+	return true, settle(ctx, recipient, models.RecipientFailed, refused.Message)
+}
+
+// skipReason says why someone who left, bounced or was suppressed after launch doesn't get the email.
+func skipReason(ctx context.Context, f *feeding, contact *models.Contact) (string, error) {
+	if contact.Status != models.ContactActive {
+		return "contact isn't active", nil
+	}
+	status, err := MemberStatusOf(ctx, &f.list, contact.ID)
+	if err != nil {
+		return "", err
+	}
+	if status != models.MemberSubscribed {
+		return "no longer subscribed", nil
+	}
+
+	return "", nil
+}
+
+func compose(ctx context.Context, f *feeding, contact *models.Contact, recipient *models.CampaignRecipient) (models.Payload, error) {
+	unsubscribeURL, err := UnsubscribeURL(ctx, contact, &f.list)
+	if err != nil {
+		return models.Payload{}, err
+	}
+	preferencesURL, err := PreferencesURL(ctx, contact)
+	if err != nil {
+		return models.Payload{}, err
+	}
+	vars := actions.ContactVars(contact.Email, contact.Name, contact.Attributes.V, unsubscribeURL, preferencesURL)
+	subject := f.version.Subject
+	if f.campaign.SubjectOverride != nil {
+		subject = *f.campaign.SubjectOverride
+	}
+	rendered, err := actions.RenderParts(subject, f.version.HTML, f.version.Text, vars)
+	if err != nil {
+		return models.Payload{}, err
+	}
+
+	return models.Payload{
+		From:      f.campaign.FromAddress,
+		To:        []string{recipient.Email},
+		ReplyTo:   f.replyTo,
+		Subject:   rendered.Subject,
+		HTML:      &rendered.HTML,
+		Text:      rendered.Text,
+		Marketing: true,
+		Tags: [][2]string{
+			{"sesame_campaign", f.campaign.ID.String()},
+			{"sesame_recipient", recipient.ID.String()},
+		},
+		Headers: [][2]string{
+			{"List-Unsubscribe", "<" + unsubscribeURL + ">"},
+			{"List-Unsubscribe-Post", "List-Unsubscribe=One-Click"},
+		},
+	}, nil
+}
+
+func requeue(ctx context.Context, recipientIDs ...uuid.UUID) error {
+	if len(recipientIDs) == 0 {
+		return nil
+	}
+	_, err := model.Query[models.CampaignRecipient]().WhereIn("id", recipientIDs).Update(ctx, db.Values{"status": models.RecipientQueued})
+
+	return err
+}
+
+func settle(ctx context.Context, recipient *models.CampaignRecipient, status models.RecipientStatus, reason string) error {
+	values := db.Values{"status": status}
+	if reason != "" {
+		values["last_error"] = reason
+	}
+
+	return model.Update(ctx, recipient, values)
+}
+
+const planChanged = "Paused: plan changed. Add Marketing to keep sending."
+
+// stopReason is why the workspace's campaigns must stop sending, or "".
+func stopReason(ctx context.Context, workspace *models.Workspace) (string, error) {
+	if allowed, err := billing.CanSend(ctx, workspace); err != nil || !allowed {
+		return billing.Required, err
+	}
+	if has, err := billing.Has(ctx, workspace, models.Marketing); err != nil || !has {
+		return planChanged, err
+	}
+
+	return "", nil
+}
+
+func pause(ctx context.Context, campaign *models.Campaign, reason string) error {
+	if reason == "" {
+		return nil
+	}
+	slog.WarnContext(ctx, "campaign paused", "campaign", campaign.ID, "reason", reason)
+
+	return model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "pause_reason": reason})
+}
+
+// giveUpStale marks recipients claimed long ago that never became a message as uncertain: the feeder stopped
+// between the two, so they're never resent. Recipients with a message settle when it does.
+func giveUpStale(ctx context.Context, campaignID uuid.UUID) error {
+	seconds, err := models.Policy[int](ctx, "send.stale_claim_seconds")
+	if err != nil {
+		return err
+	}
+	_, err = model.Query[models.CampaignRecipient]().
+		WhereEq("campaign_id", campaignID).
+		WhereEq("status", models.RecipientSending).
+		WhereNull("message_id").
+		Where("updated_at", "<", date.Now(ctx).Add(-time.Duration(seconds)*time.Second)).
+		Update(ctx, db.Values{"status": models.RecipientUncertain, "last_error": "recovered_stale_claim"})
+
+	return err
+}
+
+func seconds(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
+
+func latest(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}

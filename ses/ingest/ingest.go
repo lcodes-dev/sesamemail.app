@@ -18,7 +18,6 @@ import (
 	"go.laravel.com/task"
 	"uuid"
 
-	"app/actions"
 	"app/aws"
 	"app/dns"
 	"app/models"
@@ -248,8 +247,12 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 		}
 
 		if message != nil {
-			err := model.Update(ctx, message, db.Values{"last_event": string(kind), "last_event_at": occurredAt})
-			if err != nil {
+			values := db.Values{"last_event": string(kind), "last_event_at": occurredAt}
+			if message.State == models.Uncertain {
+				// Any event is proof SES took the email.
+				values["state"], values["ses_message_id"] = models.Accepted, sesMessageID
+			}
+			if err := model.Update(ctx, message, values); err != nil {
 				return err
 			}
 		}
@@ -299,8 +302,7 @@ func campaignRecipient(ctx context.Context, region *models.ConnectionRegion, eve
 	return &recipient, err
 }
 
-// settleRecipient treats any event as proof SES took the email, which settles a send the pacer couldn't be sure
-// about.
+// settleRecipient treats any event as proof SES took the email, which settles a send nobody could be sure about.
 func settleRecipient(ctx context.Context, recipient *models.CampaignRecipient, sesMessageID string) error {
 	if recipient.Status != models.RecipientUncertain && recipient.Status != models.RecipientSending {
 		return nil
@@ -310,7 +312,7 @@ func settleRecipient(ctx context.Context, recipient *models.CampaignRecipient, s
 		return err
 	}
 
-	return actions.FinishCampaignIfDone(ctx, recipient.CampaignID)
+	return models.FinishCampaignIfDone(ctx, recipient.CampaignID)
 }
 
 // sections names the object SES puts an event type's details in, such as bounce for a Bounce.
