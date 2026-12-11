@@ -131,33 +131,25 @@ func WebhookSuccessRatesOf(ctx context.Context, workspaceID uuid.UUID) ([]Webhoo
 
 // ConversationCounts are how many conversations each inbox view holds, for the inbox's chips and footer.
 type ConversationCounts struct {
-	Unread     int64 `json:"unread"`
-	All        int64 `json:"all"`
-	Mine       int64 `json:"mine"`
-	Unassigned int64 `json:"unassigned"`
-	Open       int64 `json:"open"`
-	Waiting    int64 `json:"waiting"`
-	Closed     int64 `json:"closed"`
-	Spam       int64 `json:"spam"`
-	Campaigns  int64 `json:"campaigns"`
+	Unread  int64 `json:"unread"`
+	All     int64 `json:"all"`
+	Open    int64 `json:"open"`
+	Waiting int64 `json:"waiting"`
+	Spam    int64 `json:"spam"`
 }
 
 // ConversationCountsOf counts the workspace's conversations, or one inbox's when inbox is set.
-func ConversationCountsOf(ctx context.Context, workspaceID, userID uuid.UUID, inbox *uuid.UUID) (ConversationCounts, error) {
+func ConversationCountsOf(ctx context.Context, workspaceID uuid.UUID, inbox *uuid.UUID) (ConversationCounts, error) {
 	rows, err := db.Select[ConversationCounts](ctx, `
 		select
 			count(*) filter (where unread and status <> ?) as unread,
 			count(*) filter (where status in (?, ?)) as "all",
-			count(*) filter (where status = ? and assignee_id = ?) as mine,
-			count(*) filter (where status = ? and assignee_id is null) as unassigned,
 			count(*) filter (where status = ?) as open,
 			count(*) filter (where status = ?) as waiting,
-			count(*) filter (where status = ?) as closed,
-			count(*) filter (where status = ?) as spam,
-			count(*) filter (where campaign_id is not null and status <> ?) as campaigns
+			count(*) filter (where status = ?) as spam
 		from conversations where workspace_id = ? and (?::uuid is null or inbox_id = ?)`,
-		ConversationSpam, ConversationOpen, ConversationWaiting, ConversationOpen, userID, ConversationOpen, ConversationOpen, ConversationWaiting, ConversationClosed,
-		ConversationSpam, ConversationSpam, workspaceID, inbox, inbox)
+		ConversationSpam, ConversationOpen, ConversationWaiting, ConversationOpen, ConversationWaiting, ConversationSpam,
+		workspaceID, inbox, inbox)
 	if err != nil {
 		return ConversationCounts{}, err
 	}

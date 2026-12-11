@@ -2,9 +2,9 @@ import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 import Button, { ButtonLink, buttonClass } from '@/components/Button';
+import ConnectionStatus from '@/components/ConnectionStatus';
 import Card from '@/components/Card';
 import Dialog from '@/components/Dialog';
-import EnableRegion from '@/components/EnableRegion';
 import Drawer from '@/components/Drawer';
 import Field from '@/components/Field';
 import Menu from '@/components/Menu';
@@ -14,7 +14,6 @@ import Pill from '@/components/Pill';
 import ProgressBar from '@/components/ProgressBar';
 import RadioCards from '@/components/RadioCards';
 import RegionStatus from '@/components/RegionStatus';
-import RequestProductionAccess, { type Draft } from '@/components/RequestProductionAccess';
 import AppLayout from '@/layouts/AppLayout';
 import { TRIAL_DAYS, addOns, includes, per, planNames, planWith, price, subscriptionPills } from '@/lib/billing';
 import { checked, day, number } from '@/lib/format';
@@ -43,9 +42,7 @@ interface Props {
     connection: AwsConnection | null;
     receiving_update: { url: string; domain: string } | null;
     regions: ConnectionRegion[];
-    available: string[];
     team: Member[];
-    draft: Draft | null;
     billing: Billing | null;
     can_manage_aws: boolean;
     can_manage_team: boolean;
@@ -57,19 +54,10 @@ const access = {
     workload: 'This server’s credentials',
 };
 
-const connectionPills = {
-    pending: { status: 'checking', label: 'Checking' },
-    ready: { status: 'active', label: 'Connected' },
-    degraded: { status: 'pending', label: 'Degraded' },
-    failed: { status: 'failed', label: 'Failed' },
-} as const;
-
 export default function Show({
     connection,
     regions,
-    available,
     team,
-    draft,
     billing,
     can_manage_aws,
     can_manage_team,
@@ -78,8 +66,6 @@ export default function Show({
     const { workspace } = usePage<SharedProps>().props;
     const { base } = useWorkspace();
     const [inviting, setInviting] = useState(false);
-    const [enabling, setEnabling] = useState(false);
-    const [requesting, setRequesting] = useState<string | null>(null);
 
     return (
         <AppLayout title="Settings">
@@ -113,60 +99,33 @@ export default function Show({
                     <Card
                         title="Regions and quotas"
                         actions={
-                            can_manage_aws &&
-                            available.length > 0 && (
-                                <Button variant="secondary" onClick={() => setEnabling(true)}>
-                                    Enable a region
-                                </Button>
+                            can_manage_aws && (
+                                <ButtonLink variant="secondary" href={`${base}/settings/aws`}>
+                                    Manage regions →
+                                </ButtonLink>
                             )
                         }
                         flush
                     >
-                        <table className="w-full min-w-[640px] border-collapse text-[13px]">
-                            <thead>
-                                <tr className="bg-subtle text-left text-xs text-ink-muted">
-                                    <th className="px-3.5 py-2 font-medium">Region</th>
-                                    <th className="px-3.5 py-2 font-medium">Access</th>
-                                    <th className="px-3.5 py-2 font-medium">Sent today</th>
-                                    <th className="px-3.5 py-2 text-right font-medium">Max rate</th>
-                                    <th aria-label="Actions" />
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {regions.map((region) => (
-                                    <tr key={region.id} className="border-t border-divider">
-                                        <td className="px-3.5 py-2.5 font-mono text-xs">{region.region}</td>
-                                        <td className="px-3.5 py-2.5">
-                                            <RegionStatus status={region.status} />
-                                        </td>
-                                        <td className="w-[34%] px-3.5 py-2.5">
-                                            <span className="font-mono text-xs tabular-nums">
-                                                {number(region.sent_24h)} / {number(region.max_24h)}
-                                            </span>
-                                            <ProgressBar
-                                                percent={region.max_24h ? (region.sent_24h / region.max_24h) * 100 : 0}
-                                            />
-                                        </td>
-                                        <td className="px-3.5 py-2.5 text-right font-mono text-xs">
-                                            {number(region.max_rate)}/s
-                                        </td>
-                                        <td className="px-3.5 py-2.5 text-right">
-                                            {region.status === 'sandbox' && can_manage_aws && (
-                                                <Button
-                                                    variant="secondary"
-                                                    onClick={() => setRequesting(region.region)}
-                                                >
-                                                    Request production access
-                                                </Button>
-                                            )}
-                                            {region.status === 'review' && (
-                                                <span className="text-xs text-info">AWS is reviewing</span>
-                                            )}
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
+                        <ul className="m-0 list-none p-0 text-[13px]">
+                            {regions.map((region) => (
+                                <li
+                                    key={region.id}
+                                    className="flex items-center gap-3 border-t border-divider px-3.5 py-2.5 first:border-t-0"
+                                >
+                                    <span className="w-32 font-mono text-xs">{region.region}</span>
+                                    <RegionStatus status={region.status} />
+                                    <span className="ml-auto w-[40%]">
+                                        <span className="font-mono text-xs tabular-nums">
+                                            {number(region.sent_24h)} / {number(region.max_24h)}
+                                        </span>
+                                        <ProgressBar
+                                            percent={region.max_24h ? (region.sent_24h / region.max_24h) * 100 : 0}
+                                        />
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
                         <p className="m-0 border-t border-divider px-3.5 py-2.5 text-xs text-ink-muted">
                             Sandbox regions only send to verified addresses. Quotas reset at 00:00 UTC.
                         </p>
@@ -175,22 +134,6 @@ export default function Show({
             </div>
 
             {inviting && <InviteTeammate onClose={() => setInviting(false)} />}
-            {enabling && connection && (
-                <EnableRegion
-                    account={connection.account_id}
-                    available={available}
-                    enabled={regions.map((region) => region.region)}
-                    onClose={() => setEnabling(false)}
-                />
-            )}
-            {requesting && draft && (
-                <RequestProductionAccess
-                    region={requesting}
-                    base={base}
-                    draft={draft}
-                    onClose={() => setRequesting(null)}
-                />
-            )}
         </AppLayout>
     );
 }
@@ -216,11 +159,10 @@ function AwsCard({
         );
     }
 
-    const pill = connectionPills[connection.status];
     const role = connection.role_arn?.split('/').pop();
 
     return (
-        <Card title="AWS connection" actions={<Pill status={pill.status}>{pill.label}</Pill>} flush>
+        <Card title="AWS connection" actions={<ConnectionStatus status={connection.status} />} flush>
             <dl className="m-0 text-[13.5px]">
                 <Row label="Account">
                     <span className="font-mono text-[13px]">{connection.account_id ?? '—'}</span>

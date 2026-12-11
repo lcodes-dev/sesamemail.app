@@ -115,13 +115,7 @@ func Show(r *web.Request) *web.Response {
 
 // oldestUnanswered are the three open conversations that have waited longest for a reply.
 func oldestUnanswered(ctx context.Context, workspace *models.Workspace) ([]unanswered, error) {
-	conversations, err := model.Related[models.Conversation](workspace, "conversations").
-		With("inbox").
-		WhereEq("status", models.ConversationOpen).
-		WhereEq("last_from_us", false).
-		OrderBy("last_message_at").
-		Limit(3).
-		Get(ctx)
+	conversations, err := models.Unanswered(workspace).With("inbox").Limit(3).Get(ctx)
 	rows := make([]unanswered, len(conversations))
 	for i, c := range conversations {
 		rows[i] = unanswered{c.ID, c.InboxID, c.Inbox.Name, c.Inbox.Kind, c.Number, c.Subject, c.CustomerName, c.CustomerEmail, c.AssigneeID, c.LastMessageAt}

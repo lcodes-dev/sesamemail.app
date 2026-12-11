@@ -11,7 +11,6 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/actions"
 	"app/aws/onboarding"
 	"app/billing"
 	"app/models"
@@ -50,14 +49,6 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	var draft *actions.ProductionAccessDraft
-	if canManageAws {
-		written, err := actions.DraftProductionAccess(r, &workspace)
-		if err != nil {
-			return web.Fail(err)
-		}
-		draft = &written
-	}
 	canManageTeam, err := auth.Can(r, models.ManageTeam(&workspace))
 	if err != nil {
 		return web.Fail(err)
@@ -80,9 +71,7 @@ func Show(r *web.Request) *web.Response {
 	return inertia.Render("settings/Show", inertia.Props{
 		"connection":       connection,
 		"regions":          regions,
-		"available":        actions.RegionsNotConnected(r, regions),
 		"team":             team,
-		"draft":            draft,
 		"billing":          summary,
 		"can_manage_aws":   canManageAws,
 		"can_manage_team":  canManageTeam,

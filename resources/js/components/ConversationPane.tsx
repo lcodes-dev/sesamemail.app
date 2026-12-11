@@ -3,12 +3,14 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 
 import Button from '@/components/Button';
 import Icon from '@/components/Icon';
+import Kbd from '@/components/Kbd';
 import Menu from '@/components/Menu';
 import Pill from '@/components/Pill';
 import PriorityBars from '@/components/PriorityBars';
 import { initials } from '@/components/Shell';
 import { useToast } from '@/components/Toast';
 import { checked, day, when } from '@/lib/format';
+import { type Member, conversationHref } from '@/lib/conversations';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
 import type { Conversation, ConversationMessage, ConversationStatus, InboxKind, Priority } from '@/types';
 
@@ -21,11 +23,6 @@ export interface Pane {
     sent: { ses_message_id: string; subject: string | null; sent_at: string; events: string[] }[];
     previous: Conversation[];
     saved_replies: { id: string; name: string; body: string }[];
-}
-
-export interface Member {
-    id: string;
-    name: string;
 }
 
 interface Delivery {
@@ -45,14 +42,11 @@ const statuses: { status: ConversationStatus; label: string }[] = [
     { status: 'waiting', label: 'Waiting' },
     { status: 'closed', label: 'Closed' },
 ];
-const priorities: Priority[] = ['urgent', 'high', 'medium', 'low', 'none'];
+export const priorities: Priority[] = ['urgent', 'high', 'medium', 'low', 'none'];
 const shown = ['delivery', 'open', 'click', 'bounce', 'complaint'];
 
 export const priorityLabel = (priority: Priority) =>
     priority === 'none' ? 'No priority' : priority.charAt(0).toUpperCase() + priority.slice(1);
-
-export const conversationHref = (base: string, conversation: Pick<Conversation, 'id' | 'inbox_id'>) =>
-    `${base}/inboxes?${new URLSearchParams({ inbox: conversation.inbox_id, conversation: conversation.id })}`;
 
 /** Whether a key press is meant for the page rather than a field being typed in. */
 export function isShortcut(event: KeyboardEvent) {
@@ -458,14 +452,6 @@ export function Avatar({
         >
             {initials(name)}
         </span>
-    );
-}
-
-export function Kbd({ children }: { children: React.ReactNode }) {
-    return (
-        <kbd className="inline-grid h-[18px] min-w-[18px] place-items-center rounded border border-line bg-surface px-1 font-mono text-[10.5px] leading-none font-medium text-ink-muted">
-            {children}
-        </kbd>
     );
 }
 

@@ -2,6 +2,8 @@ import { router } from '@inertiajs/react';
 import { Fragment, useEffect, useState } from 'react';
 
 import Icon, { type IconName } from '@/components/Icon';
+import Kbd from '@/components/Kbd';
+import { conversationHref, meFirst } from '@/lib/conversations';
 import { ago } from '@/lib/format';
 
 export interface Command {
@@ -192,7 +194,7 @@ export default function CommandPalette({
                         className="h-[54px] min-w-0 flex-1 border-0 bg-transparent text-base text-ink outline-none"
                     />
                     {workspace && <span className="text-xs text-ink-muted max-sm:hidden">{workspace.name}</span>}
-                    <Key>esc</Key>
+                    <Kbd>esc</Kbd>
                 </div>
                 <div className="min-h-0 flex-1 overflow-auto p-1.5">
                     {shown.map((group) => (
@@ -231,7 +233,7 @@ export default function CommandPalette({
                                             </span>
                                             <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-muted">
                                                 {command.hint}
-                                                {on && <Key>↵</Key>}
+                                                {on && <Kbd>↵</Kbd>}
                                             </span>
                                         </button>
                                         {on && command.choices && (
@@ -266,10 +268,10 @@ export default function CommandPalette({
                     )}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 border-t border-line bg-page px-4 py-2 text-xs text-ink-muted">
-                    <Key>↑</Key>
-                    <Key>↓</Key> Move <span className="w-2" />
-                    <Key>↵</Key> Run <span className="w-2" />
-                    <Key>esc</Key> {query ? 'Back' : 'Close'}
+                    <Kbd>↑</Kbd>
+                    <Kbd>↓</Kbd> Move <span className="w-2" />
+                    <Kbd>↵</Kbd> Run <span className="w-2" />
+                    <Kbd>esc</Kbd> {query ? 'Back' : 'Close'}
                     <span className="ml-auto max-sm:hidden">
                         Type a page name to go there{base && ' · # conversation · @ contact'}
                     </span>
@@ -302,7 +304,7 @@ function suggestions(menu: Menu, { base, me }: { base: string; me: string }): Co
         const them = count === 1 ? 'it' : count === 2 ? 'both' : `all ${count}`;
         const assign = (assignee_id: string) =>
             router.post(`${base}/conversation-batches`, { ids: unassigned.ids, assignee_id }, { preserveScroll: true });
-        const members = [...(menu.members ?? [])].sort((a) => (a.id === me ? -1 : 0));
+        const members = meFirst(menu.members ?? [], me);
         commands.push({
             label:
                 count === 1
@@ -326,10 +328,7 @@ function suggestions(menu: Menu, { base, me }: { base: string; me: string }): Co
             hint: 'Reply',
             icon: 'chat',
             tone: 'bg-(--section-inbox)',
-            run: () =>
-                router.visit(
-                    `${base}/inboxes?${new URLSearchParams({ inbox: unanswered.inbox_id, conversation: unanswered.id })}`,
-                ),
+            run: () => router.visit(conversationHref(base, unanswered)),
         });
     }
     for (const domain of menu.pending ?? []) {
@@ -363,10 +362,7 @@ function conversation(item: Found, base: string): Command {
         hint: 'Open',
         icon: 'chat',
         tone: 'bg-(--section-inbox)',
-        run: () =>
-            router.visit(
-                `${base}/inboxes?${new URLSearchParams({ inbox: item.inbox_id ?? '', conversation: item.id })}`,
-            ),
+        run: () => router.visit(conversationHref(base, { id: item.id, inbox_id: item.inbox_id ?? '' })),
     };
 }
 
@@ -409,13 +405,5 @@ function Highlight({ text, words }: { text: string; words: string }) {
             </b>
             {text.slice(at + words.length)}
         </span>
-    );
-}
-
-function Key({ children }: { children: React.ReactNode }) {
-    return (
-        <kbd className="inline-grid h-[18px] min-w-[18px] place-items-center rounded border border-line bg-surface px-1 font-mono text-[10.5px] leading-none text-ink-muted">
-            {children}
-        </kbd>
     );
 }

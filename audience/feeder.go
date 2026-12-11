@@ -87,10 +87,11 @@ func loadCampaignFeeding(ctx context.Context, campaign *models.Campaign) (*feedi
 	if admission.Region().MktgConfigSet == nil {
 		return nil, pause(ctx, &workspace, campaign, "the sending region isn't ready")
 	}
-	if stop, err := sending.CampaignStopReason(ctx, campaign); err != nil || stop != "" {
-		if err != nil {
-			return nil, err
-		}
+	stop, err := sending.CampaignStopReason(ctx, campaign)
+	if err != nil {
+		return nil, err
+	}
+	if stop != "" {
 		if err := model.Update(ctx, campaign, db.Values{"health_stop": models.HealthStopped}); err != nil {
 			return nil, err
 		}
@@ -143,10 +144,8 @@ func campaignReplyTo(ctx context.Context, campaign *models.Campaign) ([]string, 
 // feedDue admits as many recipients as the campaign's rate allows since it was last fed, up to one second's worth.
 func feedDue(ctx context.Context, f *feeding) error {
 	now := date.Now(ctx)
-	if reason := holdReason(f, now); reason != "" {
-		return hold(ctx, &f.campaign, reason)
-	}
-	if err := hold(ctx, &f.campaign, ""); err != nil {
+	reason := holdReason(f, now)
+	if err := hold(ctx, &f.campaign, reason); err != nil || reason != "" {
 		return err
 	}
 	if next := f.admission.Region().NextSendAt; next != nil && next.After(now.Add(regionBacklogLimit)) {
@@ -341,7 +340,11 @@ func holdReason(f *feeding, now time.Time) string {
 
 // hold records why the campaign waits, or clears it with "".
 func hold(ctx context.Context, campaign *models.Campaign, reason string) error {
-	if reason == "" && campaign.HoldReason == nil || campaign.HoldReason != nil && *campaign.HoldReason == reason {
+	current := ""
+	if campaign.HoldReason != nil {
+		current = *campaign.HoldReason
+	}
+	if reason == current {
 		return nil
 	}
 	var value *string

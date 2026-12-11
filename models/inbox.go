@@ -64,11 +64,12 @@ func (i *Inbox) Address(domain string) string {
 	return i.LocalPart + "@" + domain
 }
 
-// ReceivingAddress is where SES receives the inbox's email.
+// ForSupport says whether the inbox has the support workflow: statuses, priority, assignees and automatic emails.
 func (i *Inbox) ForSupport() bool {
 	return i.Kind == SupportInbox
 }
 
+// ReceivingAddress is where SES receives the inbox's email.
 func (i *Inbox) ReceivingAddress(domain *Identity) string {
 	return i.LocalPart + "@" + domain.InboundDomain()
 }
@@ -207,6 +208,24 @@ func NextConversationNumber(ctx context.Context, workspaceID uuid.UUID) (int32, 
 	}
 
 	return workspace.ConversationCount, nil
+}
+
+// Unanswered is the workspace's open conversations whose customer still waits for a word back, longest waiting
+// first.
+func Unanswered(workspace *Workspace) *model.Builder[Conversation] {
+	return model.Related[Conversation](workspace, "conversations").
+		WhereEq("status", ConversationOpen).
+		WhereEq("last_from_us", false).
+		OrderBy("last_message_at")
+}
+
+// Mentioning narrows the conversations to those whose subject, customer email or customer name contains text.
+func Mentioning(query *model.Builder[Conversation], text string) *model.Builder[Conversation] {
+	like := "%" + text + "%"
+
+	return query.WhereGroup(func(q *model.Builder[Conversation]) *model.Builder[Conversation] {
+		return q.WhereLike("subject", like, false).OrWhereLike("customer_email", like, false).OrWhereLike("customer_name", like, false)
+	})
 }
 
 // UnreadIn counts conversations with news nobody on the team has opened, for the sidebar badge.

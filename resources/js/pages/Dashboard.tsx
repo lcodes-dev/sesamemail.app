@@ -3,7 +3,6 @@ import { useState } from 'react';
 
 import Button, { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
-import { conversationHref } from '@/components/ConversationPane';
 import { EventDot } from '@/components/EventPill';
 import Icon, { type IconName } from '@/components/Icon';
 import PageHeader from '@/components/PageHeader';
@@ -17,6 +16,7 @@ import { initials } from '@/components/Shell';
 import { Limit, Stat, type Stats, countChange, percent, rate, rateChange, ratios } from '@/components/Stats';
 import AppLayout from '@/layouts/AppLayout';
 import { TRIAL_DAYS } from '@/lib/billing';
+import { conversationHref } from '@/lib/conversations';
 import { ago, clock, day, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import type { AwsConnection, Billing, ConnectionRegion, Identity, InboxKind } from '@/types';
