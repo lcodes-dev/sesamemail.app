@@ -52,10 +52,12 @@ func (f *CreateInbox) Rules() validation.Rules {
 }
 
 type UpdateInbox struct {
-	Name          string  `json:"name"`
-	Signature     *string `json:"signature"`
-	AutoReply     bool    `json:"auto_reply"`
-	AutoReplyText *string `json:"auto_reply_text"`
+	Name           string  `json:"name"`
+	Signature      *string `json:"signature"`
+	AutoReply      bool    `json:"auto_reply"`
+	AutoReplyText  *string `json:"auto_reply_text"`
+	CloseEmail     bool    `json:"close_email"`
+	CloseEmailText *string `json:"close_email_text"`
 }
 
 func (f *UpdateInbox) Rules() validation.Rules {
@@ -63,6 +65,7 @@ func (f *UpdateInbox) Rules() validation.Rules {
 		rule.Field(&f.Name, rule.Required, rule.Max(80)),
 		rule.Field(&f.Signature, rule.Max(2000)),
 		rule.Field(&f.AutoReplyText, rule.Max(2000)),
+		rule.Field(&f.CloseEmailText, rule.Max(2000)),
 	)
 }
 
@@ -357,10 +360,12 @@ func Update(r *web.Request) *web.Response {
 	}
 
 	err = model.Update(r, &inbox, db.Values{
-		"name":            form.Name,
-		"signature":       form.Signature,
-		"auto_reply":      form.AutoReply,
-		"auto_reply_text": form.AutoReplyText,
+		"name":             form.Name,
+		"signature":        form.Signature,
+		"auto_reply":       form.AutoReply,
+		"auto_reply_text":  form.AutoReplyText,
+		"close_email":      form.CloseEmail,
+		"close_email_text": form.CloseEmailText,
 	})
 	if err != nil {
 		return web.Fail(err)

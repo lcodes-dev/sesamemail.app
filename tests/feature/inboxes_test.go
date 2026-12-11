@@ -177,10 +177,11 @@ func TestInboxSettingsAreSavedAndInboxesDeleted(t *testing.T) {
 
 	as.PutJSON(path, map[string]any{
 		"name": "Help desk", "signature": "Acme Support", "auto_reply": true, "auto_reply_text": "Got it (#{{conversation.number}}).",
+		"close_email": true, "close_email_text": "We closed #{{conversation.number}}.",
 	}).AssertRedirect(path + "/edit")
 	saved := must(model.Find[models.Inbox](ctx, inbox.ID))
-	if saved.Name != "Help desk" || !saved.AutoReply {
-		t.Errorf("inbox = %s %v", saved.Name, saved.AutoReply)
+	if saved.Name != "Help desk" || !saved.AutoReply || !saved.CloseEmail || *saved.CloseEmailText != "We closed #{{conversation.number}}." {
+		t.Errorf("inbox = %s %v %v", saved.Name, saved.AutoReply, saved.CloseEmail)
 	}
 
 	as.DeleteJSON(path, nil).AssertRedirect(inboxesPath(&workspace))

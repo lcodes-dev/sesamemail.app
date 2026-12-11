@@ -259,6 +259,8 @@ export interface Inbox {
     signature: string | null;
     auto_reply: boolean;
     auto_reply_text: string | null;
+    close_email: boolean;
+    close_email_text: string | null;
     forward_code: string | null;
     forward_link: string | null;
     forward_set_up_at: string | null;

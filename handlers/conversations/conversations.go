@@ -15,6 +15,7 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
+	"app/actions"
 	"app/models"
 	"app/webhooks"
 )
@@ -124,7 +125,11 @@ func Update(r *web.Request) *web.Response {
 	}
 
 	values := db.Values{}
-	if form.Status != nil {
+	if form.Status != nil && *form.Status == models.ConversationClosed {
+		if err := actions.Close(r, &conversation); err != nil {
+			return web.Fail(err)
+		}
+	} else if form.Status != nil {
 		values["status"] = *form.Status
 	}
 	if form.Priority != nil {
