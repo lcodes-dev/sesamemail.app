@@ -125,9 +125,9 @@ func StatsOf(ctx context.Context, workspaceID *uuid.UUID) (Stats, error) {
 		from email_events
 		where occurred_at > ?
 		  and (workspace_id = ? or ?::uuid is null)
-		  and event_type in ('send', 'delivery', 'bounce', 'complaint')
+		  and event_type in (?, ?, ?, ?)
 		group by 1, 2`,
-		now, now.Add(-48*time.Hour), workspaceID, workspaceID)
+		now, now.Add(-48*time.Hour), workspaceID, workspaceID, SendEvent, DeliveryEvent, BounceEvent, ComplaintEvent)
 	s := Stats{}
 	metrics := map[EventType]*Metric{
 		SendEvent:      &s.Sent,

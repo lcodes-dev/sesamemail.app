@@ -360,7 +360,7 @@ func checkNoSuppressedRecipients(ctx context.Context, workspace *models.Workspac
 }
 
 func countAccepted(ctx context.Context, message *models.Message, sends int) error {
-	return models.CountUsage(ctx, message.WorkspaceID, message.Region, "accepted", sends)
+	return models.CountUsage(ctx, message.WorkspaceID, message.Region, models.UsageAccepted, sends)
 }
 
 // bareEmailAddress is the bare address of a From value such as `Acme <hello@acme.io>`.

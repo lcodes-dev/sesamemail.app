@@ -24,63 +24,13 @@ type regionCard struct {
 	Error   *string             `json:"error"`
 }
 
+// Show is the workspace's overview. Each query is a lazy prop, so a partial reload runs only the ones it asks for.
 func Show(r *web.Request) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
 		return web.Fail(err)
 	}
 	connection, err := models.ConnectionOf(r, &workspace)
-	if err != nil {
-		return web.Fail(err)
-	}
-	problems := []string{}
-	if connection != nil {
-		if problems, err = wiringProblems(r, connection); err != nil {
-			return web.Fail(err)
-		}
-	}
-	regions, err := workspace.Regions().OrderBy("region").Get(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	identities, err := model.Related[models.Identity](&workspace, "identities").OrderBy("created_at").Get(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	stats, err := models.StatsOf(r, &workspace.ID)
-	if err != nil {
-		return web.Fail(err)
-	}
-	endpoints, err := models.HealthOf(r, workspace.ID)
-	if err != nil {
-		return web.Fail(err)
-	}
-	failing := slices.DeleteFunc(endpoints, func(e models.EndpointHealth) bool { return !e.Failing() })
-	sending, err := models.CampaignsSendingNow(r, workspace.ID)
-	if err != nil {
-		return web.Fail(err)
-	}
-	latestEvents, err := models.LatestEventsOf(r, workspace.ID, 4)
-	if err != nil {
-		return web.Fail(err)
-	}
-	aiDrafts, err := models.AIDraftsOf(r, workspace.ID)
-	if err != nil {
-		return web.Fail(err)
-	}
-	hasEvents, err := model.Related[models.EmailEvent](&workspace, "email_events").Exists(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	hasTemplates, err := model.Related[models.Template](&workspace, "templates").Exists(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	hasKeys, err := model.Related[models.ApiKey](&workspace, "api_keys").WhereNull("revoked_at").Exists(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	summary, err := billing.SummaryOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -92,30 +42,45 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	inboxes, err := models.InboxSummariesOf(r, workspace.ID)
-	if err != nil {
-		return web.Fail(err)
-	}
 	var paused *string
 	if workspace.SendingStatus == models.Paused {
 		paused = cmp.Or(workspace.StatusNote, new(""))
 	}
 
 	return inertia.Render("Dashboard", inertia.Props{
-		"connection":         connection,
-		"regions":            cards(regions),
-		"problems":           problems,
-		"identities":         identities,
-		"stats":              stats,
-		"failing_webhooks":   failing,
-		"sending":            sending,
-		"latest_events":      latestEvents,
-		"ai_drafts":          aiDrafts,
-		"inboxes":            inboxes,
-		"first_run":          !hasEvents,
-		"has_templates":      hasTemplates,
-		"has_keys":           hasKeys,
-		"billing":            summary,
+		"connection": connection,
+		"problems":   inertia.Lazy(func(ctx context.Context) ([]string, error) { return wiringProblems(ctx, connection) }),
+		"regions": inertia.Lazy(func(ctx context.Context) ([]regionCard, error) {
+			regions, err := workspace.Regions().OrderBy("region").Get(ctx)
+			return cards(regions), err
+		}),
+		"identities": inertia.Lazy(model.Related[models.Identity](&workspace, "identities").OrderBy("created_at").Get),
+		"stats": inertia.Lazy(func(ctx context.Context) (models.Stats, error) {
+			return models.StatsOf(ctx, &workspace.ID)
+		}),
+		"failing_webhooks": inertia.Lazy(func(ctx context.Context) ([]models.EndpointHealth, error) {
+			endpoints, err := models.HealthOf(ctx, workspace.ID)
+			return slices.DeleteFunc(endpoints, func(e models.EndpointHealth) bool { return !e.Failing() }), err
+		}),
+		"sending": inertia.Lazy(func(ctx context.Context) ([]models.CampaignUnderWay, error) {
+			return models.CampaignsSendingNow(ctx, workspace.ID)
+		}),
+		"latest_events": inertia.Lazy(func(ctx context.Context) ([]models.LatestEvent, error) {
+			return models.LatestEventsOf(ctx, workspace.ID, 4)
+		}),
+		"ai_drafts": inertia.Lazy(func(ctx context.Context) ([]models.AIDraft, error) {
+			return models.AIDraftsOf(ctx, workspace.ID)
+		}),
+		"inboxes": inertia.Lazy(func(ctx context.Context) ([]models.InboxSummary, error) {
+			return models.InboxSummariesOf(ctx, workspace.ID)
+		}),
+		"first_run": inertia.Lazy(func(ctx context.Context) (bool, error) {
+			hasEvents, err := model.Related[models.EmailEvent](&workspace, "email_events").Exists(ctx)
+			return !hasEvents, err
+		}),
+		"has_templates":      inertia.Lazy(model.Related[models.Template](&workspace, "templates").Exists),
+		"has_keys":           inertia.Lazy(model.Related[models.ApiKey](&workspace, "api_keys").WhereNull("revoked_at").Exists),
+		"billing":            inertia.Lazy(func(ctx context.Context) (*billing.Summary, error) { return billing.SummaryOf(ctx, &workspace) }),
 		"can_manage_billing": canManageBilling,
 		"paused":             paused,
 		"can_resume":         canResume,
@@ -123,6 +88,9 @@ func Show(r *web.Request) *web.Response {
 }
 
 func wiringProblems(ctx context.Context, connection *models.AwsConnection) ([]string, error) {
+	if connection == nil {
+		return []string{}, nil
+	}
 	failed, err := connection.Regions().
 		WhereEq("wiring_status", models.WiringFailed).
 		OrderBy("region").

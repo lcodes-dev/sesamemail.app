@@ -101,12 +101,12 @@ func TrafficOf(ctx context.Context) ([]Traffic, error) {
 		from workspaces
 		left join billing_subscriptions on billing_subscriptions.workspace_id = workspaces.id
 		cross join lateral (
-		    select count(*) filter (where event_type = 'bounce') as bounced,
-		           count(*) filter (where event_type = 'complaint') as complained
+		    select count(*) filter (where event_type = ?) as bounced,
+		           count(*) filter (where event_type = ?) as complained
 		    from email_events where workspace_id = workspaces.id and occurred_at >= ?
 		) events
 		order by sent desc, workspaces.name`,
-		since, since)
+		since, BounceEvent, ComplaintEvent, since)
 }
 
 func UniqueSlug(ctx context.Context, name string) (string, error) {

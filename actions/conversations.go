@@ -177,15 +177,15 @@ func AutoReply(ctx context.Context, conversation *models.Conversation, inbox *mo
 	if !inbox.AutoReply || inbox.AutoReplyText == nil {
 		return nil
 	}
-	answeredLately, err := db.Select[bool](ctx, `
-		select exists (
-			select 1 from conversation_messages
-			join conversations on conversations.id = conversation_messages.conversation_id
-			where conversations.inbox_id = ? and conversations.customer_email = ?
-			  and conversation_messages.kind = 'outbound' and conversation_messages.author_id is null
-			  and conversation_messages.created_at > ?)`,
-		inbox.ID, conversation.CustomerEmail, date.Now(ctx).Add(-time.Hour))
-	if err != nil || answeredLately[0] {
+	answeredLately, err := db.Table("conversation_messages").
+		Join("conversations", "conversations.id", "=", "conversation_messages.conversation_id").
+		WhereEq("conversations.inbox_id", inbox.ID).
+		WhereEq("conversations.customer_email", conversation.CustomerEmail).
+		WhereEq("conversation_messages.kind", models.OutboundMessage).
+		WhereNull("conversation_messages.author_id").
+		Where("conversation_messages.created_at", ">", date.Now(ctx).Add(-time.Hour)).
+		Exists(ctx)
+	if err != nil || answeredLately {
 		return err
 	}
 	body := strings.ReplaceAll(*inbox.AutoReplyText, "{{conversation.number}}", strconv.Itoa(int(conversation.Number)))

@@ -2,6 +2,7 @@
 package inbound
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -309,49 +310,61 @@ func confirmsForward(ctx context.Context, inbox *models.Inbox, email *Email, ver
 
 // storeInboundMessage files the email, and returns the conversation when it opened a new one that isn't spam.
 func storeInboundMessage(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, email *Email, verdicts models.Verdicts, rawKey string) (*models.Conversation, error) {
-	fromEmail, fromName := email.From()
-	subject := email.Subject()
-	if subject == "" {
-		subject = "(no subject)"
-	}
-	inReplyTo := email.IDs("In-Reply-To")
-	references := email.IDs("References")
-	now := date.Now(ctx)
-
-	conversation, err := conversationForReply(ctx, inbox, token, fromEmail, append(inReplyTo, references...))
+	fromEmail, _ := email.From()
+	conversation, err := conversationForReply(ctx, inbox, token, fromEmail, append(email.IDs("In-Reply-To"), email.IDs("References")...))
 	if err != nil {
 		return nil, err
 	}
 	created := conversation == nil
 	if created {
-		if conversation, err = openConversation(ctx, inbox, token, email, verdicts); err != nil {
-			return nil, err
-		}
+		conversation, err = openConversation(ctx, inbox, token, email, verdicts)
 	} else {
-		status := models.ConversationOpen
-		if conversation.Status == models.ConversationSpam {
-			status = models.ConversationSpam
-		}
-		err := model.Update(ctx, conversation, db.Values{
-			"status":          status,
-			"preview":         models.PreviewOf(email.Text),
-			"last_from_us":    false,
-			"last_message_at": now,
-		})
-		if err != nil {
-			return nil, err
-		}
+		err = reopenConversation(ctx, conversation, email)
+	}
+	if err != nil {
+		return nil, err
 	}
 
+	stored := inboundMessageOf(conversation, email, verdicts, rawKey)
+	if err := model.Create(ctx, &stored); err != nil {
+		return nil, err
+	}
+	if err := announceInbound(ctx, conversation, &stored, created); err != nil {
+		return nil, err
+	}
+	if !created || conversation.Status == models.ConversationSpam {
+		return nil, nil
+	}
+
+	return conversation, nil
+}
+
+// reopenConversation puts a reply to an existing conversation back in the open list, unless it was marked spam.
+func reopenConversation(ctx context.Context, conversation *models.Conversation, email *Email) error {
+	status := models.ConversationOpen
+	if conversation.Status == models.ConversationSpam {
+		status = models.ConversationSpam
+	}
+
+	return model.Update(ctx, conversation, db.Values{
+		"status":          status,
+		"preview":         models.PreviewOf(email.Text),
+		"last_from_us":    false,
+		"last_message_at": date.Now(ctx),
+	})
+}
+
+func inboundMessageOf(conversation *models.Conversation, email *Email, verdicts models.Verdicts, rawKey string) models.ConversationMessage {
+	fromEmail, fromName := email.From()
 	stored := models.ConversationMessage{
 		ConversationID: conversation.ID,
-		WorkspaceID:    inbox.WorkspaceID,
+		WorkspaceID:    conversation.WorkspaceID,
 		Kind:           models.InboundMessage,
 		FromEmail:      fromEmail,
 		FromName:       fromName,
 		ToAddresses:    db.NewJSON(email.AddressStrings("To")),
 		CcAddresses:    db.NewJSON(email.AddressStrings("Cc")),
-		Subject:        subject,
+		Subject:        cmp.Or(email.Subject(), "(no subject)"),
 		Text:           truncate(email.Text),
 		Verdicts:       db.NewJSON(verdicts),
 		Attachments:    db.NewJSON(email.AttachmentList()),
@@ -363,27 +376,29 @@ func storeInboundMessage(ctx context.Context, inbox *models.Inbox, token models.
 	if ids := email.IDs("Message-ID"); len(ids) > 0 {
 		stored.MessageIDHeader = &ids[0]
 	}
-	if len(inReplyTo) > 0 {
+	if inReplyTo := email.IDs("In-Reply-To"); len(inReplyTo) > 0 {
 		stored.InReplyTo = &inReplyTo[0]
 	}
-	if len(references) > 0 {
+	if references := email.IDs("References"); len(references) > 0 {
 		stored.References = new(strings.Join(references, " "))
 	}
-	if err := model.Create(ctx, &stored); err != nil {
-		return nil, err
-	}
 
-	workspace, err := model.Find[models.Workspace](ctx, inbox.WorkspaceID)
+	return stored
+}
+
+// announceInbound sends the workspace's webhooks for the received message, and for the conversation when it is new.
+func announceInbound(ctx context.Context, conversation *models.Conversation, stored *models.ConversationMessage, created bool) error {
+	workspace, err := model.Find[models.Workspace](ctx, conversation.WorkspaceID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if created {
 		if err := webhooks.Notify(ctx, &workspace, "conversation.created", nil, conversation.WebhookData()); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
-	err = webhooks.Notify(ctx, &workspace, "inbound.received", nil, map[string]any{
+	return webhooks.Notify(ctx, &workspace, "inbound.received", nil, map[string]any{
 		"id":                  stored.ID,
 		"conversation_id":     conversation.ID,
 		"conversation_number": conversation.Number,
@@ -393,11 +408,6 @@ func storeInboundMessage(ctx context.Context, inbox *models.Inbox, token models.
 		"text":                stored.Text,
 		"attachments":         stored.Attachments.V,
 	})
-	if err != nil || !created || conversation.Status == models.ConversationSpam {
-		return nil, err
-	}
-
-	return conversation, nil
 }
 
 func openConversation(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, email *Email, verdicts models.Verdicts) (*models.Conversation, error) {

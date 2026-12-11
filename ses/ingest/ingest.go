@@ -506,14 +506,14 @@ func bounceReason(subtype string) string {
 	return "Address refused by the receiving server"
 }
 
-var metrics = map[models.EventType]string{
-	models.SendEvent:      "sent",
-	models.DeliveryEvent:  "delivered",
-	models.BounceEvent:    "bounced",
-	models.ComplaintEvent: "complained",
-	models.OpenEvent:      "opened",
-	models.ClickEvent:     "clicked",
-	models.RejectEvent:    "rejected",
+var metrics = map[models.EventType]models.UsageMetric{
+	models.SendEvent:      models.UsageSent,
+	models.DeliveryEvent:  models.UsageDelivered,
+	models.BounceEvent:    models.UsageBounced,
+	models.ComplaintEvent: models.UsageComplained,
+	models.OpenEvent:      models.UsageOpened,
+	models.ClickEvent:     models.UsageClicked,
+	models.RejectEvent:    models.UsageRejected,
 }
 
 func countEventUsage(ctx context.Context, region *models.ConnectionRegion, kind models.EventType) error {

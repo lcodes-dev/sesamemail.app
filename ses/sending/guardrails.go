@@ -14,72 +14,86 @@ import (
 	"app/notifications"
 )
 
-type week struct {
-	WorkspaceID uuid.UUID
-	Sent        int64
-	Bounced     int64
-	Complained  int64
+// guardrail is the bounce and complaint rates past which Sesame pauses a workspace, once it sent enough to judge.
+type guardrail struct {
+	minVolume      int64
+	bounceLimit    float64
+	complaintLimit float64
 }
 
 // PauseUnhealthy pauses workspaces whose last 7 days bounced or complained past the guardrail. It never resumes
 // them: a person does.
 func PauseUnhealthy(ctx context.Context) error {
-	enabled, err := models.Policy[bool](ctx, "guardrail.enabled")
+	limits, enabled, err := loadGuardrail(ctx)
 	if err != nil || !enabled {
 		return err
 	}
-	minVolume, err := models.Policy[int64](ctx, "guardrail.min_volume")
-	if err != nil {
-		return err
-	}
-	bounceLimit, err := models.Policy[float64](ctx, "guardrail.bounce_rate_pause")
-	if err != nil {
-		return err
-	}
-	complaintLimit, err := models.Policy[float64](ctx, "guardrail.complaint_rate_pause")
-	if err != nil {
-		return err
-	}
-
-	today := date.Of(date.Now(ctx))
-	weeks, err := db.Select[week](ctx, `
-		select workspace_id,
-			coalesce(sum(count) filter (where metric = 'sent'), 0)::bigint as sent,
-			coalesce(sum(count) filter (where metric = 'bounced'), 0)::bigint as bounced,
-			coalesce(sum(count) filter (where metric = 'complained'), 0)::bigint as complained
-		from usage_daily where day >= ? group by workspace_id`,
-		today.AddDays(-6))
+	weeks, err := models.LastWeekOfSending(ctx)
 	if err != nil {
 		return err
 	}
 
 	for _, week := range weeks {
-		if week.Sent < minVolume {
-			continue
+		if reason := limits.breach(week); reason != "" {
+			if err := pauseWorkspace(ctx, week.WorkspaceID, reason); err != nil {
+				return err
+			}
 		}
-		bounceRate, complaintRate := float64(week.Bounced)/float64(week.Sent), float64(week.Complained)/float64(week.Sent)
-		var reason string
-		switch {
-		case bounceRate >= bounceLimit:
-			reason = fmt.Sprintf("bounce rate %s exceeded the %s guardrail", percent(bounceRate), percent(bounceLimit))
-		case complaintRate >= complaintLimit:
-			reason = fmt.Sprintf("complaint rate %s exceeded the %s guardrail", percent(complaintRate), percent(complaintLimit))
-		default:
-			continue
-		}
+	}
 
-		workspace, err := model.Find[models.Workspace](ctx, week.WorkspaceID)
-		if err != nil {
-			return err
-		}
-		if workspace.SendingStatus == models.Paused {
-			continue
-		}
-		note := fmt.Sprintf("Auto-paused %s · %s", today, reason)
+	return nil
+}
+
+func loadGuardrail(ctx context.Context) (guardrail, bool, error) {
+	enabled, err := models.Policy[bool](ctx, "guardrail.enabled")
+	if err != nil || !enabled {
+		return guardrail{}, false, err
+	}
+	var limits guardrail
+	if limits.minVolume, err = models.Policy[int64](ctx, "guardrail.min_volume"); err != nil {
+		return guardrail{}, false, err
+	}
+	if limits.bounceLimit, err = models.Policy[float64](ctx, "guardrail.bounce_rate_pause"); err != nil {
+		return guardrail{}, false, err
+	}
+	if limits.complaintLimit, err = models.Policy[float64](ctx, "guardrail.complaint_rate_pause"); err != nil {
+		return guardrail{}, false, err
+	}
+
+	return limits, true, nil
+}
+
+// breach is why the week crossed the guardrail, or "" when it didn't or was too small to judge.
+func (g guardrail) breach(week models.WeekOfSending) string {
+	switch {
+	case week.Sent < g.minVolume:
+		return ""
+	case week.BounceRate() >= g.bounceLimit:
+		return fmt.Sprintf("bounce rate %s exceeded the %s guardrail", percent(week.BounceRate()), percent(g.bounceLimit))
+	case week.ComplaintRate() >= g.complaintLimit:
+		return fmt.Sprintf("complaint rate %s exceeded the %s guardrail", percent(week.ComplaintRate()), percent(g.complaintLimit))
+	default:
+		return ""
+	}
+}
+
+// pauseWorkspace pauses sending, records why in the audit log and tells the workspace's managers, all or nothing.
+func pauseWorkspace(ctx context.Context, workspaceID uuid.UUID, reason string) error {
+	workspace, err := model.Find[models.Workspace](ctx, workspaceID)
+	if err != nil || workspace.SendingStatus == models.Paused {
+		return err
+	}
+	overview, err := notifications.WorkspaceURL(ctx, &workspace)
+	if err != nil {
+		return err
+	}
+	note := fmt.Sprintf("Auto-paused %s · %s", date.Of(date.Now(ctx)), reason)
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
 		if err := model.Update(ctx, &workspace, db.Values{"sending_status": models.Paused, "status_note": note}); err != nil {
 			return err
 		}
-		_, err = models.Audit{
+		_, err := models.Audit{
 			ActorType:   models.ActorSystem,
 			Action:      "workspace.paused",
 			WorkspaceID: &workspace.ID,
@@ -88,16 +102,9 @@ func PauseUnhealthy(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		overview, err := notifications.WorkspaceURL(ctx, &workspace)
-		if err != nil {
-			return err
-		}
-		if err := notifications.TellManagers(ctx, &workspace, notifications.SendingPaused{Workspace: workspace.Name, Note: reason, URL: overview}); err != nil {
-			return err
-		}
-	}
 
-	return nil
+		return notifications.TellManagers(ctx, &workspace, notifications.SendingPaused{Workspace: workspace.Name, Note: reason, URL: overview})
+	})
 }
 
 func percent(rate float64) string {

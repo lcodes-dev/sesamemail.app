@@ -183,9 +183,9 @@ func MissingFields(ctx context.Context, workspace *models.Workspace, version *mo
 		 where coalesce(case when variable in ('name', 'first_name') then trim(contacts.name)
 		                     else contacts.attributes ->> variable end, '') = ''
 		   and exists (select 1 from list_members
-		               where list_members.contact_id = contacts.id and list_members.status = 'subscribed')
+		               where list_members.contact_id = contacts.id and list_members.status = ?)
 		 group by variable
-		 order by contacts desc, variable`, string(encoded), workspace.ID)
+		 order by contacts desc, variable`, string(encoded), workspace.ID, models.MemberSubscribed)
 }
 
 // ContactVars is a contact's attributes plus the built-in names; the built-ins win over attributes that share a
