@@ -10,11 +10,13 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/urls"
 	"uuid"
 
 	"app/actions"
 	"app/billing"
 	"app/models"
+	"app/notifications"
 )
 
 // regionBacklogLimit is how far ahead a region's send slots may be booked before campaigns stop feeding it, so
@@ -68,19 +70,19 @@ func prepare(ctx context.Context, campaign *models.Campaign) (*feeding, error) {
 		return nil, err
 	}
 	if workspace.SendingStatus == models.Paused {
-		return nil, pause(ctx, campaign, "the workspace can't send right now")
+		return nil, pause(ctx, &workspace, campaign, "the workspace can't send right now")
 	}
 	if stop, err := stopReason(ctx, &workspace); err != nil || stop != "" {
-		return nil, errors.Join(err, pause(ctx, campaign, stop))
+		return nil, errors.Join(err, pause(ctx, &workspace, campaign, stop))
 	}
 	admission, err := actions.OpenAdmission(ctx, &workspace, campaign.FromAddress, campaign.Region)
 	if refused, ok := errors.AsType[*actions.SendError](err); ok {
-		return nil, pause(ctx, campaign, refused.Message)
+		return nil, pause(ctx, &workspace, campaign, refused.Message)
 	} else if err != nil {
 		return nil, err
 	}
 	if admission.Region().MktgConfigSet == nil {
-		return nil, pause(ctx, campaign, "the sending region isn't ready")
+		return nil, pause(ctx, &workspace, campaign, "the sending region isn't ready")
 	}
 	list, err := model.Find[models.ContactList](ctx, campaign.ListID)
 	if err != nil {
@@ -234,7 +236,7 @@ func admit(ctx context.Context, f *feeding, recipient *models.CampaignRecipient)
 	case refused.Code == "suppression":
 		return true, settle(ctx, recipient, models.RecipientSkipped, "suppressed")
 	case refused.Code == "quota":
-		return false, errors.Join(requeue(ctx, recipient.ID), pause(ctx, &f.campaign, refused.Message))
+		return false, errors.Join(requeue(ctx, recipient.ID), pause(ctx, &f.workspace, &f.campaign, refused.Message))
 	}
 
 	return true, settle(ctx, recipient, models.RecipientFailed, refused.Message)
@@ -329,13 +331,23 @@ func stopReason(ctx context.Context, workspace *models.Workspace) (string, error
 	return "", nil
 }
 
-func pause(ctx context.Context, campaign *models.Campaign, reason string) error {
+// pause stops a campaign Sesame can't send right now, and tells the workspace's owners and admins why.
+func pause(ctx context.Context, workspace *models.Workspace, campaign *models.Campaign, reason string) error {
 	if reason == "" {
 		return nil
 	}
 	slog.WarnContext(ctx, "campaign paused", "campaign", campaign.ID, "reason", reason)
+	if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "pause_reason": reason}); err != nil {
+		return err
+	}
+	page, err := urls.Route(ctx, "campaigns.show", "workspace", workspace.Slug, "campaign", campaign.ID)
+	if err != nil {
+		return err
+	}
 
-	return model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "pause_reason": reason})
+	return notifications.TellManagers(ctx, workspace, notifications.CampaignPaused{
+		Workspace: workspace.Name, Campaign: campaign.Name, Reason: reason, URL: page,
+	})
 }
 
 // giveUpStale marks recipients claimed long ago that never became a message as uncertain: the feeder stopped

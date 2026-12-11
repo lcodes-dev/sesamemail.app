@@ -1,0 +1,13 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>{{.Campaign}} is paused</h1>
+<p>Sesame paused the {{.Campaign}} campaign in {{.Workspace}}: {{.Reason}}</p>
+<p>The recipients it hasn't reached yet wait where they are. Resume the campaign once the cause is fixed.</p>
+
+{{template "mail::button" (dict "Label" "Open the campaign" "URL" .URL)}}
+{{end}}
+
+{{define "subcopy"}}{{template "mail::subcopy" (render "link" .)}}{{end}}
+
+{{define "link"}}If the button doesn't work, open this link: {{.URL}}{{end}}

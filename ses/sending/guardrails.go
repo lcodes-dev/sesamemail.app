@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"app/models"
+	"app/notifications"
 )
 
 type week struct {
@@ -85,6 +86,13 @@ func PauseUnhealthy(ctx context.Context) error {
 			Summary:     map[string]any{"note": note},
 		}.Record(ctx)
 		if err != nil {
+			return err
+		}
+		overview, err := notifications.WorkspaceURL(ctx, &workspace)
+		if err != nil {
+			return err
+		}
+		if err := notifications.TellManagers(ctx, &workspace, notifications.SendingPaused{Workspace: workspace.Name, Note: reason, URL: overview}); err != nil {
 			return err
 		}
 	}

@@ -71,3 +71,32 @@ func (m TrialEnding) Build() mail.Message {
 		Data:    m,
 	}
 }
+
+type SendingPaused struct {
+	Workspace string
+	Note      string
+	URL       string
+}
+
+func (m SendingPaused) Build() mail.Message {
+	return mail.Message{
+		Subject: "Sesame paused sending for " + m.Workspace,
+		View:    "mails.sending-paused",
+		Data:    m,
+	}
+}
+
+type CampaignPaused struct {
+	Workspace string
+	Campaign  string
+	Reason    string
+	URL       string
+}
+
+func (m CampaignPaused) Build() mail.Message {
+	return mail.Message{
+		Subject: fmt.Sprintf("%s is paused", m.Campaign),
+		View:    "mails.campaign-paused",
+		Data:    m,
+	}
+}
