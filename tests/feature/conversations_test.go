@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
 	"testing"
@@ -161,5 +162,74 @@ func TestTheTeamKeepsSavedReplies(t *testing.T) {
 	as.Delete(path + "/" + reply.ID.String()).AssertRedirect(path)
 	if count := must(model.Query[models.SavedReply]().Count(ctx)); count != 0 {
 		t.Errorf("saved replies = %d", count)
+	}
+}
+
+func sentReply(client *laraveltest.Client, user *models.User, workspace *models.Workspace, conversation *models.Conversation) models.ConversationMessage {
+	path := conversationPath(workspace, conversation)
+	client.ActingAs(user).WithHeader("Referer", path).PostJSON(path+"/replies", map[string]any{"body": "Fixed, here it is."}).
+		AssertRedirect(path)
+
+	return must(model.Related[models.ConversationMessage](conversation, "messages").WhereEq("kind", models.OutboundMessage).
+		OrderByDesc("created_at").First(client.Context()))
+}
+
+func eventFor(client *laraveltest.Client, message *models.Message, kind models.EventType, detail *string) {
+	check(model.Create(client.Context(), &models.EmailEvent{
+		WorkspaceID: message.WorkspaceID, Region: message.Region, MessageID: &message.ID, Stream: models.TransactionalStream,
+		EventType: kind, Recipient: "luca@northwind.it", SesMessageID: *message.SesMessageID, Detail: detail,
+		Payload: db.NewJSON(json.RawMessage(`{}`)), OccurredAt: date.Now(client.Context()), ReceivedAt: date.Now(client.Context()),
+	}))
+}
+
+func TestRepliesShowWhetherTheyWentOut(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.CampaignManager)
+	conversation := vatConversation(client, &workspace)
+	reply := sentReply(client, &user, &workspace, &conversation)
+	message := must(model.Find[models.Message](client.Context(), *reply.MessageID))
+	as := client.ActingAs(&user)
+	path := conversationPath(&workspace, &conversation)
+	status := "deliveries." + reply.ID.String() + ".status"
+
+	as.Get(path).AssertProp(status, "sent")
+
+	eventFor(client, &message, models.DeliveryEvent, nil)
+	as.Get(path).AssertProp(status, "delivered")
+
+	eventFor(client, &message, models.BounceEvent, new("Mailbox does not exist"))
+	as.Get(path).
+		AssertProp(status, "failed").
+		AssertProp("deliveries."+reply.ID.String()+".detail", "Mailbox does not exist")
+}
+
+func TestAReplyThatFailedCanBeSentAgain(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.CampaignManager)
+	conversation := vatConversation(client, &workspace)
+	reply := sentReply(client, &user, &workspace, &conversation)
+	ctx := client.Context()
+	path := conversationPath(&workspace, &conversation)
+	as := client.ActingAs(&user).WithHeader("Referer", path)
+	sentBefore := len(tests.FakeAWS(client).Sent())
+
+	as.PostJSON(path+"/retries", map[string]any{"message_id": reply.ID}).AssertInvalid("message_id")
+
+	failed := must(model.Find[models.Message](ctx, *reply.MessageID))
+	check(model.Update(ctx, &failed, db.Values{"state": models.Rejected, "state_reason": "send_failed"}))
+	as.Get(path).AssertProp("deliveries."+reply.ID.String()+".status", "failed")
+
+	as.PostJSON(path+"/retries", map[string]any{"message_id": reply.ID}).AssertRedirect(path)
+	retried := must(model.Find[models.ConversationMessage](ctx, reply.ID))
+	if *retried.MessageID == failed.ID {
+		t.Fatal("the reply still points at the failed message")
+	}
+	sent := tests.FakeAWS(client).Sent()
+	if len(sent) != sentBefore+1 || *sent[len(sent)-1].Text != reply.Text {
+		t.Errorf("sent %d emails, last = %+v", len(sent)-sentBefore, sent[len(sent)-1])
+	}
+	as.Get(path).AssertProp("deliveries."+reply.ID.String()+".status", "sent")
+	if count := must(model.Related[models.ConversationMessage](&conversation, "messages").WhereEq("kind", models.OutboundMessage).Count(ctx)); count != 1 {
+		t.Errorf("outbound messages = %d, want the one reply", count)
 	}
 }

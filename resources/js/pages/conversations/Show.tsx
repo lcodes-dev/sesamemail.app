@@ -8,19 +8,32 @@ import PriorityBars from '@/components/PriorityBars';
 import { initials } from '@/components/Shell';
 import AppLayout from '@/layouts/AppLayout';
 import { day, when } from '@/lib/format';
-import { useWorkspace } from '@/lib/hooks';
+import { usePollWhile, useWorkspace } from '@/lib/hooks';
 import type { Conversation, ConversationMessage, ConversationStatus, Priority } from '@/types';
 
 interface Props {
     conversation: Conversation;
     inbox: { id: string; name: string; address: string; signature: string | null };
     messages: ConversationMessage[];
+    deliveries: Record<string, Delivery>;
     members: { id: string; name: string }[];
     contact: { id: string; email: string; name: string | null; status: string; since: string; lists: string[] } | null;
     sent: { ses_message_id: string; subject: string | null; sent_at: string; events: string[] }[];
     previous: Conversation[];
     saved_replies: { id: string; name: string; body: string }[];
 }
+
+interface Delivery {
+    status: 'sending' | 'sent' | 'delivered' | 'failed';
+    detail: string | null;
+}
+
+const deliveryLabels = {
+    sending: { label: 'Sending', tone: 'neutral' },
+    sent: { label: 'Sent', tone: 'neutral' },
+    delivered: { label: 'Delivered', tone: 'ok' },
+    failed: { label: 'Failed', tone: 'bad' },
+} as const;
 
 const statuses: { status: ConversationStatus; label: string }[] = [
     { status: 'open', label: 'Open' },
@@ -39,12 +52,11 @@ export default function Show(props: Props) {
     const change = (data: Record<string, string | boolean>) =>
         router.put(path, data, { preserveScroll: true, preserveState: true });
 
+    usePollWhile(true, 10000, ['conversation', 'messages']);
+
     return (
-        <AppLayout
-            title={`#${conversation.number} ${conversation.subject}`}
-            parent={{ label: 'Inbox', href: `${base}/inboxes` }}
-        >
-            <div className="mb-4 flex flex-wrap items-end gap-3">
+        <AppLayout title={`#${conversation.number} ${conversation.subject}`}>
+            <div className="mb-4 flex flex-wrap items-center gap-3">
                 <div className="mr-auto min-w-0">
                     <div className="text-[13px] text-ink-muted">
                         <Link href={`${base}/inboxes`} className="text-ink-muted">
@@ -55,72 +67,80 @@ export default function Show(props: Props) {
                     <h1 className="truncate text-2xl font-extrabold tracking-tight">{conversation.subject}</h1>
                 </div>
 
-                {conversation.status === 'spam' ? (
-                    <Button variant="secondary" size="sm" onClick={() => change({ status: 'open' })}>
-                        Not spam
-                    </Button>
-                ) : (
-                    <span className="flex rounded-control border border-line bg-surface p-0.5">
-                        {statuses.map(({ status, label }) => (
-                            <button
-                                key={status}
-                                type="button"
-                                onClick={() => change({ status })}
-                                className={`cursor-pointer rounded-lg border-0 px-3 py-1.5 text-[13px] font-semibold ${
-                                    conversation.status === status
-                                        ? 'bg-fill text-ink'
-                                        : 'bg-transparent text-ink-muted'
-                                }`}
-                            >
-                                {label}
-                            </button>
-                        ))}
-                    </span>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                    {conversation.status === 'spam' ? (
+                        <Button variant="secondary" onClick={() => change({ status: 'open' })}>
+                            Not spam
+                        </Button>
+                    ) : (
+                        <span className="flex h-9 items-center rounded-control border border-line bg-surface p-0.5">
+                            {statuses.map(({ status, label }) => (
+                                <button
+                                    key={status}
+                                    type="button"
+                                    onClick={() => change({ status })}
+                                    className={`h-full cursor-pointer rounded-lg border-0 px-3 text-[13px] font-semibold ${
+                                        conversation.status === status
+                                            ? 'bg-fill text-ink'
+                                            : 'bg-transparent text-ink-muted'
+                                    }`}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </span>
+                    )}
 
-                <label className="flex items-center gap-1.5">
-                    <PriorityBars priority={conversation.priority} />
+                    <label className="flex items-center gap-1.5">
+                        <PriorityBars priority={conversation.priority} />
+                        <select
+                            aria-label="Priority"
+                            value={conversation.priority}
+                            onChange={(event) => change({ priority: event.target.value })}
+                            className={select}
+                        >
+                            {priorities.map((priority) => (
+                                <option key={priority} value={priority}>
+                                    {priority === 'none' ? 'No priority' : `Priority ${priority}`}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+
                     <select
-                        aria-label="Priority"
-                        value={conversation.priority}
-                        onChange={(event) => change({ priority: event.target.value })}
+                        aria-label="Assignee"
+                        value={conversation.assignee_id ?? ''}
+                        onChange={(event) =>
+                            change(event.target.value ? { assignee_id: event.target.value } : { unassign: true })
+                        }
                         className={select}
                     >
-                        {priorities.map((priority) => (
-                            <option key={priority} value={priority}>
-                                {priority === 'none' ? 'No priority' : `Priority ${priority}`}
+                        <option value="">Unassigned</option>
+                        {members.map((member) => (
+                            <option key={member.id} value={member.id}>
+                                {member.name}
                             </option>
                         ))}
                     </select>
-                </label>
 
-                <select
-                    aria-label="Assignee"
-                    value={conversation.assignee_id ?? ''}
-                    onChange={(event) =>
-                        change(event.target.value ? { assignee_id: event.target.value } : { unassign: true })
-                    }
-                    className={select}
-                >
-                    <option value="">Unassigned</option>
-                    {members.map((member) => (
-                        <option key={member.id} value={member.id}>
-                            Assignee {member.name}
-                        </option>
-                    ))}
-                </select>
-
-                {conversation.status !== 'spam' && (
-                    <Button variant="secondary" size="sm" onClick={() => change({ status: 'spam' })}>
-                        Spam
-                    </Button>
-                )}
+                    {conversation.status !== 'spam' && (
+                        <Button variant="secondary" onClick={() => change({ status: 'spam' })}>
+                            Spam
+                        </Button>
+                    )}
+                </div>
             </div>
 
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
                 <div className="flex flex-col gap-3">
                     {messages.map((message) => (
-                        <Message key={message.id} message={message} customer={conversation} path={path} />
+                        <Message
+                            key={message.id}
+                            message={message}
+                            delivery={props.deliveries[message.id]}
+                            customer={conversation}
+                            path={path}
+                        />
                     ))}
                     <Composer {...props} path={path} />
                 </div>
@@ -223,7 +243,17 @@ function Avatar({ name, tone = 'bg-fill' }: { name: string; tone?: string }) {
     );
 }
 
-function Message({ message, customer, path }: { message: ConversationMessage; customer: Conversation; path: string }) {
+function Message({
+    message,
+    delivery,
+    customer,
+    path,
+}: {
+    message: ConversationMessage;
+    delivery?: Delivery;
+    customer: Conversation;
+    path: string;
+}) {
     const [images, setImages] = useState(false);
     const note = message.kind === 'note';
     const ours = message.kind === 'outbound';
@@ -258,11 +288,29 @@ function Message({ message, customer, path }: { message: ConversationMessage; cu
                             : `to ${ours ? (customer.customer_name ?? customer.customer_email) : message.to_addresses.join(', ')}`}
                     </div>
                 </div>
-                <time className="text-xs whitespace-nowrap text-ink-muted">{when(message.created_at)}</time>
+                <div className="flex flex-col items-end gap-1">
+                    <time className="text-xs whitespace-nowrap text-ink-muted">{when(message.created_at)}</time>
+                    {delivery && (
+                        <Pill tone={deliveryLabels[delivery.status].tone}>{deliveryLabels[delivery.status].label}</Pill>
+                    )}
+                </div>
             </header>
 
             <div className="flex flex-col gap-3 pl-12 text-sm leading-relaxed">
-                {message.kind === 'inbound' && !message.verdicts.dmarc && (
+                {delivery?.status === 'failed' && (
+                    <div className="flex items-center gap-3 rounded-lg bg-bad-bg px-3 py-2 text-[13px] text-bad">
+                        <span className="mr-auto">Not delivered{delivery.detail ? `: ${delivery.detail}` : '.'}</span>
+                        <Button
+                            variant="secondary"
+                            onClick={() =>
+                                router.post(`${path}/retries`, { message_id: message.id }, { preserveScroll: true })
+                            }
+                        >
+                            Retry
+                        </Button>
+                    </div>
+                )}
+                {message.kind === 'inbound' && message.verdicts.dmarc && (
                     <div className="rounded-lg bg-warn-bg px-3 py-2 text-[13px] text-warn">
                         ⚠ Failed DMARC. This sender may be spoofed, so check before acting on anything it asks.
                     </div>
