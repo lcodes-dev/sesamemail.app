@@ -40,13 +40,39 @@ interface Props {
     nav: NavItem[];
     card: { initials: string; name: string; context: string };
     switcher?: Crumb[];
-    actions?: Crumb[];
+    /** The actions ⌘K offers as soon as it opens; the rest it finds once typed into. */
+    actions?: Command[];
+    workspace?: { base: string; name: string; me: string };
+    /** Fills the whole window, for a page that lays out its own panes. */
+    bleed?: boolean;
     children: React.ReactNode;
 }
 
 const sectionColor = (section: Section) => `var(--section-${section})`;
 
-export default function Shell({ title, parent, nav, card, switcher = [], actions = [], children }: Props) {
+const sectionTones: Record<Section, string> = {
+    overview: 'bg-(--section-overview)',
+    senders: 'bg-(--section-senders)',
+    inbox: 'bg-(--section-inbox)',
+    templates: 'bg-(--section-templates)',
+    campaigns: 'bg-(--section-campaigns)',
+    audience: 'bg-(--section-audience)',
+    events: 'bg-(--section-events)',
+    developers: 'bg-(--section-developers)',
+    settings: 'bg-(--section-settings)',
+};
+
+export default function Shell({
+    title,
+    parent,
+    nav,
+    card,
+    switcher = [],
+    actions = [],
+    workspace,
+    bleed = false,
+    children,
+}: Props) {
     const { url } = usePage();
     const [palette, setPalette] = useState(false);
     const [menu, setMenu] = useState(false);
@@ -57,19 +83,30 @@ export default function Shell({ title, parent, nav, card, switcher = [], actions
 
     usePaletteShortcut(togglePalette);
 
-    const commands: Command[] = [
-        { label: `Switch to ${mode === 'dark' ? 'light' : 'dark'} mode`, hint: 'do', run: toggleMode },
-        ...actions.map((action) => ({
-            label: action.label,
-            hint: 'do' as const,
-            run: () => router.visit(action.href),
-        })),
-        ...[...nav, ...switcher].map((item) => ({
+    const common: Command[] = [
+        ...actions,
+        {
+            label: `Switch to ${mode === 'dark' ? 'light' : 'dark'} mode`,
+            hint: 'Switch',
+            icon: mode === 'dark' ? 'sun' : 'moon',
+            tone: 'bg-(--section-settings)',
+            run: toggleMode,
+        },
+    ];
+    const more: Command[] = [
+        ...nav.map((item): Command => ({
             label: `Go to ${item.label}`,
-            hint: 'open' as const,
+            hint: 'Open',
+            icon: item.section,
+            tone: sectionTones[item.section],
             run: () => router.visit(item.href),
         })),
-        { label: 'Log out', hint: 'do', run: () => router.delete('/logout') },
+        ...switcher.map((item): Command => ({
+            label: `Go to ${item.label}`,
+            hint: 'Open',
+            run: () => router.visit(item.href),
+        })),
+        { label: 'Log out', hint: 'Log out', icon: 'lock', run: () => router.delete('/logout') },
     ];
 
     return (
@@ -109,7 +146,11 @@ export default function Shell({ title, parent, nav, card, switcher = [], actions
                     <Footer mode={mode} />
                 </aside>
                 <main
-                    className="w-full max-w-[1220px] px-[clamp(16px,3vw,36px)] pt-[18px] pb-[60px]"
+                    className={
+                        bleed
+                            ? 'h-[calc(100dvh-56px)] w-full overflow-hidden md:h-screen'
+                            : 'w-full max-w-[1220px] px-[clamp(16px,3vw,36px)] pt-[18px] pb-[60px]'
+                    }
                     style={{ '--section': sectionColor(current?.section ?? 'overview') } as React.CSSProperties}
                 >
                     {parent && (
@@ -123,7 +164,9 @@ export default function Shell({ title, parent, nav, card, switcher = [], actions
                     {children}
                 </main>
             </div>
-            {palette && <CommandPalette commands={commands} onClose={() => setPalette(false)} />}
+            {palette && (
+                <CommandPalette common={common} more={more} workspace={workspace} onClose={() => setPalette(false)} />
+            )}
         </ToastProvider>
     );
 }

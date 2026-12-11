@@ -23,6 +23,7 @@ func mailboxRoutes(route *routing.Router) {
 		route.Singleton("delivery", routing.Singleton{Update: inboxes.Delivery{}.Update})
 	})
 	route.Resource("conversations", routing.Resource{Show: conversations.Show, Update: conversations.Update})
+	route.Resource("conversation-batches", routing.Resource{Store: inboxes.Batches{}.Store})
 	route.Prefix("/conversations/{conversation}").Name("conversations.").Group(func(route *routing.Router) {
 		route.Resource("replies", routing.Resource{Store: conversations.Replies{}.Store})
 		route.Resource("retries", routing.Resource{Store: conversations.Retries{}.Store})

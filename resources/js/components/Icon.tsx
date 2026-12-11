@@ -67,6 +67,67 @@ const paths = {
             <path d="M8 11V8a4 4 0 0 1 8 0v3" />
         </>
     ),
+    'chevron-down': <path d="M6 9l6 6 6-6" />,
+    'chevron-up': <path d="M6 15l6-6 6 6" />,
+    sort: <path d="M7 4v16M3.5 7.5 7 4l3.5 3.5M17 20V4M13.5 16.5 17 20l3.5-3.5" />,
+    reply: <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v5" />,
+    archive: (
+        <>
+            <rect x="3" y="4" width="18" height="5" rx="1" />
+            <path d="M5 9v10h14V9M10 13h4" />
+        </>
+    ),
+    mail: (
+        <>
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="m3.5 6.5 8.5 7 8.5-7" />
+        </>
+    ),
+    spam: (
+        <>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M5.6 5.6l12.8 12.8" />
+        </>
+    ),
+    person: (
+        <>
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 21a8 8 0 0 1 16 0" />
+        </>
+    ),
+    shield: (
+        <>
+            <path d="M12 3 4.5 6v5.5c0 4.5 3.2 8 7.5 9.5 4.3-1.5 7.5-5 7.5-9.5V6z" />
+            <path d="m9 12 2 2 4-4" />
+        </>
+    ),
+    clock: (
+        <>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
+        </>
+    ),
+    copy: (
+        <>
+            <rect x="9" y="9" width="11" height="11" rx="2" />
+            <path d="M5 15V5a2 2 0 0 1 2-2h8" />
+        </>
+    ),
+    expand: <path d="M8 9l4-4 4 4M8 15l4 4 4-4" />,
+    send: <path d="M21 3 10 14M21 3l-7 18-4-7-7-4z" />,
+    key: (
+        <>
+            <circle cx="8" cy="15" r="4" />
+            <path d="m11 12 9-9M17 6l3 3M15 8l2 2" />
+        </>
+    ),
+    chat: <path d="M4 5h16v11H9l-5 4z" />,
+    globe: (
+        <>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" />
+        </>
+    ),
 };
 
 export type IconName = keyof typeof paths;

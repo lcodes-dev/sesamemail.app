@@ -7,13 +7,24 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
+	"uuid"
 
+	"app/actions"
 	"app/aws/onboarding"
 	"app/models"
 	"app/services"
 )
 
-// AWS shows the details of a workspace's AWS connection and its event delivery per region.
+// sendingIdentity is an address or domain, for the regions it sends from.
+type sendingIdentity struct {
+	ID     uuid.UUID             `json:"id"`
+	Name   string                `json:"name"`
+	Kind   models.IdentityKind   `json:"kind"`
+	Region string                `json:"region"`
+	Status models.IdentityStatus `json:"status"`
+}
+
+// AWS shows the details of a workspace's AWS connection and what each of its regions can do.
 type AWS struct{}
 
 func (AWS) Show(r *web.Request) *web.Response {
@@ -57,7 +68,22 @@ func (AWS) Show(r *web.Request) *web.Response {
 		}
 	}
 
+	draft, err := actions.DraftProductionAccess(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+	identities, err := model.Related[models.Identity](&workspace, "identities").WhereEq("receiving", false).OrderBy("name").Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	sending := make([]sendingIdentity, len(identities))
+	for i, identity := range identities {
+		sending[i] = sendingIdentity{identity.ID, identity.Name, identity.Kind, identity.Region, identity.Status}
+	}
+
 	return inertia.Render("settings/Aws", inertia.Props{
+		"draft":                  draft,
+		"identities":             sending,
 		"connection":             connection,
 		"external_id":            externalID,
 		"update_permissions_url": updatePermissionsURL,

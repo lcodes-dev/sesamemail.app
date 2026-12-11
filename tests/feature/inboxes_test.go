@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
 	"go.laravel.com/workflowtest"
+	"uuid"
 
 	"app/models"
 	"app/tests"
@@ -203,4 +204,68 @@ func TestOtherWorkspacesInboxesAreNotFound(t *testing.T) {
 	stranger, theirs := tests.Member(client, models.Owner)
 
 	client.ActingAs(&stranger).Get(inboxPath(&theirs, &inbox) + "/edit").AssertNotFound()
+}
+
+func TestAnInboxListsItsOwnSectionsAndFilters(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	inbox := supportInbox(client, &workspace, true)
+	mine := openConversation(client, &inbox, 1, models.ConversationOpen)
+	check(model.Update(client.Context(), &mine, db.Values{"assignee_id": user.ID}))
+	openConversation(client, &inbox, 2, models.ConversationOpen)
+	openConversation(client, &inbox, 3, models.ConversationWaiting)
+	as := client.ActingAs(&user)
+	path := inboxesPath(&workspace) + "?inbox=" + inbox.ID.String()
+
+	as.Get(path).
+		AssertProp("view", "open").
+		AssertProp("counts.open", 2).
+		AssertProp("open", nil).
+		AssertInertiaMatches(func(props *webtest.JSON) { props.Count("conversations.data", 2).Etc() })
+
+	as.Get(path + "&assignee=unassigned").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.Count("conversations.data", 1).First("conversations.data", func(row *webtest.JSON) {
+				row.Equals("number", 2).Etc()
+			}).Etc()
+		})
+
+	as.Get(path + "&sort=oldest").
+		AssertInertiaMatches(func(props *webtest.JSON) {
+			props.First("conversations.data", func(row *webtest.JSON) { row.Equals("number", 1).Etc() }).Etc()
+		})
+
+	as.Get(path+"&conversation="+mine.ID.String()).AssertProp("open.conversation.number", 1)
+}
+
+func TestPickedConversationsChangeTogether(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.CampaignManager)
+	inbox := supportInbox(client, &workspace, true)
+	first := openConversation(client, &inbox, 1, models.ConversationOpen)
+	second := openConversation(client, &inbox, 2, models.ConversationOpen)
+	as := client.ActingAs(&user).WithHeader("Referer", inboxesPath(&workspace))
+	path := "/w/" + workspace.Slug + "/conversation-batches"
+	ctx := client.Context()
+
+	as.PostJSON(path, map[string]any{"ids": []uuid.UUID{first.ID, second.ID}, "assignee_id": user.ID}).
+		AssertRedirect(inboxesPath(&workspace))
+	for _, id := range []uuid.UUID{first.ID, second.ID} {
+		if assignee := must(model.Find[models.Conversation](ctx, id)).AssigneeID; assignee == nil || *assignee != user.ID {
+			t.Errorf("assignee = %v", assignee)
+		}
+	}
+
+	as.PostJSON(path, map[string]any{"ids": []uuid.UUID{first.ID}, "status": "spam"}).AssertRedirect(inboxesPath(&workspace))
+	if status := must(model.Find[models.Conversation](ctx, first.ID)).Status; status != models.ConversationSpam {
+		t.Errorf("status = %s", status)
+	}
+
+	_, theirs := tests.Member(client, models.Owner)
+	elsewhere := supportInbox(client, &theirs, true)
+	stranger := openConversation(client, &elsewhere, 9, models.ConversationOpen)
+	as.PostJSON(path, map[string]any{"ids": []uuid.UUID{stranger.ID}, "status": "closed"})
+	if status := must(model.Find[models.Conversation](ctx, stranger.ID)).Status; status != models.ConversationOpen {
+		t.Error("a batch changed another workspace's conversation")
+	}
 }

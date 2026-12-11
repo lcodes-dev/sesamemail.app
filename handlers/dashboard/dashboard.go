@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
+	"uuid"
 
 	"app/billing"
 	"app/models"
@@ -22,6 +24,20 @@ type regionCard struct {
 	MaxRate float64             `json:"max_rate"`
 	Sent24h float64             `json:"sent_24h"`
 	Error   *string             `json:"error"`
+}
+
+// unanswered is a conversation whose customer is still waiting for a first word back, for the overview to act on.
+type unanswered struct {
+	ID            uuid.UUID        `json:"id"`
+	InboxID       uuid.UUID        `json:"inbox_id"`
+	Inbox         string           `json:"inbox"`
+	Kind          models.InboxKind `json:"kind"`
+	Number        int32            `json:"number"`
+	Subject       string           `json:"subject"`
+	CustomerName  *string          `json:"customer_name"`
+	CustomerEmail string           `json:"customer_email"`
+	AssigneeID    *uuid.UUID       `json:"assignee_id"`
+	LastMessageAt time.Time        `json:"last_message_at"`
 }
 
 // Show is the workspace's overview. Each query is a lazy prop, so a partial reload runs only the ones it asks for.
@@ -39,6 +55,10 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	canManageBilling, err := auth.Can(r, models.ManageBilling(&workspace))
+	if err != nil {
+		return web.Fail(err)
+	}
+	works, err := auth.Can(r, models.WorkConversations(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -71,6 +91,12 @@ func Show(r *web.Request) *web.Response {
 		"ai_drafts": inertia.Lazy(func(ctx context.Context) ([]models.AIDraft, error) {
 			return models.AIDraftsOf(ctx, workspace.ID)
 		}),
+		"unanswered": inertia.Lazy(func(ctx context.Context) ([]unanswered, error) {
+			if !works {
+				return []unanswered{}, nil
+			}
+			return oldestUnanswered(ctx, &workspace)
+		}),
 		"inboxes": inertia.Lazy(func(ctx context.Context) ([]models.InboxSummary, error) {
 			return models.InboxSummariesOf(ctx, workspace.ID)
 		}),
@@ -85,6 +111,23 @@ func Show(r *web.Request) *web.Response {
 		"paused":             paused,
 		"can_resume":         canResume,
 	})
+}
+
+// oldestUnanswered are the three open conversations that have waited longest for a reply.
+func oldestUnanswered(ctx context.Context, workspace *models.Workspace) ([]unanswered, error) {
+	conversations, err := model.Related[models.Conversation](workspace, "conversations").
+		With("inbox").
+		WhereEq("status", models.ConversationOpen).
+		WhereEq("last_from_us", false).
+		OrderBy("last_message_at").
+		Limit(3).
+		Get(ctx)
+	rows := make([]unanswered, len(conversations))
+	for i, c := range conversations {
+		rows[i] = unanswered{c.ID, c.InboxID, c.Inbox.Name, c.Inbox.Kind, c.Number, c.Subject, c.CustomerName, c.CustomerEmail, c.AssigneeID, c.LastMessageAt}
+	}
+
+	return rows, err
 }
 
 func wiringProblems(ctx context.Context, connection *models.AwsConnection) ([]string, error) {

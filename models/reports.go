@@ -129,7 +129,7 @@ func WebhookSuccessRatesOf(ctx context.Context, workspaceID uuid.UUID) ([]Webhoo
 		DeliveryDelivered, workspaceID, date.Now(ctx).Add(-7*24*time.Hour))
 }
 
-// ConversationCounts are how many conversations each inbox view holds, for the inbox's sidebar.
+// ConversationCounts are how many conversations each inbox view holds, for the inbox's chips and footer.
 type ConversationCounts struct {
 	Unread     int64 `json:"unread"`
 	All        int64 `json:"all"`
@@ -142,7 +142,8 @@ type ConversationCounts struct {
 	Campaigns  int64 `json:"campaigns"`
 }
 
-func ConversationCountsOf(ctx context.Context, workspaceID, userID uuid.UUID) (ConversationCounts, error) {
+// ConversationCountsOf counts the workspace's conversations, or one inbox's when inbox is set.
+func ConversationCountsOf(ctx context.Context, workspaceID, userID uuid.UUID, inbox *uuid.UUID) (ConversationCounts, error) {
 	rows, err := db.Select[ConversationCounts](ctx, `
 		select
 			count(*) filter (where unread and status <> ?) as unread,
@@ -154,9 +155,9 @@ func ConversationCountsOf(ctx context.Context, workspaceID, userID uuid.UUID) (C
 			count(*) filter (where status = ?) as closed,
 			count(*) filter (where status = ?) as spam,
 			count(*) filter (where campaign_id is not null and status <> ?) as campaigns
-		from conversations where workspace_id = ?`,
+		from conversations where workspace_id = ? and (?::uuid is null or inbox_id = ?)`,
 		ConversationSpam, ConversationOpen, ConversationWaiting, ConversationOpen, userID, ConversationOpen, ConversationOpen, ConversationWaiting, ConversationClosed,
-		ConversationSpam, ConversationSpam, workspaceID)
+		ConversationSpam, ConversationSpam, workspaceID, inbox, inbox)
 	if err != nil {
 		return ConversationCounts{}, err
 	}

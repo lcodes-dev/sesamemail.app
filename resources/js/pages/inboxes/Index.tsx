@@ -1,20 +1,28 @@
-import { InfiniteScroll, Link, router, useForm } from '@inertiajs/react';
-import { useState } from 'react';
+import { InfiniteScroll, Link, router, useForm, usePage } from '@inertiajs/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import AutoReply from '@/components/AutoReply';
 import Button, { buttonClass } from '@/components/Button';
+import ConversationPane, {
+    Avatar,
+    CustomerPanel,
+    Kbd,
+    type Member,
+    type Pane,
+    isShortcut,
+    priorityLabel,
+} from '@/components/ConversationPane';
 import DeliveryChoice from '@/components/DeliveryChoice';
 import Drawer from '@/components/Drawer';
 import Icon from '@/components/Icon';
+import Menu from '@/components/Menu';
 import PageHeader from '@/components/PageHeader';
-import Pill from '@/components/Pill';
 import PriorityBars from '@/components/PriorityBars';
 import AppLayout from '@/layouts/AppLayout';
-import { initials } from '@/components/Shell';
 import { number, when } from '@/lib/format';
 import { useQuery, useWorkspace } from '@/lib/hooks';
 import InboxKindChoice from '@/components/InboxKindChoice';
-import type { Conversation, ConversationStatus, InboxKind, Priority } from '@/types';
+import type { Conversation, InboxKind, Priority } from '@/types';
 
 type View = 'unread' | 'all' | 'mine' | 'unassigned' | 'open' | 'waiting' | 'closed' | 'spam' | 'campaigns';
 
@@ -31,94 +39,961 @@ interface Props {
     view: View;
     inboxes: InboxRow[];
     counts: Record<View, number>;
+    members: Member[];
+    open: Pane | null;
     domains: { id: string; name: string }[];
     update_permissions_url: string | null;
     can_manage: boolean;
 }
 
-type ViewLink = { view: View; label: string };
-
-const everywhere: ViewLink[] = [
-    { view: 'unread', label: 'Unread' },
-    { view: 'all', label: 'All' },
-    { view: 'closed', label: 'Done' },
-    { view: 'spam', label: 'Spam' },
-];
-
-/** What one inbox can be narrowed to: a shared inbox is just in or archived, a support inbox is a ticket queue. */
-const within: Record<InboxKind, ViewLink[]> = {
+/** An inbox's own sections: a shared inbox is in or archived, a support inbox is a ticket queue. */
+const chips: Record<InboxKind, { view: View; label: string }[]> = {
     shared: [
         { view: 'all', label: 'Inbox' },
         { view: 'unread', label: 'Unread' },
         { view: 'closed', label: 'Archived' },
+        { view: 'spam', label: 'Spam' },
     ],
     support: [
-        { view: 'all', label: 'All' },
-        { view: 'mine', label: 'Mine' },
-        { view: 'unassigned', label: 'Unassigned' },
         { view: 'open', label: 'Open' },
         { view: 'waiting', label: 'Waiting' },
         { view: 'closed', label: 'Closed' },
+        { view: 'spam', label: 'Spam' },
     ],
 };
 
-const statusLabels: Record<ConversationStatus, string> = {
-    open: 'Open',
-    waiting: 'Waiting',
-    closed: 'Closed',
-    spam: 'Spam',
-};
-
-const statusTones = { open: 'warn', waiting: 'neutral', closed: 'ok', spam: 'bad' } as const;
-
+const counted: View[] = ['all', 'unread', 'open', 'waiting', 'spam'];
 const priorities: Priority[] = ['urgent', 'high', 'medium', 'low', 'none'];
+const rank: Record<Priority, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
+const kindTone: Record<InboxKind, string> = { support: 'bg-(--section-inbox)', shared: 'bg-(--section-senders)' };
+// Only what the open conversation needs to change, so the list keeps the pages already loaded.
+const paneProps = ['open', 'counts', 'inboxes', 'workspace'];
 
-export default function Index({
+export default function Index(props: Props) {
+    const { inboxes, domains, update_permissions_url, can_manage } = props;
+    const query = useQuery();
+    const [creating, setCreating] = useState(can_manage && query.get('add') !== null);
+    const create = () => setCreating(true);
+    const drawer = creating && (
+        <CreateInbox domains={domains} updateUrl={update_permissions_url} onClose={() => setCreating(false)} />
+    );
+
+    if (inboxes.length === 0) {
+        return (
+            <AppLayout title="Inbox">
+                <PageHeader title="Inbox" description="Email people send you, in one place" />
+                <Empty domains={domains} updateUrl={update_permissions_url} canManage={can_manage} onCreate={create} />
+                {drawer}
+            </AppLayout>
+        );
+    }
+
+    return (
+        <AppLayout title={props.open ? props.open.conversation.subject : 'Inbox'} bleed>
+            <Workspace {...props} onCreate={create} />
+            {drawer}
+        </AppLayout>
+    );
+}
+
+function Workspace({
     conversations,
     view,
     inboxes,
     counts,
-    domains,
-    update_permissions_url,
+    members,
+    open,
     can_manage,
-}: Props) {
+    onCreate,
+}: Props & { onCreate: () => void }) {
+    const { base } = useWorkspace();
+    const me = usePage().props.user?.id ?? '';
     const query = useQuery();
-    const [creating, setCreating] = useState(can_manage && query.get('add') !== null);
+    const inbox = inboxes.find((row) => row.id === query.get('inbox'));
+    const [customerOpen, setCustomerOpen] = useState(false);
+    const [selected, setSelected] = useState<Set<string>>(new Set());
+    const [searching, setSearching] = useState(query.get('q') !== null);
+    const [opened, setOpened] = useState<Set<string>>(new Set());
+    const rows = conversations.data;
+    const at = rows.findIndex((row) => row.id === open?.conversation.id);
+
+    const href = (changes: Record<string, string | null>) => {
+        const params = new URLSearchParams(query);
+        for (const [key, value] of Object.entries(changes)) {
+            if (value === null || value === '') {
+                params.delete(key);
+            } else {
+                params.set(key, value);
+            }
+        }
+        return `${base}/inboxes?${params}`;
+    };
+    const filter = (changes: Record<string, string | null>) =>
+        router.get(href({ ...changes, conversation: null }), {}, { preserveState: true, replace: true });
+    const show = (conversation: Conversation | undefined) => {
+        if (conversation) {
+            setOpened((ids) => new Set(ids).add(conversation.id));
+            router.get(
+                href({ conversation: conversation.id }),
+                {},
+                {
+                    only: paneProps,
+                    preserveState: true,
+                    preserveScroll: true,
+                },
+            );
+        }
+    };
+    const step = {
+        previous: at > 0 ? () => show(rows[at - 1]) : undefined,
+        next: at < rows.length - 1 ? () => show(rows[at + 1]) : undefined,
+    };
+
+    useEffect(() => setSelected(new Set()), [view, inbox?.id]);
+
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (!isShortcut(event)) {
+                return;
+            }
+            if (event.key === 'Escape' && selected.size > 0) {
+                setSelected(new Set());
+            } else if (event.key === '/') {
+                event.preventDefault();
+                setSearching(true);
+            } else if (event.key === 'x' && open) {
+                toggle(open.conversation.id);
+            } else if ((event.key === 'j' || event.key === 'Enter') && !open) {
+                event.preventDefault();
+                show(rows[0]);
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    });
+
+    const toggle = (id: string) =>
+        setSelected((ids) => {
+            const next = new Set(ids);
+            if (!next.delete(id)) {
+                next.add(id);
+            }
+            return next;
+        });
 
     return (
-        <AppLayout title="Inbox">
-            <PageHeader
-                title="Inbox"
-                description={
-                    inboxes.length > 0
-                        ? 'Email sent to your inboxes, in one place'
-                        : 'Email people send you, in one place'
-                }
-                actions={
-                    can_manage && inboxes.length > 0 && <Button onClick={() => setCreating(true)}>Create inbox</Button>
-                }
-            />
-
-            {inboxes.length === 0 ? (
-                <Empty
-                    domains={domains}
-                    updateUrl={update_permissions_url}
+        <div
+            className={`grid h-full ${
+                open && customerOpen
+                    ? 'lg:grid-cols-[348px_minmax(0,1fr)_256px]'
+                    : 'lg:grid-cols-[minmax(340px,432px)_minmax(0,1fr)]'
+            }`}
+        >
+            <section
+                className={`relative flex min-h-0 flex-col border-r border-line bg-surface ${open ? 'max-lg:hidden' : ''}`}
+            >
+                <ListHeader
+                    inbox={inbox}
+                    inboxes={inboxes}
+                    view={view}
+                    counts={counts}
                     canManage={can_manage}
-                    onCreate={() => setCreating(true)}
+                    searching={searching}
+                    onSearch={setSearching}
+                    onCreate={onCreate}
+                    filter={filter}
+                    href={href}
                 />
-            ) : (
-                <div className="grid items-start gap-3 lg:grid-cols-[196px_minmax(0,1fr)]">
-                    <Views view={view} counts={counts} inboxes={inboxes} canManage={can_manage} />
-                    <Conversations conversations={conversations} view={view} counts={counts} inboxes={inboxes} />
-                </div>
-            )}
 
-            {creating && (
-                <CreateInbox domains={domains} updateUrl={update_permissions_url} onClose={() => setCreating(false)} />
-            )}
-        </AppLayout>
+                <div className="min-h-0 flex-1 overflow-auto">
+                    <InfiniteScroll
+                        data="conversations"
+                        manual
+                        next={({ loading, fetch, hasMore }) =>
+                            hasMore && (
+                                <div className="p-3 text-center">
+                                    <Button variant="secondary" size="sm" onClick={fetch} disabled={loading}>
+                                        {loading ? 'Loading…' : 'Load more'}
+                                    </Button>
+                                </div>
+                            )
+                        }
+                    >
+                        {rows.map((conversation) => (
+                            <Row
+                                key={conversation.id}
+                                conversation={conversation}
+                                support={inboxes.find((row) => row.id === conversation.inbox_id)?.kind === 'support'}
+                                inboxName={inbox ? null : inboxes.find((row) => row.id === conversation.inbox_id)?.name}
+                                current={conversation.id === open?.conversation.id}
+                                read={opened.has(conversation.id)}
+                                selecting={selected.size > 0}
+                                selected={selected.has(conversation.id)}
+                                onToggle={() => toggle(conversation.id)}
+                                onOpen={() => setOpened((ids) => new Set(ids).add(conversation.id))}
+                                href={href({ conversation: conversation.id })}
+                            />
+                        ))}
+                    </InfiniteScroll>
+                    {rows.length === 0 && (
+                        <NothingHere
+                            inbox={inbox}
+                            inboxes={inboxes}
+                            view={view}
+                            counts={counts}
+                            searched={query.get('q') !== null}
+                            href={href}
+                        />
+                    )}
+                </div>
+
+                {selected.size > 0 ? (
+                    <BulkBar
+                        ids={[...selected]}
+                        all={rows.length}
+                        kinds={
+                            new Set(
+                                rows
+                                    .filter((row) => selected.has(row.id))
+                                    .map((row) => inboxes.find((other) => other.id === row.inbox_id)?.kind),
+                            )
+                        }
+                        members={members}
+                        me={me}
+                        onSelectAll={() => setSelected(new Set(rows.map((row) => row.id)))}
+                        onClear={() => setSelected(new Set())}
+                    />
+                ) : (
+                    <footer className="flex items-center gap-1.5 border-t border-line px-3.5 py-2 text-xs text-ink-muted">
+                        <Kbd>j</Kbd>
+                        <Kbd>k</Kbd> move <span className="w-1.5" />
+                        <Kbd>↵</Kbd> open <span className="w-1.5" />
+                        <Kbd>x</Kbd> select
+                        <span className="ml-auto">
+                            {inbox?.kind === 'shared'
+                                ? `${number(counts.all)} in inbox`
+                                : `${number(inbox ? counts.open : counts.all)} open`}{' '}
+                            · {number(counts.unread)} unread
+                        </span>
+                    </footer>
+                )}
+            </section>
+
+            <section className={`min-h-0 min-w-0 bg-page ${open ? '' : 'max-lg:hidden'}`}>
+                {open ? (
+                    <ConversationPane
+                        key={open.conversation.id}
+                        pane={open}
+                        members={members}
+                        me={me}
+                        customerOpen={customerOpen}
+                        onToggleCustomer={() => setCustomerOpen(!customerOpen)}
+                        onStep={step}
+                    />
+                ) : rows.length > 0 ? (
+                    <UpNext rows={rows} inbox={inbox} inboxes={inboxes} counts={counts} me={me} onOpen={show} />
+                ) : (
+                    <div className="grid h-full place-items-center text-center text-[13px] text-ink-muted">
+                        <div className="flex flex-col items-center gap-2">
+                            <span className="grid size-11 place-items-center rounded-xl border border-dashed border-field">
+                                <Icon name="chat" className="size-5" />
+                            </span>
+                            No conversation selected
+                        </div>
+                    </div>
+                )}
+            </section>
+
+            {open && customerOpen && <CustomerPanel pane={open} onClose={() => setCustomerOpen(false)} />}
+        </div>
     );
 }
+
+function ListHeader({
+    inbox,
+    inboxes,
+    view,
+    counts,
+    canManage,
+    searching,
+    onSearch,
+    onCreate,
+    filter,
+    href,
+}: {
+    inbox?: InboxRow;
+    inboxes: InboxRow[];
+    view: View;
+    counts: Props['counts'];
+    canManage: boolean;
+    searching: boolean;
+    onSearch: (open: boolean) => void;
+    onCreate: () => void;
+    filter: (changes: Record<string, string | null>) => void;
+    href: (changes: Record<string, string | null>) => string;
+}) {
+    const { base } = useWorkspace();
+    const query = useQuery();
+    const [search, setSearch] = useState(query.get('q') ?? '');
+    const field = useRef<HTMLInputElement>(null);
+    const sort = query.get('sort') ?? 'newest';
+    const chip = (active: boolean) =>
+        `inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2 text-[12.5px] font-semibold no-underline hover:no-underline ${
+            active ? 'border-primary/50 bg-primary/15 text-ink' : 'border-line bg-surface text-ink-muted hover:text-ink'
+        }`;
+    const small =
+        'h-7 cursor-pointer rounded-full border border-line bg-surface px-2 text-[12.5px] font-semibold text-ink outline-none';
+
+    useEffect(() => {
+        if (searching) {
+            field.current?.focus();
+        }
+    }, [searching]);
+
+    return (
+        <header className="flex flex-col gap-2.5 border-b border-line px-3.5 pt-3 pb-2.5">
+            <div className="flex items-center gap-1">
+                <InboxSelector inbox={inbox} inboxes={inboxes} canManage={canManage} onCreate={onCreate} />
+                <button
+                    type="button"
+                    aria-label="Search conversations"
+                    title="Search ( / )"
+                    onClick={() => onSearch(!searching)}
+                    className="ml-auto grid size-8 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-ink-muted hover:bg-fill hover:text-ink"
+                >
+                    <Icon name="search" className="size-4" />
+                </button>
+                <button
+                    type="button"
+                    aria-label={sort === 'oldest' ? 'Oldest first' : 'Newest first'}
+                    title={sort === 'oldest' ? 'Oldest first' : 'Newest first'}
+                    onClick={() => filter({ sort: sort === 'oldest' ? null : 'oldest' })}
+                    className={`grid size-8 cursor-pointer place-items-center rounded-lg border-0 hover:bg-fill hover:text-ink ${sort === 'oldest' ? 'bg-fill text-ink' : 'bg-transparent text-ink-muted'}`}
+                >
+                    <Icon name="sort" className="size-4" />
+                </button>
+                <Menu
+                    label="Inbox options"
+                    items={[
+                        ...(canManage ? [{ label: 'Create inbox', onSelect: onCreate }] : []),
+                        ...(canManage && inbox
+                            ? [
+                                  {
+                                      label: `${inbox.name} settings`,
+                                      onSelect: () => router.visit(`${base}/inboxes/${inbox.id}/edit`),
+                                  },
+                              ]
+                            : []),
+                        { label: 'Saved replies', onSelect: () => router.visit(`${base}/saved-replies`) },
+                    ]}
+                />
+            </div>
+
+            {searching && (
+                <form
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        filter({ q: search.trim() });
+                    }}
+                    className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-page px-2"
+                >
+                    <Icon name="search" className="size-3.5 text-ink-muted" />
+                    <input
+                        ref={field}
+                        type="search"
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Escape') {
+                                setSearch('');
+                                onSearch(false);
+                                if (query.get('q') !== null) {
+                                    filter({ q: null });
+                                }
+                            }
+                        }}
+                        placeholder="Search subject, name or email"
+                        aria-label="Search conversations"
+                        className="min-w-0 flex-1 border-0 bg-transparent text-[13px] outline-none"
+                    />
+                </form>
+            )}
+
+            {inbox && (
+                <div className="flex flex-wrap items-center gap-1">
+                    {chips[inbox.kind].map(({ view: target, label }) => (
+                        <Link
+                            key={target}
+                            href={href({ view: target, conversation: null })}
+                            preserveState
+                            className={chip(view === target)}
+                        >
+                            {label}
+                            {counted.includes(target) && counts[target] > 0 && (
+                                <span className="font-normal">{number(counts[target])}</span>
+                            )}
+                        </Link>
+                    ))}
+                    <span className="ml-auto flex shrink-0 items-center gap-1">
+                        {inbox.kind === 'support' ? (
+                            <>
+                                <select
+                                    aria-label="Assignee"
+                                    value={query.get('assignee') ?? ''}
+                                    onChange={(event) => filter({ assignee: event.target.value })}
+                                    className={small}
+                                >
+                                    <option value="">Anyone</option>
+                                    <option value="mine">Mine</option>
+                                    <option value="unassigned">Unassigned</option>
+                                </select>
+                                <label
+                                    className={`${small} relative flex items-center gap-1`}
+                                    title={
+                                        query.get('priority')
+                                            ? priorityLabel(query.get('priority') as Priority)
+                                            : 'Any priority'
+                                    }
+                                >
+                                    <PriorityBars priority={(query.get('priority') as Priority | null) ?? 'high'} />
+                                    <Icon name="chevron-down" className="size-3 text-ink-muted" />
+                                    <select
+                                        aria-label="Priority"
+                                        value={query.get('priority') ?? ''}
+                                        onChange={(event) => filter({ priority: event.target.value })}
+                                        className="absolute inset-0 cursor-pointer opacity-0"
+                                    >
+                                        <option value="">Any priority</option>
+                                        {priorities.map((priority) => (
+                                            <option key={priority} value={priority}>
+                                                {priorityLabel(priority)}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                            </>
+                        ) : null}
+                    </span>
+                </div>
+            )}
+        </header>
+    );
+}
+
+function InboxSelector({
+    inbox,
+    inboxes,
+    canManage,
+    onCreate,
+}: {
+    inbox?: InboxRow;
+    inboxes: InboxRow[];
+    canManage: boolean;
+    onCreate: () => void;
+}) {
+    const { base } = useWorkspace();
+    const [open, setOpen] = useState(false);
+    const [find, setFind] = useState('');
+    const [active, setActive] = useState(0);
+    const box = useRef<HTMLDivElement>(null);
+    const unread = inboxes.reduce((sum, row) => sum + row.unread, 0);
+    const matching = inboxes.filter((row) =>
+        `${row.name} ${row.address}`.toLowerCase().includes(find.trim().toLowerCase()),
+    );
+    const choices = [null, ...matching];
+    const go = (row: InboxRow | null) => {
+        setOpen(false);
+        router.visit(row ? `${base}/inboxes?inbox=${row.id}` : `${base}/inboxes`);
+    };
+
+    useEffect(() => {
+        if (!open) {
+            return;
+        }
+        setFind('');
+        setActive(0);
+        const close = (event: MouseEvent) => {
+            if (!box.current?.contains(event.target as Node)) {
+                setOpen(false);
+            }
+        };
+        window.addEventListener('mousedown', close);
+        return () => window.removeEventListener('mousedown', close);
+    }, [open]);
+
+    return (
+        <div ref={box} className="relative min-w-0">
+            <button
+                type="button"
+                aria-expanded={open}
+                aria-haspopup="listbox"
+                onClick={() => setOpen(!open)}
+                className={`flex max-w-full cursor-pointer items-center gap-2.5 rounded-[10px] border-0 px-1.5 py-1 text-left text-ink ${open ? 'bg-fill' : 'bg-transparent hover:bg-fill'}`}
+            >
+                <span
+                    className={`grid size-7 shrink-0 place-items-center rounded-lg ${inbox ? kindTone[inbox.kind] : 'bg-(--section-inbox)'}`}
+                >
+                    <Icon name={inbox?.kind === 'shared' ? 'mail' : 'inbox'} className="size-4 text-bubble-ink" />
+                </span>
+                <span className="min-w-0">
+                    <span className="flex items-center gap-1 font-display text-[16px] leading-tight font-extrabold">
+                        <span className="truncate">{inbox?.name ?? 'All inboxes'}</span>
+                        <Icon
+                            name={open ? 'chevron-up' : 'chevron-down'}
+                            className="size-3.5 shrink-0 text-ink-muted"
+                        />
+                    </span>
+                    <span className="block truncate text-xs text-ink-muted">
+                        {inbox?.address ?? `${inboxes.length} inboxes · ${number(unread)} unread`}
+                    </span>
+                </span>
+            </button>
+
+            {open && (
+                <div className="absolute top-full left-0 z-40 mt-1.5 w-[340px] overflow-hidden rounded-xl border border-line bg-surface shadow-float">
+                    <div className="flex items-center gap-2 border-b border-line px-3">
+                        <Icon name="search" className="size-3.5 text-ink-muted" />
+                        <input
+                            autoFocus
+                            value={find}
+                            onChange={(event) => {
+                                setFind(event.target.value);
+                                setActive(0);
+                            }}
+                            onKeyDown={(event) => {
+                                if (event.key === 'Escape') {
+                                    setOpen(false);
+                                } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                                    event.preventDefault();
+                                    const move = event.key === 'ArrowDown' ? 1 : -1;
+                                    setActive((active + move + choices.length) % choices.length);
+                                } else if (event.key === 'Enter') {
+                                    go(choices[active] ?? null);
+                                } else if (/^[1-9]$/.test(event.key) && find === '') {
+                                    event.preventDefault();
+                                    const row = inboxes[Number(event.key) - 1];
+                                    if (row) {
+                                        go(row);
+                                    }
+                                }
+                            }}
+                            placeholder="Find an inbox…"
+                            aria-label="Find an inbox"
+                            className="h-10 min-w-0 flex-1 border-0 bg-transparent text-[13.5px] outline-none"
+                        />
+                        <Kbd>esc</Kbd>
+                    </div>
+                    <div role="listbox" className="max-h-[360px] overflow-auto p-1.5">
+                        {choices.map((row, index) => (
+                            <button
+                                key={row?.id ?? 'all'}
+                                type="button"
+                                role="option"
+                                aria-selected={row ? row.id === inbox?.id : !inbox}
+                                onClick={() => go(row)}
+                                onMouseEnter={() => setActive(index)}
+                                className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 px-2 py-1.5 text-left text-ink ${index === active ? 'bg-fill' : 'bg-transparent'}`}
+                            >
+                                <span
+                                    className={`grid size-7 shrink-0 place-items-center rounded-lg ${row ? kindTone[row.kind] : 'bg-fill'}`}
+                                >
+                                    <Icon
+                                        name={row?.kind === 'shared' ? 'mail' : 'inbox'}
+                                        className="size-4 text-bubble-ink"
+                                    />
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                    <b className="block truncate text-[13.5px] font-semibold">
+                                        {row?.name ?? 'All inboxes'}
+                                    </b>
+                                    <span className="block truncate text-xs text-ink-muted">
+                                        {row ? `${row.address} · ${row.kind}` : `${inboxes.length} inboxes`}
+                                    </span>
+                                </span>
+                                {(row ? row.unread : unread) > 0 && (
+                                    <span className="rounded-full bg-ink px-1.5 text-[11px] leading-[18px] font-semibold text-page">
+                                        {number(row ? row.unread : unread)}
+                                    </span>
+                                )}
+                                {(row ? row.id === inbox?.id : !inbox) ? (
+                                    <Icon name="check" className="size-4" />
+                                ) : (
+                                    row && index <= 9 && <Kbd>{index}</Kbd>
+                                )}
+                                {index === 0 && choices.length > 1 && (
+                                    <span className="sr-only">then your inboxes</span>
+                                )}
+                            </button>
+                        ))}
+                        {matching.length === 0 && (
+                            <p className="m-0 px-2 py-2 text-[13px] text-ink-muted">No inbox matches.</p>
+                        )}
+                    </div>
+                    {canManage && (
+                        <div className="border-t border-line p-1.5">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setOpen(false);
+                                    onCreate();
+                                }}
+                                className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2 py-1.5 text-left text-[13.5px] font-semibold text-ink hover:bg-fill"
+                            >
+                                <Icon name="plus" className="size-4 text-ink-muted" />
+                                Create inbox
+                            </button>
+                            {inbox && (
+                                <Link
+                                    href={`${base}/inboxes/${inbox.id}/edit`}
+                                    className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13.5px] font-semibold text-ink no-underline hover:bg-fill hover:no-underline"
+                                >
+                                    <Icon name="settings" className="size-4 text-ink-muted" />
+                                    {inbox.name} settings
+                                </Link>
+                            )}
+                        </div>
+                    )}
+                    <div className="flex items-center gap-1.5 border-t border-line bg-page px-3 py-2 text-xs text-ink-muted">
+                        <Kbd>↑</Kbd>
+                        <Kbd>↓</Kbd> choose <span className="w-1.5" />
+                        <Kbd>↵</Kbd> open <span className="w-1.5" />
+                        <Kbd>1</Kbd>–<Kbd>{Math.min(inboxes.length, 9)}</Kbd> jump
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+function Row({
+    conversation,
+    support,
+    inboxName,
+    current,
+    read,
+    selecting,
+    selected,
+    onToggle,
+    onOpen,
+    href,
+}: {
+    conversation: Conversation;
+    support: boolean;
+    inboxName?: string | null;
+    current: boolean;
+    read: boolean;
+    selecting: boolean;
+    selected: boolean;
+    onToggle: () => void;
+    onOpen: () => void;
+    href: string;
+}) {
+    const unread = conversation.unread && !read && !current;
+    const name = conversation.customer_name ?? conversation.customer_email;
+
+    return (
+        <div
+            className={`group relative grid grid-cols-[18px_minmax(0,1fr)] gap-x-2.5 border-b border-line py-3 pr-3.5 pl-3.5 ${
+                selected ? 'bg-primary/15' : current ? 'bg-fill' : 'hover:bg-fill/60'
+            }`}
+        >
+            {current && <span className="absolute inset-y-0 left-0 w-[3px] bg-primary" />}
+            <span className="relative flex h-5 items-center justify-center">
+                <input
+                    type="checkbox"
+                    checked={selected}
+                    onChange={onToggle}
+                    aria-label={`Select ${conversation.subject}`}
+                    className={`size-4 cursor-pointer accent-primary ${selecting || selected ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}`}
+                />
+                {unread && !selecting && (
+                    <span
+                        aria-label="Unread"
+                        className="pointer-events-none absolute size-2 rounded-full bg-primary group-hover:opacity-0"
+                    />
+                )}
+            </span>
+            <Link
+                href={href}
+                only={paneProps}
+                preserveState
+                preserveScroll
+                onClick={onOpen}
+                className="min-w-0 text-ink no-underline after:absolute after:inset-0 after:left-9 hover:no-underline"
+            >
+                <span className="flex items-center gap-2">
+                    {support && <PriorityBars priority={conversation.priority} />}
+                    <span className={`truncate text-[13.5px] ${unread ? 'font-bold' : 'font-medium'}`}>{name}</span>
+                    {inboxName && <span className="shrink-0 truncate text-xs text-ink-muted">· {inboxName}</span>}
+                    <span className="ml-auto flex shrink-0 items-center gap-1 text-xs">
+                        {conversation.last_from_us && (
+                            <span className="flex items-center gap-1 text-ink-muted" title="You replied last">
+                                <Icon name="reply" className="size-3" />
+                                {!support && 'You'}
+                            </span>
+                        )}
+                        <span className={unread ? 'font-bold text-ink' : 'text-ink-muted'}>
+                            {when(conversation.last_message_at)}
+                        </span>
+                    </span>
+                </span>
+                <span className={`mt-0.5 block truncate text-[13.5px] ${unread ? 'font-bold' : 'font-normal'}`}>
+                    {conversation.subject}
+                </span>
+                <span className="mt-0.5 flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-muted">
+                        {conversation.campaign && <b className="font-semibold">{conversation.campaign.name} · </b>}
+                        {conversation.last_from_us && 'You: '}
+                        {conversation.preview}
+                    </span>
+                    {support && conversation.assignee && (
+                        <span title={conversation.assignee.name}>
+                            <Avatar
+                                name={conversation.assignee.name}
+                                size="size-5 text-[9px]"
+                                tone="bg-(--section-overview)"
+                            />
+                        </span>
+                    )}
+                </span>
+            </Link>
+        </div>
+    );
+}
+
+function BulkBar({
+    ids,
+    all,
+    kinds,
+    members,
+    me,
+    onSelectAll,
+    onClear,
+}: {
+    ids: string[];
+    all: number;
+    kinds: Set<InboxKind | undefined>;
+    members: Member[];
+    me: string;
+    onSelectAll: () => void;
+    onClear: () => void;
+}) {
+    const { base } = useWorkspace();
+    const [assigning, setAssigning] = useState(false);
+    const support = !kinds.has('shared');
+    const shared = !kinds.has('support');
+    const apply = (change: Record<string, string | boolean>) =>
+        router.post(`${base}/conversation-batches`, { ids, ...change }, { preserveScroll: true, onSuccess: onClear });
+    const action =
+        'flex h-7 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 text-[13px] font-semibold text-page hover:bg-white/10';
+    const ordered = useMemo(() => [...members].sort((a) => (a.id === me ? -1 : 0)), [members, me]);
+
+    return (
+        <div className="absolute inset-x-2.5 bottom-2.5 z-20 flex items-center gap-1 rounded-xl bg-ink px-2.5 py-1.5 text-page shadow-float">
+            <span className="mr-1 flex items-center gap-2 text-[13px] font-semibold">
+                <span className="grid size-4 place-items-center rounded bg-primary text-[10px] text-primary-ink">
+                    −
+                </span>
+                {ids.length} selected
+            </span>
+            {ids.length < all && (
+                <button
+                    type="button"
+                    onClick={onSelectAll}
+                    className="mr-auto cursor-pointer border-0 bg-transparent px-1 text-[13px] font-semibold text-honey"
+                >
+                    Select all {all}
+                </button>
+            )}
+            <span className="ml-auto flex items-center">
+                {support && (
+                    <span className="relative">
+                        <button type="button" className={action} onClick={() => setAssigning(!assigning)}>
+                            <Icon name="person" className="size-3.5" /> Assign
+                        </button>
+                        {assigning && (
+                            <div className="absolute bottom-full left-0 mb-2 flex min-w-44 flex-col rounded-[10px] border border-line bg-surface p-1 text-ink shadow-float">
+                                {ordered.map((member) => (
+                                    <button
+                                        key={member.id}
+                                        type="button"
+                                        onClick={() => apply({ assignee_id: member.id })}
+                                        className="cursor-pointer rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-[13px] font-semibold hover:bg-fill"
+                                    >
+                                        {member.id === me ? 'Me' : member.name}
+                                    </button>
+                                ))}
+                                <button
+                                    type="button"
+                                    onClick={() => apply({ unassign: true })}
+                                    className="cursor-pointer rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-[13px] text-ink-muted hover:bg-fill"
+                                >
+                                    Unassign
+                                </button>
+                            </div>
+                        )}
+                    </span>
+                )}
+                <button type="button" className={action} onClick={() => apply({ status: 'closed' })}>
+                    <Icon name={support ? 'check' : 'archive'} className="size-3.5" />
+                    {support ? 'Close' : shared ? 'Archive' : 'Close'}
+                </button>
+                {!support && (
+                    <button type="button" className={action} onClick={() => apply({ unread: false })}>
+                        <Icon name="mail" className="size-3.5" /> Read
+                    </button>
+                )}
+                <button type="button" className={action} onClick={() => apply({ status: 'spam' })}>
+                    <Icon name="spam" className="size-3.5" /> Spam
+                </button>
+                <button type="button" aria-label="Clear selection" className={action} onClick={onClear}>
+                    <Icon name="close" className="size-3.5" />
+                </button>
+            </span>
+        </div>
+    );
+}
+
+/** What to pick up next, while nothing is open. */
+function UpNext({
+    rows,
+    inbox,
+    inboxes,
+    counts,
+    me,
+    onOpen,
+}: {
+    rows: Conversation[];
+    inbox?: InboxRow;
+    inboxes: InboxRow[];
+    counts: Props['counts'];
+    me: string;
+    onOpen: (conversation: Conversation) => void;
+}) {
+    const support = inbox ? inbox.kind === 'support' : false;
+    const urgent = rows.filter((row) => row.priority === 'urgent' && row.status === 'open').length;
+    const next = support
+        ? rows
+              .filter((row) => row.status === 'open' && (row.assignee_id === null || row.assignee_id === me))
+              .sort((a, b) => rank[a.priority] - rank[b.priority])
+        : rows.filter((row) => row.unread);
+    const where = inbox?.name ?? 'your inboxes';
+
+    return (
+        <div className="grid h-full place-items-center overflow-auto p-6">
+            <div className="flex w-full max-w-[360px] flex-col items-center gap-2 text-center">
+                <span className="grid size-[52px] place-items-center rounded-2xl bg-(--section-inbox)">
+                    <Icon name="inbox" className="size-6 text-bubble-ink" />
+                </span>
+                <h2 className="m-0 mt-2 font-display text-xl font-extrabold">Nothing open</h2>
+                <p className="m-0 text-[13.5px] text-ink-muted">
+                    Pick a {support ? 'conversation' : 'message'} to read it and reply.
+                    <br />
+                    {counts.unread > 0 ? `${number(counts.unread)} unread in ${where}` : `Nothing unread in ${where}`}
+                    {urgent > 0 ? `, ${urgent} urgent.` : '.'}
+                </p>
+                {next.length > 0 && (
+                    <div className="mt-3 w-full overflow-hidden rounded-card border border-line bg-surface text-left shadow-card">
+                        <div className="flex justify-between border-b border-line px-3.5 py-2 text-xs font-semibold text-ink-muted">
+                            {support ? 'Up next for you' : 'Unread'}
+                            <span>{support ? 'By priority' : 'Newest first'}</span>
+                        </div>
+                        {next.slice(0, 3).map((row, index) => (
+                            <button
+                                key={row.id}
+                                type="button"
+                                onClick={() => onOpen(row)}
+                                className="flex w-full cursor-pointer items-center gap-3 border-0 border-b border-line bg-transparent px-3.5 py-2.5 text-left text-ink last:border-b-0 hover:bg-fill"
+                            >
+                                {support ? (
+                                    <PriorityBars priority={row.priority} />
+                                ) : (
+                                    <span className="size-2 rounded-full bg-primary" />
+                                )}
+                                <span className="min-w-0 flex-1">
+                                    <b className="block truncate text-[13.5px]">{row.subject}</b>
+                                    <span className="block truncate text-xs text-ink-muted">
+                                        {row.customer_name ?? row.customer_email}
+                                        {support && ` · #${row.number}`}
+                                        {!inbox &&
+                                            ` · ${inboxes.find((other) => other.id === row.inbox_id)?.name}`} ·{' '}
+                                        {when(row.last_message_at)}
+                                    </span>
+                                </span>
+                                {index === 0 && <Kbd>↵</Kbd>}
+                            </button>
+                        ))}
+                    </div>
+                )}
+                <p className="m-0 mt-2 flex items-center gap-1.5 text-xs text-ink-muted">
+                    <Kbd>j</Kbd> open the first <span className="w-2" />
+                    <Kbd>/</Kbd> search
+                </p>
+            </div>
+        </div>
+    );
+}
+
+function NothingHere({
+    inbox,
+    inboxes,
+    view,
+    counts,
+    searched,
+    href,
+}: {
+    inbox?: InboxRow;
+    inboxes: InboxRow[];
+    view: View;
+    counts: Props['counts'];
+    searched: boolean;
+    href: (changes: Record<string, string | null>) => string;
+}) {
+    const { base } = useWorkspace();
+    const queue = view === 'open' || (view === 'all' && inbox?.kind !== 'support');
+    const others = inboxes.filter((row) => row.id !== inbox?.id && row.unread > 0);
+
+    if (searched || !queue) {
+        return (
+            <p className="m-0 px-4 py-10 text-center text-[13.5px] text-ink-muted">
+                {searched ? 'No conversations match.' : 'Nothing here.'}
+            </p>
+        );
+    }
+
+    return (
+        <div className="flex flex-col items-center gap-2 px-8 py-16 text-center">
+            <span className="seed grid size-12 place-items-center bg-(--section-inbox)">
+                <Icon name="check" className="size-5 text-bubble-ink" />
+            </span>
+            <h2 className="m-0 mt-2 font-display text-lg font-extrabold">
+                Nothing {inbox?.kind === 'support' ? 'open' : 'new'} in {inbox?.name ?? 'your inboxes'}. Nice.
+            </h2>
+            <p className="m-0 text-[13px] text-ink-muted">
+                {inbox ? `New mail to ${inbox.address} lands here.` : 'New mail to any of your inboxes lands here.'}
+            </p>
+            <div className="mt-3 flex w-full max-w-[300px] flex-col gap-1.5">
+                {inbox?.kind === 'support' && counts.waiting > 0 && (
+                    <Link href={href({ view: 'waiting', conversation: null })} className={nextLink}>
+                        <Icon name="clock" className="size-4 text-ink-muted" />
+                        Waiting on customers
+                        <span className="ml-auto text-xs text-ink-muted">{number(counts.waiting)}</span>
+                    </Link>
+                )}
+                {others.slice(0, 2).map((row) => (
+                    <Link key={row.id} href={`${base}/inboxes?inbox=${row.id}`} className={nextLink}>
+                        <Icon name="inbox" className="size-4 text-ink-muted" />
+                        Unread in {row.name}
+                        <span className="ml-auto text-xs text-ink-muted">{number(row.unread)}</span>
+                    </Link>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+const nextLink =
+    'flex items-center gap-2.5 rounded-control border border-line bg-surface px-3 py-2.5 text-[13.5px] font-semibold text-ink no-underline shadow-card hover:bg-fill hover:no-underline';
 
 function Empty({
     domains,
@@ -184,307 +1059,6 @@ function Empty({
                 Email arrives through Amazon SES, in your own AWS account.
             </footer>
         </section>
-    );
-}
-
-function Views({
-    view,
-    counts,
-    inboxes,
-    canManage,
-}: {
-    view: View;
-    counts: Props['counts'];
-    inboxes: InboxRow[];
-    canManage: boolean;
-}) {
-    const { base } = useWorkspace();
-    const query = useQuery();
-    const inbox = query.get('inbox');
-    const link = (params: Record<string, string>) => `${base}/inboxes?${new URLSearchParams(params)}`;
-    const item =
-        'flex min-h-9 items-center gap-2 rounded-[10px] px-2.5 text-[13.5px] font-semibold text-ink no-underline';
-    const selected = 'bg-surface shadow-card';
-
-    return (
-        <nav className="flex flex-col gap-0.5 max-lg:flex-row max-lg:flex-wrap" aria-label="Views">
-            {everywhere.map(({ view: target, label }) => (
-                <Link
-                    key={target}
-                    href={link({ view: target })}
-                    className={`${item} ${view === target && !inbox ? selected : 'hover:bg-fill'}`}
-                >
-                    {label}
-                    <span className="ml-auto text-xs text-ink-muted">
-                        {(target === 'unread' || target === 'all') && counts[target] > 0 && number(counts[target])}
-                    </span>
-                </Link>
-            ))}
-            {counts.campaigns > 0 && (
-                <Link
-                    href={link({ view: 'campaigns' })}
-                    className={`${item} ${view === 'campaigns' && !inbox ? selected : 'hover:bg-fill'}`}
-                >
-                    Campaign replies
-                    <span className="ml-auto text-xs text-ink-muted">{number(counts.campaigns)}</span>
-                </Link>
-            )}
-
-            <span className="mt-3 px-2.5 pb-1 text-xs font-semibold text-ink-muted max-lg:hidden">Inboxes</span>
-            {inboxes.map((row) => (
-                <div key={row.id} className="flex flex-col">
-                    <div
-                        className={`group flex items-center rounded-[10px] ${inbox === row.id && view === 'all' ? selected : 'hover:bg-fill'}`}
-                    >
-                        <Link
-                            href={link({ view: 'all', inbox: row.id })}
-                            className="flex min-w-0 flex-1 flex-col px-2.5 py-1.5 text-ink no-underline"
-                        >
-                            <span
-                                className={`truncate text-[13.5px] ${row.unread > 0 ? 'font-bold' : 'font-semibold'}`}
-                            >
-                                {row.name}
-                            </span>
-                            <span className="truncate text-xs text-ink-muted">
-                                {row.kind === 'support' ? 'Support · ' : ''}
-                                {row.address}
-                            </span>
-                        </Link>
-                        <span className="px-1 text-xs font-semibold text-ink">
-                            {row.unread > 0 && number(row.unread)}
-                        </span>
-                        {canManage && (
-                            <Link
-                                href={`${base}/inboxes/${row.id}/edit`}
-                                aria-label={`${row.name} settings`}
-                                title="Inbox settings"
-                                className="mr-1.5 grid size-7 place-items-center rounded-lg text-ink-muted opacity-0 group-hover:opacity-100 hover:bg-surface focus:opacity-100"
-                            >
-                                <Icon name="settings" className="size-4" />
-                            </Link>
-                        )}
-                    </div>
-                    {inbox === row.id && (
-                        <div className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l border-line pl-2 max-lg:hidden">
-                            {within[row.kind]
-                                .filter(({ view: target }) => target !== 'all')
-                                .map(({ view: target, label }) => (
-                                    <Link
-                                        key={target}
-                                        href={link({ view: target, inbox: row.id })}
-                                        className={`flex min-h-8 items-center rounded-lg px-2 text-[13px] font-semibold no-underline ${
-                                            view === target ? `${selected} text-ink` : 'text-ink-muted hover:bg-fill'
-                                        }`}
-                                    >
-                                        {label}
-                                    </Link>
-                                ))}
-                        </div>
-                    )}
-                </div>
-            ))}
-        </nav>
-    );
-}
-
-function Conversations({
-    conversations,
-    view,
-    counts,
-    inboxes,
-}: {
-    conversations: Props['conversations'];
-    view: View;
-    counts: Props['counts'];
-    inboxes: InboxRow[];
-}) {
-    const { base } = useWorkspace();
-    const query = useQuery();
-    const [search, setSearch] = useState(query.get('q') ?? '');
-    const inbox = inboxes.find((row) => row.id === query.get('inbox'));
-    const support = inbox?.kind === 'support';
-    const kinds = new Map(inboxes.map((row) => [row.id, row.kind]));
-    const label = (inbox ? within[inbox.kind] : everywhere).find((item) => item.view === view)?.label;
-    const title = inbox
-        ? view === 'all'
-            ? inbox.name
-            : `${inbox.name} · ${label ?? view}`
-        : view === 'campaigns'
-          ? 'Campaign replies'
-          : (label ?? statusLabels[view as ConversationStatus]);
-    const filter = (changes: Record<string, string>) => {
-        const params: Record<string, string> = { ...Object.fromEntries(query.entries()), view, ...changes };
-        router.get(`${base}/inboxes`, Object.fromEntries(Object.entries(params).filter(([, value]) => value !== '')), {
-            preserveState: true,
-            replace: true,
-        });
-    };
-    const select =
-        'h-8 cursor-pointer rounded-lg border border-line bg-surface px-2 text-[13px] font-semibold text-ink outline-none';
-
-    return (
-        <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
-            <header className="flex flex-wrap items-center gap-2 border-b border-line px-3.5 py-2.5">
-                <h2 className="m-0 mr-auto flex items-center gap-2 text-[14.5px]">
-                    {title}
-                    {!inbox && counts[view] > 0 && (
-                        <span className="rounded-full bg-fill px-2 text-xs text-ink-muted">{number(counts[view])}</span>
-                    )}
-                </h2>
-                <form
-                    onSubmit={(event) => {
-                        event.preventDefault();
-                        filter({ q: search });
-                    }}
-                    className="flex h-8 items-center gap-1.5 rounded-lg border border-line px-2"
-                >
-                    <Icon name="search" className="size-3.5 text-ink-muted" />
-                    <input
-                        type="search"
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                        placeholder="Search conversations"
-                        aria-label="Search conversations"
-                        className="w-40 border-0 bg-transparent text-[13px] outline-none"
-                    />
-                </form>
-                <select
-                    aria-label="Inbox"
-                    value={query.get('inbox') ?? ''}
-                    onChange={(event) => filter({ inbox: event.target.value })}
-                    className={select}
-                >
-                    <option value="">All inboxes</option>
-                    {inboxes.map((row) => (
-                        <option key={row.id} value={row.id}>
-                            {row.name}
-                        </option>
-                    ))}
-                </select>
-                {support && (
-                    <select
-                        aria-label="Priority"
-                        value={query.get('priority') ?? ''}
-                        onChange={(event) => filter({ priority: event.target.value })}
-                        className={select}
-                    >
-                        <option value="">Any priority</option>
-                        {priorities.map((priority) => (
-                            <option key={priority} value={priority}>
-                                {priority === 'none'
-                                    ? 'No priority'
-                                    : priority.charAt(0).toUpperCase() + priority.slice(1)}
-                            </option>
-                        ))}
-                    </select>
-                )}
-            </header>
-
-            <InfiniteScroll
-                data="conversations"
-                manual
-                next={({ loading, fetch, hasMore }) =>
-                    hasMore && (
-                        <div className="border-t border-line p-3 text-center">
-                            <Button variant="secondary" onClick={fetch} disabled={loading}>
-                                {loading ? 'Loading…' : 'Load more'}
-                            </Button>
-                        </div>
-                    )
-                }
-            >
-                {conversations.data.map((conversation) => (
-                    <Row
-                        key={conversation.id}
-                        conversation={conversation}
-                        support={kinds.get(conversation.inbox_id) === 'support'}
-                    />
-                ))}
-            </InfiniteScroll>
-
-            {conversations.data.length === 0 ? (
-                <p className="m-0 px-3.5 py-6 text-center text-ink-muted">
-                    {query.get('q')
-                        ? 'No conversations match.'
-                        : view === 'unread'
-                          ? 'You’re all caught up.'
-                          : 'Nothing here.'}
-                </p>
-            ) : (
-                support && (
-                    <footer className="border-t border-line px-3.5 py-2.5 text-xs text-ink-muted">
-                        Replying to a support conversation moves it to Waiting until the customer writes back.
-                    </footer>
-                )
-            )}
-        </section>
-    );
-}
-
-function Row({ conversation, support }: { conversation: Conversation; support: boolean }) {
-    const { base } = useWorkspace();
-    const weight = conversation.unread ? 'font-bold' : 'font-medium';
-
-    return (
-        <Link
-            href={`${base}/conversations/${conversation.id}`}
-            className={`grid grid-cols-[14px_28px_minmax(0,150px)_minmax(0,1fr)_auto] items-center gap-x-2 border-b border-line px-3.5 py-2.5 text-ink no-underline last:border-b-0 hover:bg-fill hover:no-underline max-md:grid-cols-[14px_28px_minmax(0,1fr)_auto] ${conversation.unread ? '' : 'bg-subtle/40'}`}
-        >
-            <span
-                className={`size-2 rounded-full ${conversation.unread ? 'bg-primary' : ''}`}
-                aria-label={conversation.unread ? 'Unread' : undefined}
-            />
-            {support ? <PriorityBars priority={conversation.priority} /> : <span />}
-            <span className="min-w-0 max-md:hidden">
-                <b className={`block truncate ${weight}`}>
-                    {conversation.customer_name ?? conversation.customer_email}
-                </b>
-                <small className="block truncate text-xs text-ink-muted">{conversation.customer_email}</small>
-            </span>
-            <span className="min-w-0">
-                <b className={`block truncate ${weight}`}>{conversation.subject}</b>
-                <small className="flex min-w-0 items-center gap-1.5 text-xs text-ink-muted">
-                    {conversation.campaign && (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line bg-(--section-campaigns)/40 px-1.5 font-semibold text-ink">
-                            <Icon name="campaigns" className="size-3" />
-                            {conversation.campaign.name}
-                        </span>
-                    )}
-                    <span className="truncate">
-                        {conversation.last_from_us && 'You: '}
-                        {conversation.preview}
-                    </span>
-                </small>
-            </span>
-            <span className="flex items-center gap-2.5 text-xs whitespace-nowrap">
-                {support && (
-                    <>
-                        <code className="font-mono text-ink-muted max-sm:hidden">#{conversation.number}</code>
-                        <Pill tone={statusTones[conversation.status]}>{statusLabels[conversation.status]}</Pill>
-                        <span className="flex w-28 items-center gap-1.5 truncate text-ink-muted max-lg:hidden">
-                            {conversation.assignee ? (
-                                <>
-                                    <span className="grid size-6 place-items-center rounded-full bg-(--section-overview) text-[10px] font-bold text-ink">
-                                        {initials(conversation.assignee.name)}
-                                    </span>
-                                    <span className="truncate text-ink">
-                                        {conversation.assignee.name.split(' ')[0]}
-                                    </span>
-                                </>
-                            ) : (
-                                <>
-                                    <span className="size-6 rounded-full border border-dashed border-field" />
-                                    Unassigned
-                                </>
-                            )}
-                        </span>
-                    </>
-                )}
-                <span className={`w-16 text-right ${conversation.unread ? 'font-bold text-ink' : 'text-ink-muted'}`}>
-                    {when(conversation.last_message_at)}
-                </span>
-            </span>
-        </Link>
     );
 }
 
