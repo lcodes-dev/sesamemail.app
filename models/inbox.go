@@ -275,8 +275,10 @@ func replySignature(key []byte, inbox *Inbox, number int32) string {
 }
 
 // ReplyAddress is where an answer to something we sent comes back, and what it belongs to: support+c1042@in.acme.io.
-func ReplyAddress(inbox *Inbox, domain *Identity, token ReplyToken) string {
-	return inbox.LocalPart + "+" + token.Tag() + "@" + domain.InboundDomain()
+func ReplyAddress(ctx context.Context, inbox *Inbox, domain *Identity, token ReplyToken) (string, error) {
+	replyDomain, err := domain.ReplyDomain(ctx)
+
+	return inbox.LocalPart + "+" + token.Tag() + "@" + replyDomain, err
 }
 
 // WebhookData is what c.* webhooks carry.

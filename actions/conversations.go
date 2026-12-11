@@ -108,6 +108,10 @@ func composeReply(ctx context.Context, conversation *models.Conversation, thread
 	if err != nil {
 		return models.Payload{}, err
 	}
+	replyTo, err := models.ReplyAddress(ctx, &thread.inbox, &thread.domain, token)
+	if err != nil {
+		return models.Payload{}, err
+	}
 	subject := conversation.Subject
 	if !strings.HasPrefix(strings.ToLower(subject), "re:") {
 		subject = "Re: " + subject
@@ -116,7 +120,7 @@ func composeReply(ctx context.Context, conversation *models.Conversation, thread
 	return models.Payload{
 		From:    thread.inbox.Name + " <" + thread.inbox.Address(thread.domain.Name) + ">",
 		To:      []string{conversation.CustomerEmail},
-		ReplyTo: []string{models.ReplyAddress(&thread.inbox, &thread.domain, token)},
+		ReplyTo: []string{replyTo},
 		Subject: subject,
 		Text:    &text,
 		Headers: threading(thread.latestInbound, automatic),

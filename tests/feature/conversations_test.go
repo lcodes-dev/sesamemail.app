@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"go.laravel.com/date"
@@ -12,6 +13,8 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
 
+	"app/actions"
+	"app/dns"
 	"app/models"
 	"app/tests"
 )
@@ -231,5 +234,31 @@ func TestAReplyThatFailedCanBeSentAgain(t *testing.T) {
 	as.Get(path).AssertProp("deliveries."+reply.ID.String()+".status", "sent")
 	if count := must(model.Related[models.ConversationMessage](&conversation, "messages").WhereEq("kind", models.OutboundMessage).Count(ctx)); count != 1 {
 		t.Errorf("outbound messages = %d, want the one reply", count)
+	}
+}
+
+func TestRepliesComeBackThroughTheSubDomainUntilTheDomainsMxIsInPlace(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.CampaignManager)
+	conversation := vatConversation(client, &workspace)
+	ctx := client.Context()
+	inbox := must(model.Find[models.Inbox](ctx, conversation.InboxID))
+	domain := must(model.Find[models.Identity](ctx, inbox.IdentityID))
+	check(actions.ReceiveDirectly(ctx, &domain))
+	replyTo := func() string {
+		sentReply(client, &user, &workspace, &conversation)
+		sent := tests.FakeAWS(client).Sent()
+
+		return sent[len(sent)-1].ReplyTo[0]
+	}
+
+	if address := replyTo(); !strings.HasSuffix(address, "@in.acme.io") {
+		t.Errorf("reply-to before the MX is in place = %s", address)
+	}
+
+	must(model.Related[models.DnsRecord](&domain, "dns_records").WhereEq("purpose", dns.InboundMx).
+		Update(ctx, db.Values{"status": models.RecordVerified}))
+	if address := replyTo(); !strings.HasSuffix(address, "@acme.io") || strings.HasSuffix(address, "@in.acme.io") {
+		t.Errorf("reply-to once the MX is in place = %s", address)
 	}
 }

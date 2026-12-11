@@ -118,7 +118,9 @@ func campaignReplyTo(ctx context.Context, campaign *models.Campaign) ([]string, 
 		return nil, err
 	}
 
-	return []string{models.ReplyAddress(&inbox, inbox.Identity, models.ReplyToken{Campaign: campaign.ID})}, nil
+	replyTo, err := models.ReplyAddress(ctx, &inbox, inbox.Identity, models.ReplyToken{Campaign: campaign.ID})
+
+	return []string{replyTo}, err
 }
 
 // feedDue admits as many recipients as the campaign's rate allows since it was last fed, up to one second's worth.
