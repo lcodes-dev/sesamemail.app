@@ -128,6 +128,7 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 		RecipientsPreview:    preview(recipients),
 		ClientRef:            outgoing.ClientRef,
 		State:                models.Queued,
+		DispatchedAt:         new(date.Now(ctx)),
 	}
 	err = db.Transaction(ctx, func(ctx context.Context) error {
 		if err := model.Create(ctx, &message); err != nil {

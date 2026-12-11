@@ -20,6 +20,8 @@ const (
 	rateWait   = time.Second
 	pausedWait = time.Minute
 	orphanAge  = 10 * time.Minute
+	// queueBehindAfter is how long the oldest waiting job may wait before the queue counts as behind.
+	queueBehindAfter = time.Minute
 )
 
 // SendMessage sends one admitted message to SES, at most once.
@@ -238,24 +240,46 @@ func notify(ctx context.Context, message *models.Message) error {
 }
 
 // RequeueOrphans dispatches again the messages whose job was lost between commit and push. Only never-claimed ones:
-// a claimed message still has its job, and a second job would find it sending and give up on it as uncertain.
+// a claimed message still has its job, and a second job would find it sending and give up on it as uncertain. While
+// the queue itself is behind, a message waiting long is only late, not lost, so nothing is dispatched.
 func RequeueOrphans(ctx context.Context) error {
+	if behind, err := sendQueueIsBehind(ctx); behind || err != nil {
+		return err
+	}
 	orphans, err := model.Query[models.Message]().
 		WhereEq("state", models.Queued).
 		WhereNull("claimed_at").
-		Where("created_at", "<", date.Now(ctx).Add(-orphanAge)).
-		Pluck[uuid.UUID](ctx, "id")
+		Where("dispatched_at", "<", date.Now(ctx).Add(-orphanAge)).
+		Get(ctx)
 	if err != nil {
 		return err
 	}
 
-	for _, id := range orphans {
-		if _, err := queue.Dispatch(ctx, SendMessage{MessageID: id}); err != nil {
+	for i := range orphans {
+		err := db.Transaction(ctx, func(ctx context.Context) error {
+			if err := model.Update(ctx, &orphans[i], db.Values{"dispatched_at": date.Now(ctx)}); err != nil {
+				return err
+			}
+			_, err := queue.Dispatch(ctx, SendMessage{MessageID: orphans[i].ID})
+
+			return err
+		})
+		if err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func sendQueueIsBehind(ctx context.Context) (bool, error) {
+	jobs := queue.From(ctx)
+	sizes, counted, err := jobs.Sizes(ctx, jobs.DefaultConnection(), SendMessage{}.JobOptions().Queue)
+	if err != nil || !counted || sizes.Pending == 0 {
+		return false, err
+	}
+
+	return sizes.OldestPending.Before(date.Now(ctx).Add(-queueBehindAfter)), nil
 }
 
 // GiveUpStaleClaims marks uncertain a send claimed long ago and never finished: it may have reached SES, so it's
