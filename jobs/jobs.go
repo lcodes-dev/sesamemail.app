@@ -1,4 +1,4 @@
-// Package jobs holds the queued jobs that don't belong to a domain package. Every job is registered in All:
+// Package jobs holds the queued jobs that don't belong to a domain package. Every job is registered in bootstrap:
 //
 //	Job                         Queue    Tries                          Timeout  Failed hook
 //	jobs.SendMessage            sends    retried for 24 h, 3 errors     1 min    rejects or marks the message uncertain
