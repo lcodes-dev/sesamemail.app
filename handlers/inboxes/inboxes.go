@@ -3,7 +3,6 @@ package inboxes
 
 import (
 	"context"
-	"errors"
 	"net/url"
 
 	"go.laravel.com/auth"
@@ -107,21 +106,6 @@ type inboxRow struct {
 	Open    int64     `json:"open"`
 }
 
-type counts struct {
-	Mine       int64 `json:"mine"`
-	Unassigned int64 `json:"unassigned"`
-	Open       int64 `json:"open"`
-	Waiting    int64 `json:"waiting"`
-	Closed     int64 `json:"closed"`
-	Spam       int64 `json:"spam"`
-	Campaigns  int64 `json:"campaigns"`
-}
-
-type openCount struct {
-	InboxID uuid.UUID
-	Open    int64
-}
-
 type domainChoice struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
@@ -145,7 +129,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	counted, err := countsOf(r, &workspace, user)
+	counted, err := models.ConversationCountsOf(r, workspace.ID, user.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -375,39 +359,10 @@ func inView(view View, userID uuid.UUID) *model.Builder[models.Conversation] {
 	return query.WhereEq("status", models.ConversationOpen)
 }
 
-func countsOf(ctx context.Context, workspace *models.Workspace, user *models.User) (counts, error) {
-	rows, err := db.Select[counts](ctx, `
-		select
-			count(*) filter (where status = 'open' and assignee_id = ?) as mine,
-			count(*) filter (where status = 'open' and assignee_id is null) as unassigned,
-			count(*) filter (where status = 'open') as open,
-			count(*) filter (where status = 'waiting') as waiting,
-			count(*) filter (where status = 'closed') as closed,
-			count(*) filter (where status = 'spam') as spam,
-			count(*) filter (where campaign_id is not null and status <> 'spam') as campaigns
-		from conversations where workspace_id = ?`,
-		user.ID, workspace.ID)
-	if err != nil {
-		return counts{}, err
-	}
-	if len(rows) == 0 {
-		return counts{}, errors.New("counting returned no row")
-	}
-
-	return rows[0], nil
-}
-
 func inboxRows(ctx context.Context, workspace *models.Workspace) ([]inboxRow, error) {
-	open, err := db.Select[openCount](ctx, `
-		select inbox_id, count(*) as open from conversations
-		where workspace_id = ? and status = 'open' group by inbox_id`,
-		workspace.ID)
+	openIn, err := models.OpenConversationsPerInbox(ctx, workspace.ID)
 	if err != nil {
 		return nil, err
-	}
-	openIn := make(map[uuid.UUID]int64, len(open))
-	for _, count := range open {
-		openIn[count.InboxID] = count.Open
 	}
 
 	inboxes, err := model.Related[models.Inbox](workspace, "inboxes").With("identity").OrderBy("name").Get(ctx)

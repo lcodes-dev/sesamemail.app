@@ -3,17 +3,14 @@ package templates
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"go.laravel.com/auth"
-	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/storage"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
-	"uuid"
 
 	"app/actions"
 	"app/mcp"
@@ -57,29 +54,12 @@ func (f *PreviewOptions) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Sample, rule.In("typical", "missing")))
 }
 
-type row struct {
-	ID             uuid.UUID           `json:"id"`
-	Name           string              `json:"name"`
-	Slug           string              `json:"slug"`
-	Kind           models.TemplateKind `json:"kind"`
-	DraftNumber    *int                `json:"draft_number"`
-	ApprovedNumber *int                `json:"approved_number"`
-	UpdatedAt      time.Time           `json:"updated_at"`
-}
-
 func Index(r *web.Request) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
 		return web.Fail(err)
 	}
-	templates, err := db.Table("templates").
-		LeftJoin("template_versions as draft", "draft.id", "=", "templates.draft_version_id").
-		LeftJoin("template_versions as approved", "approved.id", "=", "templates.approved_version_id").
-		Select("templates.id", "templates.name", "templates.slug", "templates.kind", "templates.updated_at",
-			"draft.number as draft_number", "approved.number as approved_number").
-		WhereEq("templates.workspace_id", workspace.ID).
-		OrderBy("templates.name").
-		Get[row](r)
+	templates, err := models.TemplateListOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}

@@ -2,16 +2,13 @@ package suppressions
 
 import (
 	"strings"
-	"time"
 
 	"go.laravel.com/auth"
-	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
-	"uuid"
 
 	"app/models"
 	"app/services"
@@ -30,33 +27,12 @@ func (f *SuppressAddress) Rules() validation.Rules {
 }
 
 // row is a suppressed address with how it got there: the email that bounced or was reported, or who added it.
-type row struct {
-	ID          uuid.UUID                `json:"id"`
-	Email       string                   `json:"email"`
-	Reason      models.SuppressionReason `json:"reason"`
-	Detail      *string                  `json:"detail"`
-	SourceEmail *string                  `json:"source_email"`
-	AddedBy     *string                  `json:"added_by"`
-	Note        *string                  `json:"note"`
-	CreatedAt   time.Time                `json:"created_at"`
-}
-
 func Index(r *web.Request) *web.Response {
 	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
 	if err != nil {
 		return web.Fail(err)
 	}
-	suppressions, err := db.Select[row](r, `
-		select suppressions.id, suppressions.email, suppressions.reason, suppressions.detail, suppressions.note,
-		       suppressions.created_at, coalesce(campaigns.name, messages.client_ref) as source_email,
-		       users.name as added_by
-		from suppressions
-		left join email_events on email_events.id = suppressions.email_event_id
-		left join campaigns on campaigns.id = email_events.campaign_id
-		left join messages on messages.id = email_events.message_id
-		left join users on users.id = suppressions.created_by
-		where suppressions.workspace_id = ?
-		order by suppressions.created_at desc`, workspace.ID)
+	suppressions, err := models.SuppressionListOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
 	}

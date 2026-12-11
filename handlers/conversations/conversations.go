@@ -48,13 +48,6 @@ type contact struct {
 	Lists  []string             `json:"lists"`
 }
 
-type sentEmail struct {
-	SesMessageID string            `json:"ses_message_id"`
-	Subject      *string           `json:"subject"`
-	SentAt       time.Time         `json:"sent_at"`
-	Events       db.JSON[[]string] `json:"events"`
-}
-
 func Show(r *web.Request) *web.Response {
 	workspace, conversation, err := fromRoute(r)
 	if err != nil {
@@ -91,7 +84,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	sent, err := sentTo(r, &workspace, conversation.CustomerEmail)
+	sent, err := models.SentTo(r, workspace.ID, conversation.CustomerEmail)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -190,20 +183,4 @@ func contactOf(ctx context.Context, conversation *models.Conversation) (*contact
 	}
 
 	return &contact{found.ID, found.Email, found.Name, found.Status, found.CreatedAt, lists}, nil
-}
-
-// sentTo is the last emails the workspace sent the address, with what happened to each.
-func sentTo(ctx context.Context, workspace *models.Workspace, email string) ([]sentEmail, error) {
-	return db.Select[sentEmail](ctx, `
-		select email_events.ses_message_id,
-			coalesce(max(campaigns.name), max(email_events.payload->'mail'->'commonHeaders'->>'subject')) as subject,
-			min(email_events.occurred_at) as sent_at,
-			jsonb_agg(distinct email_events.event_type) as events
-		from email_events
-		left join campaigns on campaigns.id = email_events.campaign_id
-		where email_events.workspace_id = ? and email_events.recipient = ?
-		group by email_events.ses_message_id
-		order by sent_at desc
-		limit 5`,
-		workspace.ID, email)
 }

@@ -6,11 +6,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"go.laravel.com/auth"
-	"go.laravel.com/date"
-	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -45,11 +42,6 @@ func (f *AddSender) Rules() validation.Rules {
 type regionChoice struct {
 	Region     string `json:"region"`
 	Production bool   `json:"production"`
-}
-
-type sentCount struct {
-	IdentityID uuid.UUID
-	Sent       int64
 }
 
 // address is one address the workspace uses: an address identity, a named sender at a domain, or an inbox.
@@ -139,7 +131,7 @@ func addressesPage(r *web.Request, workspace *models.Workspace) (inertia.Props, 
 	for i, region := range active {
 		regions[i] = regionChoice{region.Region, region.Status == models.RegionProduction}
 	}
-	sent, err := sentIn30Days(r, workspace.ID)
+	sent, err := models.SentPerIdentityIn30Days(r, workspace.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -312,22 +304,4 @@ func Destroy(r *web.Request) *web.Response {
 	inertia.Flash(r, "toast", identity.Name+" was deleted.")
 
 	return web.RedirectRoute("identities.index", "workspace", workspace.Slug)
-}
-
-func sentIn30Days(ctx context.Context, workspaceID uuid.UUID) (map[uuid.UUID]int64, error) {
-	counts, err := db.Select[sentCount](ctx, `
-		select coalesce(messages.identity_id, campaigns.identity_id) as identity_id, count(*) as sent
-		from email_events
-		left join messages on messages.id = email_events.message_id
-		left join campaigns on campaigns.id = email_events.campaign_id
-		where email_events.workspace_id = ? and email_events.event_type = 'send' and email_events.occurred_at > ?
-		  and coalesce(messages.identity_id, campaigns.identity_id) is not null
-		group by 1`,
-		workspaceID, date.Now(ctx).Add(-30*24*time.Hour))
-	sent := make(map[uuid.UUID]int64, len(counts))
-	for _, count := range counts {
-		sent[count.IdentityID] = count.Sent
-	}
-
-	return sent, err
 }
