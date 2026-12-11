@@ -90,6 +90,15 @@ func TestEnablingReceivingWiresTheRegionAndAddsARule(t *testing.T) {
 	if !ok || !slices.Equal(rule.Recipients, []string{"in.acme.io"}) || rule.Prefix != workspace.ID.String()+"/" {
 		t.Errorf("rule = %+v", rule)
 	}
+
+	connection := must(model.Find[models.AwsConnection](client.Context(), region.AwsConnectionID))
+	var labels []string
+	for _, step := range stepLog(client, connection.Subject()) {
+		labels = append(labels, step.Label)
+	}
+	if !slices.Contains(labels, "sns:Subscribe sesame-inbound → sesame-inbound · eu-west-1") || !slices.Contains(labels, "ses:SetActiveReceiptRuleSet · eu-west-1") {
+		t.Errorf("the setup log doesn't show receiving: %q", labels)
+	}
 }
 
 func TestAnAccountsOwnActiveRuleSetIsKept(t *testing.T) {

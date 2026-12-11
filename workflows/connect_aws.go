@@ -50,10 +50,8 @@ func (c ConnectAws) Handle(run *workflow.Run) error {
 			return struct{}{}, c.readAccount(db.Concurrent(ctx), region)
 		}, workflow.Tries(aws.ThrottledStepTries))
 	}
-	for _, read := range reads {
-		if _, err := read.Wait(); err != nil {
-			return err
-		}
+	if err := waitAll(reads); err != nil {
+		return err
 	}
 
 	kept := c.Regions
