@@ -33,14 +33,21 @@ type NewCampaign struct {
 	Launch bool `json:"launch"`
 }
 
-func (f *NewCampaign) Rules() validation.Rules {
+func (f *NewCampaign) Rules(r *web.Request) (validation.Rules, error) {
+	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	if err != nil {
+		return validation.Rules{}, err
+	}
+	ourLists := model.Exists[models.ContactList]().Where("workspace_id", workspace.ID)
+
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
-		rule.Field(&f.ListID, rule.Required),
+		rule.Field(&f.ListID, rule.Required, rule.Message(ourLists, "Pick one of this workspace's lists.")),
 		rule.Field(&f.FromAddress, rule.Required, rule.Email, rule.Max(254)),
 		rule.Field(&f.TemplateVersionID, rule.Required),
 		rule.Field(&f.SubjectOverride, rule.Max(998)),
-	)
+		rule.Field(&f.ScheduledAt, rule.Message(rule.After(date.Now(r)), "Pick a time in the future, or send it now.")),
+	), nil
 }
 
 type Throttle struct {
@@ -168,13 +175,6 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	ours, err := model.Related[models.ContactList](&workspace, "contact_lists").WhereEq("id", form.ListID).Exists(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if !ours {
-		return web.Invalid("list_id", "Pick one of this workspace's lists.")
-	}
 	emails, err := models.ApprovedEmailsOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
@@ -196,9 +196,6 @@ func Store(r *web.Request) *web.Response {
 		if !slices.ContainsFunc(inboxes, func(inbox replyInbox) bool { return inbox.ID == *form.ReplyInboxID }) {
 			return web.Invalid("reply_inbox_id", "Pick one of this workspace's inboxes.")
 		}
-	}
-	if form.ScheduledAt != nil && !form.ScheduledAt.After(date.Now(r)) {
-		return web.Invalid("scheduled_at", "Pick a time in the future, or send it now.")
 	}
 	if form.SubjectOverride != nil && strings.TrimSpace(*form.SubjectOverride) == "" {
 		form.SubjectOverride = nil

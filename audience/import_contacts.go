@@ -101,82 +101,117 @@ func run(ctx context.Context, imp *models.ContactImport) error {
 	if err != nil {
 		return err
 	}
-	reader := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(content, []byte("\uFEFF"))))
-	reader.FieldsPerRecord = -1
-	reader.LazyQuotes = true
-	records, err := reader.ReadAll()
-	if err != nil && !errors.Is(err, io.EOF) {
-		return refusal("The file isn't a readable CSV: " + err.Error())
-	}
-	if len(records) == 0 {
-		return refusal("The file needs an email column.")
-	}
-
-	header := make([]string, len(records[0]))
-	for i, column := range records[0] {
-		header[i] = strings.ToLower(strings.TrimSpace(column))
-	}
-	emailAt := slices.Index(header, "email")
-	if emailAt < 0 {
-		return refusal("The file needs an email column.")
-	}
-	rows := slices.DeleteFunc(records[1:], func(row []string) bool {
-		return !slices.ContainsFunc(row, func(cell string) bool { return strings.TrimSpace(cell) != "" })
-	})
-	if len(rows) > MaxImportRows {
-		return refusal(fmt.Sprintf("The file has %d rows; an import takes up to %d.", len(rows), MaxImportRows))
-	}
-
-	suppressed, err := model.Query[models.Suppression]().WhereEq("workspace_id", list.WorkspaceID).Pluck[string](ctx, "email")
+	header, rows, err := parseImportFile(content)
 	if err != nil {
 		return err
 	}
-	suppressions := make(map[string]bool, len(suppressed))
-	for _, email := range suppressed {
-		suppressions[email] = true
+	suppressed, err := model.Query[models.Suppression]().WhereEq("workspace_id", list.WorkspaceID).Pluck[string](ctx, "email")
+	if err != nil {
+		return err
 	}
 	members, err := memberStatuses(ctx, &list)
 	if err != nil {
 		return err
 	}
 
-	seen := map[string]bool{}
-	var imported, updated, invalid, duplicates, skipped int
+	emailAt := slices.Index(header, "email")
+	tally := importTally{seen: map[string]bool{}, suppressed: setOf(suppressed), members: members}
+	consent := Consent{Kind: models.ConsentImportAttested, Attested: imp.Attested}
 	for done, row := range rows {
 		email := strings.ToLower(cell(row, emailAt))
-		switch {
-		case !plausibleEmail(email):
-			invalid++
-		case seen[email]:
-			duplicates++
-		case suppressions[email] || members[email] == models.MemberUnsubscribed:
-			seen[email] = true
-			skipped++
-		default:
-			seen[email] = true
-			if _, ok := members[email]; ok {
-				updated++
-			} else {
-				imported++
-			}
-			consent := Consent{Kind: models.ConsentImportAttested, Attested: imp.Attested}
+		if tally.admit(email) {
 			if _, _, err := Subscribe(ctx, &list, memberFrom(header, row, email), consent); err != nil {
 				return err
 			}
 		}
-
 		if (done+1)%progressEvery == 0 || done+1 == len(rows) {
-			err := model.Update(ctx, imp, db.Values{
-				"total": len(rows), "imported": imported, "updated": updated,
-				"invalid": invalid, "duplicates": duplicates, "suppressed": skipped,
-			})
-			if err != nil {
+			if err := model.Update(ctx, imp, tally.progress(len(rows))); err != nil {
 				return err
 			}
 		}
 	}
 
 	return nil
+}
+
+// parseImportFile reads the CSV's lower-cased header and its non-blank rows, or refuses a file we can't import.
+func parseImportFile(content []byte) ([]string, [][]string, error) {
+	reader := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(content, []byte("\uFEFF"))))
+	reader.FieldsPerRecord = -1
+	reader.LazyQuotes = true
+	records, err := reader.ReadAll()
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, nil, refusal("The file isn't a readable CSV: " + err.Error())
+	}
+	if len(records) == 0 {
+		return nil, nil, refusal("The file needs an email column.")
+	}
+
+	header := make([]string, len(records[0]))
+	for i, column := range records[0] {
+		header[i] = strings.ToLower(strings.TrimSpace(column))
+	}
+	if !slices.Contains(header, "email") {
+		return nil, nil, refusal("The file needs an email column.")
+	}
+	rows := slices.DeleteFunc(records[1:], func(row []string) bool {
+		return !slices.ContainsFunc(row, func(cell string) bool { return strings.TrimSpace(cell) != "" })
+	})
+	if len(rows) > MaxImportRows {
+		return nil, nil, refusal(fmt.Sprintf("The file has %d rows; an import takes up to %d.", len(rows), MaxImportRows))
+	}
+
+	return header, rows, nil
+}
+
+// importTally decides which rows of an import to subscribe and counts what happened to the rest.
+type importTally struct {
+	seen       map[string]bool
+	suppressed map[string]bool
+	members    map[string]models.MemberStatus
+
+	imported, updated, invalid, duplicates, skipped int
+}
+
+// admit reports whether the address should be subscribed, and counts it either way.
+func (t *importTally) admit(email string) bool {
+	switch {
+	case !plausibleEmail(email):
+		t.invalid++
+		return false
+	case t.seen[email]:
+		t.duplicates++
+		return false
+	}
+	t.seen[email] = true
+	status, member := t.members[email]
+	switch {
+	case t.suppressed[email] || status == models.MemberUnsubscribed:
+		t.skipped++
+		return false
+	case member:
+		t.updated++
+	default:
+		t.imported++
+	}
+
+	return true
+}
+
+func (t *importTally) progress(total int) db.Values {
+	return db.Values{
+		"total": total, "imported": t.imported, "updated": t.updated,
+		"invalid": t.invalid, "duplicates": t.duplicates, "suppressed": t.skipped,
+	}
+}
+
+func setOf(values []string) map[string]bool {
+	set := make(map[string]bool, len(values))
+	for _, value := range values {
+		set[value] = true
+	}
+
+	return set
 }
 
 func cell(row []string, at int) string {

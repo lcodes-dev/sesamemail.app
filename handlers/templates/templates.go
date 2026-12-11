@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -93,29 +94,9 @@ func Show(r *web.Request) *web.Response {
 	if options.Sample == "" {
 		options.Sample = "typical"
 	}
-	var draft *models.TemplateVersion
-	var preview map[string]any
-	missing := []actions.MissingField{}
-	if template.DraftVersionID != nil {
-		version, err := actions.CurrentDraft(r, &template)
-		if err != nil {
-			return web.Fail(err)
-		}
-		draft = &version
-		vars := actions.BlankVars()
-		if options.Sample == "missing" {
-			missing, err = actions.MissingFields(r, &workspace, draft)
-		} else {
-			vars, err = actions.SampleVars(r, &workspace)
-		}
-		if err != nil {
-			return web.Fail(err)
-		}
-		if rendered, err := actions.RenderVersion(draft, vars); err != nil {
-			preview = map[string]any{"error": err.Error()}
-		} else {
-			preview = map[string]any{"subject": rendered.Subject, "html": rendered.HTML, "text": rendered.Text}
-		}
+	draft, err := draftPreview(r, &workspace, &template, options.Sample)
+	if err != nil {
+		return web.Fail(err)
 	}
 	versions, err := model.Related[models.TemplateVersion](&template, "versions").With("author", "token.oauth_client").OrderByDesc("number").Get(r)
 	if err != nil {
@@ -131,30 +112,75 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	stored, err := model.Related[models.TemplateAsset](&workspace, "template_assets").Latest("created_at").Get(r)
+	assets, err := assetsOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
-	}
-	assets := make([]map[string]any, 0, len(stored))
-	for _, asset := range stored {
-		url, err := storage.Use(models.TemplateAssetDisk).URL(r, asset.Path)
-		if err != nil {
-			return web.Fail(err)
-		}
-		assets = append(assets, map[string]any{"id": asset.ID, "filename": asset.Filename, "url": url, "bytes": asset.Bytes})
 	}
 
 	return inertia.Render("templates/Show", inertia.Props{
 		"assets":   assets,
 		"template": template,
-		"draft":    draft,
+		"draft":    draft.version,
 		"versions": versions,
-		"preview":  preview,
+		"preview":  draft.preview,
 		"sample":   options.Sample,
-		"missing":  missing,
+		"missing":  draft.missing,
 		"can_edit": canEdit,
 		"ai":       ai,
 	})
+}
+
+// previewedDraft is the template's draft rendered with the sample the editor picked, and, for the "missing" sample,
+// the fields some subscribed contacts have no value for.
+type previewedDraft struct {
+	version *models.TemplateVersion
+	preview map[string]any
+	missing []actions.MissingField
+}
+
+func draftPreview(ctx context.Context, workspace *models.Workspace, template *models.Template, sample string) (previewedDraft, error) {
+	draft := previewedDraft{missing: []actions.MissingField{}}
+	if template.DraftVersionID == nil {
+		return draft, nil
+	}
+	version, err := actions.CurrentDraft(ctx, template)
+	if err != nil {
+		return draft, err
+	}
+	draft.version = &version
+	vars := actions.BlankVars()
+	if sample == "missing" {
+		draft.missing, err = actions.MissingFields(ctx, workspace, &version)
+	} else {
+		vars, err = actions.SampleVars(ctx, workspace)
+	}
+	if err != nil {
+		return draft, err
+	}
+	if rendered, err := actions.RenderVersion(&version, vars); err != nil {
+		draft.preview = map[string]any{"error": err.Error()}
+	} else {
+		draft.preview = map[string]any{"subject": rendered.Subject, "html": rendered.HTML, "text": rendered.Text}
+	}
+
+	return draft, nil
+}
+
+func assetsOf(ctx context.Context, workspace *models.Workspace) ([]map[string]any, error) {
+	stored, err := model.Related[models.TemplateAsset](workspace, "template_assets").Latest("created_at").Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	assets := make([]map[string]any, 0, len(stored))
+	for _, asset := range stored {
+		url, err := storage.Use(models.TemplateAssetDisk).URL(ctx, asset.Path)
+		if err != nil {
+			return nil, err
+		}
+		assets = append(assets, map[string]any{"id": asset.ID, "filename": asset.Filename, "url": url, "bytes": asset.Bytes})
+	}
+
+	return assets, nil
 }
 
 func Store(r *web.Request) *web.Response {
