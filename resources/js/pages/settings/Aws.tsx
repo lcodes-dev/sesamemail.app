@@ -2,6 +2,7 @@ import { Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 
 import Button, { ButtonLink, buttonClass } from '@/components/Button';
+import ConnectionStatus from '@/components/ConnectionStatus';
 import Card from '@/components/Card';
 import CopyField from '@/components/CopyField';
 import EnableRegion from '@/components/EnableRegion';
@@ -47,13 +48,6 @@ const wiring = {
     failed: { status: 'failed', label: 'Failed' },
 } as const;
 
-const connectionPills = {
-    pending: { status: 'checking', label: 'Checking' },
-    ready: { status: 'active', label: 'Connected' },
-    degraded: { status: 'pending', label: 'Degraded' },
-    failed: { status: 'failed', label: 'Failed' },
-} as const;
-
 export default function Aws({
     draft,
     identities,
@@ -84,13 +78,12 @@ export default function Aws({
     }
 
     const retest = () => router.post(`${base}/aws-connections/${connection.id}/verifications`);
-    const pill = connectionPills[connection.status];
 
     return (
         <AppLayout title="AWS connection">
             <PageHeader
                 title="AWS connection"
-                badge={<Pill status={pill.status}>{pill.label}</Pill>}
+                badge={<ConnectionStatus status={connection.status} />}
                 description={
                     connection.last_verified_at
                         ? `Last verified ${dateTime(connection.last_verified_at)}`

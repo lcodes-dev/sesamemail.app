@@ -6,25 +6,27 @@ import Button, { buttonClass } from '@/components/Button';
 import ConversationPane, {
     Avatar,
     CustomerPanel,
-    Kbd,
-    type Member,
     type Pane,
     isShortcut,
+    priorities,
     priorityLabel,
 } from '@/components/ConversationPane';
 import DeliveryChoice from '@/components/DeliveryChoice';
 import Drawer from '@/components/Drawer';
 import Icon from '@/components/Icon';
+import Kbd from '@/components/Kbd';
 import Menu from '@/components/Menu';
 import PageHeader from '@/components/PageHeader';
 import PriorityBars from '@/components/PriorityBars';
 import AppLayout from '@/layouts/AppLayout';
 import { number, when } from '@/lib/format';
+import { type Member, meFirst } from '@/lib/conversations';
 import { useQuery, useWorkspace } from '@/lib/hooks';
 import InboxKindChoice from '@/components/InboxKindChoice';
 import type { Conversation, InboxKind, Priority } from '@/types';
 
-type View = 'unread' | 'all' | 'mine' | 'unassigned' | 'open' | 'waiting' | 'closed' | 'spam' | 'campaigns';
+type View = 'unread' | 'all' | 'open' | 'waiting' | 'closed' | 'spam';
+type Counted = Exclude<View, 'closed'>;
 
 interface InboxRow {
     id: string;
@@ -38,7 +40,7 @@ interface Props {
     conversations: { data: Conversation[] };
     view: View;
     inboxes: InboxRow[];
-    counts: Record<View, number>;
+    counts: Record<Counted, number>;
     members: Member[];
     open: Pane | null;
     domains: { id: string; name: string }[];
@@ -62,8 +64,6 @@ const chips: Record<InboxKind, { view: View; label: string }[]> = {
     ],
 };
 
-const counted: View[] = ['all', 'unread', 'open', 'waiting', 'spam'];
-const priorities: Priority[] = ['urgent', 'high', 'medium', 'low', 'none'];
 const rank: Record<Priority, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
 const kindTone: Record<InboxKind, string> = { support: 'bg-(--section-inbox)', shared: 'bg-(--section-senders)' };
 // Only what the open conversation needs to change, so the list keeps the pages already loaded.
@@ -109,7 +109,8 @@ function Workspace({
     const { base } = useWorkspace();
     const me = usePage().props.user?.id ?? '';
     const query = useQuery();
-    const inbox = inboxes.find((row) => row.id === query.get('inbox'));
+    const byId = new Map(inboxes.map((row) => [row.id, row]));
+    const inbox = byId.get(query.get('inbox') ?? '');
     const [customerOpen, setCustomerOpen] = useState(false);
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const [searching, setSearching] = useState(query.get('q') !== null);
@@ -223,8 +224,8 @@ function Workspace({
                             <Row
                                 key={conversation.id}
                                 conversation={conversation}
-                                support={inboxes.find((row) => row.id === conversation.inbox_id)?.kind === 'support'}
-                                inboxName={inbox ? null : inboxes.find((row) => row.id === conversation.inbox_id)?.name}
+                                support={byId.get(conversation.inbox_id)?.kind === 'support'}
+                                inboxName={inbox ? null : byId.get(conversation.inbox_id)?.name}
                                 current={conversation.id === open?.conversation.id}
                                 read={opened.has(conversation.id)}
                                 selecting={selected.size > 0}
@@ -253,9 +254,7 @@ function Workspace({
                         all={rows.length}
                         kinds={
                             new Set(
-                                rows
-                                    .filter((row) => selected.has(row.id))
-                                    .map((row) => inboxes.find((other) => other.id === row.inbox_id)?.kind),
+                                rows.filter((row) => selected.has(row.id)).map((row) => byId.get(row.inbox_id)?.kind),
                             )
                         }
                         members={members}
@@ -429,7 +428,7 @@ function ListHeader({
                             className={chip(view === target)}
                         >
                             {label}
-                            {counted.includes(target) && counts[target] > 0 && (
+                            {target !== 'closed' && counts[target] > 0 && (
                                 <span className="font-normal">{number(counts[target])}</span>
                             )}
                         </Link>
@@ -786,7 +785,7 @@ function BulkBar({
         router.post(`${base}/conversation-batches`, { ids, ...change }, { preserveScroll: true, onSuccess: onClear });
     const action =
         'flex h-7 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 text-[13px] font-semibold text-page hover:bg-white/10';
-    const ordered = useMemo(() => [...members].sort((a) => (a.id === me ? -1 : 0)), [members, me]);
+    const ordered = useMemo(() => meFirst(members, me), [members, me]);
 
     return (
         <div className="absolute inset-x-2.5 bottom-2.5 z-20 flex items-center gap-1 rounded-xl bg-ink px-2.5 py-1.5 text-page shadow-float">

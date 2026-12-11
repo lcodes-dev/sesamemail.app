@@ -2,6 +2,7 @@ import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 import Button, { ButtonLink, buttonClass } from '@/components/Button';
+import ConnectionStatus from '@/components/ConnectionStatus';
 import Card from '@/components/Card';
 import Dialog from '@/components/Dialog';
 import EnableRegion from '@/components/EnableRegion';
@@ -56,13 +57,6 @@ const access = {
     static: 'Access keys',
     workload: 'This server’s credentials',
 };
-
-const connectionPills = {
-    pending: { status: 'checking', label: 'Checking' },
-    ready: { status: 'active', label: 'Connected' },
-    degraded: { status: 'pending', label: 'Degraded' },
-    failed: { status: 'failed', label: 'Failed' },
-} as const;
 
 export default function Show({
     connection,
@@ -216,11 +210,10 @@ function AwsCard({
         );
     }
 
-    const pill = connectionPills[connection.status];
     const role = connection.role_arn?.split('/').pop();
 
     return (
-        <Card title="AWS connection" actions={<Pill status={pill.status}>{pill.label}</Pill>} flush>
+        <Card title="AWS connection" actions={<ConnectionStatus status={connection.status} />} flush>
             <dl className="m-0 text-[13.5px]">
                 <Row label="Account">
                     <span className="font-mono text-[13px]">{connection.account_id ?? '—'}</span>
