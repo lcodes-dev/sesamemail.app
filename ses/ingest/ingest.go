@@ -26,9 +26,8 @@ import (
 )
 
 const (
-	wait          = 10 * time.Second
-	batch         = 10
-	regionsAtOnce = 8
+	// regionsAtOnce is high because each region's poll is one idle long-poll request.
+	regionsAtOnce = 256
 	receiptsKept  = 14 * 24 * time.Hour
 )
 
@@ -122,30 +121,16 @@ func pollRegion(ctx context.Context, region *models.ConnectionRegion) error {
 		return err
 	}
 
-	messages, err := driver.Receive(ctx, region.Target(), *region.QueueURL, batch, wait)
+	err = aws.Drain(ctx, driver, region.Target(), *region.QueueURL, func(ctx context.Context, message aws.QueueMessage) error {
+		return Ingest(ctx, region, message)
+	})
 	if denied, ok := errors.AsType[*aws.AccessDenied](err); ok {
 		return models.DegradeConnection(ctx, region.AwsConnectionID, models.CantReadEvents(region.Region), denied.Error())
 	} else if err != nil {
 		return err
 	}
-	if err := models.RestoreConnection(ctx, region.AwsConnectionID, models.CantReadEvents(region.Region)); err != nil {
-		return err
-	}
 
-	// A message that fails stays in the queue: SQS redelivers it, and moves it to the dead-letter queue in the end.
-	var handled []string
-	for _, message := range messages {
-		if err := Ingest(ctx, region, message); err != nil {
-			laravel.Report(ctx, fmt.Errorf("store SES event %s from %s: %w", message.MessageID, region.Region, err))
-			continue
-		}
-		handled = append(handled, message.ReceiptHandle)
-	}
-	if len(handled) == 0 {
-		return nil
-	}
-
-	return driver.Delete(ctx, region.Target(), *region.QueueURL, handled)
+	return models.RestoreConnection(ctx, region.AwsConnectionID, models.CantReadEvents(region.Region))
 }
 
 // Ingest stores one SQS message, in one transaction: a duplicate SNS delivery is a no-op.
