@@ -43,11 +43,7 @@ pub async fn reply(
     let payload = Payload {
         from: format!("{} <{address}>", inbox.name),
         to: vec![conversation.customer_email.clone()],
-        reply_to: vec![inbound::reply_address(
-            &inbox,
-            &domain,
-            Token::Conversation(conversation.number),
-        )],
+        reply_to: vec![inbound::reply_address(&inbox, &domain, Token::Conversation(conversation.number)).await?],
         subject: subject.clone(),
         text: Some(text.clone()),
         headers: threading(answered.as_ref(), &author),

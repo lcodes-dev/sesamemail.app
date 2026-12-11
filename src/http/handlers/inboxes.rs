@@ -257,6 +257,7 @@ pub async fn edit(
     Authenticated(user): Authenticated<User>,
     workspace: Workspace,
     inbox: Inbox,
+    dns: Inject<dyn Dns>,
 ) -> laravel::Result<Page> {
     let domain = inbox.identity().first_or_fail().await?;
 
@@ -266,6 +267,8 @@ pub async fn edit(
             address => inbox.address(&domain.name),
             receiving_address => inbox.receiving_address(&domain),
             direct => domain.receives_directly,
+            receiving => receiving(&workspace, &domain).await?,
+            inbound_mx => inbound_mx(&domain, &*dns).await?,
             saved_replies => SavedReply::query()
                 .filter(SavedReply::workspace_id.eq(workspace.id))
                 .count()

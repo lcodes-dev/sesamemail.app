@@ -39,7 +39,7 @@ export default function Show({
     const path = `${base}/inboxes/${inbox.id}`;
     const domain = address.split('@')[1];
     const done: Record<StepKey, boolean> = {
-        mx: inbound_mx?.status === 'verified' || first_email !== null,
+        mx: inbound_mx?.status === 'verified',
         records: receiving?.status === 'verified',
         forward: inbox.forward_set_up_at !== null || first_email !== null,
         confirm: inbox.forward_confirmed_at !== null || first_email !== null,

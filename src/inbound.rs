@@ -184,8 +184,13 @@ fn automatic(email: &MessageRef<'_>) -> bool {
 }
 
 /// `support+c1042@in.acme.io`: where an answer to something we sent comes back, and what it belongs to.
-pub fn reply_address(inbox: &Inbox, domain: &Identity, token: Token) -> String {
-    format!("{}+{}@{}", inbox.local_part, token.tag(), domain.inbound_domain())
+pub async fn reply_address(inbox: &Inbox, domain: &Identity, token: Token) -> laravel::Result<String> {
+    Ok(format!(
+        "{}+{}@{}",
+        inbox.local_part,
+        token.tag(),
+        domain.reply_domain().await?
+    ))
 }
 
 /// What a plus-address token points at: replies carry their conversation, campaign sends their campaign.

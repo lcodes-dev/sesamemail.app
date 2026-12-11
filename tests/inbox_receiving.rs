@@ -1,7 +1,7 @@
 use app::http::handlers::{identities, inboxes};
 use app::models::{
     Contact, Conversation, ConversationMessage, ConversationStatus, DnsRecord, Identity, IdentityKind, IdentityStatus,
-    Inbox, RecordPurpose, Role, Sender, WiringStatus, Workspace,
+    Inbox, RecordPurpose, RecordStatus, Role, Sender, WiringStatus, Workspace,
 };
 use app::services::aws::FakeAws;
 use app::testing::{member, verified_domain};
@@ -380,6 +380,75 @@ async fn a_domain_can_receive_directly_and_switch_back(app: Application) -> lara
             .await?,
         0
     );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_direct_domain_waits_for_its_mx_before_replies_come_back_to_it(app: Application) -> laravel::Result<()> {
+    let (user, workspace) = member(Role::Owner).await?;
+    let inbox = receiving(&app, &workspace).await?;
+    let fake = app.resolve::<FakeAws>().await;
+    let settings = || {
+        app.get(route!(inboxes::edit, &workspace, &inbox).unwrap())
+            .acting_as(&user)
+    };
+    settings()
+        .await
+        .assert_inertia()
+        .equals("inbound_mx", None::<String>)
+        .equals("receiving.status", "verified");
+
+    app.put(route!(inboxes::delivery::update, &workspace, &inbox)?)
+        .acting_as(&user)
+        .json(json!({ "mode": "direct" }))
+        .await
+        .assert_redirect();
+    settings()
+        .await
+        .assert_inertia()
+        .equals("direct", true)
+        .equals("inbound_mx.host", "acme.io")
+        .equals("inbound_mx.status", "pending");
+
+    let conversation = create!(Conversation {
+        workspace_id: workspace.id,
+        inbox_id: inbox.id,
+        number: 7,
+        subject: "Hi",
+        status: ConversationStatus::Open,
+        customer_email: "jane@example.com",
+        last_message_at: laravel::now().timestamp(),
+    })
+    .await?;
+    let reply_to = || async {
+        app.post(
+            route!(
+                app::http::handlers::conversations::replies::store,
+                &workspace,
+                &conversation
+            )
+            .unwrap(),
+        )
+        .acting_as(&user)
+        .json(json!({ "body": "Hello" }))
+        .await
+        .assert_redirect();
+        fake.sent().last().unwrap().reply_to[0].clone()
+    };
+    assert_eq!(reply_to().await, "support+c7@in.acme.io", "the MX isn't in place yet");
+
+    let domain = Identity::first_where(Identity::name.eq("acme.io")).await?.unwrap();
+    let mut mx = domain
+        .dns_records()
+        .filter(DnsRecord::purpose.eq(RecordPurpose::InboundMx))
+        .first_or_fail()
+        .await?;
+    update!(mx {
+        status: RecordStatus::Verified
+    })
+    .await?;
+    assert_eq!(reply_to().await, "support+c7@acme.io");
 
     Ok(())
 }
