@@ -18,6 +18,7 @@ func reserveSendSlots(ctx context.Context) error {
 	err = schema.Alter(ctx, "messages", func(table *schema.Blueprint) {
 		table.Timestamp("send_after").Nullable()
 		table.ForeignUUID("campaign_recipient_id").Nullable().Unique().References("campaign_recipients").NullOnDelete()
+		table.Enum("source", "api", "test", "system", "inbox", "campaign").Change()
 	})
 	if err != nil {
 		return err

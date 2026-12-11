@@ -98,6 +98,27 @@ func (r *ConnectionRegion) Target() aws.Target {
 	return aws.Target{Connection: r.AwsConnectionID, Region: r.Region}
 }
 
+// SendInterval is the time between two sends in the region: Sesame keeps to a share of the account's SES rate,
+// leaving the rest to anything else in the account.
+func (r *ConnectionRegion) SendInterval(ctx context.Context) (time.Duration, error) {
+	fraction, err := Policy[float64](ctx, "send.account_rate_fraction")
+	if err != nil {
+		return 0, err
+	}
+
+	return time.Duration(float64(time.Second) / max(r.MaxRate*fraction, 0.1)), nil
+}
+
+// ReserveSendSlot books the region's next send slot.
+func (r *ConnectionRegion) ReserveSendSlot(ctx context.Context) (time.Time, error) {
+	interval, err := r.SendInterval(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	return r.ReserveSendSlots(ctx, 1, interval)
+}
+
 // ReserveSendSlots books n sends in the region, interval apart, and returns when the first may go. It is one
 // statement, so concurrent callers never get the same slot. A region that was idle may send a second's worth at
 // once, as SES allows.

@@ -18,8 +18,10 @@ import (
 )
 
 const (
-	rateWait   = time.Second
 	pausedWait = time.Minute
+	// lateAfter is how far past its slot a send may run before it takes a new one: after workers were down, the
+	// waiting sends go out at the region's rate instead of all at once.
+	lateAfter = 5 * time.Second
 	orphanAge  = 10 * time.Minute
 	// queueBehindAfter is how long the oldest waiting job may wait before the queue counts as behind.
 	queueBehindAfter = time.Minute
@@ -74,12 +76,8 @@ func (j SendMessage) Handle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	allowed, err := RateAllows(ctx, &region)
-	if err != nil {
-		return err
-	}
-	if !allowed {
-		return requeue(ctx, message, rateWait)
+	if message.SendAfter != nil && date.Now(ctx).Sub(*message.SendAfter) > lateAfter {
+		return reschedule(ctx, message, &region, 0)
 	}
 
 	outcome, err := sendOnce(ctx, message, &workspace, &region, content)
@@ -111,7 +109,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 		if err := model.Update(ctx, message, db.Values{"throttle_count": throttles}); err != nil {
 			return err
 		}
-		return requeue(ctx, message, time.Second<<min(throttles, 6))
+		return reschedule(ctx, message, &region, time.Second<<min(throttles, 6))
 	case aws.Rejected:
 		return finish(ctx, message, models.Rejected, "ses_rejected:"+outcome.Code)
 	}
@@ -143,7 +141,10 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 
 	email := content.Outgoing()
 	email.ConfigurationSet = deref(region.ConfigSet)
-	email.Tags = [][2]string{{"sesame_message_id", message.ID.String()}, {"sesame_workspace", workspace.Slug}}
+	if content.Marketing {
+		email.ConfigurationSet = deref(region.MktgConfigSet)
+	}
+	email.Tags = append([][2]string{{"sesame_message_id", message.ID.String()}, {"sesame_workspace", workspace.Slug}}, content.Tags...)
 	outcome, err := driver.SendEmail(ctx, region.Target(), email)
 	if err != nil {
 		// The email never left Sesame, so the attempt didn't happen.
@@ -196,17 +197,19 @@ func claim(ctx context.Context, id uuid.UUID) (message *models.Message, claimed 
 	return message, claimed, err
 }
 
-// RateAllows keeps Sesame to a share of the region's SES sending rate, leaving the rest to anything else in the
-// account.
-func RateAllows(ctx context.Context, region *models.ConnectionRegion) (bool, error) {
-	fraction, err := models.Policy[float64](ctx, "send.account_rate_fraction")
+// reschedule gives the message the region's next send slot, plus wait, and releases the job until then.
+func reschedule(ctx context.Context, message *models.Message, region *models.ConnectionRegion, wait time.Duration) error {
+	slot, err := region.ReserveSendSlot(ctx)
 	if err != nil {
-		return false, err
+		return err
 	}
-	rate := region.MaxRate * fraction
-	bucket := models.RateBucket{Key: "send:" + region.ID.String(), Rate: rate, Burst: max(rate, 1)}
+	sendAfter := slot.Add(wait)
+	err = model.Update(ctx, message, db.Values{"state": models.Queued, "send_after": sendAfter, "dispatched_at": date.Now(ctx)})
+	if err != nil {
+		return err
+	}
 
-	return bucket.Take(ctx)
+	return queue.Release(max(sendAfter.Sub(date.Now(ctx)), 0))
 }
 
 func requeue(ctx context.Context, message *models.Message, delay time.Duration) error {
@@ -259,17 +262,22 @@ func notify(ctx context.Context, message *models.Message) error {
 	})
 }
 
-// RequeueOrphans dispatches again the messages whose job was lost between commit and push. Only never-claimed ones:
+// RequeueOrphans dispatches again the messages whose job was lost between commit and push, counted from when the
+// job was dispatched or due, whichever is later. Only never-claimed ones:
 // a claimed message still has its job, and a second job would find it sending and give up on it as uncertain. While
 // the queue itself is behind, a message waiting long is only late, not lost, so nothing is dispatched.
 func RequeueOrphans(ctx context.Context) error {
 	if behind, err := sendQueueIsBehind(ctx); behind || err != nil {
 		return err
 	}
+	cutoff := date.Now(ctx).Add(-orphanAge)
 	orphans, err := model.Query[models.Message]().
 		WhereEq("state", models.Queued).
 		WhereNull("claimed_at").
-		Where("dispatched_at", "<", date.Now(ctx).Add(-orphanAge)).
+		Where("dispatched_at", "<", cutoff).
+		WhereGroup(func(q *model.Builder[models.Message]) *model.Builder[models.Message] {
+			return q.WhereNull("send_after").OrWhere("send_after", "<", cutoff)
+		}).
 		Get(ctx)
 	if err != nil {
 		return err
@@ -277,7 +285,7 @@ func RequeueOrphans(ctx context.Context) error {
 
 	for i := range orphans {
 		err := db.Transaction(ctx, func(ctx context.Context) error {
-			if err := model.Update(ctx, &orphans[i], db.Values{"dispatched_at": date.Now(ctx)}); err != nil {
+			if err := model.Update(ctx, &orphans[i], db.Values{"dispatched_at": date.Now(ctx), "send_after": date.Now(ctx)}); err != nil {
 				return err
 			}
 			_, err := queue.Dispatch(ctx, SendMessage{MessageID: orphans[i].ID})

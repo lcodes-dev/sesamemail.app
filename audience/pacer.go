@@ -15,7 +15,6 @@ import (
 	"app/actions"
 	"app/aws"
 	"app/billing"
-	"app/jobs"
 	"app/models"
 	"app/services"
 )
@@ -163,7 +162,7 @@ func send(ctx context.Context, r *pacing, recipient *models.CampaignRecipient) (
 	if reason != "" {
 		return true, settle(ctx, recipient, models.RecipientSkipped, reason)
 	}
-	allowed, err := jobs.RateAllows(ctx, &r.region)
+	allowed, err := regionRateAllows(ctx, &r.region)
 	if err != nil {
 		return false, err
 	}
@@ -331,4 +330,14 @@ func giveUpStale(ctx context.Context, campaignID uuid.UUID) error {
 		Update(ctx, db.Values{"status": models.RecipientUncertain, "last_error": "recovered_stale_claim"})
 
 	return err
+}
+
+func regionRateAllows(ctx context.Context, region *models.ConnectionRegion) (bool, error) {
+	fraction, err := models.Policy[float64](ctx, "send.account_rate_fraction")
+	if err != nil {
+		return false, err
+	}
+	rate := region.MaxRate * fraction
+
+	return models.RateBucket{Key: "send:" + region.ID.String(), Rate: rate, Burst: max(rate, 1)}.Take(ctx)
 }

@@ -33,6 +33,8 @@ type Message struct {
 	LastEventAt          *time.Time   `json:"last_event_at"`
 	ClaimedAt            *time.Time   `json:"claimed_at"`
 	DispatchedAt         *time.Time   `json:"dispatched_at"`
+	SendAfter            *time.Time   `json:"send_after"`
+	CampaignRecipientID  *uuid.UUID   `json:"campaign_recipient_id"`
 	TerminalAt           *time.Time   `json:"terminal_at"`
 	CreatedAt            time.Time    `json:"created_at"`
 	UpdatedAt            time.Time    `json:"updated_at"`
@@ -51,6 +53,8 @@ const (
 	FromTest   Source = "test"
 	FromSystem Source = "system"
 	FromInbox  Source = "inbox"
+	// FromCampaign is one recipient's email of a campaign.
+	FromCampaign Source = "campaign"
 )
 
 type MessageState string
@@ -105,8 +109,12 @@ type Payload struct {
 	Subject string   `json:"subject"`
 	HTML    *string  `json:"html"`
 	Text    *string  `json:"text"`
-	// Headers thread inbox replies; the API doesn't set any.
+	// Headers thread inbox replies and carry a campaign's unsubscribe links; the API doesn't set any.
 	Headers [][2]string `json:"headers,omitempty"`
+	// Marketing mail goes out through the marketing configuration set, which also tracks opens and clicks.
+	Marketing bool `json:"marketing,omitempty"`
+	// Tags are added to the ones every send carries, such as a campaign's.
+	Tags [][2]string `json:"tags,omitempty"`
 }
 
 func (p Payload) Recipients() []string {
