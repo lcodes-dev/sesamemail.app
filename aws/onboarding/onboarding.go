@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"go.laravel.com"
 	"go.laravel.com/cache"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -35,8 +34,6 @@ const Topic = "sesame-onboarding"
 
 const (
 	expired = "This link has expired. Start again from Sesame."
-	wait    = 10 * time.Second
-	batch   = 10
 	// propagationGrace is how long a new role may fail to assume before the stack is failed: IAM takes a while to
 	// make a new role usable everywhere.
 	propagationGrace = 2 * time.Minute
@@ -167,30 +164,17 @@ func (o *Onboarding) poll(ctx context.Context) error {
 }
 
 func (o *Onboarding) pollRegion(ctx context.Context, driver aws.Driver, region string) error {
-	target, queueURL := aws.Workload(region), o.QueueURL(region)
-	messages, err := driver.Receive(ctx, target, queueURL, batch, wait)
-	if err != nil {
-		return err
-	}
-
-	// Each message is handled and deleted on its own, so one that fails or waits never holds up the others.
-	for _, message := range messages {
+	return aws.Drain(ctx, driver, aws.Workload(region), o.QueueURL(region), func(ctx context.Context, message aws.QueueMessage) error {
 		request, ok := requestFrom(message)
-		if ok {
-			err := answer(ctx, driver, message.MessageID, request)
-			if errors.Is(err, errNotAssumableYet) {
-				continue
-			} else if err != nil {
-				laravel.Report(ctx, fmt.Errorf("answer stack request %s from %s: %w", message.MessageID, region, err))
-				continue
-			}
+		if !ok {
+			return nil
 		}
-		if err := driver.Delete(ctx, target, queueURL, []string{message.ReceiptHandle}); err != nil {
-			return err
+		err := answer(ctx, driver, message.MessageID, request)
+		if errors.Is(err, errNotAssumableYet) {
+			return aws.ErrLeaveInQueue
 		}
-	}
-
-	return nil
+		return err
+	})
 }
 
 type stackRequest struct {
