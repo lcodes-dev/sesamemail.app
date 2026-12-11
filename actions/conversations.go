@@ -14,8 +14,19 @@ import (
 )
 
 // Reply sends a reply to the customer through the inbox's domain, threaded so their answer comes back here. A nil
-// author is the inbox itself, for its automatic reply.
-func Reply(ctx context.Context, conversation *models.Conversation, author *models.User, body string) (models.ConversationMessage, error) {
+// author is the inbox itself, for its automatic reply. The send and the conversation's copy of it are stored in one
+// transaction, so a reply is never sent without showing in the conversation.
+func Reply(ctx context.Context, conversation *models.Conversation, author *models.User, body string) (stored models.ConversationMessage, err error) {
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		stored, err = reply(ctx, conversation, author, body)
+
+		return err
+	})
+
+	return stored, err
+}
+
+func reply(ctx context.Context, conversation *models.Conversation, author *models.User, body string) (models.ConversationMessage, error) {
 	var stored models.ConversationMessage
 	inbox, err := model.Find[models.Inbox](ctx, conversation.InboxID)
 	if err != nil {

@@ -2,11 +2,14 @@ package feature_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
@@ -239,4 +242,25 @@ func TestImagesUploadOnceToThePublicDisk(t *testing.T) {
 
 	as.Delete("/w/" + workspace.Slug + "/template-assets/" + asset.ID.String()).AssertRedirectContains(templatePath(&workspace, &template))
 	client.Disk("public").AssertMissing(asset.Path)
+}
+
+func TestVersionsSavedAtOnceGetTheirOwnNumbers(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	template, _ := newTemplate(client, &workspace, models.TemplateTransactional, "<p>Hi</p>")
+
+	var saving sync.WaitGroup
+	for i := range 5 {
+		saving.Go(func() {
+			copy := template
+			_, err := actions.SaveVersion(db.Concurrent(client.Context()), &copy, actions.Draft{Subject: "Hi", HTML: fmt.Sprintf("<p>Version %d</p>", i)}, actions.Author{})
+			check(err)
+		})
+	}
+	saving.Wait()
+
+	numbers := must(model.Related[models.TemplateVersion](&template, "versions").OrderBy("number").Pluck[int](client.Context(), "number"))
+	if !slices.Equal(numbers, []int{1, 2, 3, 4, 5, 6}) {
+		t.Errorf("numbers = %v", numbers)
+	}
 }
