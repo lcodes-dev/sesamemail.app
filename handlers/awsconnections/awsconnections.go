@@ -200,6 +200,9 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {
+		return web.Fail(err)
+	}
 
 	regions, err := connection.SortedRegions(r)
 	if err != nil {

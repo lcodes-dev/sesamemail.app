@@ -319,7 +319,11 @@ function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need
     const { connection, regions, problems, identities, ai_drafts, first_run, has_templates, has_keys, billing } = props;
     const { paused, can_resume } = props;
     const { base } = workspace;
-    const log = connection && { label: 'View progress', href: `${base}/aws-connections/${connection.id}` };
+    const managesConnection = workspace.role === 'owner' || workspace.role === 'admin';
+    const log =
+        connection && managesConnection
+            ? { label: 'View progress', href: `${base}/aws-connections/${connection.id}` }
+            : undefined;
     const needs: Need[] = [];
     const late = billing?.subscription?.past_due_since;
 
@@ -361,14 +365,14 @@ function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need
             detail: connection.last_error ?? 'Check the role or keys and try again.',
             action: { label: 'Try again', href: `${base}/aws-connections/create` },
         });
-    } else if (problems.length > 0 && log) {
+    } else if (problems.length > 0) {
         needs.push({
             tone: 'bad',
             title: 'Some regions couldn’t be set up',
             detail: problems.join(' · '),
             action: log,
         });
-    } else if (log && (regions.length === 0 || regions.some((region) => region.status === 'pending'))) {
+    } else if (regions.length === 0 || regions.some((region) => region.status === 'pending')) {
         needs.push({
             tone: 'info',
             title: 'Setting up SES in your account',

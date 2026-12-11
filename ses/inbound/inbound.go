@@ -207,7 +207,8 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 
 		return nil
 	})
-	if err != nil || email.Automatic() {
+	// A sender failing DMARC is likely forged, and an automatic reply would go to whoever was impersonated.
+	if err != nil || email.Automatic() || verdicts.Dmarc {
 		return err
 	}
 	for _, opened := range answer {

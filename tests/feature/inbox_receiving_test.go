@@ -305,3 +305,21 @@ func TestOnlyARealProviderConfirmationIsTakenForOne(t *testing.T) {
 		t.Errorf("conversations = %d; want both stored", count)
 	}
 }
+
+func TestSendersThatFailDMARCGetNoAutomaticReply(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	inbox := receivingInbox(client, &workspace)
+	check(model.Update(client.Context(), &inbox, db.Values{"auto_reply": true, "auto_reply_text": "Thanks."}))
+	fake := tests.FakeAWS(client)
+
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("victim@example.com", "Help", "X-Fake-Dmarc-Fail: yes\r\n"))
+	check(client.Tick("ses.inbound"))
+
+	if sent := fake.Sent(); len(sent) != 0 {
+		t.Errorf("sent = %+v; want no reply to a forged sender", sent)
+	}
+	if len(conversations(client)) != 1 {
+		t.Error("the email wasn't stored")
+	}
+}
