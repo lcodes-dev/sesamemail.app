@@ -57,6 +57,9 @@ export interface ConnectionRegion {
     sent_24h: number;
     pa_case_id: string | null;
     pa_review_status: 'pending' | 'granted' | 'denied' | 'failed' | null;
+    pa_requested_at: string | null;
+    receiving_status: 'pending' | 'ready' | 'failed' | null;
+    receiving_error: string | null;
     last_event_at: string | null;
 }
 

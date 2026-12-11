@@ -15,6 +15,7 @@ import (
 	"app/handlers/admin/deadletterreplays"
 	"app/handlers/admin/ingest"
 	"app/handlers/admin/overview"
+	"app/handlers/commandmenu"
 	"app/handlers/dashboard"
 	"app/handlers/developers"
 	"app/handlers/oauth/authorizations"
@@ -77,6 +78,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Prefix("/w/{workspace}").Middleware(access.Member{}).Group(func(route *routing.Router) {
 			route.Get("/", dashboard.Show).Name("dashboard.show")
 			route.Singleton("sending-pause", routing.Singleton{Destroy: workspaces.SendingPause{}.Destroy})
+			route.Singleton("command-menu", routing.Singleton{Show: commandmenu.Show})
 
 			settingsRoutes(route)
 			sendingRoutes(route)

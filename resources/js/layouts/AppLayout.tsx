@@ -1,4 +1,4 @@
-import { usePage } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 
 import Shell, { type Crumb, type NavItem, initials } from '@/components/Shell';
 import type { SharedWorkspace } from '@/types';
@@ -6,10 +6,11 @@ import type { SharedWorkspace } from '@/types';
 interface Props {
     title: string;
     parent?: Crumb;
+    bleed?: boolean;
     children: React.ReactNode;
 }
 
-export default function AppLayout({ title, parent, children }: Props) {
+export default function AppLayout({ title, parent, bleed, children }: Props) {
     const { user, workspace, workspaces } = usePage().props;
 
     if (!workspace) {
@@ -22,6 +23,7 @@ export default function AppLayout({ title, parent, children }: Props) {
         <Shell
             title={title}
             parent={parent}
+            bleed={bleed}
             nav={workspaceNav(workspace, base)}
             card={{
                 initials: initials(workspace.name),
@@ -34,10 +36,59 @@ export default function AppLayout({ title, parent, children }: Props) {
                     .map((other) => ({ label: other.name, href: `/w/${other.slug}` })),
                 ...(user?.platform_role ? [{ label: 'Platform admin', href: '/admin' }] : []),
             ]}
+            workspace={{ base, name: workspace.name, me: user?.id ?? '' }}
             actions={[
-                { label: 'Add an address', href: `${base}/identities?add=address` },
-                { label: 'Create an API key', href: `${base}/developers?create=1` },
-                { label: 'Read the API docs', href: '/docs/api' },
+                {
+                    label: 'Add an address or domain',
+                    hint: 'Add…',
+                    icon: 'plus',
+                    tone: 'bg-(--section-senders)',
+                    run: () => router.visit(`${base}/identities?add=address`),
+                },
+                {
+                    label: 'Create an inbox',
+                    detail: 'Shared or Support',
+                    hint: 'Create…',
+                    icon: 'inbox',
+                    tone: 'bg-(--section-inbox)',
+                    run: () => router.visit(`${base}/inboxes?add=1`),
+                },
+                {
+                    label: 'New campaign',
+                    hint: 'Open',
+                    icon: 'campaigns',
+                    tone: 'bg-(--section-campaigns)',
+                    run: () => router.visit(`${base}/campaigns?new=1`),
+                },
+                {
+                    label: 'Send a test email',
+                    detail: 'From an address you pick',
+                    hint: 'Send…',
+                    icon: 'send',
+                    tone: 'bg-(--section-senders)',
+                    run: () => router.visit(`${base}/identities`),
+                },
+                {
+                    label: 'Create an API key',
+                    hint: 'Create',
+                    icon: 'key',
+                    tone: 'bg-(--section-developers)',
+                    run: () => router.visit(`${base}/developers?create=1`),
+                },
+                {
+                    label: 'New template',
+                    hint: 'Create',
+                    icon: 'templates',
+                    tone: 'bg-(--section-templates)',
+                    run: () => router.visit(`${base}/templates?new=1`),
+                },
+                {
+                    label: 'Read the API docs',
+                    hint: 'Open',
+                    icon: 'developers',
+                    tone: 'bg-(--section-developers)',
+                    run: () => router.visit('/docs/api'),
+                },
             ]}
         >
             {children}

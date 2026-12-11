@@ -21,6 +21,7 @@ import (
 	"app/actions"
 	"app/aws/onboarding"
 	"app/dns"
+	"app/handlers/conversations"
 	"app/models"
 	"app/services"
 )
@@ -91,13 +92,21 @@ type Filters struct {
 	View     View            `json:"view"`
 	Inbox    *uuid.UUID      `json:"inbox"`
 	Priority models.Priority `json:"priority"`
-	Q        string          `json:"q"`
+	// Assignee narrows a support inbox to "mine" or "unassigned".
+	Assignee string `json:"assignee"`
+	// Sort is "oldest" for the longest waiting first, or newest first.
+	Sort string `json:"sort"`
+	Q    string `json:"q"`
+	// Conversation is the one open in the reading pane.
+	Conversation *uuid.UUID `json:"conversation"`
 }
 
 func (f *Filters) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.View, rule.In(Unread, All, Mine, Unassigned, Open, Waiting, Closed, Spam, Campaigns)),
 		rule.Field(&f.Priority, rule.In(models.NoPriority, models.LowPriority, models.MediumPriority, models.HighPriority, models.Urgent)),
+		rule.Field(&f.Assignee, rule.In("mine", "unassigned")),
+		rule.Field(&f.Sort, rule.In("oldest", "newest")),
 		rule.Field(&f.Q, rule.Max(200)),
 	)
 }
@@ -109,6 +118,12 @@ func (f *Filters) values() url.Values {
 	}
 	if f.Priority != "" {
 		values.Set("priority", string(f.Priority))
+	}
+	if f.Assignee != "" {
+		values.Set("assignee", f.Assignee)
+	}
+	if f.Sort != "" {
+		values.Set("sort", f.Sort)
 	}
 	if f.Q != "" {
 		values.Set("q", f.Q)
@@ -139,16 +154,29 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if filters.View == "" {
-		filters.View = All
-	}
 	user := models.CurrentUser(r)
+	// Before counting, so the counts already leave out the conversation being opened.
+	if filters.Conversation != nil {
+		if err := auth.Authorize(r, models.WorkConversations(&workspace)); err != nil {
+			return web.Fail(err)
+		}
+		if err := conversations.MarkRead(r, &workspace, *filters.Conversation); err != nil {
+			return web.Fail(err)
+		}
+	}
 
 	inboxes, err := inboxRows(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
-	counted, err := models.ConversationCountsOf(r, workspace.ID, user.ID)
+	if filters.View == "" {
+		filters.View = All
+		// A support inbox is a queue, so it opens on what still needs an answer.
+		if i := slices.IndexFunc(inboxes, func(row inboxRow) bool { return filters.Inbox != nil && row.ID == *filters.Inbox }); i >= 0 && inboxes[i].Kind == models.SupportInbox {
+			filters.View = Open
+		}
+	}
+	counted, err := models.ConversationCountsOf(r, workspace.ID, user.ID, filters.Inbox)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -174,6 +202,16 @@ func Index(r *web.Request) *web.Response {
 		"view":    filters.View,
 		"inboxes": inboxes,
 		"counts":  counted,
+		"members": func(ctx context.Context) ([]conversations.Member, error) {
+			return conversations.Members(ctx, &workspace)
+		},
+		"open": func(ctx context.Context) (*conversations.Pane, error) {
+			if filters.Conversation == nil {
+				return nil, nil
+			}
+
+			return conversations.Open(ctx, &workspace, *filters.Conversation)
+		},
 		"domains": domains,
 		"update_permissions_url": inertia.Lazy(func(ctx context.Context) (*string, error) {
 			return updatePermissionsURL(ctx, &workspace)
@@ -182,15 +220,22 @@ func Index(r *web.Request) *web.Response {
 	})
 }
 
-// conversations is the workspace's conversations in the filters' view, inbox, priority and search, newest first.
+// conversations is the workspace's conversations in the filters' view, inbox, priority, assignee and search, in
+// their order.
 func (f Filters) conversations(workspaceID, userID uuid.UUID) *model.Builder[models.Conversation] {
-	return inView(f.View, userID).
+	query := inView(f.View, userID).
 		WhereEq("workspace_id", workspaceID).
 		When(f.Inbox != nil, func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
 			return q.WhereEq("inbox_id", *f.Inbox)
 		}).
 		When(f.Priority != "", func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
 			return q.WhereEq("priority", f.Priority)
+		}).
+		When(f.Assignee == "mine", func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
+			return q.WhereEq("assignee_id", userID)
+		}).
+		When(f.Assignee == "unassigned", func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
+			return q.WhereNull("assignee_id")
 		}).
 		When(f.Q != "", func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
 			return q.WhereGroup(func(q *model.Builder[models.Conversation]) *model.Builder[models.Conversation] {
@@ -200,9 +245,12 @@ func (f Filters) conversations(workspaceID, userID uuid.UUID) *model.Builder[mod
 					OrWhereLike("customer_name", like, false)
 			})
 		}).
-		With("assignee", "campaign").
-		OrderByDesc("last_message_at").
-		OrderByDesc("id")
+		With("assignee", "campaign")
+	if f.Sort == "oldest" {
+		return query.OrderBy("last_message_at").OrderBy("id")
+	}
+
+	return query.OrderByDesc("last_message_at").OrderByDesc("id")
 }
 
 func Store(r *web.Request) *web.Response {

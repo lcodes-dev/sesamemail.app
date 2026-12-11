@@ -60,10 +60,10 @@ func TestMembersReadAConversationWithItsContact(t *testing.T) {
 
 	client.ActingAs(&user).Get(conversationPath(&workspace, &conversation)).
 		AssertOK().
-		AssertInertia("conversations/Show").
-		AssertProp("conversation.number", 1042).
-		AssertProp("inbox.address", "support@acme.io").
-		AssertInertiaMatches(func(props *webtest.JSON) { props.Count("messages", 1).Count("members", 1).Etc() })
+		AssertInertia("inboxes/Index").
+		AssertProp("open.conversation.number", 1042).
+		AssertProp("open.inbox.address", "support@acme.io").
+		AssertInertiaMatches(func(props *webtest.JSON) { props.Count("open.messages", 1).Count("members", 1).Etc() })
 
 	stranger, theirs := tests.Member(client, models.Owner)
 	client.ActingAs(&stranger).Get(conversationPath(&workspace, &conversation)).AssertNotFound()
@@ -193,7 +193,7 @@ func TestRepliesShowWhetherTheyWentOut(t *testing.T) {
 	message := must(model.Find[models.Message](client.Context(), *reply.MessageID))
 	as := client.ActingAs(&user)
 	path := conversationPath(&workspace, &conversation)
-	status := "deliveries." + reply.ID.String() + ".status"
+	status := "open.deliveries." + reply.ID.String() + ".status"
 
 	as.Get(path).AssertProp(status, "sent")
 
@@ -203,7 +203,7 @@ func TestRepliesShowWhetherTheyWentOut(t *testing.T) {
 	eventFor(client, &message, models.BounceEvent, new("Mailbox does not exist"))
 	as.Get(path).
 		AssertProp(status, "failed").
-		AssertProp("deliveries."+reply.ID.String()+".detail", "Mailbox does not exist")
+		AssertProp("open.deliveries."+reply.ID.String()+".detail", "Mailbox does not exist")
 }
 
 func TestAReplyThatFailedCanBeSentAgain(t *testing.T) {
@@ -220,7 +220,7 @@ func TestAReplyThatFailedCanBeSentAgain(t *testing.T) {
 
 	failed := must(model.Find[models.Message](ctx, *reply.MessageID))
 	check(model.Update(ctx, &failed, db.Values{"state": models.Rejected, "state_reason": "send_failed"}))
-	as.Get(path).AssertProp("deliveries."+reply.ID.String()+".status", "failed")
+	as.Get(path).AssertProp("open.deliveries."+reply.ID.String()+".status", "failed")
 
 	as.PostJSON(path+"/retries", map[string]any{"message_id": reply.ID}).AssertRedirect(path)
 	retried := must(model.Find[models.ConversationMessage](ctx, reply.ID))
@@ -231,7 +231,7 @@ func TestAReplyThatFailedCanBeSentAgain(t *testing.T) {
 	if len(sent) != sentBefore+1 || *sent[len(sent)-1].Text != reply.Text {
 		t.Errorf("sent %d emails, last = %+v", len(sent)-sentBefore, sent[len(sent)-1])
 	}
-	as.Get(path).AssertProp("deliveries."+reply.ID.String()+".status", "sent")
+	as.Get(path).AssertProp("open.deliveries."+reply.ID.String()+".status", "sent")
 	if count := must(model.Related[models.ConversationMessage](&conversation, "messages").WhereEq("kind", models.OutboundMessage).Count(ctx)); count != 1 {
 		t.Errorf("outbound messages = %d, want the one reply", count)
 	}
@@ -306,13 +306,48 @@ func TestOpeningAConversationMarksItRead(t *testing.T) {
 	path := conversationPath(&workspace, &conversation)
 	as := client.ActingAs(&user).WithHeader("Referer", path)
 
-	as.Get(path).AssertOK().AssertProp("conversation.unread", false)
+	as.Get(path).AssertOK().AssertProp("open.conversation.unread", false)
 	if must(model.Find[models.Conversation](ctx, conversation.ID)).Unread {
 		t.Error("opening it left the conversation unread")
 	}
 
-	as.PutJSON(path, map[string]any{"unread": true}).AssertRedirect(inboxesPath(&workspace))
+	as.PutJSON(path, map[string]any{"unread": true}).AssertRedirect(inboxesPath(&workspace) + "?inbox=" + conversation.InboxID.String())
 	if !must(model.Find[models.Conversation](ctx, conversation.ID)).Unread {
 		t.Error("marking it unread didn't stick")
 	}
+}
+
+func TestSendAndCloseClosesWithoutAClosingEmail(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.CampaignManager)
+	conversation := vatConversation(client, &workspace)
+	path := conversationPath(&workspace, &conversation)
+	sentBefore := len(tests.FakeAWS(client).Sent())
+
+	client.ActingAs(&user).WithHeader("Referer", path).
+		PostJSON(path+"/replies", map[string]any{"body": "Fixed, here it is.", "close": true}).
+		AssertRedirect(path)
+
+	if status := must(model.Find[models.Conversation](client.Context(), conversation.ID)).Status; status != models.ConversationClosed {
+		t.Errorf("status = %s", status)
+	}
+	if sent := len(tests.FakeAWS(client).Sent()) - sentBefore; sent != 1 {
+		t.Errorf("sent %d emails, want just the reply", sent)
+	}
+}
+
+func TestTheCommandMenuSuggestsWhatIsWaiting(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.CampaignManager)
+	conversation := vatConversation(client, &workspace)
+	check(model.Update(client.Context(), &conversation, db.Values{"assignee_id": nil}))
+	as := client.ActingAs(&user)
+	path := "/w/" + workspace.Slug + "/command-menu"
+
+	as.Get(path).AssertOK().
+		AssertJSONPath("unassigned.ids.0", conversation.ID.String()).
+		AssertJSONPath("unanswered.number", 1042)
+
+	as.Get(path+"?q=%231042").AssertOK().AssertJSONPath("conversations.0.name", "Wrong VAT number")
+	as.Get(path+"?q=VAT").AssertOK().AssertJSONPath("conversations.0.number", 1042)
 }

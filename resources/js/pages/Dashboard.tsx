@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import Button, { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
+import { conversationHref } from '@/components/ConversationPane';
 import { EventDot } from '@/components/EventPill';
 import Icon, { type IconName } from '@/components/Icon';
 import PageHeader from '@/components/PageHeader';
@@ -11,12 +12,14 @@ import ProgressBar from '@/components/ProgressBar';
 import Pill from '@/components/Pill';
 import RegionStatus from '@/components/RegionStatus';
 import { Counted, type Need, NeedRow, type Tone } from '@/components/Needs';
+import Meter from '@/components/Meter';
+import { initials } from '@/components/Shell';
 import { Limit, Stat, type Stats, countChange, percent, rate, rateChange, ratios } from '@/components/Stats';
 import AppLayout from '@/layouts/AppLayout';
 import { TRIAL_DAYS } from '@/lib/billing';
 import { ago, clock, day, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
-import type { AwsConnection, Billing, ConnectionRegion, Identity } from '@/types';
+import type { AwsConnection, Billing, ConnectionRegion, Identity, InboxKind } from '@/types';
 
 interface Region {
     region: string;
@@ -54,9 +57,23 @@ interface InboxSummary {
     oldest_waiting: string | null;
 }
 
+interface Unanswered {
+    id: string;
+    inbox_id: string;
+    inbox: string;
+    kind: InboxKind;
+    number: number;
+    subject: string;
+    customer_name: string | null;
+    customer_email: string;
+    assignee_id: string | null;
+    last_message_at: string;
+}
+
 interface Props {
     connection: AwsConnection | null;
     inboxes: InboxSummary[];
+    unanswered: Unanswered[];
     regions: Region[];
     problems: string[];
     identities: Identity[];
@@ -83,6 +100,7 @@ const severity: Record<Tone, number> = { bad: 0, warn: 1, info: 2, ok: 3 };
 
 export default function Dashboard(props: Props) {
     const { regions, stats, latest_events, failing_webhooks, sending, first_run, billing, can_manage_billing } = props;
+    const { unanswered } = props;
     const { user } = usePage().props;
     const workspace = useWorkspace();
     const needs = needsOf(workspace, props).sort((a, b) => severity[a.tone] - severity[b.tone]);
@@ -99,6 +117,8 @@ export default function Dashboard(props: Props) {
                         ? `AWS connected · ${starting} thing${starting > 1 ? 's' : ''} before your first send`
                         : [
                               count ? `${count} thing${count > 1 ? 's need' : ' needs'} you` : 'Nothing needs you',
+                              unanswered.length > 0 &&
+                                  `${unanswered.length} conversation${unanswered.length > 1 ? 's' : ''} unanswered`,
                               sending.length > 0 &&
                                   `${sending.length} campaign${sending.length > 1 ? 's' : ''} sending`,
                               `${regions.length} region${regions.length === 1 ? '' : 's'}`,
@@ -153,8 +173,6 @@ export default function Dashboard(props: Props) {
 
             {billing?.trial?.ended && <TrialEnded billing={billing} canManage={can_manage_billing} />}
 
-            {ready && <QuickActions hasInboxes={props.inboxes.length > 0} />}
-
             <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
                 <div className="flex flex-col gap-3">
                     {billing?.trial && !billing.trial.ended && (
@@ -166,67 +184,21 @@ export default function Dashboard(props: Props) {
                             <FailingWebhook key={webhook.id} webhook={webhook} />
                         ))}
                         {needs.map((need) => (
-                            <NeedRow key={need.title} need={need} />
+                            <NeedRow key={need.title} need={need} buttons />
                         ))}
                         {count === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">Nothing needs you. Nice.</p>}
                     </Card>
 
-                    <Card
-                        title="Latest events"
-                        actions={
-                            <CardLinks
-                                links={[
-                                    { label: 'Webhooks', href: `${workspace.base}/webhooks` },
-                                    { label: 'All events', href: `${workspace.base}/events` },
-                                ]}
-                            />
-                        }
-                        flush
-                    >
-                        {latest_events.length > 0 ? (
-                            <table className="data-table">
-                                <thead>
-                                    <tr>
-                                        <th>Time</th>
-                                        <th>Event</th>
-                                        <th>Recipient</th>
-                                        <th className="max-sm:hidden">Email</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {latest_events.map((event) => (
-                                        <tr key={event.id}>
-                                            <td className="text-ink-muted tabular-nums">{clock(event.occurred_at)}</td>
-                                            <td>
-                                                <EventDot type={event.event_type} />
-                                            </td>
-                                            <td className="break-all">{event.recipient}</td>
-                                            <td className="text-ink-muted max-sm:hidden">
-                                                {event.email ?? 'API send'}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        ) : (
-                            <div className="px-3.5 py-6 text-center">
-                                <b>Nothing sent yet</b>
-                                <p className="mt-1 mb-0 text-[13px] text-ink-muted">
-                                    Sends, deliveries, bounces and complaints show up here as they happen.
-                                </p>
-                            </div>
-                        )}
-                    </Card>
+                    {unanswered.length > 0 && <UnansweredCard conversations={unanswered} />}
                 </div>
 
                 <div className="flex flex-col gap-3">
                     {sending.map((campaign) => (
                         <SendingNowCard key={campaign.id} campaign={campaign} />
                     ))}
-                    {props.inboxes.length > 0 && !workspace.locked.includes('mailboxes') && (
-                        <InboxesCard inboxes={props.inboxes} />
-                    )}
                     <RegionsCard regions={regions} firstRun={first_run} />
+                    <LatestEvents events={latest_events} />
+                    {ready && <Shortcuts />}
                 </div>
             </div>
         </AppLayout>
@@ -397,9 +369,14 @@ function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need
         } else if (identity.kind === 'domain') {
             needs.push({
                 tone: 'warn',
-                title: `Publish DNS for ${identity.name}`,
-                detail: 'Sesame checks for the records automatically.',
-                action: { ...action, label: 'Add records' },
+                title: `${identity.name} is waiting for its DNS records`,
+                detail: 'Sesame checks on its own, and AWS keeps trying for up to 72 hours.',
+                action: {
+                    label: 'Check DNS now',
+                    href: `${base}/identities/${identity.id}/dns-checks`,
+                    method: 'post',
+                    primary: true,
+                },
             });
         } else {
             needs.push({
@@ -415,20 +392,34 @@ function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need
         if (region.status !== 'ready') {
             continue;
         }
-        const action = { label: 'Request access', href: `${base}/settings/aws` };
         if (region.access === 'sandbox') {
             needs.push({
                 tone: 'warn',
                 title: `${region.region} is still in the sandbox`,
-                detail: `${number(region.max_24h)} emails a day, verified recipients only`,
-                action,
+                detail: `${number(region.max_24h)} emails a day, to verified recipients only. AWS reviews requests, usually within a day.`,
+                action: {
+                    label: 'Request production access',
+                    href: `${base}/settings/aws?production=${region.region}`,
+                },
             });
         } else if (region.access === 'review') {
             needs.push({
                 tone: 'info',
                 title: `${region.region} production access is under review`,
                 detail: 'AWS usually answers within a day.',
-                action: { ...action, label: 'View' },
+                action: { label: 'View', href: `${base}/settings/aws` },
+            });
+        }
+    }
+
+    if (!workspace.locked.includes('mailboxes')) {
+        for (const inbox of props.inboxes.filter((inbox) => !inbox.receiving)) {
+            needs.push({
+                tone: 'warn',
+                icon: 'inbox',
+                title: `${inbox.name} hasn’t received any email yet`,
+                detail: 'Check it’s forwarded or its DNS record is in place, then send a test.',
+                action: { label: 'Finish setup', href: `${base}/inboxes/${inbox.id}` },
             });
         }
     }
@@ -598,131 +589,134 @@ function Engagement({ label, count, of }: { label: string; count: number; of: nu
     );
 }
 
-function QuickActions({ hasInboxes }: { hasInboxes: boolean }) {
-    const { base, locked } = useWorkspace();
-    const actions: { icon: IconName; title: string; detail: string; label: string; href: string }[] = [
-        {
-            icon: 'senders',
-            title: 'Send as someone new',
-            detail: 'A domain or a single address',
-            label: 'Add address',
-            href: `${base}/identities?add=address`,
-        },
-        ...(locked.includes('mailboxes')
-            ? []
-            : [
-                  {
-                      icon: 'inbox' as const,
-                      title: hasInboxes ? 'Answer customers' : 'Receive email',
-                      detail: hasInboxes ? 'Open conversations, newest first' : 'A shared inbox for the team',
-                      label: hasInboxes ? 'Open inbox' : 'Create inbox',
-                      href: hasInboxes ? `${base}/inboxes` : `${base}/inboxes?add=1`,
-                  },
-              ]),
-        ...(locked.includes('marketing')
-            ? []
-            : [
-                  {
-                      icon: 'campaigns' as const,
-                      title: 'Email a list',
-                      detail: 'Pick a template and an audience',
-                      label: 'New campaign',
-                      href: `${base}/campaigns?new=1`,
-                  },
-              ]),
-        {
-            icon: 'templates',
-            title: 'Write an email once',
-            detail: 'Fill in names and links when you send',
-            label: 'New template',
-            href: `${base}/templates?new=1`,
-        },
-        {
-            icon: 'developers',
-            title: 'Send from your app',
-            detail: 'One POST to /v1/send',
-            label: 'API docs',
-            href: '/docs/api',
-        },
-    ];
+function UnansweredCard({ conversations }: { conversations: Unanswered[] }) {
+    const { base } = useWorkspace();
+    const me = usePage().props.user?.id ?? '';
 
     return (
-        <div className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2">
-            {actions.map((action) => (
-                <div
-                    key={action.label}
-                    className="flex flex-col gap-2.5 rounded-card border border-line bg-surface p-3.5 shadow-card"
-                    style={{ '--section': `var(--section-${action.icon})` } as React.CSSProperties}
-                >
-                    <span className="grid size-8 place-items-center rounded-full bg-(--section)">
-                        <Icon name={action.icon} className="size-4" />
-                    </span>
-                    <span>
-                        <b className="block text-sm">{action.title}</b>
-                        <small className="block text-xs text-ink-muted">{action.detail}</small>
-                    </span>
-                    <ButtonLink href={action.href} variant="secondary" size="sm" className="mt-auto self-start">
-                        {action.label} →
-                    </ButtonLink>
-                </div>
-            ))}
-        </div>
+        <Card
+            title="Oldest unanswered"
+            actions={<CardLinks links={[{ label: 'Go to inbox', href: `${base}/inboxes` }]} />}
+            flush
+        >
+            {conversations.map((conversation) => {
+                const path = `${base}/conversations/${conversation.id}`;
+                const support = conversation.kind === 'support';
+                const name = conversation.customer_name ?? conversation.customer_email;
+
+                return (
+                    <div
+                        key={conversation.id}
+                        className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3.5 py-3 last:border-b-0"
+                    >
+                        <span className="grid size-9 flex-none place-items-center rounded-full bg-fill text-xs font-bold">
+                            {initials(name)}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                            <span className="flex flex-wrap items-center gap-x-1.5">
+                                <b className="text-[13.5px]">{name}</b>
+                                <span className="text-xs text-ink-muted">in {conversation.inbox}</span>
+                                <span className="rounded-full bg-warn-bg px-2 text-[11.5px] font-semibold text-warn">
+                                    no reply {ago(conversation.last_message_at).replace(' ago', '')}
+                                </span>
+                            </span>
+                            <small className="block truncate text-xs text-ink-muted">
+                                {support && `#${conversation.number} · `}
+                                {conversation.subject}
+                            </small>
+                        </span>
+                        <span className="flex gap-1.5">
+                            {support && conversation.assignee_id !== me && (
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => router.put(path, { assignee_id: me }, { preserveScroll: true })}
+                                >
+                                    Assign to me
+                                </Button>
+                            )}
+                            <ButtonLink href={conversationHref(base, conversation)} variant="secondary" size="sm">
+                                Reply
+                            </ButtonLink>
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => router.put(path, { status: 'closed' }, { preserveScroll: true })}
+                            >
+                                {support ? 'Close' : 'Archive'}
+                            </Button>
+                        </span>
+                    </div>
+                );
+            })}
+        </Card>
     );
 }
 
-function InboxesCard({ inboxes }: { inboxes: InboxSummary[] }) {
+function LatestEvents({ events }: { events: Props['latest_events'] }) {
     const { base } = useWorkspace();
 
     return (
         <Card
-            title="Inboxes"
-            actions={
-                <CardLinks
-                    links={[
-                        { label: 'Go to inbox', href: `${base}/inboxes` },
-                        { label: 'New inbox', href: `${base}/inboxes?add=1` },
-                    ]}
-                />
-            }
+            title="Latest events"
+            actions={<CardLinks links={[{ label: 'All events', href: `${base}/events` }]} />}
             flush
         >
-            {inboxes.map((inbox) => (
-                <Link
-                    key={inbox.id}
-                    href={inbox.receiving ? `${base}/inboxes?inbox=${inbox.id}` : `${base}/inboxes/${inbox.id}`}
-                    className="flex items-center gap-3 border-b border-line px-3.5 py-2.5 text-ink no-underline last:border-b-0 hover:bg-fill hover:no-underline"
+            {events.slice(0, 3).map((event) => (
+                <div
+                    key={event.id}
+                    className="grid grid-cols-[48px_110px_minmax(0,1fr)] items-center gap-2 border-b border-line px-3.5 py-2.5 text-[13px] last:border-b-0"
                 >
-                    <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-2">
-                            <b className="text-sm">{inbox.name}</b>
-                            {inbox.urgent > 0 && <Pill tone="bad">Urgent: {inbox.urgent}</Pill>}
-                        </span>
-                        <small className="block text-xs text-ink-muted">
-                            {inbox.receiving ? (
-                                [
-                                    inbox.unassigned > 0 && `${inbox.unassigned} unassigned`,
-                                    inbox.oldest_waiting &&
-                                        `oldest waiting ${ago(inbox.oldest_waiting).replace(' ago', '')}`,
-                                ]
-                                    .filter(Boolean)
-                                    .join(' · ') || 'All answered'
-                            ) : (
-                                <span className="text-warn">{inbox.name} isn't receiving yet: check forwarding</span>
-                            )}
-                        </small>
-                    </span>
-                    <span className="text-sm whitespace-nowrap tabular-nums">
-                        <b>{number(inbox.open)}</b> <span className="text-xs text-ink-muted">open</span>
-                    </span>
-                </Link>
+                    <span className="text-ink-muted tabular-nums">{clock(event.occurred_at)}</span>
+                    <EventDot type={event.event_type} />
+                    <span className="truncate">{event.recipient}</span>
+                </div>
             ))}
+            {events.length === 0 && (
+                <p className="m-0 px-3.5 py-4 text-[13px] text-ink-muted">
+                    Sends, deliveries, bounces and complaints show up here as they happen.
+                </p>
+            )}
+        </Card>
+    );
+}
+
+function Shortcuts() {
+    const { base, locked } = useWorkspace();
+    const shortcuts: { icon: IconName; label: string; href: string }[] = [
+        { icon: 'senders', label: 'Add address', href: `${base}/identities?add=address` },
+        ...(locked.includes('mailboxes')
+            ? []
+            : [{ icon: 'inbox' as const, label: 'Create inbox', href: `${base}/inboxes?add=1` }]),
+        { icon: 'templates', label: 'New template', href: `${base}/templates?new=1` },
+        { icon: 'developers', label: 'API docs', href: '/docs/api' },
+    ];
+
+    return (
+        <Card title="Shortcuts" actions={<span className="font-mono text-xs text-ink-muted">⌘K for more</span>}>
+            <div className="grid grid-cols-2 gap-2">
+                {shortcuts.map((shortcut) => (
+                    <Link
+                        key={shortcut.label}
+                        href={shortcut.href}
+                        className="flex items-center gap-2 rounded-control border border-line bg-surface px-2.5 py-2 text-[13px] font-semibold text-ink no-underline shadow-card hover:bg-fill hover:no-underline"
+                    >
+                        <span
+                            className="grid size-6 flex-none place-items-center rounded-full bg-(--section) text-bubble-ink"
+                            style={{ '--section': `var(--section-${shortcut.icon})` } as React.CSSProperties}
+                        >
+                            <Icon name={shortcut.icon} className="size-3.5" />
+                        </span>
+                        {shortcut.label}
+                    </Link>
+                ))}
+            </div>
         </Card>
     );
 }
 
 function RegionsCard({ regions, firstRun }: { regions: Region[]; firstRun: boolean }) {
     const { base } = useWorkspace();
-    const sandboxed = regions.some((region) => region.access === 'sandbox');
 
     return (
         <Card
@@ -734,45 +728,39 @@ function RegionsCard({ regions, firstRun }: { regions: Region[]; firstRun: boole
                     <CardLinks
                         links={[
                             { label: 'Add region', href: `${base}/settings/aws?enable=1` },
-                            { label: 'Manage regions', href: `${base}/settings/aws` },
+                            { label: 'Manage', href: `${base}/settings/aws` },
                         ]}
                     />
                 )
             }
             flush
         >
-            <table className="data-table">
-                <tbody>
-                    {regions.map((region) => (
-                        <tr key={region.region}>
-                            <td>
-                                <code className="font-mono text-[12.5px]">{region.region}</code>
-                            </td>
-                            <td>
-                                {region.status === 'ready' ? (
-                                    <RegionStatus status={region.access} />
-                                ) : (
-                                    <Pill status={statusPills[region.status].pill}>
-                                        {statusPills[region.status].label}
-                                    </Pill>
-                                )}
-                            </td>
-                            <td className="text-right font-mono text-[12.5px] whitespace-nowrap text-ink-muted tabular-nums">
-                                {number(region.sent_24h)} / {number(region.max_24h)}
-                            </td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-            {regions.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">No regions yet.</p>}
-            {sandboxed && (
-                <div className="flex items-center border-t border-line px-3.5 py-2.5 text-[12.5px] text-ink-muted">
-                    Sandbox sends to verified addresses only.
-                    <Link href={`${base}/settings/aws`} className="ml-auto font-semibold">
-                        Request access →
-                    </Link>
+            {regions.map((region) => (
+                <div
+                    key={region.region}
+                    className="flex flex-col gap-2 border-b border-line px-3.5 py-3 last:border-b-0"
+                >
+                    <div className="flex items-center gap-2">
+                        <code className="font-mono text-[13px]">{region.region}</code>
+                        {region.status === 'ready' ? (
+                            <RegionStatus status={region.access} />
+                        ) : (
+                            <Pill status={statusPills[region.status].pill}>{statusPills[region.status].label}</Pill>
+                        )}
+                        <span className="ml-auto font-mono text-[12.5px] text-ink-muted tabular-nums">
+                            {number(region.sent_24h)} / {number(region.max_24h)}
+                        </span>
+                    </div>
+                    <Meter used={region.sent_24h} max={region.max_24h} warn={region.access === 'sandbox'} />
+                    <small className="text-xs text-ink-muted">
+                        Sent today ·{' '}
+                        {region.access === 'sandbox'
+                            ? `${number(region.max_rate)} a second · verified recipients only`
+                            : `up to ${number(region.max_rate)} emails a second`}
+                    </small>
                 </div>
-            )}
+            ))}
+            {regions.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">No regions yet.</p>}
         </Card>
     );
 }
