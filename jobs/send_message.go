@@ -110,6 +110,11 @@ func (j SendMessage) Handle(ctx context.Context) error {
 		return err
 	}
 
+	return recordOutcome(ctx, message, &region, outcome)
+}
+
+// recordOutcome finishes the message as SES answered, or reschedules it when SES throttled it.
+func recordOutcome(ctx context.Context, message *models.Message, region *models.ConnectionRegion, outcome aws.SendOutcome) error {
 	switch outcome.Kind {
 	case aws.Accepted:
 		if err := model.Update(ctx, message, db.Values{"ses_message_id": outcome.MessageID}); err != nil {
@@ -117,24 +122,31 @@ func (j SendMessage) Handle(ctx context.Context) error {
 		}
 		return finishMessage(ctx, message, models.Accepted, "")
 	case aws.Throttled:
-		maxRetries, err := models.Policy[int32](ctx, "send.max_throttle_retries")
-		if err != nil {
-			return err
-		}
-		if message.ThrottleCount >= maxRetries {
-			return finishMessage(ctx, message, models.Rejected, "throttled")
-		}
-		throttles := message.ThrottleCount + 1
-		if err := model.Update(ctx, message, db.Values{"throttle_count": throttles}); err != nil {
-			return err
-		}
-		return reschedule(ctx, message, &region, time.Second<<min(throttles, 6))
+		return retryThrottled(ctx, message, region)
 	case aws.Rejected:
 		return finishMessage(ctx, message, models.Rejected, "ses_rejected:"+outcome.Code)
 	}
 
 	// SES may have the email, so sending again could deliver it twice.
 	return finishMessage(ctx, message, models.Uncertain, "transport_ambiguous")
+}
+
+// retryThrottled gives a throttled send a later slot, backing off each time, until it has been throttled
+// send.max_throttle_retries times.
+func retryThrottled(ctx context.Context, message *models.Message, region *models.ConnectionRegion) error {
+	maxRetries, err := models.Policy[int32](ctx, "send.max_throttle_retries")
+	if err != nil {
+		return err
+	}
+	if message.ThrottleCount >= maxRetries {
+		return finishMessage(ctx, message, models.Rejected, "throttled")
+	}
+	throttles := message.ThrottleCount + 1
+	if err := model.Update(ctx, message, db.Values{"throttle_count": throttles}); err != nil {
+		return err
+	}
+
+	return reschedule(ctx, message, region, time.Second<<min(throttles, 6))
 }
 
 // notSent is a send that failed before it reached SES, which is always safe to try again.
