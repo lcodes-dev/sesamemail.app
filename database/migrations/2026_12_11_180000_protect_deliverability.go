@@ -19,6 +19,7 @@ func protectDeliverability(ctx context.Context) error {
 	err = schema.Alter(ctx, "campaigns", func(table *schema.Blueprint) {
 		table.String("hold_reason").Nullable()
 		table.Boolean("skip_unengaged").Default(true)
+		table.String("health_stop").Nullable()
 	})
 	if err != nil {
 		return err
@@ -26,6 +27,13 @@ func protectDeliverability(ctx context.Context) error {
 	err = schema.Alter(ctx, "messages", func(table *schema.Blueprint) {
 		table.Index("identity_id", "created_at")
 	})
+	if err != nil {
+		return err
+	}
+
+	// The old suggestion quarantined at once and sent reports to a mailbox that rarely exists.
+	_, err = db.Table("dns_records").WhereEq("purpose", "dmarc").WhereNe("status", "verified").
+		Update(ctx, db.Values{"value": "v=DMARC1; p=none"})
 	if err != nil {
 		return err
 	}

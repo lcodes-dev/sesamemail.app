@@ -16,7 +16,12 @@ interface Props {
     version: TemplateVersion;
     recipients: { status: string; count: number }[];
     events: { event_type: string; count: number }[];
-    failures: { email: string; attempts: number; last_error: string | null; updated_at: string }[];
+    failures: {
+        email: string;
+        attempts: number;
+        last_error: string | null;
+        updated_at: string;
+    }[];
     send_rate: number | null;
     can_manage: boolean;
 }

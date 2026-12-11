@@ -12,6 +12,9 @@ import (
 // CampaignStopReason is why a running campaign must pause because its own bounces or complaints spiked, or "". The
 // workspace guardrail judges a week of everything; this catches one bad list within its first few hundred emails.
 func CampaignStopReason(ctx context.Context, campaign *models.Campaign) (string, error) {
+	if campaign.HealthStop != nil && *campaign.HealthStop == models.HealthStopOverridden {
+		return "", nil
+	}
 	minSent, err := models.Policy[int](ctx, "campaign.stop_min_sent")
 	if err != nil || campaign.Sent < minSent {
 		return "", err

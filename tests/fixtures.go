@@ -9,6 +9,7 @@ import (
 
 	"app/aws/fake"
 	"app/database/factories"
+	"app/dns"
 	"app/models"
 )
 
@@ -92,6 +93,7 @@ func VerifiedDomain(client *laraveltest.Client, workspace *models.Workspace, dom
 	region := SendingRegion(client, workspace, "eu-west-1")
 	identity := Identity(client, &region, models.DomainIdentity, domain)
 	check(model.Update(client.Context(), &identity, db.Values{"status": models.IdentityVerified}))
+	FakeAWS(client).Publish(dns.TXT, "_dmarc."+domain, dns.StarterDmarc)
 
 	return identity
 }

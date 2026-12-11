@@ -14,7 +14,9 @@ import (
 	"uuid"
 
 	"app/billing"
+	"app/dns"
 	"app/models"
+	"app/services"
 )
 
 // CampaignReady checks what a campaign needs to start, at launch and again when a scheduled one comes due. A
@@ -42,6 +44,9 @@ func CampaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	} else if err != nil {
 		return sender, "", err
 	}
+	if reason, err := authenticationGap(ctx, &workspace, &sender, campaign.FromAddress); err != nil || reason != "" {
+		return sender, reason, err
+	}
 	approved, err := model.Query[models.TemplateApproval]().WhereEq("template_version_id", campaign.TemplateVersionID).Exists(ctx)
 	if err != nil {
 		return sender, "", err
@@ -51,6 +56,41 @@ func CampaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	}
 
 	return sender, "", nil
+}
+
+// authenticationGap is why the campaign's mail would fail DMARC, or "". Gmail, Yahoo and Microsoft reject bulk mail
+// that fails it: the From domain needs a DMARC record and DKIM signatures of its own, which SES adds only for a
+// verified domain, not for a lone verified address.
+func authenticationGap(ctx context.Context, workspace *models.Workspace, sender *models.Identity, from string) (string, error) {
+	domain := dns.DomainOf(from)
+	if sender.Kind != models.DomainIdentity {
+		signed, err := model.Related[models.Identity](workspace, "identities").
+			WhereEq("kind", models.DomainIdentity).
+			WhereEq("name", domain).
+			WhereEq("region", sender.Region).
+			WhereEq("status", models.IdentityVerified).
+			Exists(ctx)
+		if err != nil {
+			return "", err
+		}
+		if !signed {
+			return "Verify " + domain + " as a domain before sending campaigns from " + from +
+				": without it the emails aren't DKIM-signed as " + domain + ", and Gmail and Yahoo reject bulk mail that fails DMARC.", nil
+		}
+	}
+
+	published, err := dns.HasDmarc(ctx, services.From(ctx).DNS, domain)
+	if err != nil {
+		// A resolver hiccup shouldn't stop a launch; the mailbox providers will check DMARC themselves.
+		slog.WarnContext(ctx, "couldn't look up DMARC", "domain", domain, "error", err)
+		return "", nil
+	}
+	if !published {
+		return "Add a DMARC record for " + dns.OrganizationalDomain(domain) + " before sending campaigns: a TXT record at _dmarc." +
+			dns.OrganizationalDomain(domain) + " with " + dns.StarterDmarc + ". Gmail and Yahoo reject bulk mail without one.", nil
+	}
+
+	return "", nil
 }
 
 func publicAppURL(raw string) bool {
@@ -194,7 +234,12 @@ func ResumeCampaign(ctx context.Context, campaign *models.Campaign) (string, err
 		}
 		return "", LaunchCampaign(ctx, campaign, &sender)
 	}
-	if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignSending, "paused_by": nil, "pause_reason": nil}); err != nil {
+	resumed := db.Values{"status": models.CampaignSending, "paused_by": nil, "pause_reason": nil}
+	if campaign.HealthStop != nil {
+		// The person saw why it stopped itself and chose to go on.
+		resumed["health_stop"] = models.HealthStopOverridden
+	}
+	if err := model.Update(ctx, campaign, resumed); err != nil {
 		return "", err
 	}
 

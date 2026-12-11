@@ -88,7 +88,13 @@ func loadCampaignFeeding(ctx context.Context, campaign *models.Campaign) (*feedi
 		return nil, pause(ctx, &workspace, campaign, "the sending region isn't ready")
 	}
 	if stop, err := sending.CampaignStopReason(ctx, campaign); err != nil || stop != "" {
-		return nil, errors.Join(err, pause(ctx, &workspace, campaign, stop))
+		if err != nil {
+			return nil, err
+		}
+		if err := model.Update(ctx, campaign, db.Values{"health_stop": models.HealthStopped}); err != nil {
+			return nil, err
+		}
+		return nil, pause(ctx, &workspace, campaign, stop)
 	}
 	warmup, err := sending.WarmupOf(ctx, admission.Identity().ID)
 	if err != nil {

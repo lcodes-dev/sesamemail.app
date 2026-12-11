@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 type Purpose string
@@ -58,8 +61,38 @@ func Expected(domain, region string, dkimTokens []string, dkimZone string) []Rec
 			Priority: new(int32(10)),
 		},
 		Record{Purpose: MailFromSpf, Type: TXT, Host: mailFrom, Value: "v=spf1 include:amazonses.com ~all"},
-		Record{Purpose: Dmarc, Type: TXT, Host: "_dmarc." + domain, Value: "v=DMARC1; p=quarantine; rua=mailto:dmarc@" + domain},
+		Record{Purpose: Dmarc, Type: TXT, Host: "_dmarc." + OrganizationalDomain(domain), Value: StarterDmarc},
 	)
+}
+
+// StarterDmarc is the DMARC policy Sesame suggests: it only asks for nothing to be done with failing mail, which is
+// all Gmail and Yahoo require, so a domain's other senders that don't align yet keep working. Tighten it to
+// quarantine or reject once DMARC reports show everything aligns.
+const StarterDmarc = "v=DMARC1; p=none"
+
+// OrganizationalDomain is the registered domain of a host, such as acme.co.uk for news.acme.co.uk, where DMARC
+// looks for a policy when the host has none of its own.
+func OrganizationalDomain(domain string) string {
+	if registered, err := publicsuffix.EffectiveTLDPlusOne(domain); err == nil {
+		return registered
+	}
+
+	return domain
+}
+
+// HasDmarc says whether mail from the domain has a DMARC policy: the domain's own, or its organizational domain's.
+func HasDmarc(ctx context.Context, resolver Resolver, domain string) (bool, error) {
+	for _, host := range slices.Compact([]string{domain, OrganizationalDomain(domain)}) {
+		answers, err := resolver.Lookup(ctx, TXT, "_dmarc."+host)
+		if err != nil {
+			return false, err
+		}
+		if (Record{Purpose: Dmarc}).SatisfiedBy(answers) {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }
 
 // InboundMxFor hands the domain's mail to SES in its region.

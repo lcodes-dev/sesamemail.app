@@ -12,7 +12,9 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
 
+	"app/actions"
 	"app/audience"
+	"app/dns"
 	"app/jobs"
 	"app/models"
 	"app/tests"
@@ -143,5 +145,49 @@ func TestACampaignWhoseEmailsBounceStopsItself(t *testing.T) {
 	campaign = reloadCampaign(client, &campaign)
 	if campaign.Status != models.CampaignPaused || campaign.PauseReason == nil || !strings.Contains(*campaign.PauseReason, "50% of this campaign's emails bounced") {
 		t.Errorf("campaign = %s %v", campaign.Status, campaign.PauseReason)
+	}
+
+	// Resuming is the person's call: the campaign doesn't stop itself again for the same bounces.
+	if reason := must(actions.ResumeCampaign(client.Context(), &campaign)); reason != "" {
+		t.Fatalf("resume = %s", reason)
+	}
+	check(audience.Feed(client.Context()))
+	if sent := tests.FakeAWS(client).Sent(); len(sent) != 3 {
+		t.Errorf("sent = %d, want 3", len(sent))
+	}
+}
+
+func TestACampaignNeedsDMARCOnItsDomain(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	region := must(model.Find[models.ConnectionRegion](client.Context(), s.sender.ConnectionRegionID))
+	other := tests.Identity(client, &region, models.DomainIdentity, "news.bare.io")
+	check(model.Update(client.Context(), &other, db.Values{"status": models.IdentityVerified}))
+	campaign := s.draft(client)
+	check(model.Update(client.Context(), &campaign, db.Values{"from_address": "hi@news.bare.io"}))
+
+	err := actions.LaunchDraft(client.Context(), &campaign)
+
+	if err == nil || !strings.Contains(err.Error(), "_dmarc.bare.io") {
+		t.Errorf("err = %v", err)
+	}
+	tests.FakeAWS(client).Publish(dns.TXT, "_dmarc.bare.io", "v=DMARC1; p=reject")
+	check(actions.LaunchDraft(client.Context(), &campaign))
+}
+
+func TestACampaignFromALoneAddressNeedsItsDomainVerified(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	region := must(model.Find[models.ConnectionRegion](client.Context(), s.sender.ConnectionRegionID))
+	address := tests.Identity(client, &region, models.EmailIdentity, "me@gmail.example")
+	check(model.Update(client.Context(), &address, db.Values{"status": models.IdentityVerified}))
+	tests.FakeAWS(client).Publish(dns.TXT, "_dmarc.gmail.example", "v=DMARC1; p=none")
+	campaign := s.draft(client)
+	check(model.Update(client.Context(), &campaign, db.Values{"from_address": "me@gmail.example"}))
+
+	err := actions.LaunchDraft(client.Context(), &campaign)
+
+	if err == nil || !strings.Contains(err.Error(), "Verify gmail.example as a domain") {
+		t.Errorf("err = %v", err)
 	}
 }
