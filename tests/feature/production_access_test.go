@@ -86,13 +86,16 @@ func TestSettingsListsEachRegionAndDraftsTheRequest(t *testing.T) {
 	client := tests.New(t)
 	user, workspace, _ := sandboxMember(client, models.Admin)
 
-	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/settings").
+	as := client.ActingAs(&user)
+	as.Get("/w/"+workspace.Slug+"/settings").
 		AssertOK().
 		AssertInertia("settings/Show").
 		AssertProp("can_manage_aws", true).
-		AssertProp("draft.mail_type", "transactional").
 		AssertProp("regions.0.region", "us-east-1").
 		AssertProp("regions.0.status", "sandbox")
+	as.Get("/w/"+workspace.Slug+"/settings/aws").
+		AssertInertia("settings/Aws").
+		AssertProp("draft.mail_type", "transactional")
 }
 
 func TestARequestNeedsARealUseCaseAndBothAcknowledgements(t *testing.T) {

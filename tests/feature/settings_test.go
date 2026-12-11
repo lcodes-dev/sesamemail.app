@@ -90,7 +90,6 @@ func TestOwnersEnableAnotherRegion(t *testing.T) {
 	as := client.ActingAs(&owner)
 	regions := "/w/" + workspace.Slug + "/connection-regions"
 
-	as.Get("/w/"+workspace.Slug+"/settings").AssertProp("available", []any{"eu-west-1"})
 	as.PostJSON(regions, map[string]any{"region": "us-east-1"}).AssertInvalid("region")
 	as.Get("/w/"+workspace.Slug+"/settings/aws").AssertProp("available", []any{"eu-west-1"})
 	as.WithoutRedirects().PostJSON(regions, map[string]any{"region": "eu-west-1"}).AssertStatus(http.StatusFound)
