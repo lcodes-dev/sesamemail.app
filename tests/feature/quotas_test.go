@@ -25,7 +25,7 @@ func TestRegionsPickUpWhatSESCountedAsSent(t *testing.T) {
 		Text:             new("Hello"),
 		ConfigurationSet: "sesame-acme",
 	}
-	if outcome := tests.FakeAWS(client).SendEmail(client.Context(), target, email); outcome.Kind != aws.Accepted {
+	if outcome := must(tests.FakeAWS(client).SendEmail(client.Context(), target, email)); outcome.Kind != aws.Accepted {
 		t.Fatalf("send = %v", outcome.Kind)
 	}
 

@@ -216,8 +216,24 @@ type Author struct {
 	Token *models.PersonalAccessToken
 }
 
-// SaveVersion saves the draft as the template's next version, unless nothing changed.
-func SaveVersion(ctx context.Context, template *models.Template, draft Draft, author Author) (models.TemplateVersion, error) {
+// SaveVersion saves the draft as the template's next version, unless nothing changed. The template's row is locked
+// while the version is numbered, so two saves at once never take the same number.
+func SaveVersion(ctx context.Context, template *models.Template, draft Draft, author Author) (version models.TemplateVersion, err error) {
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		locked, err := model.Query[models.Template]().WhereEq("id", template.ID).LockForUpdate().First(ctx)
+		if err != nil {
+			return err
+		}
+		*template = locked
+		version, err = saveVersion(ctx, template, draft, author)
+
+		return err
+	})
+
+	return version, err
+}
+
+func saveVersion(ctx context.Context, template *models.Template, draft Draft, author Author) (models.TemplateVersion, error) {
 	current, err := CurrentDraft(ctx, template)
 	if err != nil {
 		return current, err

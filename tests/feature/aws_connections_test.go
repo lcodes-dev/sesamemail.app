@@ -103,7 +103,7 @@ func TestSavingARoleStartsTheAccessCheck(t *testing.T) {
 func TestTheLogPageShowsEachStep(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Admin)
 	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) { c.WorkspaceID = workspace.ID })
 	must(models.Track(ctx, connection.Subject(), "sts:GetCallerIdentity",
 		func() (struct{}, error) { return struct{}{}, nil },
@@ -369,4 +369,11 @@ func TestDevelopersCannotSeeTheConnection(t *testing.T) {
 	user, workspace := tests.Member(client, models.Developer)
 
 	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/settings/aws").AssertForbidden()
+}
+
+func TestOnlyThoseWhoManageTheConnectionSeeIt(t *testing.T) {
+	client := tests.New(t)
+	user, workspace, connection := connected(client, models.Developer)
+
+	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/aws-connections/" + connection.ID.String()).AssertForbidden()
 }

@@ -167,15 +167,38 @@ func TestPausedWorkspacesHoldTheirSends(t *testing.T) {
 	}
 }
 
-func TestOrphanedSendsAreDispatchedAgain(t *testing.T) {
+func TestOrphanedSendsAreDispatchedAgainOnce(t *testing.T) {
 	client := tests.New(t)
 	queued := queuetest.New(client)
 	admitted(client, "a@example.com")
 
 	client.Travel(11 * time.Minute)
 	check(jobs.RequeueOrphans(client.Context()))
+	client.Travel(time.Minute)
+	check(jobs.RequeueOrphans(client.Context()))
 
 	queued.AssertPushedTimes[jobs.SendMessage](2)
+}
+
+func TestNothingIsRequeuedWhileTheQueueIsBehind(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{"QUEUE_CONNECTION": "database"}))
+	s := sendingWorkspace(client)
+	for range 3 {
+		client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).AssertAccepted()
+	}
+	waiting := func() int {
+		return must(db.Table("jobs").Count(client.Context()))
+	}
+	if waiting() != 3 {
+		t.Fatalf("jobs = %d", waiting())
+	}
+
+	client.Travel(11 * time.Minute)
+	check(jobs.RequeueOrphans(client.Context()))
+
+	if waiting() != 3 {
+		t.Errorf("jobs after the sweep = %d; want the 3 already waiting", waiting())
+	}
 }
 
 func TestStaleClaimsBecomeUncertain(t *testing.T) {
@@ -190,5 +213,22 @@ func TestStaleClaimsBecomeUncertain(t *testing.T) {
 	message = messageNow(client, message)
 	if message.State != models.Uncertain || *message.StateReason != "recovered_stale_claim" {
 		t.Errorf("message = %s %v", message.State, *message.StateReason)
+	}
+}
+
+func TestASendThatNeverReachedSESIsRetried(t *testing.T) {
+	client := tests.New(t)
+	queuetest.New(client)
+	_, message := admitted(client, "a@example.com")
+	tests.FakeAWS(client).FailNext("ses:SendEmail", 1)
+
+	client.Attempt(jobs.SendMessage{MessageID: message.ID}).AssertFailed()
+
+	if message = messageNow(client, message); message.State != models.Queued {
+		t.Errorf("state = %s; want queued", message.State)
+	}
+	client.Attempt(jobs.SendMessage{MessageID: message.ID}).AssertSucceeded()
+	if message = messageNow(client, message); message.State != models.Accepted {
+		t.Errorf("state after the retry = %s; want accepted", message.State)
 	}
 }

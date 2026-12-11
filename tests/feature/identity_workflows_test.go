@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
@@ -214,5 +215,18 @@ func TestResolverErrorsCountAsMissingRecords(t *testing.T) {
 
 	if status := identityNow(client, domain).Status; status != models.IdentityVerifying {
 		t.Errorf("status = %s; want verifying", status)
+	}
+}
+
+func TestDNSIsCheckedEveryThirtySecondsAtFirst(t *testing.T) {
+	client := tests.New(t)
+	domain := pendingIdentity(client, models.DomainIdentity, "acme.io")
+	started := date.Now(client.Context())
+
+	workflowtest.Start(client, workflows.VerifyIdentity{IdentityID: domain.ID}).
+		AssertWaitingFor(workflows.CheckNow(domain.ID))
+
+	if next := identityNow(client, domain).NextCheckAt; next == nil || next.Sub(started) > 31*time.Second {
+		t.Errorf("next check at %v; want within 30 s of %v", next, started)
 	}
 }

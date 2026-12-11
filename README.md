@@ -17,6 +17,18 @@ Laravel for Go is a full-stack web framework built for ambitious applications. W
 
 Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
+## Running Sesame's workers
+
+Jobs run on three queues, each with its own worker pool, so a large import or a campaign burst never holds up a password reset or an API send:
+
+| Queue | Jobs | Command |
+| --- | --- | --- |
+| `sends` | `SendMessage`, one per email | `laravel queue:work --queue=sends --concurrency=8 --sleep=1` |
+| `default` | webhooks, confirmation emails; also runs the SQS ticks (SES events, received email, onboarding) | `laravel queue:work --queue=default --concurrency=4` |
+| `imports` | contact imports, which can run for minutes | `laravel queue:work --queue=imports` |
+
+Run the scheduler with a cron entry for `schedule:run` every minute (Laravel Cloud runs it for you); its tasks run on one server only. In development, `npm run dev` starts one worker that serves all three queues.
+
 ## Learning Laravel
 
 Laravel for Go has extensive and thorough [documentation](https://laravel.com/go/docs), making it a breeze to get started with the framework. If you're new to Laravel for Go, start with the [installation guide](https://laravel.com/go/docs/installation).

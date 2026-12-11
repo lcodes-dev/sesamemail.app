@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
@@ -88,6 +89,15 @@ func TestEnablingReceivingWiresTheRegionAndAddsARule(t *testing.T) {
 	rule, ok := tests.FakeAWS(client).ReceiptRule("eu-west-1", workflows.RuleName(&subDomain))
 	if !ok || !slices.Equal(rule.Recipients, []string{"in.acme.io"}) || rule.Prefix != workspace.ID.String()+"/" {
 		t.Errorf("rule = %+v", rule)
+	}
+
+	connection := must(model.Find[models.AwsConnection](client.Context(), region.AwsConnectionID))
+	var labels []string
+	for _, step := range stepLog(client, connection.Subject()) {
+		labels = append(labels, step.Label)
+	}
+	if !slices.Contains(labels, "sns:Subscribe sesame-inbound → sesame-inbound · eu-west-1") || !slices.Contains(labels, "ses:SetActiveReceiptRuleSet · eu-west-1") {
+		t.Errorf("the setup log doesn't show receiving: %q", labels)
 	}
 }
 
@@ -218,5 +228,128 @@ func TestANewConversationGetsOneAutomaticReplyAnHourAndRobotsNone(t *testing.T) 
 	}
 	if first := conversations(client)[0]; first.Status != models.ConversationOpen {
 		t.Errorf("status = %s, the team still owes an answer", first.Status)
+	}
+}
+
+func TestAnEmailThatFailsIsLeftForRedeliveryWhileTheRestAreStored(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	receivingInbox(client, &workspace)
+	fake := tests.FakeAWS(client)
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "First", ""))
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("john@example.com", "Second", ""))
+	fake.FailNext("s3:GetObject", 1)
+
+	check(client.Tick("ses.inbound"))
+
+	if stored := conversations(client); len(stored) != 1 || stored[0].Subject != "Second" {
+		t.Fatalf("conversations = %+v", stored)
+	}
+
+	client.Travel(2 * time.Minute)
+	check(client.Tick("ses.inbound"))
+
+	if stored := conversations(client); len(stored) != 2 {
+		t.Errorf("conversations after redelivery = %d", len(stored))
+	}
+}
+
+func TestAnInboundQueueSesameCannotReadDegradesTheConnection(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	receivingInbox(client, &workspace)
+	tests.FakeAWS(client).Deny("sqs:ReceiveMessage")
+
+	check(client.Tick("ses.inbound"))
+
+	if connection := must(models.ConnectionOf(client.Context(), &workspace)); connection.Status != models.ConnectionDegraded {
+		t.Errorf("status = %s", connection.Status)
+	}
+}
+
+func TestAGuessedReplyAddressFromAStrangerOpensANewConversation(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	inbox := receivingInbox(client, &workspace)
+	fake := tests.FakeAWS(client)
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", ""))
+	check(client.Tick("ses.inbound"))
+	signed := must(models.SignedConversationToken(client.Context(), &inbox, 1))
+
+	fake.ReceiveEmail("eu-west-1", "support+c1@in.acme.io", rawEmail("mallory@example.com", "Guessed", ""))
+	fake.ReceiveEmail("eu-west-1", "support+c1-aaaaaaaa@in.acme.io", rawEmail("mallory@example.com", "Forged", ""))
+	fake.ReceiveEmail("eu-west-1", "support+c1@in.acme.io", rawEmail("jane@example.com", "Old token", ""))
+	fake.ReceiveEmail("eu-west-1", "support+"+signed.Tag()+"@in.acme.io", rawEmail("colleague@example.com", "Signed", ""))
+	check(client.Tick("ses.inbound"))
+
+	var subjects []string
+	for _, conversation := range conversations(client) {
+		subjects = append(subjects, conversation.Subject)
+	}
+	if !slices.Equal(subjects, []string{"Help", "Guessed", "Forged"}) {
+		t.Errorf("conversations = %q", subjects)
+	}
+	if count := must(model.Query[models.ConversationMessage]().WhereEq("conversation_id", conversations(client)[0].ID).Count(client.Context())); count != 3 {
+		t.Errorf("messages in the first conversation = %d", count)
+	}
+}
+
+func TestOnlyARealProviderConfirmationIsTakenForOne(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	inbox := receivingInbox(client, &workspace)
+	fake := tests.FakeAWS(client)
+	spoofed := "From: Gmail Team <forwarding-noreply@google.com>\r\nTo: support@in.acme.io\r\nX-Fake-Dmarc-Fail: yes\r\nSubject: (#111111111) Gmail Forwarding Confirmation\r\nContent-Type: text/plain\r\n\r\nClick https://evil.example/vf\r\n"
+	customer := "From: Ann <ann@outlook.com>\r\nTo: support@in.acme.io\r\nSubject: Please confirm my order\r\nContent-Type: text/plain\r\n\r\nOrder 12345678, thanks\r\n"
+
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", spoofed)
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", customer)
+	check(client.Tick("ses.inbound"))
+
+	inbox = must(model.Find[models.Inbox](client.Context(), inbox.ID))
+	if inbox.ForwardCode != nil || inbox.ForwardLink != nil {
+		t.Errorf("forward = %v %v", inbox.ForwardCode, inbox.ForwardLink)
+	}
+	if count := len(conversations(client)); count != 2 {
+		t.Errorf("conversations = %d; want both stored", count)
+	}
+}
+
+func TestSendersThatFailDMARCGetNoAutomaticReply(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	inbox := receivingInbox(client, &workspace)
+	check(model.Update(client.Context(), &inbox, db.Values{"auto_reply": true, "auto_reply_text": "Thanks."}))
+	fake := tests.FakeAWS(client)
+
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("victim@example.com", "Help", "X-Fake-Dmarc-Fail: yes\r\n"))
+	check(client.Tick("ses.inbound"))
+
+	if sent := fake.Sent(); len(sent) != 0 {
+		t.Errorf("sent = %+v; want no reply to a forged sender", sent)
+	}
+	if len(conversations(client)) != 1 {
+		t.Error("the email wasn't stored")
+	}
+}
+
+func TestDeletingTheLastInboxOfADomainStopsReceivingItsEmail(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Admin)
+	support := receivingInbox(client, &workspace)
+	sales := models.Inbox{WorkspaceID: workspace.ID, IdentityID: support.IdentityID, Name: "Sales", LocalPart: "sales"}
+	check(model.Create(client.Context(), &sales))
+	subDomain := must(model.Query[models.Identity]().WhereEq("name", "in.acme.io").First(client.Context()))
+	fake := tests.FakeAWS(client)
+	as := client.ActingAs(&user)
+
+	as.DeleteJSON(inboxPath(&workspace, &sales), nil).AssertRedirect(inboxesPath(&workspace))
+	if _, ok := fake.ReceiptRule("eu-west-1", workflows.RuleName(&subDomain)); !ok {
+		t.Fatal("the rule went while support@ still receives")
+	}
+
+	as.DeleteJSON(inboxPath(&workspace, &support), nil).AssertRedirect(inboxesPath(&workspace))
+	if _, ok := fake.ReceiptRule("eu-west-1", workflows.RuleName(&subDomain)); ok {
+		t.Error("the rule is still there")
 	}
 }

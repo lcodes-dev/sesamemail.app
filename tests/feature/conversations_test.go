@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"regexp"
 	"slices"
 	"testing"
 
@@ -81,7 +82,8 @@ func TestAReplyGoesOutThreadedAndWaitsOnTheCustomer(t *testing.T) {
 	}
 	sent := tests.FakeAWS(client).Sent()
 	email := sent[len(sent)-1]
-	if !slices.Equal(email.To, []string{"luca@northwind.it"}) || !slices.Equal(email.ReplyTo, []string{"support+c1042@in.acme.io"}) ||
+	signedReplyTo := regexp.MustCompile(`^support\+c1042-[a-z2-7]{8}@in\.acme\.io$`)
+	if !slices.Equal(email.To, []string{"luca@northwind.it"}) || len(email.ReplyTo) != 1 || !signedReplyTo.MatchString(email.ReplyTo[0]) ||
 		email.Subject != "Re: Wrong VAT number" || *email.Text != "Fixed, here it is.\n\nAcme Support" {
 		t.Errorf("email = %+v", email)
 	}

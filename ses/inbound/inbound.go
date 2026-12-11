@@ -4,12 +4,16 @@ package inbound
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/microcosm-cc/bluemonday"
+	"go.laravel.com"
 	"go.laravel.com/cache"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -42,12 +46,16 @@ func Poll(ctx context.Context) error {
 		return err
 	}
 
+	// A region that fails is reported and skipped, so one broken account never holds up everyone else's email.
 	return task.Each(ctx, regions, regionsAtOnce, func(ctx context.Context, region models.ConnectionRegion) error {
 		_, err := cache.Lock("inbound:"+region.ID.String(), time.Minute).Run(ctx, func(ctx context.Context) error {
 			return pollRegion(ctx, &region)
 		})
+		if err != nil {
+			laravel.Report(ctx, fmt.Errorf("read received email in %s for connection %s: %w", region.Region, region.AwsConnectionID, err))
+		}
 
-		return err
+		return nil
 	})
 }
 
@@ -58,13 +66,21 @@ func pollRegion(ctx context.Context, region *models.ConnectionRegion) error {
 	}
 
 	messages, err := driver.Receive(ctx, region.Target(), *region.InboundQueueURL, batch, wait)
-	if err != nil {
+	if denied, ok := errors.AsType[*aws.AccessDenied](err); ok {
+		return models.DegradeConnection(ctx, region.AwsConnectionID, models.CantReadReceivedEmail(region.Region), denied.Error())
+	} else if err != nil {
 		return err
 	}
+	if err := models.RestoreConnection(ctx, region.AwsConnectionID, models.CantReadReceivedEmail(region.Region)); err != nil {
+		return err
+	}
+
+	// A message that fails stays in the queue: SQS redelivers it, and moves it to the dead-letter queue in the end.
 	var handled []string
 	for _, message := range messages {
 		if err := Receive(ctx, region, message); err != nil {
-			return err
+			laravel.Report(ctx, fmt.Errorf("store received email %s from %s: %w", message.MessageID, region.Region, err))
+			continue
 		}
 		handled = append(handled, message.ReceiptHandle)
 	}
@@ -170,7 +186,7 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 			if err := model.Update(ctx, inbox, db.Values{"last_email_at": date.Now(ctx)}); err != nil {
 				return err
 			}
-			confirmed, err := confirmsForward(ctx, inbox, email)
+			confirmed, err := confirmsForward(ctx, inbox, email, verdicts)
 			if err != nil {
 				return err
 			}
@@ -191,7 +207,8 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 
 		return nil
 	})
-	if err != nil || email.Automatic() {
+	// A sender failing DMARC is likely forged, and an automatic reply would go to whoever was impersonated.
+	if err != nil || email.Automatic() || verdicts.Dmarc {
 		return err
 	}
 	for _, opened := range answer {
@@ -240,31 +257,39 @@ func addressed(ctx context.Context, workspaceID uuid.UUID, recipient string) (*m
 
 var confirmationCode = regexp.MustCompile(`\d{6,10}`)
 
-// confirmsForward keeps the code and link Gmail and Outlook email to confirm a new forward: they send it to the
-// address the forward goes to, which is Sesame, so the owner finishes the forward here.
-func confirmsForward(ctx context.Context, inbox *models.Inbox, email *Email) (bool, error) {
-	if inbox.ForwardConfirmedAt != nil || !inbox.Forwarded {
+// forwardConfirmationSenders are the addresses providers send forward confirmations from. Outlook and Microsoft 365
+// forward without asking for one.
+var forwardConfirmationSenders = []string{"forwarding-noreply@google.com"}
+
+// confirmsForward keeps the code and link a provider emails to confirm a new forward: it goes to the address the
+// forward points at, which is Sesame, so the owner finishes the forward here. Only a provider's own sender that
+// passes DMARC counts, so nobody can plant a link on the inbox page.
+func confirmsForward(ctx context.Context, inbox *models.Inbox, email *Email, verdicts models.Verdicts) (bool, error) {
+	if inbox.ForwardConfirmedAt != nil || !inbox.Forwarded || verdicts.Dmarc {
 		return false, nil
 	}
-	from, _ := email.From()
-	subject := strings.ToLower(email.Subject())
-	fromProvider := false
-	for _, provider := range []string{"google.com", "microsoft.com", "outlook.com"} {
-		fromProvider = fromProvider || strings.HasSuffix(from, "@"+provider) || strings.HasSuffix(from, "."+provider)
+	if from, _ := email.From(); !slices.Contains(forwardConfirmationSenders, from) {
+		return false, nil
 	}
-	if !fromProvider || !strings.Contains(subject, "confirm") {
+
+	code := confirmationCode.FindString(email.Subject() + " " + email.Text)
+	link := ""
+	for _, word := range strings.Fields(email.Text) {
+		if strings.HasPrefix(word, "https://") {
+			link = word
+			break
+		}
+	}
+	if code == "" && link == "" {
 		return false, nil
 	}
 
 	values := db.Values{"forward_code": nil, "forward_link": nil}
-	if code := confirmationCode.FindString(subject + " " + email.Text); code != "" {
+	if code != "" {
 		values["forward_code"] = code
 	}
-	for _, word := range strings.Fields(email.Text) {
-		if strings.HasPrefix(word, "https://") {
-			values["forward_link"] = word
-			break
-		}
+	if link != "" {
+		values["forward_link"] = link
 	}
 
 	return true, model.Update(ctx, inbox, values)
@@ -281,7 +306,7 @@ func store(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, em
 	references := email.IDs("References")
 	now := date.Now(ctx)
 
-	conversation, err := threaded(ctx, inbox, token, append(inReplyTo, references...))
+	conversation, err := threaded(ctx, inbox, token, fromEmail, append(inReplyTo, references...))
 	if err != nil {
 		return nil, err
 	}
@@ -407,14 +432,15 @@ func open(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, ema
 	return &conversation, model.Create(ctx, &conversation)
 }
 
-// threaded is the conversation a token names, else the one whose message the email answers.
-func threaded(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, ids []string) (*models.Conversation, error) {
+// threaded is the conversation a token names, else the one whose message the email answers. A token without a
+// valid signature (a guess, or one from before tokens were signed) counts only from the conversation's customer.
+func threaded(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, fromEmail string, ids []string) (*models.Conversation, error) {
 	if token.Conversation != 0 {
 		conversation, err := model.Query[models.Conversation]().
-			WhereEq("workspace_id", inbox.WorkspaceID).WhereEq("number", token.Conversation).First(ctx)
-		if err == nil {
+			WhereEq("workspace_id", inbox.WorkspaceID).WhereEq("inbox_id", inbox.ID).WhereEq("number", token.Conversation).First(ctx)
+		if err == nil && (token.SignedFor(ctx, inbox) || conversation.CustomerEmail == fromEmail) {
 			return &conversation, nil
-		} else if !db.IsNotFound(err) {
+		} else if err != nil && !db.IsNotFound(err) {
 			return nil, err
 		}
 	}

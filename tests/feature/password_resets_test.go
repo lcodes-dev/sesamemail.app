@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -61,4 +62,15 @@ func TestTheResetLinkCommandPrintsALinkThatWorksOnce(t *testing.T) {
 
 func TestTheResetLinkCommandReportsUnknownUsers(t *testing.T) {
 	tests.New(t).Command("user:reset-link nobody@example.com").AssertExitCode(1)
+}
+
+func TestPasswordResetRequestsAreThrottled(t *testing.T) {
+	client := tests.New(t)
+	mailtest.New(client)
+	user := client.Create(factories.User)
+
+	for range 5 {
+		client.WithoutRedirects().Post("/forgot-password", url.Values{"email": {user.Email}}).AssertStatus(http.StatusFound)
+	}
+	client.Post("/forgot-password", url.Values{"email": {user.Email}}).AssertTooManyRequests()
 }

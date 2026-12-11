@@ -2,7 +2,6 @@ package feature_test
 
 import (
 	"net/http"
-	"slices"
 	"testing"
 
 	"go.laravel.com/laraveltest"
@@ -96,9 +95,7 @@ func TestOwnersEnableAnotherRegion(t *testing.T) {
 	as.Get("/w/"+workspace.Slug+"/settings/aws").AssertProp("available", []any{"eu-west-1"})
 	as.WithoutRedirects().PostJSON(regions, map[string]any{"region": "eu-west-1"}).AssertStatus(http.StatusFound)
 
-	started.AssertStarted(func(w workflows.ConnectAws) bool {
-		return !w.Discover && slices.Equal(w.Regions, []string{"us-east-1", "eu-west-1"})
-	})
+	started.AssertStarted(func(w workflows.EnableRegion) bool { return w.Region == "eu-west-1" })
 }
 
 func TestDevelopersCannotEnableRegions(t *testing.T) {

@@ -3,6 +3,7 @@
 package onboarding
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"go.laravel.com"
 	"go.laravel.com/cache"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -35,7 +37,13 @@ const (
 	expired = "This link has expired. Start again from Sesame."
 	wait    = 10 * time.Second
 	batch   = 10
+	// propagationGrace is how long a new role may fail to assume before the stack is failed: IAM takes a while to
+	// make a new role usable everywhere.
+	propagationGrace = 2 * time.Minute
 )
+
+// errNotAssumableYet leaves a stack's request in the queue, to try the role again when SQS redelivers it.
+var errNotAssumableYet = errors.New("the role can't be assumed yet")
 
 // Onboarding is only offered once the template is published (AWS_TEMPLATE_BUCKET) and the server has AWS
 // credentials of its own for customers' roles to trust.
@@ -165,20 +173,24 @@ func (o *Onboarding) pollRegion(ctx context.Context, driver aws.Driver, region s
 		return err
 	}
 
-	var handled []string
+	// Each message is handled and deleted on its own, so one that fails or waits never holds up the others.
 	for _, message := range messages {
-		if request, ok := requestFrom(message); ok {
-			if err := answer(ctx, driver, request); err != nil {
-				return err
+		request, ok := requestFrom(message)
+		if ok {
+			err := answer(ctx, driver, message.MessageID, request)
+			if errors.Is(err, errNotAssumableYet) {
+				continue
+			} else if err != nil {
+				laravel.Report(ctx, fmt.Errorf("answer stack request %s from %s: %w", message.MessageID, region, err))
+				continue
 			}
 		}
-		handled = append(handled, message.ReceiptHandle)
-	}
-	if len(handled) == 0 {
-		return nil
+		if err := driver.Delete(ctx, target, queueURL, []string{message.ReceiptHandle}); err != nil {
+			return err
+		}
 	}
 
-	return driver.Delete(ctx, target, queueURL, handled)
+	return nil
 }
 
 type stackRequest struct {
@@ -219,12 +231,12 @@ func requestFrom(message aws.QueueMessage) (stackRequest, bool) {
 	return request, ok && plain && strings.HasSuffix(host, ".amazonaws.com")
 }
 
-func answer(ctx context.Context, driver aws.Driver, request stackRequest) error {
+func answer(ctx context.Context, driver aws.Driver, messageID string, request stackRequest) error {
 	var reason string
 	var err error
 	switch request.RequestType {
 	case "Create", "Update":
-		reason, err = connect(ctx, driver, request)
+		reason, err = connect(ctx, driver, messageID, request)
 	case "Delete":
 		err = forget(ctx, request)
 	}
@@ -237,7 +249,7 @@ func answer(ctx context.Context, driver aws.Driver, request stackRequest) error 
 
 // connect takes the role the stack made as the connection's credentials, once Sesame can actually assume it.
 // It returns why the stack should fail, or "".
-func connect(ctx context.Context, driver aws.Driver, request stackRequest) (string, error) {
+func connect(ctx context.Context, driver aws.Driver, messageID string, request stackRequest) (string, error) {
 	stack := request.Properties
 	connection, err := models.ConnectionByExternalID(ctx, stack.ExternalID)
 	if connection == nil || err != nil {
@@ -262,10 +274,14 @@ func connect(ctx context.Context, driver aws.Driver, request stackRequest) (stri
 	}
 
 	if _, err := driver.CallerIdentity(ctx, connection.Target(stackRegion(request.StackID))); err != nil {
+		if waiting, waitErr := withinPropagationGrace(ctx, messageID); waiting || waitErr != nil {
+			return "", cmp.Or(waitErr, errNotAssumableYet)
+		}
 		values := db.Values{"status": models.ConnectionFailed, "last_error": err.Error()}
 		return "Sesame couldn't assume the role: " + err.Error(), model.Update(ctx, connection, values)
 	}
-	if !fresh {
+	// A pending connection hasn't been checked yet, which is also the case when an earlier delivery waited for the role.
+	if !fresh && connection.Status != models.ConnectionPending {
 		return "", nil
 	}
 	regions, err := connection.RegionNames(ctx)
@@ -274,6 +290,18 @@ func connect(ctx context.Context, driver aws.Driver, request stackRequest) (stri
 	}
 
 	return "", actions.ConnectAws(ctx, connection, regions)
+}
+
+// withinPropagationGrace reports whether the request first arrived less than propagationGrace ago.
+func withinPropagationGrace(ctx context.Context, messageID string) (bool, error) {
+	key := "onboarding:first-seen:" + messageID
+	now := date.Now(ctx)
+	if _, err := cache.Add(ctx, key, now, 2*propagationGrace); err != nil {
+		return false, err
+	}
+	firstSeen, _, err := cache.Get[time.Time](ctx, key)
+
+	return now.Sub(firstSeen) < propagationGrace, err
 }
 
 // forget fails the connection: deleting the stack deletes the role, so the connection can no longer work.

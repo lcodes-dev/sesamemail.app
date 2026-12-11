@@ -7,8 +7,6 @@ import (
 	"unicode/utf8"
 
 	"go.laravel.com/auth"
-	"go.laravel.com/crypt"
-	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -98,7 +96,7 @@ func Create(r *web.Request) *web.Response {
 	if workload != nil {
 		workloadAccount = &workload.AccountID
 	}
-	externalID := ExternalID(r, &workspace, existing)
+	externalID := externalIDFor(r, &workspace, existing)
 	setup, err := onboarding.OfServer(r)
 	if err != nil {
 		return web.Fail(err)
@@ -109,7 +107,7 @@ func Create(r *web.Request) *web.Response {
 		if !setup.Offers(workspace.HomeRegion) && len(setup.Regions) > 0 {
 			quickCreate.Region = setup.Regions[0]
 		}
-		name := StackName(&workspace, externalID)
+		name := stackName(&workspace, externalID)
 		for _, region := range setup.Regions {
 			quickCreate.Links = append(quickCreate.Links, stackLink{Region: region, LaunchURL: setup.LaunchURL(region, name, externalID)})
 		}
@@ -154,9 +152,9 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	externalID := ExternalID(r, &workspace, existing)
+	externalID := externalIDFor(r, &workspace, existing)
 	connection, err := db.TransactionValue(r, func(ctx context.Context) (models.AwsConnection, error) {
-		return Save(ctx, &workspace, form, externalID)
+		return actions.SaveAwsConnection(ctx, &workspace, actions.AwsCredentials(form), externalID)
 	})
 	if err != nil {
 		return web.Fail(err)
@@ -176,7 +174,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	ForgetExternalID(r, &workspace)
+	forgetExternalID(r, &workspace)
 	regions, err := connection.RegionNames(r)
 	if err != nil {
 		return web.Fail(err)
@@ -198,6 +196,9 @@ func Show(r *web.Request) *web.Response {
 	}
 	connection, err := model.Related[models.AwsConnection](&workspace, "aws_connection").FromRoute(r, "aws_connection")
 	if err != nil {
+		return web.Fail(err)
+	}
+	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 
@@ -227,56 +228,10 @@ func Show(r *web.Request) *web.Response {
 	})
 }
 
-// Save stores the workspace's credentials, replacing any it had.
-func Save(ctx context.Context, workspace *models.Workspace, form SaveConnection, externalID string) (models.AwsConnection, error) {
-	if _, err := model.Query[models.Workspace]().WhereEq("id", workspace.ID).LockForUpdate().First(ctx); err != nil {
-		return models.AwsConnection{}, err
-	}
-	existing, err := models.ConnectionOf(ctx, workspace)
-	if err != nil {
-		return models.AwsConnection{}, err
-	}
-
-	connection := models.AwsConnection{WorkspaceID: workspace.ID}
-	if existing != nil {
-		connection = *existing
-		// The account stays until the new credentials are checked, so the check can tell an account change.
-		connection.CredentialVersion++
-		connection.LastError = nil
-	}
-	connection.CredentialMode = form.Method
-	connection.Status = models.ConnectionPending
-	connection.RoleARN, connection.ExternalID, connection.ExternalIDDigest = nil, nil, nil
-	connection.AccessKeyID, connection.SecretAccessKey, connection.CredentialsSavedAt = nil, nil, nil
-	switch form.Method {
-	case models.AssumeRole:
-		if form.RoleARN != "" {
-			connection.RoleARN = &form.RoleARN
-		}
-		connection.ExternalID = new(crypt.NewEncrypted(externalID))
-		connection.ExternalIDDigest = new(models.ExternalIDDigest(externalID))
-		connection.CredentialsSavedAt = new(date.Now(ctx))
-	case models.StaticKeys:
-		connection.AccessKeyID = &form.AccessKeyID
-		connection.SecretAccessKey = new(crypt.NewEncrypted(form.SecretAccessKey))
-		connection.CredentialsSavedAt = new(date.Now(ctx))
-	}
-	if existing != nil {
-		err = model.Save(ctx, &connection)
-	} else {
-		err = model.Create(ctx, &connection)
-	}
-	if err != nil {
-		return connection, err
-	}
-
-	return connection, nil
-}
-
-// ExternalID is shown before the role exists, so it's fixed in the session until the connection saves it. It
+// externalIDFor is shown before the role exists, so it's fixed in the session until the connection saves it. It
 // must never come from the form: a chosen external ID would let one workspace assume another's role. An expired
 // console link gets a fresh one, so a stack made from the old link is turned away.
-func ExternalID(r *web.Request, workspace *models.Workspace, existing *models.AwsConnection) string {
+func externalIDFor(r *web.Request, workspace *models.Workspace, existing *models.AwsConnection) string {
 	if existing != nil && existing.ExternalID != nil && !existing.LinkExpired(r) {
 		return existing.ExternalID.Value
 	}
@@ -291,13 +246,13 @@ func ExternalID(r *web.Request, workspace *models.Workspace, existing *models.Aw
 	return id
 }
 
-// ForgetExternalID drops the session's external ID once a connection has saved it.
-// StackName differs for each link, so a failed stack left in the console never blocks the next try.
-func StackName(workspace *models.Workspace, externalID string) string {
+// stackName differs for each link, so a failed stack left in the console never blocks the next try.
+func stackName(workspace *models.Workspace, externalID string) string {
 	return "Sesame-" + workspace.Slug + "-" + externalID[max(len(externalID)-6, 0):]
 }
 
-func ForgetExternalID(r *web.Request, workspace *models.Workspace) {
+// forgetExternalID drops the session's external ID once a connection has saved it.
+func forgetExternalID(r *web.Request, workspace *models.Workspace) {
 	r.Session().Forget(externalIDKey(workspace))
 }
 

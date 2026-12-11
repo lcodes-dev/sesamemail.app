@@ -11,6 +11,7 @@ import (
 
 	"app/aws"
 	"app/models"
+	"app/ses/sending"
 	"app/tests"
 	"app/workflows"
 )
@@ -126,13 +127,17 @@ func TestTheRegionMovesToProductionOnceAWSGrantsAccess(t *testing.T) {
 	client := tests.New(t)
 	region, request := requested(client, "https://acme.io")
 
-	run := workflowtest.Start(client, request).AssertSleeping()
+	workflowtest.Start(client, request).AssertCompleted()
 	if calls := tests.FakeAWS(client).CallsTo("ses:PutAccountDetails"); calls != 1 {
 		t.Errorf("PutAccountDetails calls = %d; want 1", calls)
 	}
+	check(sending.RefreshQuotas(client.Context()))
+	if region = reload(client, region); region.Status != models.RegionReview {
+		t.Errorf("region = %s while AWS reviews; want review", region.Status)
+	}
 
 	client.Travel(61 * time.Second)
-	run.Advance().AssertCompleted()
+	check(sending.RefreshQuotas(client.Context()))
 
 	region = reload(client, region)
 	if region.Status != models.RegionProduction || *region.PaReviewStatus != aws.ReviewGranted || region.PaCaseID == nil || region.Max24h != 50_000 {
@@ -144,9 +149,9 @@ func TestADeniedRequestReturnsTheRegionToTheSandbox(t *testing.T) {
 	client := tests.New(t)
 	region, request := requested(client, "https://fail.example")
 
-	run := workflowtest.Start(client, request)
+	workflowtest.Start(client, request).AssertCompleted()
 	client.Travel(61 * time.Second)
-	run.Advance().AssertCompleted()
+	check(sending.RefreshQuotas(client.Context()))
 
 	region = reload(client, region)
 	if region.Status != models.RegionSandbox || *region.PaReviewStatus != aws.ReviewDenied || region.Max24h != 200 {
@@ -184,39 +189,17 @@ func TestADeniedRegionCanBeRequestedAgain(t *testing.T) {
 	started.AssertStarted(func(w workflows.RequestProductionAccess) bool { return w.ConnectionRegionID == region.ID })
 }
 
-func TestNewCredentialsLeaveAnOpenReviewAlone(t *testing.T) {
+func TestTheQuotaRefreshSkipsFailedConnections(t *testing.T) {
 	client := tests.New(t)
-	ctx := client.Context()
 	region, request := requested(client, "https://acme.io")
-	run := workflowtest.Start(client, request)
-	connection := must(model.Find[models.AwsConnection](ctx, region.AwsConnectionID))
-	check(model.Update(ctx, &connection, db.Values{"credential_version": connection.CredentialVersion + 1}))
+	workflowtest.Start(client, request).AssertCompleted()
+	connection := must(model.Find[models.AwsConnection](client.Context(), region.AwsConnectionID))
+	check(model.Update(client.Context(), &connection, db.Values{"status": models.ConnectionFailed}))
 
 	client.Travel(61 * time.Second)
-	run.Advance().AssertFailed()
+	check(sending.RefreshQuotas(client.Context()))
 
 	if region = reload(client, region); region.Status != models.RegionReview {
-		t.Errorf("region = %s; want review", region.Status)
+		t.Errorf("region = %s; want review left alone", region.Status)
 	}
-}
-
-func TestConnectingWatchesAReviewThatIsAlreadyOpen(t *testing.T) {
-	client := tests.New(t)
-	region, request := requested(client, "https://acme.io")
-	workflowtest.Start(client, request).AssertSleeping()
-	started := workflowtest.New(client)
-	connection := must(model.Find[models.AwsConnection](client.Context(), region.AwsConnectionID))
-
-	workflowtest.Start(client, workflows.ConnectAws{
-		ConnectionID:      connection.ID,
-		CredentialVersion: connection.CredentialVersion,
-		Regions:           []string{"us-east-1"},
-	}).AssertCompleted()
-
-	if region = reload(client, region); region.Status != models.RegionReview {
-		t.Errorf("region = %s; want review", region.Status)
-	}
-	started.AssertStarted(func(w workflows.RequestProductionAccess) bool {
-		return w.ConnectionRegionID == region.ID && w.Request == nil
-	})
 }

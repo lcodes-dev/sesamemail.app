@@ -15,10 +15,9 @@ import (
 	"app/services"
 )
 
-const (
-	events      = "sesame-events"
-	deadLetters = "sesame-events-dlq"
-)
+const events = "sesame-events"
+
+var eventPipeline = pipeline{topic: events, queue: events, deadLetters: events + "-dlq"}
 
 var transactionalEvents = []string{"SEND", "REJECT", "BOUNCE", "COMPLAINT", "DELIVERY", "DELIVERY_DELAY", "RENDERING_FAILURE"}
 
@@ -53,37 +52,34 @@ func (w WireRegion) Key() string {
 }
 
 func (w WireRegion) Handle(run *workflow.Run) error {
-	topicARN, err := run.Step("create topic", w.createTopic)
+	wired, err := eventPipeline.wire(run, w.loadTarget)
 	if err != nil {
 		return err
 	}
-	deadLetterQueue, err := run.Step("create dead-letter queue", w.createQueue(aws.QueueSpec{Name: deadLetters}))
-	if err != nil {
-		return err
-	}
-	queue, err := run.Step("create queue", w.createQueue(aws.QueueSpec{
-		Name:              events,
-		DeadLetterARN:     deadLetterQueue.ARN,
-		PublisherTopicARN: topicARN,
-	}))
-	if err != nil {
-		return err
-	}
-
-	if err := run.Do("subscribe", w.subscribe(topicARN, queue.ARN)); err != nil {
+	if err := run.Do("save pipeline", func(ctx context.Context) error { return w.savePipeline(ctx, wired) }); err != nil {
 		return err
 	}
 	throttled := workflow.Tries(aws.ThrottledStepTries)
 	if err := run.Do("enable account suppression", w.enableSuppression, throttled); err != nil {
 		return err
 	}
-	for _, stream := range streams {
-		if err := run.Do("create "+stream.label+" configuration set", w.createConfigurationSet(stream), throttled); err != nil {
-			return err
-		}
-		if err := run.Do("put "+stream.label+" event destination", w.putEventDestination(stream, topicARN), throttled); err != nil {
-			return err
-		}
+	// The two configuration sets don't depend on each other, so each is set up in its own goroutine.
+	setUp := make([]*workflow.Task[struct{}], len(streams))
+	for i, stream := range streams {
+		setUp[i] = run.Go("create "+stream.label+" configuration set", func(ctx context.Context) (struct{}, error) {
+			return done(w.createConfigurationSet(db.Concurrent(ctx), stream))
+		}, throttled)
+	}
+	if err := waitAll(setUp); err != nil {
+		return err
+	}
+	for i, stream := range streams {
+		setUp[i] = run.Go("put "+stream.label+" event destination", func(ctx context.Context) (struct{}, error) {
+			return done(w.putEventDestination(db.Concurrent(ctx), stream, wired.TopicARN))
+		}, throttled)
+	}
+	if err := waitAll(setUp); err != nil {
+		return err
 	}
 
 	return run.Do("mark wired", w.markWired)
@@ -98,61 +94,24 @@ func (w WireRegion) Failed(ctx context.Context, err error) error {
 	return model.Update(ctx, &region, db.Values{"wiring_status": models.WiringFailed, "wiring_error": failureMessage(err)})
 }
 
-func (w WireRegion) createTopic(ctx context.Context) (string, error) {
+func (w WireRegion) loadTarget(ctx context.Context) (regionTarget, error) {
 	region, connection, driver, err := w.load(ctx)
-	if err != nil {
-		return "", err
-	}
 
-	topicARN, err := models.Track(ctx, connection.Subject(), fmt.Sprintf("sns:CreateTopic %s · %s", events, region.Region),
-		func() (string, error) { return driver.CreateTopic(ctx, connection.Target(region.Region), events) },
-		models.NoDetail,
-	)
-	if err != nil {
-		return "", err
-	}
-
-	return topicARN, model.Update(ctx, &region, db.Values{"topic_arn": topicARN})
+	return regionTarget{connection: connection, region: region.Region, driver: driver}, err
 }
 
-func (w WireRegion) createQueue(spec aws.QueueSpec) func(context.Context) (aws.QueueRef, error) {
-	return func(ctx context.Context) (aws.QueueRef, error) {
-		region, connection, driver, err := w.load(ctx)
-		if err != nil {
-			return aws.QueueRef{}, err
-		}
-
-		queue, err := models.Track(ctx, connection.Subject(), fmt.Sprintf("sqs:CreateQueue %s · %s", spec.Name, region.Region),
-			func() (aws.QueueRef, error) { return driver.CreateQueue(ctx, connection.Target(region.Region), spec) },
-			models.NoDetail,
-		)
-		if err != nil || spec.Name != events {
-			return queue, err
-		}
-
-		return queue, model.Update(ctx, &region, db.Values{"queue_url": queue.URL, "queue_arn": queue.ARN})
+func (w WireRegion) savePipeline(ctx context.Context, wired wiredPipeline) error {
+	region, _, _, err := w.load(ctx)
+	if err != nil {
+		return err
 	}
-}
 
-func (w WireRegion) subscribe(topicARN, queueARN string) func(context.Context) error {
-	return func(ctx context.Context) error {
-		region, connection, driver, err := w.load(ctx)
-		if err != nil {
-			return err
-		}
-
-		subscriptionARN, err := models.Track(ctx, connection.Subject(), fmt.Sprintf("sns:Subscribe %s → %s · %s", events, events, region.Region),
-			func() (string, error) {
-				return driver.Subscribe(ctx, connection.Target(region.Region), topicARN, queueARN)
-			},
-			models.NoDetail,
-		)
-		if err != nil {
-			return err
-		}
-
-		return model.Update(ctx, &region, db.Values{"subscription_arn": subscriptionARN})
-	}
+	return model.Update(ctx, &region, db.Values{
+		"topic_arn":        wired.TopicARN,
+		"queue_url":        wired.Queue.URL,
+		"queue_arn":        wired.Queue.ARN,
+		"subscription_arn": wired.SubscriptionARN,
+	})
 }
 
 func (w WireRegion) enableSuppression(ctx context.Context) error {
@@ -180,54 +139,50 @@ func (w WireRegion) markWired(ctx context.Context) error {
 	return model.Update(ctx, &region, db.Values{"wiring_status": models.WiringReady, "wiring_error": nil})
 }
 
-func (w WireRegion) createConfigurationSet(stream stream) func(context.Context) error {
-	return func(ctx context.Context) error {
-		region, connection, driver, err := w.load(ctx)
-		if err != nil {
-			return err
-		}
-		workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
-		if err != nil {
-			return err
-		}
-		name := stream.configurationSet(&workspace)
-
-		_, err = models.Track(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSet %s · %s", name, region.Region),
-			func() (struct{}, error) {
-				return done(driver.CreateConfigurationSet(ctx, connection.Target(region.Region), name))
-			},
-			models.NoDetail,
-		)
-		if err != nil {
-			return err
-		}
-
-		return model.Update(ctx, &region, db.Values{stream.column: name})
-	}
-}
-
-func (w WireRegion) putEventDestination(stream stream, topicARN string) func(context.Context) error {
-	return func(ctx context.Context) error {
-		region, connection, driver, err := w.load(ctx)
-		if err != nil {
-			return err
-		}
-		workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
-		if err != nil {
-			return err
-		}
-		name := stream.configurationSet(&workspace)
-		destination := aws.EventDestination{Name: events, TopicARN: topicARN, EventTypes: stream.events}
-
-		_, err = models.Track(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSetEventDestination %s · %s", name, region.Region),
-			func() (struct{}, error) {
-				return done(driver.PutEventDestination(ctx, connection.Target(region.Region), name, destination))
-			},
-			func(struct{}) *string { return detail("→ " + events) },
-		)
-
+func (w WireRegion) createConfigurationSet(ctx context.Context, stream stream) error {
+	region, connection, driver, err := w.load(ctx)
+	if err != nil {
 		return err
 	}
+	workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	name := stream.configurationSet(&workspace)
+
+	_, err = models.Track(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSet %s · %s", name, region.Region),
+		func() (struct{}, error) {
+			return done(driver.CreateConfigurationSet(ctx, connection.Target(region.Region), name))
+		},
+		models.NoDetail,
+	)
+	if err != nil {
+		return err
+	}
+
+	return model.Update(ctx, &region, db.Values{stream.column: name})
+}
+
+func (w WireRegion) putEventDestination(ctx context.Context, stream stream, topicARN string) error {
+	region, connection, driver, err := w.load(ctx)
+	if err != nil {
+		return err
+	}
+	workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	name := stream.configurationSet(&workspace)
+	destination := aws.EventDestination{Name: events, TopicARN: topicARN, EventTypes: stream.events}
+
+	_, err = models.Track(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSetEventDestination %s · %s", name, region.Region),
+		func() (struct{}, error) {
+			return done(driver.PutEventDestination(ctx, connection.Target(region.Region), name, destination))
+		},
+		func(struct{}) *string { return detail("→ " + events) },
+	)
+
+	return err
 }
 
 func (w WireRegion) find(ctx context.Context) (models.ConnectionRegion, models.AwsConnection, error) {

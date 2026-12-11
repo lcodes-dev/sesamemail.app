@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"slices"
 	"time"
 
 	laravel "go.laravel.com"
@@ -82,17 +83,17 @@ func Options() laravel.Options {
 		Ticks: []laravel.Tick{{
 			Name:  "ses.ingest",
 			Every: time.Second,
-			When:  func(host laravel.Host) bool { return host.IsWorker() },
+			When:  servesDefaultQueue,
 			Run:   ingest.Poll,
 		}, {
 			Name:  "ses.inbound",
 			Every: time.Second,
-			When:  func(host laravel.Host) bool { return host.IsWorker() },
+			When:  servesDefaultQueue,
 			Run:   inbound.Poll,
 		}, {
 			Name:  "onboarding.ingest",
 			Every: time.Second,
-			When:  func(host laravel.Host) bool { return host.IsWorker() },
+			When:  servesDefaultQueue,
 			Run:   onboarding.Poll,
 		}},
 
@@ -100,4 +101,9 @@ func Options() laravel.Options {
 			return services.New(env, app, limiter.ControlPlane, models.CredentialsOf)
 		}),
 	}
+}
+
+// servesDefaultQueue runs the SQS ticks on the workers of the default queue only, so the send workers only send.
+func servesDefaultQueue(host laravel.Host) bool {
+	return host.IsWorker() && slices.Contains(host.Queues, "default")
 }

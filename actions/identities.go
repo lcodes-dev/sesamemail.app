@@ -6,7 +6,9 @@ import (
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/str"
 	"go.laravel.com/workflow"
+	"uuid"
 
 	"app/aws"
 	"app/models"
@@ -170,4 +172,64 @@ func startVerifying(ctx context.Context, identity *models.Identity) (workflow.St
 	verify := workflows.VerifyIdentity{IdentityID: identity.ID}
 
 	return workflow.ClaimToken(workflows.CheckNow(identity.ID)).StartOnce(ctx, verify.Key(), verify)
+}
+
+// IdentityInUse refuses to delete a domain that still has inboxes: deleting it would take their conversations with it.
+type IdentityInUse struct {
+	Name          string
+	Inboxes       int
+	Conversations int
+}
+
+func (e *IdentityInUse) Error() string {
+	return fmt.Sprintf("%s has %d %s and %d %s. Delete the %s first.", e.Name,
+		e.Inboxes, str.Plural("inbox", e.Inboxes), e.Conversations, str.Plural("conversation", e.Conversations),
+		str.Plural("inbox", e.Inboxes))
+}
+
+// DeleteIdentity removes an identity from SES first, so a failure there leaves it in Sesame to try again. Campaigns
+// waiting to send from it are paused, in the same transaction as the delete and its audit record.
+func DeleteIdentity(ctx context.Context, user *models.User, identity *models.Identity) error {
+	inboxIDs, err := model.Query[models.Inbox]().WhereEq("identity_id", identity.ID).Pluck[uuid.UUID](ctx, "id")
+	if err != nil {
+		return err
+	}
+	if len(inboxIDs) > 0 {
+		conversations, err := model.Query[models.Conversation]().WhereIn("inbox_id", inboxIDs).Count(ctx)
+		if err != nil {
+			return err
+		}
+
+		return &IdentityInUse{Name: identity.Name, Inboxes: len(inboxIDs), Conversations: conversations}
+	}
+
+	if err := DeleteFromSES(ctx, identity); err != nil {
+		return err
+	}
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		campaigns, err := models.CampaignsWaitingToSendFrom(identity.ID).Get(ctx)
+		if err != nil {
+			return err
+		}
+		for i := range campaigns {
+			if _, err := PauseCampaign(ctx, &campaigns[i], user); err != nil {
+				return err
+			}
+		}
+		if err := model.Delete(ctx, identity); err != nil {
+			return err
+		}
+		_, err = models.Audit{
+			ActorType:   models.ActorUser,
+			ActorID:     &user.ID,
+			Action:      "identity.deleted",
+			WorkspaceID: &identity.WorkspaceID,
+			TargetType:  "identity",
+			TargetID:    identity.ID.String(),
+			Summary:     map[string]any{"name": identity.Name, "region": identity.Region},
+		}.Record(ctx)
+
+		return err
+	})
 }

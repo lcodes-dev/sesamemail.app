@@ -17,10 +17,11 @@ import (
 )
 
 const (
-	Inbound            = "sesame-inbound"
-	inboundDeadLetters = "sesame-inbound-dlq"
-	ruleSet            = "sesame"
+	Inbound = "sesame-inbound"
+	ruleSet = "sesame"
 )
+
+var inboundPipeline = pipeline{topic: Inbound, queue: Inbound, deadLetters: Inbound + "-dlq"}
 
 // EnableReceiving receives email for a receiving sub-domain: it wires the region for receiving once (bucket,
 // topic, queue and an active rule set), then adds the sub-domain's receipt rule.
@@ -34,11 +35,51 @@ func (e EnableReceiving) Key() string { return "aws.enable_receiving." + e.Ident
 
 func (e EnableReceiving) Handle(run *workflow.Run) error {
 	throttled := workflow.Tries(aws.ThrottledStepTries)
-	if err := run.Do("wire region", e.wireRegion, throttled); err != nil {
+	ready, err := run.Step("check region", e.regionReceives)
+	if err != nil {
 		return err
+	}
+	if !ready {
+		if err := e.wireRegion(run); err != nil {
+			return err
+		}
 	}
 
 	return run.Do("add receipt rule", e.addRule, throttled)
+}
+
+// wireRegion sets the region up for receiving once: a bucket SES stores email in, the inbound pipeline it reports
+// each email to, and an active rule set.
+func (e EnableReceiving) wireRegion(run *workflow.Run) error {
+	bucket, err := run.Step("create bucket", e.createBucket)
+	if err != nil {
+		return err
+	}
+	wired, err := inboundPipeline.wire(run, e.loadTarget)
+	if err != nil {
+		return err
+	}
+	if err := run.Do("allow SES to publish", func(ctx context.Context) error { return e.allowSesPublish(ctx, wired.TopicARN) }); err != nil {
+		return err
+	}
+	ruleSet, err := run.Step("activate rule set", e.activateRuleSet)
+	if err != nil {
+		return err
+	}
+
+	return run.Do("mark receiving", func(ctx context.Context) error {
+		_, region, _, err := e.load(ctx)
+		if err != nil {
+			return err
+		}
+		return model.Update(ctx, &region, db.Values{
+			"receiving_status":  models.WiringReady,
+			"inbound_bucket":    bucket,
+			"inbound_queue_url": wired.Queue.URL,
+			"inbound_rule_set":  ruleSet,
+			"inbound_topic_arn": wired.TopicARN,
+		})
+	})
 }
 
 func (e EnableReceiving) Failed(ctx context.Context, err error) error {
@@ -50,73 +91,66 @@ func (e EnableReceiving) Failed(ctx context.Context, err error) error {
 	return model.Update(ctx, &region, db.Values{"receiving_status": models.WiringFailed, "receiving_error": failureMessage(err)})
 }
 
-func (e EnableReceiving) wireRegion(ctx context.Context) error {
-	_, region, connection, err := e.load(ctx)
+// regionReceives says whether the region is already set up for receiving, and marks it pending if it isn't.
+func (e EnableReceiving) regionReceives(ctx context.Context) (bool, error) {
+	_, region, _, err := e.load(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if region.ReceivingStatus != nil && *region.ReceivingStatus == models.WiringReady {
-		return nil
+		return true, nil
+	}
+
+	return false, model.Update(ctx, &region, db.Values{"receiving_status": models.WiringPending, "receiving_error": nil})
+}
+
+func (e EnableReceiving) loadTarget(ctx context.Context) (regionTarget, error) {
+	_, region, connection, err := e.load(ctx)
+	if err != nil {
+		return regionTarget{}, err
 	}
 	driver, err := services.From(ctx).AWS()
-	if err != nil {
-		return err
-	}
-	target := connection.Target(region.Region)
-	accountID := ""
-	if connection.AccountID != nil {
-		accountID = *connection.AccountID
-	}
-	bucket := fmt.Sprintf("sesame-inbound-%s-%s", accountID, region.Region)
 
-	err = model.Update(ctx, &region, db.Values{"receiving_status": models.WiringPending, "receiving_error": nil})
-	if err != nil {
-		return err
-	}
+	return regionTarget{connection: connection, region: region.Region, driver: driver}, err
+}
 
-	if err := driver.CreateInboundBucket(ctx, target, bucket, accountID); err != nil {
-		return aws.StepError(err)
-	}
-	topicARN, err := driver.CreateTopic(ctx, target, Inbound)
+func (e EnableReceiving) createBucket(ctx context.Context) (string, error) {
+	at, err := e.loadTarget(ctx)
 	if err != nil {
-		return aws.StepError(err)
+		return "", err
 	}
-	if err := driver.AllowSesPublish(ctx, target, topicARN, accountID); err != nil {
-		return aws.StepError(err)
-	}
-	deadLetters, err := driver.CreateQueue(ctx, target, aws.QueueSpec{Name: inboundDeadLetters})
-	if err != nil {
-		return aws.StepError(err)
-	}
-	queue, err := driver.CreateQueue(ctx, target, aws.QueueSpec{
-		Name:              Inbound,
-		DeadLetterARN:     deadLetters.ARN,
-		PublisherTopicARN: topicARN,
+	accountID := accountIDOf(&at.connection)
+	bucket := fmt.Sprintf("sesame-inbound-%s-%s", accountID, at.region)
+
+	return trackCall(ctx, e.loadTarget, "s3:CreateBucket "+bucket, func(at regionTarget) (string, error) {
+		return bucket, at.driver.CreateInboundBucket(ctx, at.target(), bucket, accountID)
 	})
-	if err != nil {
-		return aws.StepError(err)
-	}
-	if _, err := driver.Subscribe(ctx, target, topicARN, queue.ARN); err != nil {
-		return aws.StepError(err)
+}
+
+func (e EnableReceiving) allowSesPublish(ctx context.Context, topicARN string) error {
+	_, err := trackCall(ctx, e.loadTarget, "sns:SetTopicAttributes "+Inbound, func(at regionTarget) (struct{}, error) {
+		return done(at.driver.AllowSesPublish(ctx, at.target(), topicARN, accountIDOf(&at.connection)))
+	})
+
+	return err
+}
+
+func accountIDOf(connection *models.AwsConnection) string {
+	if connection.AccountID == nil {
+		return ""
 	}
 
-	active, err := driver.ActiveRuleSet(ctx, target)
-	if err != nil {
-		return aws.StepError(err)
-	}
-	if active == "" {
-		if err := driver.ActivateRuleSet(ctx, target, ruleSet); err != nil {
-			return aws.StepError(err)
+	return *connection.AccountID
+}
+
+// activateRuleSet keeps a rule set the account already receives with, and activates Sesame's own otherwise.
+func (e EnableReceiving) activateRuleSet(ctx context.Context) (string, error) {
+	return trackCall(ctx, e.loadTarget, "ses:SetActiveReceiptRuleSet", func(at regionTarget) (string, error) {
+		active, err := at.driver.ActiveRuleSet(ctx, at.target())
+		if err != nil || active != "" {
+			return active, err
 		}
-		active = ruleSet
-	}
-
-	return model.Update(ctx, &region, db.Values{
-		"receiving_status":  models.WiringReady,
-		"inbound_bucket":    bucket,
-		"inbound_queue_url": queue.URL,
-		"inbound_rule_set":  active,
-		"inbound_topic_arn": topicARN,
+		return ruleSet, at.driver.ActivateRuleSet(ctx, at.target(), ruleSet)
 	})
 }
 

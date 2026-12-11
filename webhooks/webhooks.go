@@ -90,6 +90,7 @@ func (DeliverWebhook) JobName() string { return "deliver_webhook" }
 
 func (DeliverWebhook) JobOptions() queue.Options {
 	return queue.Options{
+		Queue:   "default",
 		Tries:   6,
 		Backoff: []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 6 * time.Hour},
 	}

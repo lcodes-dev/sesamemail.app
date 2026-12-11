@@ -344,3 +344,33 @@ func TestMembersSendATestToThemselves(t *testing.T) {
 		t.Errorf("message = %s %s %s", message.Source, message.FromAddress, message.RecipientsPreview)
 	}
 }
+
+func TestADomainWithInboxesIsNotDeleted(t *testing.T) {
+	client := tests.New(t)
+	tests.FastControlPlane(client)
+	user, workspace := tests.Member(client, models.Owner)
+	inbox := receivingInbox(client, &workspace)
+	domain := must(model.Find[models.Identity](client.Context(), inbox.IdentityID))
+	tests.FakeAWS(client).ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", ""))
+	check(client.Tick("ses.inbound"))
+
+	client.ActingAs(&user).DeleteJSON(identityPath(&workspace, &domain)).
+		AssertInvalid("identity").
+		AssertJSONPath("errors.identity.0", "acme.io has 1 inbox and 1 conversation. Delete the inbox first.")
+
+	client.AssertModelExists(&domain)
+	client.AssertModelExists(&inbox)
+}
+
+func TestADomainSESWouldNotDeleteStays(t *testing.T) {
+	client := tests.New(t)
+	tests.FastControlPlane(client)
+	user, workspace, region := sendingMember(client, models.Admin)
+	domain := addedDomain(client, &region, "acme.io", models.IdentityVerified)
+	tests.FakeAWS(client).FailNext("ses:DeleteEmailIdentity", 1)
+
+	client.ActingAs(&user).Delete(identityPath(&workspace, &domain)).AssertServerError()
+
+	client.AssertModelExists(&domain)
+	client.AssertDatabaseMissing("audit_logs", db.Values{"action": "identity.deleted"})
+}

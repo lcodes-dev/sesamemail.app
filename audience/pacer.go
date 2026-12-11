@@ -2,9 +2,11 @@ package audience
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
+	"go.laravel.com"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -188,7 +190,12 @@ func send(ctx context.Context, r *pacing, recipient *models.CampaignRecipient) (
 		return false, err
 	}
 
-	outcome := driver.SendEmail(ctx, r.target, email)
+	outcome, err := driver.SendEmail(ctx, r.target, email)
+	if err != nil {
+		// The email never left Sesame, so it goes back in line for a later tick.
+		laravel.Report(ctx, fmt.Errorf("send campaign %s to recipient %s: %w", recipient.CampaignID, recipient.ID, err))
+		return false, retryLater(ctx, recipient)
+	}
 	switch outcome.Kind {
 	case aws.Accepted:
 		return true, model.Update(ctx, recipient, db.Values{
@@ -294,11 +301,14 @@ const planChanged = "Paused: plan changed. Add Marketing to keep sending."
 
 // stopReason is why the workspace's campaigns must stop sending, or "".
 func stopReason(ctx context.Context, workspace *models.Workspace) (string, error) {
-	if allowed, err := billing.CanSend(ctx, workspace); err != nil || !allowed {
-		return billing.Required, err
-	}
-	if has, err := billing.Has(ctx, workspace, models.Marketing); err != nil || !has {
-		return planChanged, err
+	gate, err := billing.GateOf(ctx, workspace)
+	switch {
+	case err != nil:
+		return "", err
+	case !gate.CanSend():
+		return billing.Required, nil
+	case !gate.Has(models.Marketing):
+		return planChanged, nil
 	}
 
 	return "", nil

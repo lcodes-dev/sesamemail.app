@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"go.laravel.com/date"
@@ -20,6 +21,8 @@ const (
 	rateWait   = time.Second
 	pausedWait = time.Minute
 	orphanAge  = 10 * time.Minute
+	// queueBehindAfter is how long the oldest waiting job may wait before the queue counts as behind.
+	queueBehindAfter = time.Minute
 )
 
 // SendMessage sends one admitted message to SES, at most once.
@@ -30,7 +33,7 @@ type SendMessage struct {
 func (SendMessage) JobName() string { return "send_message" }
 
 func (SendMessage) JobOptions() queue.Options {
-	return queue.Options{RetryFor: 24 * time.Hour, MaxErrors: 3}
+	return queue.Options{Queue: "sends", RetryFor: 24 * time.Hour, MaxErrors: 3}
 }
 
 func (j SendMessage) Handle(ctx context.Context) error {
@@ -80,7 +83,13 @@ func (j SendMessage) Handle(ctx context.Context) error {
 	}
 
 	outcome, err := sendOnce(ctx, message, &workspace, &region, content)
-	if err != nil {
+	if _, ok := errors.AsType[*notSent](err); ok {
+		// Back to queued, so the retry claims it again instead of treating it as a send that may have happened.
+		if updateErr := model.Update(ctx, message, db.Values{"state": models.Queued}); updateErr != nil {
+			return updateErr
+		}
+		return err
+	} else if err != nil {
 		return err
 	}
 
@@ -111,6 +120,12 @@ func (j SendMessage) Handle(ctx context.Context) error {
 	return finish(ctx, message, models.Uncertain, "transport_ambiguous")
 }
 
+// notSent is a send that failed before it reached SES, which is always safe to try again.
+type notSent struct{ err error }
+
+func (e *notSent) Error() string { return "the email wasn't sent: " + e.err.Error() }
+func (e *notSent) Unwrap() error { return e.err }
+
 // sendOnce calls SES and records the attempt and its outcome.
 func sendOnce(ctx context.Context, message *models.Message, workspace *models.Workspace, region *models.ConnectionRegion, content models.Payload) (aws.SendOutcome, error) {
 	driver, err := services.From(ctx).AWS()
@@ -129,7 +144,14 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	email := content.Outgoing()
 	email.ConfigurationSet = deref(region.ConfigSet)
 	email.Tags = [][2]string{{"sesame_message_id", message.ID.String()}, {"sesame_workspace", workspace.Slug}}
-	outcome := driver.SendEmail(ctx, region.Target(), email)
+	outcome, err := driver.SendEmail(ctx, region.Target(), email)
+	if err != nil {
+		// The email never left Sesame, so the attempt didn't happen.
+		if deleteErr := model.Delete(ctx, &attempt); deleteErr != nil {
+			return aws.SendOutcome{}, deleteErr
+		}
+		return aws.SendOutcome{}, &notSent{err}
+	}
 
 	recorded := map[aws.SendOutcomeKind]models.AttemptOutcome{
 		aws.Accepted:  models.AttemptAccepted,
@@ -238,24 +260,46 @@ func notify(ctx context.Context, message *models.Message) error {
 }
 
 // RequeueOrphans dispatches again the messages whose job was lost between commit and push. Only never-claimed ones:
-// a claimed message still has its job, and a second job would find it sending and give up on it as uncertain.
+// a claimed message still has its job, and a second job would find it sending and give up on it as uncertain. While
+// the queue itself is behind, a message waiting long is only late, not lost, so nothing is dispatched.
 func RequeueOrphans(ctx context.Context) error {
+	if behind, err := sendQueueIsBehind(ctx); behind || err != nil {
+		return err
+	}
 	orphans, err := model.Query[models.Message]().
 		WhereEq("state", models.Queued).
 		WhereNull("claimed_at").
-		Where("created_at", "<", date.Now(ctx).Add(-orphanAge)).
-		Pluck[uuid.UUID](ctx, "id")
+		Where("dispatched_at", "<", date.Now(ctx).Add(-orphanAge)).
+		Get(ctx)
 	if err != nil {
 		return err
 	}
 
-	for _, id := range orphans {
-		if _, err := queue.Dispatch(ctx, SendMessage{MessageID: id}); err != nil {
+	for i := range orphans {
+		err := db.Transaction(ctx, func(ctx context.Context) error {
+			if err := model.Update(ctx, &orphans[i], db.Values{"dispatched_at": date.Now(ctx)}); err != nil {
+				return err
+			}
+			_, err := queue.Dispatch(ctx, SendMessage{MessageID: orphans[i].ID})
+
+			return err
+		})
+		if err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func sendQueueIsBehind(ctx context.Context) (bool, error) {
+	jobs := queue.From(ctx)
+	sizes, counted, err := jobs.Sizes(ctx, jobs.DefaultConnection(), SendMessage{}.JobOptions().Queue)
+	if err != nil || !counted || sizes.Pending == 0 {
+		return false, err
+	}
+
+	return sizes.OldestPending.Before(date.Now(ctx).Add(-queueBehindAfter)), nil
 }
 
 // GiveUpStaleClaims marks uncertain a send claimed long ago and never finished: it may have reached SES, so it's

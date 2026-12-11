@@ -153,11 +153,11 @@ func requireFeature(r *web.Request, next web.Next, feature models.Feature) *web.
 	if err != nil {
 		return web.Fail(err)
 	}
-	has, err := billing.Has(r, &workspace, feature)
+	gate, err := billing.GateOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
-	if has {
+	if gate.Has(feature) {
 		return next(r)
 	}
 
@@ -186,11 +186,11 @@ func (MarketingAPI) Handle(r *web.Request, next web.Next) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	has, err := billing.Has(r, &workspace, models.Marketing)
+	gate, err := billing.GateOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
-	if has {
+	if gate.Has(models.Marketing) {
 		return next(r)
 	}
 

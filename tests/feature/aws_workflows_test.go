@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -64,6 +65,8 @@ func TestConnectingReadsTheAccountInEachRegion(t *testing.T) {
 		"ses:GetAccount eu-west-1: production · 50,000 / day",
 		"ses:GetAccount us-east-1: sandbox · 200 / day",
 	}
+	// The regions are read at the same time, so they log in the order they answer.
+	slices.Sort(log[1:])
 	if !slices.Equal(log, want) {
 		t.Errorf("log = %q; want %q", log, want)
 	}
@@ -365,5 +368,70 @@ func TestSwitchingAccountsArchivesTheOldRegions(t *testing.T) {
 	live := must(workspace.Regions().First(ctx))
 	if live.ID == old.ID || live.Region != "eu-west-1" {
 		t.Errorf("live region = %s %s; want a new eu-west-1", live.ID, live.Region)
+	}
+}
+
+func TestTestingAgainLeavesWiredRegionsSending(t *testing.T) {
+	client := tests.New(t)
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	s := sendingWorkspace(client)
+	connection := must(models.ConnectionOf(client.Context(), &s.workspace))
+
+	workflowtest.Start(client, workflows.ConnectAws{
+		ConnectionID:      connection.ID,
+		CredentialVersion: connection.CredentialVersion,
+		Regions:           []string{"eu-west-1"},
+	}).AssertCompleted()
+
+	region := must(model.Find[models.ConnectionRegion](client.Context(), s.region.ID))
+	if region.WiringStatus != models.WiringReady {
+		t.Errorf("wiring = %s; want ready", region.WiringStatus)
+	}
+	started.AssertStartedTimes[workflows.WireRegion](0)
+	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).AssertAccepted()
+}
+
+func TestAFailedRegionIsWiredAgainWhenTestedAgain(t *testing.T) {
+	client := tests.New(t)
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	s := sendingWorkspace(client)
+	check(model.Update(client.Context(), &s.region, db.Values{"wiring_status": models.WiringFailed, "wiring_error": "boom"}))
+	connection := must(models.ConnectionOf(client.Context(), &s.workspace))
+
+	workflowtest.Start(client, workflows.ConnectAws{
+		ConnectionID:      connection.ID,
+		CredentialVersion: connection.CredentialVersion,
+		Regions:           []string{"eu-west-1"},
+	}).AssertCompleted()
+
+	started.AssertStarted(func(w workflows.WireRegion) bool { return w.ConnectionRegionID == s.region.ID })
+}
+
+func TestAddingTwoRegionsBackToBackWiresBoth(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{"SES_REGIONS": "eu-west-1,us-east-1,eu-central-1"}))
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	user, workspace := tests.Member(client, models.Owner)
+	tests.SendingRegion(client, &workspace, "eu-west-1")
+	connection := must(models.ConnectionOf(client.Context(), &workspace))
+	added := []string{"us-east-1", "eu-central-1"}
+
+	for _, region := range added {
+		client.ActingAs(&user).WithoutRedirects().
+			PostJSON("/w/"+workspace.Slug+"/connection-regions", map[string]any{"region": region}).
+			AssertStatus(http.StatusFound)
+	}
+	for _, region := range added {
+		started.AssertStarted(func(w workflows.EnableRegion) bool { return w.Region == region })
+		workflowtest.Start(client, workflows.EnableRegion{
+			ConnectionID: connection.ID, CredentialVersion: connection.CredentialVersion, Region: region,
+		}).AssertCompleted()
+	}
+
+	for _, name := range added {
+		region := must(connection.Regions().WhereEq("region", name).First(client.Context()))
+		started.AssertStarted(func(w workflows.WireRegion) bool { return w.ConnectionRegionID == region.ID })
 	}
 }

@@ -49,8 +49,9 @@ type SES interface {
 	DeleteEmailIdentity(ctx context.Context, target Target, identity string) error
 	// AccountSuppressions lists the account-level suppression list SES keeps for this region.
 	AccountSuppressions(ctx context.Context, target Target) ([]AccountSuppression, error)
-	// SendEmail must never retry: a retried send can deliver the same email twice...
-	SendEmail(ctx context.Context, target Target, email OutgoingEmail) SendOutcome
+	// SendEmail must never retry: a retried send can deliver the same email twice... It returns an error only when
+	// the email never left Sesame, such as when the credentials couldn't be loaded, so sending again is safe.
+	SendEmail(ctx context.Context, target Target, email OutgoingEmail) (SendOutcome, error)
 }
 
 type EventQueue interface {

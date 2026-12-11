@@ -196,3 +196,33 @@ func (c *AwsConnection) HasIdentitiesOutside(ctx context.Context, accountID stri
 func ManageAwsConnection(workspace *Workspace) auth.Ability[User] {
 	return roleAbility(workspace, "Only workspace owners and admins can change the AWS connection.", Owner, Admin)
 }
+
+// CantReadEvents and CantReadReceivedEmail start the problem a degraded connection shows, naming the queue Sesame
+// can't read, so reading that same queue again can clear it.
+func CantReadEvents(region string) string { return "Sesame can't read SES events in " + region }
+
+func CantReadReceivedEmail(region string) string {
+	return "Sesame can't read received email in " + region
+}
+
+// DegradeConnection marks a connection whose queue Sesame can no longer read, with the problem shown to its owners.
+func DegradeConnection(ctx context.Context, id uuid.UUID, problem, detail string) error {
+	connection, err := model.Find[AwsConnection](ctx, id)
+	if err != nil {
+		return err
+	}
+
+	return model.Update(ctx, &connection, db.Values{"status": ConnectionDegraded, "last_error": problem + ": " + detail})
+}
+
+// RestoreConnection makes a connection degraded by problem ready again, once Sesame reads that queue again. A
+// connection degraded by another queue stays degraded.
+func RestoreConnection(ctx context.Context, id uuid.UUID, problem string) error {
+	_, err := model.Query[AwsConnection]().
+		WhereEq("id", id).
+		WhereEq("status", ConnectionDegraded).
+		WhereLike("last_error", problem+":%", true).
+		Update(ctx, db.Values{"status": ConnectionReady, "last_error": nil})
+
+	return err
+}

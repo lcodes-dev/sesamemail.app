@@ -32,7 +32,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/login", accounts.Sessions{}.Create).Name("login")
 		route.Post("/login", accounts.Sessions{}.Store)
 		route.Get("/forgot-password", accounts.PasswordResets{}.Create)
-		route.Post("/forgot-password", accounts.PasswordResets{}.Store)
+		route.Post("/forgot-password", accounts.PasswordResets{}.Store).
+			Middleware(middleware.Throttle{Limit: rate.PerHour(5), Bucket: "password-resets"})
 		route.Get("/reset-password/{token}", accounts.PasswordResets{}.Edit).Name("password.reset")
 		route.Post("/reset-password", accounts.PasswordResets{}.Update)
 

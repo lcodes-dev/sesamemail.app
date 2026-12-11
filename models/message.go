@@ -32,6 +32,7 @@ type Message struct {
 	LastEvent            *string      `json:"last_event"`
 	LastEventAt          *time.Time   `json:"last_event_at"`
 	ClaimedAt            *time.Time   `json:"claimed_at"`
+	DispatchedAt         *time.Time   `json:"dispatched_at"`
 	TerminalAt           *time.Time   `json:"terminal_at"`
 	CreatedAt            time.Time    `json:"created_at"`
 	UpdatedAt            time.Time    `json:"updated_at"`

@@ -537,10 +537,10 @@ func (a *AWS) AccountSuppressions(ctx context.Context, target aws.Target) ([]aws
 	return suppressions, nil
 }
 
-func (a *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.OutgoingEmail) aws.SendOutcome {
+func (a *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.OutgoingEmail) (aws.SendOutcome, error) {
 	cfg, err := a.config(ctx, target)
 	if err != nil {
-		return aws.SendOutcome{Kind: aws.Rejected, Code: "Invalid", Message: err.Error()}
+		return aws.SendOutcome{}, fmt.Errorf("load credentials for %s: %w", target.Region, err)
 	}
 
 	content := func(text string) *sestypes.Content {
@@ -573,13 +573,13 @@ func (a *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 		EmailTags:            tags,
 	})
 	if err != nil {
-		return outcome(err)
+		return outcome(err), nil
 	}
 	if sent.MessageId == nil {
-		return aws.SendOutcome{Kind: aws.AcceptedWithoutID}
+		return aws.SendOutcome{Kind: aws.AcceptedWithoutID}, nil
 	}
 
-	return aws.SendOutcome{Kind: aws.Accepted, MessageID: *sent.MessageId}
+	return aws.SendOutcome{Kind: aws.Accepted, MessageID: *sent.MessageId}, nil
 }
 
 func outcome(err error) aws.SendOutcome {

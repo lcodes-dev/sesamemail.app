@@ -55,7 +55,7 @@ func (v VerifyIdentity) Handle(run *workflow.Run) error {
 		if err != nil || done {
 			return err
 		}
-		if _, _, err := checks.NextWithin(backoff(attempt)); err != nil {
+		if _, _, err := checks.NextWithin(checkPace(attempt)); err != nil {
 			return err
 		}
 	}
@@ -281,6 +281,18 @@ func sesPollDue(ctx context.Context, identity *models.Identity, now time.Time) (
 	return now.Sub(*identity.SesCheckedAt) >= time.Duration(hours)*time.Hour, err
 }
 
+// quickChecks is how many 30 second checks come first: people usually publish records within minutes of adding a
+// domain, so Sesame looks often at first and backs off later.
+const quickChecks = 60
+
+func checkPace(attempt int) time.Duration {
+	if attempt < quickChecks {
+		return 30 * time.Second
+	}
+
+	return backoff(attempt - quickChecks)
+}
+
 // wait records the next check, or fails the run once the deadline has passed.
 func wait(ctx context.Context, identity *models.Identity, attempt int, now time.Time) error {
 	if !now.Before(identity.VerifyDeadlineAt) {
@@ -289,7 +301,7 @@ func wait(ctx context.Context, identity *models.Identity, attempt int, now time.
 
 	return model.Update(ctx, identity, db.Values{
 		"check_attempts": attempt + 1,
-		"next_check_at":  now.Add(backoff(attempt)),
+		"next_check_at":  now.Add(checkPace(attempt)),
 	})
 }
 

@@ -97,7 +97,7 @@ func subscriptionStatus(client *laraveltest.Client, workspace *models.Workspace)
 }
 
 func canSend(client *laraveltest.Client, workspace *models.Workspace) bool {
-	return must(billing.CanSend(client.Context(), workspace))
+	return must(billing.GateOf(client.Context(), workspace)).CanSend()
 }
 
 func TestBillingOffShowsNothingAndNeverBlocks(t *testing.T) {
@@ -217,6 +217,22 @@ func TestARedeliveredEventChangesNothing(t *testing.T) {
 	deliver(client, subscriptionEvent("evt_1", "subscription.active", &workspace, "active")).AssertOK()
 
 	if status := subscriptionStatus(client, &workspace); status != models.SubscriptionPaused {
+		t.Errorf("status = %s", status)
+	}
+}
+
+func TestAnEventThatArrivesLateDoesNotUndoANewerOne(t *testing.T) {
+	client := billed(t)
+	_, workspace := afterTrial(client, models.Owner)
+	canceled := subscriptionEvent("evt_late_2", "subscription.canceled", &workspace, "canceled")
+	canceled["created_at"] = client.Now().UnixMilli()
+	active := subscriptionEvent("evt_late_1", "subscription.active", &workspace, "active")
+	active["created_at"] = client.Now().Add(-time.Minute).UnixMilli()
+
+	deliver(client, canceled).AssertOK()
+	deliver(client, active).AssertOK()
+
+	if status := subscriptionStatus(client, &workspace); status != models.SubscriptionCanceled {
 		t.Errorf("status = %s", status)
 	}
 }

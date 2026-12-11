@@ -205,6 +205,10 @@ func TestARoleSesameCannotAssumeFailsTheStack(t *testing.T) {
 	tests.FakeAWS(client).Deny("sts:GetCallerIdentity")
 
 	postStack(client, stackRequest("Create", externalID))
+	for range 2 {
+		client.Travel(61 * time.Second)
+		check(client.Tick("onboarding.ingest"))
+	}
 
 	answers := answers(t, http)
 	if len(answers) != 1 || answers[0]["Status"] != "FAILED" || !strings.HasPrefix(answers[0]["Reason"], "Sesame couldn't assume the role") {
@@ -391,5 +395,51 @@ func TestSettingsAskForReceivingPermissionsOnceAnInboxNeedsThem(t *testing.T) {
 	page := as.Get("/w/"+workspace.Slug+"/settings").AssertProp("receiving_update.domain", "in.acme.io")
 	if url := page.Prop[string]("receiving_update.url"); !strings.Contains(url, "/stacks/update/template?") {
 		t.Errorf("url = %s", url)
+	}
+}
+
+func TestARoleAWSHasNotPropagatedYetIsTriedAgain(t *testing.T) {
+	client := onboardingClient(t)
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	http := httpclienttest.New(client)
+	_, workspace, externalID := launch(client)
+	tests.FakeAWS(client).FailNext("sts:GetCallerIdentity", 1)
+
+	postStack(client, stackRequest("Create", externalID))
+	if got := answers(t, http); len(got) != 0 {
+		t.Fatalf("answered before the role could be tried again: %v", got)
+	}
+
+	client.Travel(61 * time.Second)
+	check(client.Tick("onboarding.ingest"))
+	finish(client, started)
+
+	got := answers(t, http)
+	if len(got) != 1 || got[0]["Status"] != "SUCCESS" {
+		t.Fatalf("answers = %v", got)
+	}
+	if connection := connectionOf(client, &workspace); connection.Status != models.ConnectionReady {
+		t.Errorf("connection = %s", connection.Status)
+	}
+}
+
+func TestARoleThatNeverWorksFailsTheStackAfterTwoMinutes(t *testing.T) {
+	client := onboardingClient(t)
+	workflowtest.New(client)
+	tests.FastControlPlane(client)
+	http := httpclienttest.New(client)
+	_, _, externalID := launch(client)
+	tests.FakeAWS(client).FailNext("sts:GetCallerIdentity", 100)
+
+	postStack(client, stackRequest("Create", externalID))
+	for range 3 {
+		client.Travel(61 * time.Second)
+		check(client.Tick("onboarding.ingest"))
+	}
+
+	got := answers(t, http)
+	if len(got) != 1 || got[0]["Status"] != "FAILED" {
+		t.Fatalf("answers = %v", got)
 	}
 }

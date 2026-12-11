@@ -57,7 +57,7 @@ func (Regions) Store(r *web.Request) *web.Response {
 		return web.Invalid("region", form.Region+" is already enabled.")
 	}
 
-	if err := actions.ConnectAws(r, connection, append(regions, form.Region)); err != nil {
+	if err := actions.EnableRegion(r, connection, form.Region); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", "Enabling "+form.Region+"…")

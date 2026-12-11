@@ -9,11 +9,13 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/queue"
 	"go.laravel.com/storage"
 	"uuid"
 
@@ -33,6 +35,30 @@ type ImportContacts struct {
 }
 
 func (ImportContacts) JobName() string { return "import_contacts" }
+
+// JobOptions gives a large file room to finish. A retry is safe because Subscribe upserts each member.
+func (ImportContacts) JobOptions() queue.Options {
+	return queue.Options{Queue: "imports", Tries: 3, Backoff: []time.Duration{time.Minute}, Timeout: 30 * time.Minute}
+}
+
+// Failed marks an import that ran out of tries as failed, so its page stops showing it as running.
+func (j ImportContacts) Failed(ctx context.Context, _ error) error {
+	imp, findErr := model.Find[models.ContactImport](ctx, j.ImportID)
+	if db.IsNotFound(findErr) {
+		return nil
+	} else if findErr != nil {
+		return findErr
+	}
+	if deleteErr := storage.Delete(ctx, imp.Path()); deleteErr != nil {
+		return deleteErr
+	}
+
+	return model.Update(ctx, &imp, db.Values{
+		"status":      models.ImportFailed,
+		"error":       "The import stopped before it finished. Upload the file again to retry.",
+		"finished_at": date.Now(ctx),
+	})
+}
 
 // refusal is a file we won't import, explained on the import row rather than retried.
 type refusal string

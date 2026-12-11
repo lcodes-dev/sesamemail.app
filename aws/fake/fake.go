@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -38,6 +39,9 @@ type AWS struct {
 	mu                  sync.Mutex
 	calls               []string
 	denied              map[string]bool
+	deniedIn            map[key]bool // keyed by region and operation, as broken is
+	broken              map[key]bool // operations that fail in one region, keyed by region and operation
+	failNext            map[string]int
 	withoutWorkload     bool
 	root                bool
 	identities          map[key]*identity
@@ -95,6 +99,9 @@ func New(productionRegion string, throttle func(ctx context.Context, target aws.
 		productionRegion:    productionRegion,
 		throttle:            throttle,
 		denied:              map[string]bool{},
+		deniedIn:            map[key]bool{},
+		broken:              map[key]bool{},
+		failNext:            map[string]int{},
 		identities:          map[key]*identity{},
 		configurationSets:   map[key]map[string]aws.EventDestination{},
 		queues:              map[string][]aws.QueueMessage{},
@@ -144,6 +151,37 @@ func (f *AWS) Deny(operation string) {
 	defer f.mu.Unlock()
 
 	f.denied[operation] = true
+}
+
+// DenyIn denies an operation in one region only, as a policy scoped to regions would; AllowIn lifts it.
+func (f *AWS) DenyIn(region, operation string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.deniedIn[key{region, operation}] = true
+}
+
+func (f *AWS) AllowIn(region, operation string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	delete(f.deniedIn, key{region, operation})
+}
+
+// BreakIn makes every call to operation in region fail, as an outage in that one region would.
+func (f *AWS) BreakIn(region, operation string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.broken[key{region, operation}] = true
+}
+
+// FailNext makes the next times calls to operation fail.
+func (f *AWS) FailNext(operation string, times int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.failNext[operation] += times
 }
 
 func (f *AWS) WithoutWorkloadCredentials() {
@@ -271,8 +309,15 @@ func (f *AWS) call(ctx context.Context, operation string, target aws.Target) err
 	defer f.mu.Unlock()
 
 	f.calls = append(f.calls, operation)
-	if f.denied[operation] {
+	if f.denied[operation] || f.deniedIn[key{target.Region, operation}] {
 		return &aws.AccessDenied{Action: operation}
+	}
+	if f.broken[key{target.Region, operation}] {
+		return fmt.Errorf("%s in %s: service unavailable", operation, target.Region)
+	}
+	if f.failNext[operation] > 0 {
+		f.failNext[operation]--
+		return fmt.Errorf("%s: internal failure", operation)
 	}
 
 	return nil
@@ -527,9 +572,13 @@ func (f *AWS) AccountSuppressions(ctx context.Context, target aws.Target) ([]aws
 	return slices.Clone(f.accountSuppressions[target.Region]), nil
 }
 
-func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.OutgoingEmail) aws.SendOutcome {
-	if err := f.call(ctx, "ses:SendEmail", target); err != nil {
-		return aws.SendOutcome{Kind: aws.Rejected, Code: "AccessDeniedException", Message: err.Error()}
+// SendEmail answers as SES would. A denied send is SES's own refusal; any other failure stands in for one that
+// never reached SES.
+func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.OutgoingEmail) (aws.SendOutcome, error) {
+	if err := f.call(ctx, "ses:SendEmail", target); errors.As(err, new(*aws.AccessDenied)) {
+		return aws.SendOutcome{Kind: aws.Rejected, Code: "AccessDeniedException", Message: err.Error()}, nil
+	} else if err != nil {
+		return aws.SendOutcome{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -540,15 +589,15 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 	}
 	switch {
 	case strings.Contains(first, "+timeout"):
-		return aws.SendOutcome{Kind: aws.TimedOut}
+		return aws.SendOutcome{Kind: aws.TimedOut}, nil
 	case strings.Contains(first, "+throttle"):
-		return aws.SendOutcome{Kind: aws.Throttled}
+		return aws.SendOutcome{Kind: aws.Throttled}, nil
 	case strings.Contains(first, "+error"):
-		return aws.SendOutcome{Kind: aws.ServerError, Message: "Service unavailable"}
+		return aws.SendOutcome{Kind: aws.ServerError, Message: "Service unavailable"}, nil
 	case strings.Contains(first, "+noid"):
-		return aws.SendOutcome{Kind: aws.AcceptedWithoutID}
+		return aws.SendOutcome{Kind: aws.AcceptedWithoutID}, nil
 	case strings.Contains(first, "+reject"):
-		return aws.SendOutcome{Kind: aws.Rejected, Code: "MessageRejected", Message: "Email address is not verified."}
+		return aws.SendOutcome{Kind: aws.Rejected, Code: "MessageRejected", Message: "Email address is not verified."}, nil
 	}
 
 	now := date.Now(ctx)
@@ -567,7 +616,7 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 	f.sent = append(f.sent, email)
 	f.sent24h[target.Region] += float64(len(email.Recipients()))
 
-	return aws.SendOutcome{Kind: aws.Accepted, MessageID: messageID}
+	return aws.SendOutcome{Kind: aws.Accepted, MessageID: messageID}, nil
 }
 
 var suppressionReason = map[string]string{"Bounce": "BOUNCE", "Complaint": "COMPLAINT"}

@@ -96,13 +96,13 @@ func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sha
 		return nil, err
 	}
 
-	locked, err := billing.Locked(ctx, &workspace)
+	gate, err := billing.GateOf(ctx, &workspace)
 	if err != nil {
 		return nil, err
 	}
 
 	return &sharedWorkspace{
-		Locked:               locked,
+		Locked:               gate.Locked(),
 		WaitingConversations: waiting,
 		Slug:                 workspace.Slug,
 		Name:                 workspace.Name,
