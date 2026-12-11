@@ -2,9 +2,11 @@ package audience
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
+	"go.laravel.com"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -188,7 +190,12 @@ func send(ctx context.Context, r *pacing, recipient *models.CampaignRecipient) (
 		return false, err
 	}
 
-	outcome := driver.SendEmail(ctx, r.target, email)
+	outcome, err := driver.SendEmail(ctx, r.target, email)
+	if err != nil {
+		// The email never left Sesame, so it goes back in line for a later tick.
+		laravel.Report(ctx, fmt.Errorf("send campaign %s to recipient %s: %w", recipient.CampaignID, recipient.ID, err))
+		return false, retryLater(ctx, recipient)
+	}
 	switch outcome.Kind {
 	case aws.Accepted:
 		return true, model.Update(ctx, recipient, db.Values{

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -554,9 +555,13 @@ func (f *AWS) AccountSuppressions(ctx context.Context, target aws.Target) ([]aws
 	return slices.Clone(f.accountSuppressions[target.Region]), nil
 }
 
-func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.OutgoingEmail) aws.SendOutcome {
-	if err := f.call(ctx, "ses:SendEmail", target); err != nil {
-		return aws.SendOutcome{Kind: aws.Rejected, Code: "AccessDeniedException", Message: err.Error()}
+// SendEmail answers as SES would. A denied send is SES's own refusal; any other failure stands in for one that
+// never reached SES.
+func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.OutgoingEmail) (aws.SendOutcome, error) {
+	if err := f.call(ctx, "ses:SendEmail", target); errors.As(err, new(*aws.AccessDenied)) {
+		return aws.SendOutcome{Kind: aws.Rejected, Code: "AccessDeniedException", Message: err.Error()}, nil
+	} else if err != nil {
+		return aws.SendOutcome{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -567,15 +572,15 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 	}
 	switch {
 	case strings.Contains(first, "+timeout"):
-		return aws.SendOutcome{Kind: aws.TimedOut}
+		return aws.SendOutcome{Kind: aws.TimedOut}, nil
 	case strings.Contains(first, "+throttle"):
-		return aws.SendOutcome{Kind: aws.Throttled}
+		return aws.SendOutcome{Kind: aws.Throttled}, nil
 	case strings.Contains(first, "+error"):
-		return aws.SendOutcome{Kind: aws.ServerError, Message: "Service unavailable"}
+		return aws.SendOutcome{Kind: aws.ServerError, Message: "Service unavailable"}, nil
 	case strings.Contains(first, "+noid"):
-		return aws.SendOutcome{Kind: aws.AcceptedWithoutID}
+		return aws.SendOutcome{Kind: aws.AcceptedWithoutID}, nil
 	case strings.Contains(first, "+reject"):
-		return aws.SendOutcome{Kind: aws.Rejected, Code: "MessageRejected", Message: "Email address is not verified."}
+		return aws.SendOutcome{Kind: aws.Rejected, Code: "MessageRejected", Message: "Email address is not verified."}, nil
 	}
 
 	now := date.Now(ctx)
@@ -594,7 +599,7 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 	f.sent = append(f.sent, email)
 	f.sent24h[target.Region] += float64(len(email.Recipients()))
 
-	return aws.SendOutcome{Kind: aws.Accepted, MessageID: messageID}
+	return aws.SendOutcome{Kind: aws.Accepted, MessageID: messageID}, nil
 }
 
 var suppressionReason = map[string]string{"Bounce": "BOUNCE", "Complaint": "COMPLAINT"}

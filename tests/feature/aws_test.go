@@ -53,7 +53,7 @@ func TestSendsPublishEventsToTheRegionQueue(t *testing.T) {
 
 	email := outgoing("someone@example.com")
 	email.Cc = []string{"bounce@example.com"}
-	if outcome := fake.SendEmail(ctx, eu, email); outcome.Kind != aws.Accepted {
+	if outcome := must(fake.SendEmail(ctx, eu, email)); outcome.Kind != aws.Accepted {
 		t.Fatalf("outcome = %+v", outcome)
 	}
 
@@ -70,7 +70,7 @@ func TestUndeletedMessagesComeBackAfterTheVisibilityTimeout(t *testing.T) {
 	client := tests.New(t)
 	fake, ctx := tests.FakeAWS(client), client.Context()
 	eu := target("eu-west-1")
-	fake.SendEmail(ctx, eu, outgoing("someone@example.com"))
+	must(fake.SendEmail(ctx, eu, outgoing("someone@example.com")))
 
 	first := must(fake.Receive(ctx, eu, eventQueue("eu-west-1"), 10, 0))
 	check(fake.Delete(ctx, eu, eventQueue("eu-west-1"), []string{first[0].ReceiptHandle}))
@@ -99,7 +99,7 @@ func TestSpecialRecipientsChooseTheSendOutcome(t *testing.T) {
 		"a+throttle@example.com": aws.Throttled,
 		"a+reject@example.com":   aws.Rejected,
 	} {
-		if outcome := fake.SendEmail(ctx, eu, outgoing(to)); outcome.Kind != want {
+		if outcome := must(fake.SendEmail(ctx, eu, outgoing(to))); outcome.Kind != want {
 			t.Errorf("%s: outcome = %+v, want %s", to, outcome, want)
 		}
 	}

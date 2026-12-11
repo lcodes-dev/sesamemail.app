@@ -215,3 +215,20 @@ func TestStaleClaimsBecomeUncertain(t *testing.T) {
 		t.Errorf("message = %s %v", message.State, *message.StateReason)
 	}
 }
+
+func TestASendThatNeverReachedSESIsRetried(t *testing.T) {
+	client := tests.New(t)
+	queuetest.New(client)
+	_, message := admitted(client, "a@example.com")
+	tests.FakeAWS(client).FailNext("ses:SendEmail", 1)
+
+	client.Attempt(jobs.SendMessage{MessageID: message.ID}).AssertFailed()
+
+	if message = messageNow(client, message); message.State != models.Queued {
+		t.Errorf("state = %s; want queued", message.State)
+	}
+	client.Attempt(jobs.SendMessage{MessageID: message.ID}).AssertSucceeded()
+	if message = messageNow(client, message); message.State != models.Accepted {
+		t.Errorf("state after the retry = %s; want accepted", message.State)
+	}
+}

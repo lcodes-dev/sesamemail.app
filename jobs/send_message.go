@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"go.laravel.com/date"
@@ -82,7 +83,13 @@ func (j SendMessage) Handle(ctx context.Context) error {
 	}
 
 	outcome, err := sendOnce(ctx, message, &workspace, &region, content)
-	if err != nil {
+	if _, ok := errors.AsType[*notSent](err); ok {
+		// Back to queued, so the retry claims it again instead of treating it as a send that may have happened.
+		if updateErr := model.Update(ctx, message, db.Values{"state": models.Queued}); updateErr != nil {
+			return updateErr
+		}
+		return err
+	} else if err != nil {
 		return err
 	}
 
@@ -113,6 +120,12 @@ func (j SendMessage) Handle(ctx context.Context) error {
 	return finish(ctx, message, models.Uncertain, "transport_ambiguous")
 }
 
+// notSent is a send that failed before it reached SES, which is always safe to try again.
+type notSent struct{ err error }
+
+func (e *notSent) Error() string { return "the email wasn't sent: " + e.err.Error() }
+func (e *notSent) Unwrap() error { return e.err }
+
 // sendOnce calls SES and records the attempt and its outcome.
 func sendOnce(ctx context.Context, message *models.Message, workspace *models.Workspace, region *models.ConnectionRegion, content models.Payload) (aws.SendOutcome, error) {
 	driver, err := services.From(ctx).AWS()
@@ -131,7 +144,14 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	email := content.Outgoing()
 	email.ConfigurationSet = deref(region.ConfigSet)
 	email.Tags = [][2]string{{"sesame_message_id", message.ID.String()}, {"sesame_workspace", workspace.Slug}}
-	outcome := driver.SendEmail(ctx, region.Target(), email)
+	outcome, err := driver.SendEmail(ctx, region.Target(), email)
+	if err != nil {
+		// The email never left Sesame, so the attempt didn't happen.
+		if deleteErr := model.Delete(ctx, &attempt); deleteErr != nil {
+			return aws.SendOutcome{}, deleteErr
+		}
+		return aws.SendOutcome{}, &notSent{err}
+	}
 
 	recorded := map[aws.SendOutcomeKind]models.AttemptOutcome{
 		aws.Accepted:  models.AttemptAccepted,
