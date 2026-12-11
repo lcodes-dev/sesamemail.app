@@ -323,3 +323,24 @@ func TestSendersThatFailDMARCGetNoAutomaticReply(t *testing.T) {
 		t.Error("the email wasn't stored")
 	}
 }
+
+func TestDeletingTheLastInboxOfADomainStopsReceivingItsEmail(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Admin)
+	support := receivingInbox(client, &workspace)
+	sales := models.Inbox{WorkspaceID: workspace.ID, IdentityID: support.IdentityID, Name: "Sales", LocalPart: "sales"}
+	check(model.Create(client.Context(), &sales))
+	subDomain := must(model.Query[models.Identity]().WhereEq("name", "in.acme.io").First(client.Context()))
+	fake := tests.FakeAWS(client)
+	as := client.ActingAs(&user)
+
+	as.DeleteJSON(inboxPath(&workspace, &sales), nil).AssertRedirect(inboxesPath(&workspace))
+	if _, ok := fake.ReceiptRule("eu-west-1", workflows.RuleName(&subDomain)); !ok {
+		t.Fatal("the rule went while support@ still receives")
+	}
+
+	as.DeleteJSON(inboxPath(&workspace, &support), nil).AssertRedirect(inboxesPath(&workspace))
+	if _, ok := fake.ReceiptRule("eu-west-1", workflows.RuleName(&subDomain)); ok {
+		t.Error("the rule is still there")
+	}
+}

@@ -332,10 +332,10 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	inertia.Flash(r, "toast", inbox.Name+" was deleted.")
-	if err := model.Delete(r, &inbox); err != nil {
+	if err := actions.DeleteInbox(r, &inbox); err != nil {
 		return web.Fail(err)
 	}
+	inertia.Flash(r, "toast", inbox.Name+" was deleted.")
 
 	return web.RedirectRoute("inboxes.index", "workspace", &workspace)
 }
