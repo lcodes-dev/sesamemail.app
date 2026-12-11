@@ -30,6 +30,7 @@ import (
 	"app/services"
 	"app/ses/inbound"
 	"app/ses/ingest"
+	"app/webhooks"
 	"app/workflows"
 )
 
@@ -78,7 +79,7 @@ func Options() laravel.Options {
 
 		Commands:  commands.All,
 		Schedule:  commands.Schedule,
-		Jobs:      append(jobs.All, audience.SendConfirmation{}, audience.ImportContacts{}),
+		Jobs:      []any{jobs.SendMessage{}, webhooks.DeliverWebhook{}, audience.SendConfirmation{}, audience.ImportContacts{}},
 		Workflows: workflows.All,
 		Ticks: []laravel.Tick{{
 			Name:  "ses.ingest",

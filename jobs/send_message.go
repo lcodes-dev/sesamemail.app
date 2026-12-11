@@ -35,7 +35,26 @@ type SendMessage struct {
 func (SendMessage) JobName() string { return "send_message" }
 
 func (SendMessage) JobOptions() queue.Options {
-	return queue.Options{Queue: "sends", RetryFor: 24 * time.Hour, MaxErrors: 3}
+	return queue.Options{Queue: "sends", RetryFor: 24 * time.Hour, MaxErrors: 3, Timeout: time.Minute}
+}
+
+// Failed settles a message whose job gave up, so it never waits forever: one still queued never reached SES, one
+// left sending may have.
+func (j SendMessage) Failed(ctx context.Context, _ error) error {
+	message, err := model.Find[models.Message](ctx, j.MessageID)
+	if db.IsNotFound(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	switch message.State {
+	case models.Queued:
+		return finish(ctx, &message, models.Rejected, "send_failed")
+	case models.Sending:
+		return finish(ctx, &message, models.Uncertain, "send_failed")
+	}
+
+	return nil
 }
 
 func (j SendMessage) Handle(ctx context.Context) error {

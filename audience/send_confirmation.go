@@ -27,7 +27,7 @@ type SendConfirmation struct {
 func (SendConfirmation) JobName() string { return "send_confirmation" }
 
 func (SendConfirmation) JobOptions() queue.Options {
-	return queue.Options{Queue: "default", Tries: 3, Backoff: []time.Duration{10 * time.Second, time.Minute}}
+	return queue.Options{Queue: "default", Tries: 3, Backoff: []time.Duration{10 * time.Second, time.Minute}, Timeout: time.Minute}
 }
 
 func (j SendConfirmation) Handle(ctx context.Context) error {
