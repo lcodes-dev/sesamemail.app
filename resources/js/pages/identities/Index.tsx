@@ -5,6 +5,7 @@ import Button, { ButtonLink } from '@/components/Button';
 import Card from '@/components/Card';
 import Drawer from '@/components/Drawer';
 import Icon from '@/components/Icon';
+import EnableRegion from '@/components/EnableRegion';
 import IdentityDrawer, { type Selected } from '@/components/IdentityDrawer';
 import Menu from '@/components/Menu';
 import PageHeader from '@/components/PageHeader';
@@ -23,6 +24,7 @@ interface Address {
     address: string;
     identity_id: string;
     kind: Identity['kind'];
+    region: string;
     status: Identity['status'];
     imported: boolean;
     sent: number | null;
@@ -42,24 +44,53 @@ interface Props {
     receiving: Record<string, Receiving>;
     sent: Record<string, number>;
     regions: Region[];
+    available: string[];
+    account: string | null;
     can_manage: boolean;
+    can_manage_aws: boolean;
     selected?: Selected;
 }
 
-type Adding = 'domain' | 'address' | null;
+/** What's being added: a domain or an address, maybe prefilled, maybe in a region it isn't in yet. */
+type Adding = { kind: 'domain' | 'address'; initial: string; regions?: Region[] } | null;
 
 const domainPattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})\.?$/;
 const addressPattern = /^([a-z0-9.!#$%&'*+/=?^_`{|}~-]+)@(.+)$/;
 const freeInboxes = /^(gmail|googlemail|yahoo|outlook|hotmail|live|icloud|me|aol|proton|protonmail|gmx)\./;
 const ready = (status: Identity['status']) => status === 'verified';
 
-export default function Index({ identities, addresses, receiving, sent, regions, can_manage, selected }: Props) {
+export default function Index({
+    identities,
+    addresses,
+    receiving,
+    sent,
+    regions,
+    available,
+    account,
+    can_manage,
+    can_manage_aws,
+    selected,
+}: Props) {
     const workspace = useWorkspace();
     const requested = useQuery().get('add');
     const canAdd = can_manage && regions.length > 0;
     const [adding, setAdding] = useState<Adding>(
-        !canAdd || requested === null ? null : requested === 'address' ? 'address' : 'domain',
+        !canAdd || requested === null
+            ? null
+            : requested === 'address'
+              ? { kind: 'address', initial: '' }
+              : { kind: 'domain', initial: domainPattern.test(requested) ? requested : '' },
     );
+    const [enabling, setEnabling] = useState(useQuery().get('region') !== null && can_manage_aws);
+    const otherRegions = (name: string) =>
+        regions.filter(
+            ({ region }) => !identities.some((identity) => identity.name === name && identity.region === region),
+        );
+    const actions: Actions = {
+        addAddressAt: (domain) => setAdding({ kind: 'address', initial: `@${domain}` }),
+        addToRegion: (name, kind) => setAdding({ kind, initial: name, regions: otherRegions(name) }),
+        canAddRegion: (name) => canAdd && otherRegions(name).length > 0,
+    };
     const [receivingFor, setReceivingFor] = useState<string | null>(null);
     const domains = identities.filter((identity) => identity.kind === 'domain');
     const verifiedDomains = domains.filter((domain) => ready(domain.status));
@@ -75,11 +106,19 @@ export default function Index({ identities, addresses, receiving, sent, regions,
                         : 'You can add addresses once a region has finished setting up.'
                 }
                 actions={
-                    canAdd && (
-                        <ButtonLink href={`${workspace.base}/identity-imports`} variant="secondary">
-                            Import from AWS
-                        </ButtonLink>
-                    )
+                    <>
+                        {can_manage_aws && available.length > 0 && (
+                            <Button variant="secondary" onClick={() => setEnabling(true)}>
+                                <Icon name="plus" className="size-4" />
+                                Enable a region
+                            </Button>
+                        )}
+                        {canAdd && (
+                            <ButtonLink href={`${workspace.base}/identity-imports`} variant="secondary">
+                                Import from AWS
+                            </ButtonLink>
+                        )}
+                    </>
                 }
             />
 
@@ -96,16 +135,26 @@ export default function Index({ identities, addresses, receiving, sent, regions,
                 <Card
                     title="Every address"
                     description={`Whether each address ${workspace.name} uses can send and receive`}
-                    actions={canAdd && <AddButton onClick={() => setAdding('address')}>Add address</AddButton>}
+                    actions={
+                        canAdd && (
+                            <AddButton onClick={() => setAdding({ kind: 'address', initial: '' })}>
+                                Add address
+                            </AddButton>
+                        )
+                    }
                     flush
                 >
-                    <Addresses addresses={addresses} canManage={can_manage} />
+                    <Addresses addresses={addresses} canManage={can_manage} actions={actions} />
                 </Card>
 
                 <Card
                     title="Domains"
                     description="Send from any address at these domains"
-                    actions={canAdd && <AddButton onClick={() => setAdding('domain')}>Add domain</AddButton>}
+                    actions={
+                        canAdd && (
+                            <AddButton onClick={() => setAdding({ kind: 'domain', initial: '' })}>Add domain</AddButton>
+                        )
+                    }
                     flush
                 >
                     <Domains
@@ -114,19 +163,33 @@ export default function Index({ identities, addresses, receiving, sent, regions,
                         sent={sent}
                         canManage={can_manage}
                         onReceiving={setReceivingFor}
+                        actions={actions}
                     />
                 </Card>
             </div>
 
-            {adding === 'domain' && (
+            {adding?.kind === 'domain' && (
                 <AddDomain
-                    regions={regions}
-                    initial={requested && domainPattern.test(requested) ? requested : ''}
+                    regions={adding.regions ?? regions}
+                    initial={adding.initial}
                     onClose={() => setAdding(null)}
                 />
             )}
-            {adding === 'address' && (
-                <AddAddress regions={regions} domains={verifiedDomains} onClose={() => setAdding(null)} />
+            {adding?.kind === 'address' && (
+                <AddAddress
+                    regions={adding.regions ?? regions}
+                    domains={adding.regions ? [] : verifiedDomains}
+                    initial={adding.initial}
+                    onClose={() => setAdding(null)}
+                />
+            )}
+            {enabling && (
+                <EnableRegion
+                    account={account}
+                    available={available}
+                    enabled={regions.map(({ region }) => region)}
+                    onClose={() => setEnabling(false)}
+                />
             )}
             {shown && receiving[shown.id] && (
                 <ReceiveEmail domain={shown} receiving={receiving[shown.id]} onClose={() => setReceivingFor(null)} />
@@ -146,6 +209,21 @@ export default function Index({ identities, addresses, receiving, sent, regions,
                 />
             )}
         </AppLayout>
+    );
+}
+
+interface Actions {
+    addAddressAt: (domain: string) => void;
+    addToRegion: (name: string, kind: 'domain' | 'address') => void;
+    canAddRegion: (name: string) => boolean;
+}
+
+function RegionCell({ region }: { region: string }) {
+    return (
+        <span className="flex flex-col">
+            <span className="truncate">{regionName(region)}</span>
+            <code className="font-mono text-[11.5px] text-ink-muted">{region}</code>
+        </span>
     );
 }
 
@@ -267,7 +345,7 @@ function Sends({ status, kind }: { status: Identity['status']; kind: Identity['k
     return <Pill tone="warn">{kind === 'domain' ? 'Waiting for DNS' : 'Waiting for click'}</Pill>;
 }
 
-function Addresses({ addresses, canManage }: { addresses: Address[]; canManage: boolean }) {
+function Addresses({ addresses, canManage, actions }: { addresses: Address[]; canManage: boolean; actions: Actions }) {
     const { base } = useWorkspace();
 
     if (addresses.length === 0) {
@@ -282,7 +360,8 @@ function Addresses({ addresses, canManage }: { addresses: Address[]; canManage: 
         <table className="data-table table-fixed">
             <thead>
                 <tr>
-                    <th className="w-[45%] max-sm:w-auto">Address</th>
+                    <th className="w-[36%] max-sm:w-auto">Address</th>
+                    <th className="max-md:hidden">Region</th>
                     <th>Sends</th>
                     <th className="max-sm:hidden">Receives</th>
                     <th className="w-12" aria-label="Actions" />
@@ -313,6 +392,9 @@ function Addresses({ addresses, canManage }: { addresses: Address[]; canManage: 
                                         'Nothing sent yet'
                                     )}
                                 </small>
+                            </td>
+                            <td className="max-md:hidden">
+                                <RegionCell region={address.region} />
                             </td>
                             <td>
                                 <Sends status={address.status} kind={address.kind} />
@@ -350,6 +432,15 @@ function Addresses({ addresses, canManage }: { addresses: Address[]; canManage: 
                                                       },
                                                   ]
                                                 : []),
+                                            ...(address.kind === 'email' && actions.canAddRegion(address.address)
+                                                ? [
+                                                      {
+                                                          label: 'Send from another region',
+                                                          onSelect: () =>
+                                                              actions.addToRegion(address.address, 'address'),
+                                                      },
+                                                  ]
+                                                : []),
                                             ...(address.kind === 'email'
                                                 ? [
                                                       {
@@ -380,12 +471,14 @@ function Domains({
     sent,
     canManage,
     onReceiving,
+    actions,
 }: {
     domains: Row[];
     receiving: Props['receiving'];
     sent: Props['sent'];
     canManage: boolean;
     onReceiving: (id: string) => void;
+    actions: Actions;
 }) {
     const { base } = useWorkspace();
 
@@ -397,7 +490,8 @@ function Domains({
         <table className="data-table table-fixed">
             <thead>
                 <tr>
-                    <th className="w-[45%] max-sm:w-auto">Domain</th>
+                    <th className="w-[36%] max-sm:w-auto">Domain</th>
+                    <th className="max-md:hidden">Region</th>
                     <th>Sends</th>
                     <th className="max-sm:hidden">Receives</th>
                     <th className="w-12" aria-label="Actions" />
@@ -433,6 +527,9 @@ function Domains({
                                     {volume > 0 ? `${number(volume)} sent in 30 days` : 'Nothing sent yet'}
                                 </small>
                             </td>
+                            <td className="max-md:hidden">
+                                <RegionCell region={domain.region} />
+                            </td>
                             <td>
                                 <Sends status={domain.status} kind="domain" />
                             </td>
@@ -467,6 +564,22 @@ function Domains({
                                                 label: 'View details',
                                                 onSelect: () => router.visit(href, { preserveScroll: true }),
                                             },
+                                            ...(ready(domain.status)
+                                                ? [
+                                                      {
+                                                          label: `Add an address @${domain.name}`,
+                                                          onSelect: () => actions.addAddressAt(domain.name),
+                                                      },
+                                                  ]
+                                                : []),
+                                            ...(actions.canAddRegion(domain.name)
+                                                ? [
+                                                      {
+                                                          label: 'Send from another region',
+                                                          onSelect: () => actions.addToRegion(domain.name, 'domain'),
+                                                      },
+                                                  ]
+                                                : []),
                                             {
                                                 label: 'Delete domain',
                                                 onSelect: () =>
@@ -681,9 +794,19 @@ function AddDomain({ regions, initial, onClose }: { regions: Region[]; initial: 
     );
 }
 
-function AddAddress({ regions, domains, onClose }: { regions: Region[]; domains: Row[]; onClose: () => void }) {
+function AddAddress({
+    regions,
+    domains,
+    initial,
+    onClose,
+}: {
+    regions: Region[];
+    domains: Row[];
+    initial: string;
+    onClose: () => void;
+}) {
     const { base } = useWorkspace();
-    const form = useSenderForm(regions, '');
+    const form = useSenderForm(regions, initial);
     const value = form.data.name.trim().toLowerCase();
     const match = value.match(addressPattern);
     const host = match?.[2] ?? '';
@@ -743,6 +866,7 @@ function AddAddress({ regions, domains, onClose }: { regions: Region[]; domains:
                     <span className="text-[13px] font-semibold">Email address</span>
                     <input
                         autoFocus
+                        onFocus={(event) => initial.startsWith('@') && event.currentTarget.setSelectionRange(0, 0)}
                         inputMode="email"
                         autoCapitalize="none"
                         spellCheck={false}
