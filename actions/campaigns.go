@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strings"
+	"time"
 
 	"go.laravel.com/config"
 	"go.laravel.com/date"
@@ -140,17 +141,39 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 
 		// One insert-select, so a list of any size becomes recipients without loading it; the builder's InsertUsing
 		// can't skip the rows a retried start already inserted.
+		unengaged, err := unengagedSince(ctx)
+		if err != nil {
+			return 0, err
+		}
+		// Each mailbox provider's recipients are spread evenly through the send, instead of in list order, so
+		// no provider takes a long burst. Contacts who stopped engaging are kept as skipped, so the campaign shows
+		// who it left out.
 		inserted, err := db.Exec(ctx, `
 			insert into campaign_recipients
-				(id, campaign_id, workspace_id, contact_id, email, status, next_attempt_at, created_at, updated_at)
-			select gen_random_uuid(), ?, ?, contacts.id, contacts.email, ?, ?, ?, ?
-			from list_members join contacts on contacts.id = list_members.contact_id
-			where list_members.list_id = ? and list_members.status = ?
-			  and contacts.status = ?
-			  and not exists (select 1 from suppressions
-			                  where suppressions.workspace_id = ? and suppressions.email = contacts.email)
+				(id, campaign_id, workspace_id, contact_id, email, status, last_error, next_attempt_at, created_at, updated_at)
+			select gen_random_uuid(), ?, ?, contacts.id, contacts.email,
+				case when unengaged then ? else ? end,
+				case when unengaged then ? end,
+				?::timestamptz - interval '1000 seconds'
+					+ (row_number() over provider - 0.5) / count(*) over (partition by lower(split_part(contacts.email, '@', 2)))
+						* interval '999 seconds',
+				?, ?
+			from (
+				select contacts.*, ? and (contacts.last_engaged_at is null or contacts.last_engaged_at < ?)
+					and (select count(*) from campaign_recipients past
+					     where past.contact_id = contacts.id and past.status = ? and past.sent_at >= ?) >= ? as unengaged
+				from list_members join contacts on contacts.id = list_members.contact_id
+				where list_members.list_id = ? and list_members.status = ?
+				  and contacts.status = ?
+				  and not exists (select 1 from suppressions
+				                  where suppressions.workspace_id = ? and suppressions.email = contacts.email)
+			) contacts
+			window provider as (partition by lower(split_part(contacts.email, '@', 2)) order by contacts.id)
 			on conflict do nothing`,
-			campaign.ID, campaign.WorkspaceID, models.RecipientQueued, now, now, now,
+			campaign.ID, campaign.WorkspaceID,
+			models.RecipientSkipped, models.RecipientQueued, unengagedReason,
+			now, now, now,
+			campaign.SkipUnengaged, unengaged.since, models.RecipientSent, unengaged.since, unengaged.minSends,
 			campaign.ListID, models.MemberSubscribed, models.ContactActive, campaign.WorkspaceID)
 		if err != nil {
 			return 0, err
@@ -175,6 +198,28 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 	}
 
 	return nil
+}
+
+const unengagedReason = "not engaged lately"
+
+type unengagedRule struct {
+	since    time.Time
+	minSends int
+}
+
+// unengagedSince is who counts as unengaged: contacts sent at least minSends campaign emails since, who opened or
+// clicked none of them. Mailing them anyway drags down the reputation everyone else's mail depends on.
+func unengagedSince(ctx context.Context) (unengagedRule, error) {
+	days, err := models.Policy[int](ctx, "audience.unengaged_days")
+	if err != nil {
+		return unengagedRule{}, err
+	}
+	minSends, err := models.Policy[int](ctx, "audience.unengaged_min_sends")
+	if err != nil {
+		return unengagedRule{}, err
+	}
+
+	return unengagedRule{since: date.Now(ctx).AddDate(0, 0, -days), minSends: minSends}, nil
 }
 
 // LaunchDueCampaigns starts scheduled campaigns whose time has come; one that can no longer start is paused with

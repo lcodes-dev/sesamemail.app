@@ -624,6 +624,9 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 	for _, recipient := range email.Recipients() {
 		eventType, detail := outcomeFor(now, recipient)
 		queue = append(queue, notification(now, target, email, messageID, eventType, detail))
+		if strings.Contains(recipient, "+open") {
+			queue = append(queue, notification(now, target, email, messageID, "Open", map[string]any{"open": map[string]any{"timestamp": timestampOf(now)}}))
+		}
 
 		if reason := suppressionReason[eventType]; reason != "" {
 			f.accountSuppressions[target.Region] = append(f.accountSuppressions[target.Region], aws.AccountSuppression{Email: recipient, Reason: reason})

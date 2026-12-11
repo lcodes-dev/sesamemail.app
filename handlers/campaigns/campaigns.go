@@ -29,6 +29,8 @@ type NewCampaign struct {
 	SubjectOverride   *string    `json:"subject_override"`
 	ReplyInboxID      *uuid.UUID `json:"reply_inbox_id"`
 	ScheduledAt       *time.Time `json:"scheduled_at"`
+	// SkipUnengaged leaves out contacts who stopped opening; it's on unless the form says otherwise.
+	SkipUnengaged *bool `json:"skip_unengaged"`
 	// Launch starts it as soon as it's saved, rather than leaving a draft.
 	Launch bool `json:"launch"`
 }
@@ -216,6 +218,11 @@ func Store(r *web.Request) *web.Response {
 	}
 	if err := model.Create(r, &campaign); err != nil {
 		return web.Fail(err)
+	}
+	if form.SkipUnengaged != nil && !*form.SkipUnengaged {
+		if err := model.Update(r, &campaign, db.Values{"skip_unengaged": false}); err != nil {
+			return web.Fail(err)
+		}
 	}
 	if form.Launch {
 		if err := actions.LaunchDraft(r, &campaign); err != nil {

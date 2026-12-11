@@ -270,9 +270,25 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 		if err := suppress(ctx, &stored, event.body); err != nil {
 			return err
 		}
+		if err := markEngaged(ctx, &stored, event.recipient); err != nil {
+			return err
+		}
 	}
 
 	return nil
+}
+
+// markEngaged remembers that a campaign's recipient opened or clicked, so they aren't taken for someone who stopped
+// reading.
+func markEngaged(ctx context.Context, stored *models.EmailEvent, recipient *models.CampaignRecipient) error {
+	if recipient == nil || stored.EventType != models.OpenEvent && stored.EventType != models.ClickEvent {
+		return nil
+	}
+	_, err := db.Exec(ctx, `
+		update contacts set last_engaged_at = greatest(coalesce(last_engaged_at, ?), ?) where id = ?`,
+		stored.OccurredAt, stored.OccurredAt, recipient.ContactID)
+
+	return err
 }
 
 // settleWhatTheEventProves treats any event as proof SES took the email: an uncertain message or campaign

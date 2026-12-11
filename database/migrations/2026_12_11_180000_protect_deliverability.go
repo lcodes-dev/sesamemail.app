@@ -24,6 +24,23 @@ func protectDeliverability(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	err = schema.Alter(ctx, "contacts", func(table *schema.Blueprint) {
+		table.Timestamp("last_engaged_at").Nullable()
+	})
+	if err != nil {
+		return err
+	}
+	// Opens and clicks still within the event retention say who engaged lately.
+	_, err = db.Exec(ctx, `
+		update contacts set last_engaged_at = engaged.at
+		from (select campaign_recipients.contact_id, max(email_events.occurred_at) as at
+		      from email_events join campaign_recipients on campaign_recipients.id = email_events.campaign_recipient_id
+		      where email_events.event_type in ('open', 'click')
+		      group by campaign_recipients.contact_id) engaged
+		where contacts.id = engaged.contact_id`)
+	if err != nil {
+		return err
+	}
 	err = schema.Alter(ctx, "messages", func(table *schema.Blueprint) {
 		table.Index("identity_id", "created_at")
 	})

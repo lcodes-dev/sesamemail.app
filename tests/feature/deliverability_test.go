@@ -191,3 +191,69 @@ func TestACampaignFromALoneAddressNeedsItsDomainVerified(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// pastCampaigns records that the contact got n earlier campaigns in the last month.
+func pastCampaigns(client *laraveltest.Client, s *campaignSetup, contact models.Contact, n int) {
+	sentAt := date.Now(client.Context()).AddDate(0, 0, -30)
+	for range n {
+		past := s.draft(client)
+		check(model.Create(client.Context(), &models.CampaignRecipient{
+			CampaignID: past.ID, WorkspaceID: s.workspace.ID, ContactID: contact.ID, Email: contact.Email,
+			Status: models.RecipientSent, SentAt: &sentAt,
+		}))
+	}
+}
+
+func TestPeopleWhoStoppedEngagingAreSkipped(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	ana, fay := contactNamed(client, &s.workspace, "ana@example.com"), contactNamed(client, &s.workspace, "fay@example.com")
+	pastCampaigns(client, &s, ana, 5)
+	pastCampaigns(client, &s, fay, 5)
+	check(model.Update(client.Context(), &fay, db.Values{"last_engaged_at": date.Now(client.Context()).AddDate(0, 0, -10)}))
+
+	campaign := s.sending(client)
+
+	ana2 := recipientOf(client, &campaign, "ana@example.com")
+	if ana2.Status != models.RecipientSkipped || ana2.LastError == nil || *ana2.LastError != "not engaged lately" {
+		t.Errorf("ana = %s %v", ana2.Status, ana2.LastError)
+	}
+	if status := recipientOf(client, &campaign, "fay@example.com").Status; status != models.RecipientQueued {
+		t.Errorf("fay = %s", status)
+	}
+
+	everyone := s.draft(client)
+	check(model.Update(client.Context(), &everyone, db.Values{"skip_unengaged": false}))
+	check(actions.StartCampaign(client.Context(), &everyone, &s.sender))
+	if status := recipientOf(client, &everyone, "ana@example.com").Status; status != models.RecipientQueued {
+		t.Errorf("ana with skipping off = %s", status)
+	}
+}
+
+func TestAnOpenMarksTheContactEngaged(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	s.sending(client, "gil+open@example.com")
+	check(audience.Feed(client.Context()))
+
+	check(client.Tick("ses.ingest"))
+
+	if gil := contactNamed(client, &s.workspace, "gil+open@example.com"); gil.LastEngagedAt == nil {
+		t.Error("gil wasn't marked engaged")
+	}
+	if ana := contactNamed(client, &s.workspace, "ana@example.com"); ana.LastEngagedAt != nil {
+		t.Errorf("ana engaged at %v", ana.LastEngagedAt)
+	}
+}
+
+func TestEachProviderIsSpreadThroughTheSend(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	campaign := s.sending(client, "ivy@example.com", "jon@example.com", "kim@other.io")
+
+	order := must(model.Related[models.CampaignRecipient](&campaign, "recipients").OrderBy("next_attempt_at").Pluck[string](client.Context(), "email"))
+
+	if len(order) != 5 || order[2] != "kim@other.io" {
+		t.Errorf("order = %v", order)
+	}
+}
