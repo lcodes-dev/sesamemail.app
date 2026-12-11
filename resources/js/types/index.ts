@@ -13,7 +13,7 @@ export interface SharedWorkspace {
     home_region: string;
     role: WorkspaceRole;
     unverified_senders: number;
-    waiting_conversations: number;
+    unread_conversations: number;
     failing_webhooks: number;
     locked: Feature[];
 }
@@ -286,6 +286,7 @@ export interface Conversation {
     customer_name: string | null;
     preview: string;
     last_from_us: boolean;
+    unread: boolean;
     last_message_at: string;
     created_at: string;
     assignee?: { id: string; name: string } | null;

@@ -62,7 +62,7 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavItem[] {
             href: `${base}/inboxes`,
             section: 'inbox',
             group: 'Email',
-            badge: workspace.waiting_conversations,
+            badge: workspace.unread_conversations,
             urgent: true,
             locked: workspace.locked.includes('mailboxes'),
         },

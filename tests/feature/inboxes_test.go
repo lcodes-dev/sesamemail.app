@@ -106,22 +106,28 @@ func TestTheInboxListsConversationsByView(t *testing.T) {
 	inbox := supportInbox(client, &workspace, true)
 	mine := openConversation(client, &inbox, 1, models.ConversationOpen)
 	check(model.Update(client.Context(), &mine, db.Values{"assignee_id": user.ID, "priority": models.Urgent}))
-	openConversation(client, &inbox, 2, models.ConversationOpen)
+	unread := openConversation(client, &inbox, 2, models.ConversationOpen)
+	check(model.Update(client.Context(), &unread, db.Values{"unread": true}))
 	openConversation(client, &inbox, 3, models.ConversationWaiting)
 	openConversation(client, &inbox, 4, models.ConversationSpam)
 	as := client.ActingAs(&user)
 
 	as.Get(inboxesPath(&workspace)).
 		AssertInertia("inboxes/Index").
-		AssertProp("view", "open").
+		AssertProp("view", "all").
+		AssertProp("counts.all", 3).
+		AssertProp("counts.unread", 1).
 		AssertProp("counts.mine", 1).
 		AssertProp("counts.unassigned", 1).
 		AssertProp("counts.waiting", 1).
 		AssertProp("counts.spam", 1).
 		AssertProp("inboxes.0.address", "support@acme.io").
-		AssertProp("inboxes.0.open", 2).
-		AssertProp("workspace.waiting_conversations", 2).
-		AssertInertiaMatches(func(props *webtest.JSON) { props.Count("conversations.data", 2).Etc() })
+		AssertProp("inboxes.0.unread", 1).
+		AssertProp("workspace.unread_conversations", 1).
+		AssertInertiaMatches(func(props *webtest.JSON) { props.Count("conversations.data", 3).Etc() })
+
+	as.Get(inboxesPath(&workspace) + "?view=unread").
+		AssertInertiaMatches(func(props *webtest.JSON) { props.Count("conversations.data", 1).Etc() })
 
 	as.Get(inboxesPath(&workspace) + "?view=mine&priority=urgent").
 		AssertInertiaMatches(func(props *webtest.JSON) {

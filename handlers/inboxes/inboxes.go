@@ -76,6 +76,8 @@ func (f *UpdateInbox) Rules() validation.Rules {
 type View string
 
 const (
+	Unread     View = "unread"
+	All        View = "all"
 	Mine       View = "mine"
 	Unassigned View = "unassigned"
 	Open       View = "open"
@@ -94,7 +96,7 @@ type Filters struct {
 
 func (f *Filters) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.View, rule.In(Mine, Unassigned, Open, Waiting, Closed, Spam, Campaigns)),
+		rule.Field(&f.View, rule.In(Unread, All, Mine, Unassigned, Open, Waiting, Closed, Spam, Campaigns)),
 		rule.Field(&f.Priority, rule.In(models.NoPriority, models.LowPriority, models.MediumPriority, models.HighPriority, models.Urgent)),
 		rule.Field(&f.Q, rule.Max(200)),
 	)
@@ -120,7 +122,7 @@ type inboxRow struct {
 	Name    string           `json:"name"`
 	Address string           `json:"address"`
 	Kind    models.InboxKind `json:"kind"`
-	Open    int64            `json:"open"`
+	Unread  int64            `json:"unread"`
 }
 
 type domainChoice struct {
@@ -138,7 +140,7 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if filters.View == "" {
-		filters.View = Open
+		filters.View = All
 	}
 	user := models.CurrentUser(r)
 
@@ -417,6 +419,10 @@ func inView(view View, userID uuid.UUID) *model.Builder[models.Conversation] {
 	query := model.Query[models.Conversation]()
 
 	switch view {
+	case Unread:
+		return query.WhereEq("unread", true).WhereNe("status", models.ConversationSpam)
+	case All:
+		return query.WhereIn("status", []models.ConversationStatus{models.ConversationOpen, models.ConversationWaiting})
 	case Mine:
 		return query.WhereEq("status", models.ConversationOpen).WhereEq("assignee_id", userID)
 	case Unassigned:
@@ -435,7 +441,7 @@ func inView(view View, userID uuid.UUID) *model.Builder[models.Conversation] {
 }
 
 func inboxRows(ctx context.Context, workspace *models.Workspace) ([]inboxRow, error) {
-	openIn, err := models.OpenConversationsPerInbox(ctx, workspace.ID)
+	unreadIn, err := models.UnreadPerInbox(ctx, workspace.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -446,7 +452,7 @@ func inboxRows(ctx context.Context, workspace *models.Workspace) ([]inboxRow, er
 	}
 	rows := make([]inboxRow, len(inboxes))
 	for i, inbox := range inboxes {
-		rows[i] = inboxRow{ID: inbox.ID, Name: inbox.Name, Address: inbox.Address(inbox.Identity.Name), Kind: inbox.Kind, Open: openIn[inbox.ID]}
+		rows[i] = inboxRow{ID: inbox.ID, Name: inbox.Name, Address: inbox.Address(inbox.Identity.Name), Kind: inbox.Kind, Unread: unreadIn[inbox.ID]}
 	}
 
 	return rows, nil

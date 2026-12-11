@@ -296,3 +296,23 @@ func TestClosingAConversationTellsTheCustomer(t *testing.T) {
 		t.Errorf("status after the closing email = %s", status)
 	}
 }
+
+func TestOpeningAConversationMarksItRead(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.CampaignManager)
+	conversation := vatConversation(client, &workspace)
+	ctx := client.Context()
+	check(model.Update(ctx, &conversation, db.Values{"unread": true}))
+	path := conversationPath(&workspace, &conversation)
+	as := client.ActingAs(&user).WithHeader("Referer", path)
+
+	as.Get(path).AssertOK().AssertProp("conversation.unread", false)
+	if must(model.Find[models.Conversation](ctx, conversation.ID)).Unread {
+		t.Error("opening it left the conversation unread")
+	}
+
+	as.PutJSON(path, map[string]any{"unread": true}).AssertRedirect(inboxesPath(&workspace))
+	if !must(model.Find[models.Conversation](ctx, conversation.ID)).Unread {
+		t.Error("marking it unread didn't stick")
+	}
+}

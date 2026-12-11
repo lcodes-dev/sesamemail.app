@@ -26,6 +26,7 @@ type ChangeConversation struct {
 	Priority   *models.Priority           `json:"priority"`
 	AssigneeID *uuid.UUID                 `json:"assignee_id"`
 	Unassign   bool                       `json:"unassign"`
+	Unread     *bool                      `json:"unread"`
 }
 
 func (f *ChangeConversation) Rules() validation.Rules {
@@ -74,6 +75,11 @@ func Show(r *web.Request) *web.Response {
 	inbox, err := model.Query[models.Inbox]().With("identity").WhereEq("id", conversation.InboxID).First(r)
 	if err != nil {
 		return web.Fail(err)
+	}
+	if conversation.Unread {
+		if err := model.Update(r, &conversation, db.Values{"unread": false}); err != nil {
+			return web.Fail(err)
+		}
 	}
 	messages, err := model.Related[models.ConversationMessage](&conversation, "messages").OrderBy("created_at").Get(r)
 	if err != nil {
@@ -159,6 +165,9 @@ func Update(r *web.Request) *web.Response {
 	if form.Priority != nil {
 		values["priority"] = *form.Priority
 	}
+	if form.Unread != nil {
+		values["unread"] = *form.Unread
+	}
 	switch {
 	case form.Unassign:
 		values["assignee_id"] = nil
@@ -179,6 +188,10 @@ func Update(r *web.Request) *web.Response {
 	}
 	if err := webhooks.Notify(r, &workspace, "conversation.updated", nil, conversation.WebhookData()); err != nil {
 		return web.Fail(err)
+	}
+	// Staying on the conversation would mark it read again.
+	if form.Unread != nil && *form.Unread {
+		return web.RedirectRoute("inboxes.index", "workspace", &workspace)
 	}
 
 	return web.Back()

@@ -367,6 +367,7 @@ func reopenConversation(ctx context.Context, conversation *models.Conversation, 
 		"status":          status,
 		"preview":         models.PreviewOf(email.Text),
 		"last_from_us":    false,
+		"unread":          true,
 		"last_message_at": date.Now(ctx),
 	})
 }
@@ -448,6 +449,7 @@ func openConversation(ctx context.Context, inbox *models.Inbox, token models.Rep
 		CustomerEmail: fromEmail,
 		CustomerName:  fromName,
 		Preview:       models.PreviewOf(email.Text),
+		Unread:        true,
 		LastMessageAt: date.Now(ctx),
 	}
 	if conversation.Subject == "" {

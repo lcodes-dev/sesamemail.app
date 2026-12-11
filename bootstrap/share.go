@@ -22,14 +22,14 @@ type sharedUser struct {
 }
 
 type sharedWorkspace struct {
-	Slug                 string           `json:"slug"`
-	Name                 string           `json:"name"`
-	HomeRegion           string           `json:"home_region"`
-	Role                 models.Role      `json:"role"`
-	UnverifiedSenders    int              `json:"unverified_senders"`
-	WaitingConversations int              `json:"waiting_conversations"`
-	FailingWebhooks      int              `json:"failing_webhooks"`
-	Locked               []models.Feature `json:"locked"`
+	Slug                string           `json:"slug"`
+	Name                string           `json:"name"`
+	HomeRegion          string           `json:"home_region"`
+	Role                models.Role      `json:"role"`
+	UnverifiedSenders   int              `json:"unverified_senders"`
+	UnreadConversations int              `json:"unread_conversations"`
+	FailingWebhooks     int              `json:"failing_webhooks"`
+	Locked              []models.Feature `json:"locked"`
 }
 
 type workspaceLink struct {
@@ -86,7 +86,7 @@ func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sha
 		return nil, err
 	}
 
-	waiting, err := models.WaitingOn(ctx, &workspace, user)
+	unread, err := models.UnreadIn(ctx, &workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -102,14 +102,14 @@ func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sha
 	}
 
 	return &sharedWorkspace{
-		Locked:               gate.Locked(),
-		WaitingConversations: waiting,
-		Slug:                 workspace.Slug,
-		Name:                 workspace.Name,
-		HomeRegion:           workspace.HomeRegion,
-		Role:                 role,
-		UnverifiedSenders:    unverified,
-		FailingWebhooks:      failing,
+		Locked:              gate.Locked(),
+		UnreadConversations: unread,
+		Slug:                workspace.Slug,
+		Name:                workspace.Name,
+		HomeRegion:          workspace.HomeRegion,
+		Role:                role,
+		UnverifiedSenders:   unverified,
+		FailingWebhooks:     failing,
 	}, nil
 }
 

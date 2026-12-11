@@ -126,7 +126,7 @@ func TestReceivedEmailOpensAConversation(t *testing.T) {
 	ctx := client.Context()
 	conversation := must(model.Query[models.Conversation]().WhereEq("inbox_id", inbox.ID).First(ctx))
 	if conversation.Number != 1 || conversation.Subject != "Help" || conversation.Status != models.ConversationOpen ||
-		conversation.CustomerEmail != "jane@example.com" {
+		conversation.CustomerEmail != "jane@example.com" || !conversation.Unread {
 		t.Errorf("conversation = %+v", conversation)
 	}
 	contact := must(model.Find[models.Contact](ctx, *conversation.ContactID))
@@ -150,7 +150,7 @@ func TestRepliesJoinTheirConversationAndReopenIt(t *testing.T) {
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", ""))
 	check(client.Tick("ses.inbound"))
 	conversation := conversations(client)[0]
-	check(model.Update(client.Context(), &conversation, db.Values{"status": models.ConversationClosed}))
+	check(model.Update(client.Context(), &conversation, db.Values{"status": models.ConversationClosed, "unread": false}))
 
 	fake.ReceiveEmail("eu-west-1", "support+c1@in.acme.io", rawEmail("jane@example.com", "Re", ""))
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Again", "In-Reply-To: <Help@example.com>\r\n"))
@@ -162,8 +162,8 @@ func TestRepliesJoinTheirConversationAndReopenIt(t *testing.T) {
 	if count := must(model.Query[models.ConversationMessage]().Count(client.Context())); count != 3 {
 		t.Errorf("messages = %d", count)
 	}
-	if status := conversations(client)[0].Status; status != models.ConversationOpen {
-		t.Errorf("status = %s", status)
+	if reopened := conversations(client)[0]; reopened.Status != models.ConversationOpen || !reopened.Unread {
+		t.Errorf("status = %s, unread = %v", reopened.Status, reopened.Unread)
 	}
 }
 

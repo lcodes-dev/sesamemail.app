@@ -146,6 +146,10 @@ export default function Show(props: Props) {
                         </select>
                     )}
 
+                    <Button variant="secondary" onClick={() => router.put(path, { unread: true })}>
+                        Mark unread
+                    </Button>
+
                     {conversation.status !== 'spam' && (
                         <Button variant="secondary" onClick={() => change({ status: 'spam' })}>
                             Spam
