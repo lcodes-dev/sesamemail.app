@@ -31,6 +31,9 @@ type Inbox struct {
 	Signature     *string `json:"signature"`
 	AutoReply     bool    `json:"auto_reply" db:",default"`
 	AutoReplyText *string `json:"auto_reply_text"`
+	// CloseEmail tells the customer when their conversation is closed.
+	CloseEmail     bool    `json:"close_email"`
+	CloseEmailText *string `json:"close_email_text"`
 	// ForwardCode and ForwardLink are what the forwarding provider sent to confirm the forward, so the owner can
 	// finish it here.
 	ForwardCode *string `json:"forward_code"`

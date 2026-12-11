@@ -30,6 +30,9 @@ interface Props {
     can_manage: boolean;
 }
 
+const closeEmailText =
+    'Your request #{{conversation.number}} is now closed. If you need anything else, just reply to this email and we’ll pick it up again.';
+
 export default function Edit({
     inbox,
     address,
@@ -53,6 +56,8 @@ export default function Edit({
         signature: inbox.signature ?? '',
         auto_reply: inbox.auto_reply,
         auto_reply_text: inbox.auto_reply_text ?? '',
+        close_email: inbox.close_email,
+        close_email_text: inbox.close_email_text ?? '',
     });
     const field = 'flex flex-col gap-1.5 border-b border-line px-4 py-3.5';
     const input =
@@ -149,6 +154,26 @@ export default function Edit({
                             text={form.data.auto_reply_text}
                             onToggle={(enabled) => can_manage && form.setData('auto_reply', enabled)}
                             onText={(text) => form.setData('auto_reply_text', text)}
+                        />
+                    </div>
+
+                    <div className="border-b border-line p-3">
+                        <AutoReply
+                            title="Email the customer when a conversation is closed"
+                            hint="Tells them it’s done, and that replying opens it again."
+                            enabled={form.data.close_email}
+                            text={form.data.close_email_text}
+                            onToggle={(enabled) => {
+                                if (!can_manage) {
+                                    return;
+                                }
+                                form.setData((data) => ({
+                                    ...data,
+                                    close_email: enabled,
+                                    close_email_text: data.close_email_text || closeEmailText,
+                                }));
+                            }}
+                            onText={(text) => form.setData('close_email_text', text)}
                         />
                     </div>
 

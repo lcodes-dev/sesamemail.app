@@ -262,3 +262,37 @@ func TestRepliesComeBackThroughTheSubDomainUntilTheDomainsMxIsInPlace(t *testing
 		t.Errorf("reply-to once the MX is in place = %s", address)
 	}
 }
+
+func TestClosingAConversationTellsTheCustomer(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.CampaignManager)
+	conversation := vatConversation(client, &workspace)
+	path := conversationPath(&workspace, &conversation)
+	as := client.ActingAs(&user).WithHeader("Referer", path)
+	ctx := client.Context()
+	fake := tests.FakeAWS(client)
+
+	as.PutJSON(path, map[string]any{"status": "closed"}).AssertRedirect(path)
+	if sent := len(fake.Sent()); sent != 0 {
+		t.Errorf("an inbox without a closing email sent %d emails", sent)
+	}
+	as.PutJSON(path, map[string]any{"status": "open"}).AssertRedirect(path)
+
+	must(model.Query[models.Inbox]().WhereEq("id", conversation.InboxID).
+		Update(ctx, db.Values{"close_email": true, "close_email_text": "Ticket #{{conversation.number}} is closed. Just reply if you need more."}))
+	as.PutJSON(path, map[string]any{"status": "closed"}).AssertRedirect(path)
+	as.PutJSON(path, map[string]any{"status": "closed"}).AssertRedirect(path)
+
+	sent := fake.Sent()
+	if len(sent) != 1 {
+		t.Fatalf("closing sent %d emails", len(sent))
+	}
+	email := sent[0]
+	if !slices.Equal(email.To, []string{"luca@northwind.it"}) || *email.Text != "Ticket #1042 is closed. Just reply if you need more." ||
+		!slices.Contains(email.Headers, [2]string{"Auto-Submitted", "auto-replied"}) {
+		t.Errorf("email = %+v", email)
+	}
+	if status := must(model.Find[models.Conversation](ctx, conversation.ID)).Status; status != models.ConversationClosed {
+		t.Errorf("status after the closing email = %s", status)
+	}
+}

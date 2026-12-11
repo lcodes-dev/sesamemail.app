@@ -52,7 +52,12 @@ export default function Show(props: Props) {
     const change = (data: Record<string, string | boolean>) =>
         router.put(path, data, { preserveScroll: true, preserveState: true });
 
-    usePollWhile(true, 10000, ['conversation', 'messages']);
+    const [watching, setWatching] = useState<string | null>(null);
+    const watched = watching ? props.deliveries[watching] : undefined;
+    const wentOut = watched?.status === 'sent' || watched?.status === 'delivered';
+
+    usePollWhile(true, 10000, ['conversation', 'messages', 'deliveries']);
+    usePollWhile(watching !== null && !wentOut, 3000, ['conversation', 'deliveries']);
 
     return (
         <AppLayout title={`#${conversation.number} ${conversation.subject}`}>
@@ -142,7 +147,18 @@ export default function Show(props: Props) {
                             path={path}
                         />
                     ))}
-                    <Composer {...props} path={path} />
+                    {wentOut && (
+                        <SentNotice
+                            waiting={conversation.status === 'waiting'}
+                            customer={conversation.customer_name ?? conversation.customer_email}
+                            onClose={() => {
+                                change({ status: 'closed' });
+                                setWatching(null);
+                            }}
+                            onDismiss={() => setWatching(null)}
+                        />
+                    )}
+                    <Composer {...props} path={path} onSent={setWatching} />
                 </div>
 
                 <aside className="flex flex-col gap-3">
@@ -347,7 +363,44 @@ function Message({
     );
 }
 
-function Composer({ conversation, inbox, members, saved_replies, path }: Props & { path: string }) {
+function SentNotice({
+    waiting,
+    customer,
+    onClose,
+    onDismiss,
+}: {
+    waiting: boolean;
+    customer: string;
+    onClose: () => void;
+    onDismiss: () => void;
+}) {
+    return (
+        <div
+            role="status"
+            className="flex flex-wrap items-center gap-3 rounded-card border border-line bg-ok-bg px-4 py-3 text-[13.5px]"
+        >
+            <span className="mr-auto">
+                <b className="block">Your reply was sent to {customer}.</b>
+                {waiting
+                    ? 'The conversation is now waiting for their answer. Close it if nothing else is needed.'
+                    : 'It left Sesame and is on its way.'}
+            </span>
+            {waiting && <Button onClick={onClose}>Close conversation</Button>}
+            <Button variant="secondary" onClick={onDismiss}>
+                {waiting ? 'Keep waiting' : 'OK'}
+            </Button>
+        </div>
+    );
+}
+
+function Composer({
+    conversation,
+    inbox,
+    members,
+    saved_replies,
+    path,
+    onSent,
+}: Props & { path: string; onSent: (id: string) => void }) {
     const [mode, setMode] = useState<'reply' | 'note'>('reply');
     const form = useForm({ body: '' });
     const slash = mode === 'reply' && form.data.body.startsWith('/');
@@ -367,7 +420,18 @@ function Composer({ conversation, inbox, members, saved_replies, path }: Props &
     const send = () =>
         form.post(`${path}/${mode === 'reply' ? 'replies' : 'notes'}`, {
             preserveScroll: true,
-            onSuccess: () => form.reset(),
+            onSuccess: (page) => {
+                form.reset();
+                if (mode === 'reply') {
+                    const replies = (page.props.messages as ConversationMessage[]).filter(
+                        (message) => message.kind === 'outbound',
+                    );
+                    const latest = replies[replies.length - 1];
+                    if (latest) {
+                        onSent(latest.id);
+                    }
+                }
+            },
         });
     const tab = (value: 'reply' | 'note', text: string) => (
         <button

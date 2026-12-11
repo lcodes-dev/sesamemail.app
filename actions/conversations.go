@@ -210,10 +210,34 @@ func AutoReply(ctx context.Context, conversation *models.Conversation, inbox *mo
 	if err != nil || answeredLately {
 		return err
 	}
-	body := strings.ReplaceAll(*inbox.AutoReplyText, "{{conversation.number}}", strconv.Itoa(int(conversation.Number)))
-	_, err = Reply(ctx, conversation, nil, body)
+	_, err = Reply(ctx, conversation, nil, withNumber(*inbox.AutoReplyText, conversation))
 
 	return err
+}
+
+// Close closes the conversation and, if the inbox says so, tells the customer. Closing one already closed sends
+// nothing again.
+func Close(ctx context.Context, conversation *models.Conversation) error {
+	if conversation.Status == models.ConversationClosed {
+		return nil
+	}
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Update(ctx, conversation, db.Values{"status": models.ConversationClosed}); err != nil {
+			return err
+		}
+		inbox, err := model.Find[models.Inbox](ctx, conversation.InboxID)
+		if err != nil || !inbox.CloseEmail || inbox.CloseEmailText == nil || strings.TrimSpace(*inbox.CloseEmailText) == "" {
+			return err
+		}
+		_, err = reply(ctx, conversation, nil, withNumber(*inbox.CloseEmailText, conversation))
+
+		return err
+	})
+}
+
+func withNumber(text string, conversation *models.Conversation) string {
+	return strings.ReplaceAll(text, "{{conversation.number}}", strconv.Itoa(int(conversation.Number)))
 }
 
 func threading(answered *models.ConversationMessage, automatic bool) [][2]string {
