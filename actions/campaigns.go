@@ -27,11 +27,14 @@ func CampaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	if err != nil {
 		return sender, "", err
 	}
-	if allowed, err := billing.CanSend(ctx, &workspace); err != nil || !allowed {
-		return sender, billing.Required, err
-	}
-	if has, err := billing.Has(ctx, &workspace, models.Marketing); err != nil || !has {
-		return sender, billing.MarketingRequired, err
+	gate, err := billing.GateOf(ctx, &workspace)
+	switch {
+	case err != nil:
+		return sender, "", err
+	case !gate.CanSend():
+		return sender, billing.Required, nil
+	case !gate.Has(models.Marketing):
+		return sender, billing.MarketingRequired, nil
 	}
 	sender, err = model.Related[models.Identity](&workspace, "identities").Scope(models.SendsAs(campaign.FromAddress)).First(ctx)
 	if db.IsNotFound(err) {

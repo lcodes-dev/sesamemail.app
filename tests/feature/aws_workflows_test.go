@@ -65,6 +65,8 @@ func TestConnectingReadsTheAccountInEachRegion(t *testing.T) {
 		"ses:GetAccount eu-west-1: production · 50,000 / day",
 		"ses:GetAccount us-east-1: sandbox · 200 / day",
 	}
+	// The regions are read at the same time, so they log in the order they answer.
+	slices.Sort(log[1:])
 	if !slices.Equal(log, want) {
 		t.Errorf("log = %q; want %q", log, want)
 	}

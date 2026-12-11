@@ -55,3 +55,15 @@ func ignoreNotFound(err error) error {
 
 	return err
 }
+
+// waitAll waits for every task, so none is left running, and returns the first failure.
+func waitAll[T any](tasks []*workflow.Task[T]) error {
+	var first error
+	for _, task := range tasks {
+		if _, err := task.Wait(); err != nil && first == nil {
+			first = err
+		}
+	}
+
+	return first
+}

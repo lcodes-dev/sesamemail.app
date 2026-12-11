@@ -90,6 +90,15 @@ func TestEnablingReceivingWiresTheRegionAndAddsARule(t *testing.T) {
 	if !ok || !slices.Equal(rule.Recipients, []string{"in.acme.io"}) || rule.Prefix != workspace.ID.String()+"/" {
 		t.Errorf("rule = %+v", rule)
 	}
+
+	connection := must(model.Find[models.AwsConnection](client.Context(), region.AwsConnectionID))
+	var labels []string
+	for _, step := range stepLog(client, connection.Subject()) {
+		labels = append(labels, step.Label)
+	}
+	if !slices.Contains(labels, "sns:Subscribe sesame-inbound → sesame-inbound · eu-west-1") || !slices.Contains(labels, "ses:SetActiveReceiptRuleSet · eu-west-1") {
+		t.Errorf("the setup log doesn't show receiving: %q", labels)
+	}
 }
 
 func TestAnAccountsOwnActiveRuleSetIsKept(t *testing.T) {
@@ -321,5 +330,26 @@ func TestSendersThatFailDMARCGetNoAutomaticReply(t *testing.T) {
 	}
 	if len(conversations(client)) != 1 {
 		t.Error("the email wasn't stored")
+	}
+}
+
+func TestDeletingTheLastInboxOfADomainStopsReceivingItsEmail(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Admin)
+	support := receivingInbox(client, &workspace)
+	sales := models.Inbox{WorkspaceID: workspace.ID, IdentityID: support.IdentityID, Name: "Sales", LocalPart: "sales"}
+	check(model.Create(client.Context(), &sales))
+	subDomain := must(model.Query[models.Identity]().WhereEq("name", "in.acme.io").First(client.Context()))
+	fake := tests.FakeAWS(client)
+	as := client.ActingAs(&user)
+
+	as.DeleteJSON(inboxPath(&workspace, &sales), nil).AssertRedirect(inboxesPath(&workspace))
+	if _, ok := fake.ReceiptRule("eu-west-1", workflows.RuleName(&subDomain)); !ok {
+		t.Fatal("the rule went while support@ still receives")
+	}
+
+	as.DeleteJSON(inboxPath(&workspace, &support), nil).AssertRedirect(inboxesPath(&workspace))
+	if _, ok := fake.ReceiptRule("eu-west-1", workflows.RuleName(&subDomain)); ok {
+		t.Error("the rule is still there")
 	}
 }

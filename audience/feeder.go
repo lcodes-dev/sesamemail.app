@@ -316,11 +316,14 @@ const planChanged = "Paused: plan changed. Add Marketing to keep sending."
 
 // stopReason is why the workspace's campaigns must stop sending, or "".
 func stopReason(ctx context.Context, workspace *models.Workspace) (string, error) {
-	if allowed, err := billing.CanSend(ctx, workspace); err != nil || !allowed {
-		return billing.Required, err
-	}
-	if has, err := billing.Has(ctx, workspace, models.Marketing); err != nil || !has {
-		return planChanged, err
+	gate, err := billing.GateOf(ctx, workspace)
+	switch {
+	case err != nil:
+		return "", err
+	case !gate.CanSend():
+		return billing.Required, nil
+	case !gate.Has(models.Marketing):
+		return planChanged, nil
 	}
 
 	return "", nil

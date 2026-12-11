@@ -43,10 +43,15 @@ func (c ConnectAws) Handle(run *workflow.Run) error {
 	if err := run.Do("verify identity", c.verifyIdentity); err != nil {
 		return err
 	}
-	for _, region := range c.Regions {
-		if err := run.Do("read account "+region, c.readAccount(region), workflow.Tries(aws.ThrottledStepTries)); err != nil {
-			return err
-		}
+	// Each region is one SES call, so all of them are read at once rather than one after another.
+	reads := make([]*workflow.Task[struct{}], len(c.Regions))
+	for i, region := range c.Regions {
+		reads[i] = run.Go("read account "+region, func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, c.readAccount(db.Concurrent(ctx), region)
+		}, workflow.Tries(aws.ThrottledStepTries))
+	}
+	if err := waitAll(reads); err != nil {
+		return err
 	}
 
 	kept := c.Regions
@@ -135,15 +140,13 @@ func (c ConnectAws) checkAccount(ctx context.Context, connection *models.AwsConn
 	return nil
 }
 
-func (c ConnectAws) readAccount(region string) func(context.Context) error {
-	return func(ctx context.Context) error {
-		connection, driver, err := c.load(ctx)
-		if err != nil {
-			return err
-		}
-
-		return readSesAccount(ctx, &connection, driver, region)
+func (c ConnectAws) readAccount(ctx context.Context, region string) error {
+	connection, driver, err := c.load(ctx)
+	if err != nil {
+		return err
 	}
+
+	return readSesAccount(ctx, &connection, driver, region)
 }
 
 // readSesAccount records the SES account's limits and access in one region. A new region starts unwired; one that

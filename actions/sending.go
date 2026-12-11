@@ -86,11 +86,11 @@ func OpenAdmission(ctx context.Context, workspace *models.Workspace, from, regio
 	if err := usable(&connectionRegion); err != nil {
 		return nil, err
 	}
-	allowed, err := billing.CanSend(ctx, workspace)
+	gate, err := billing.GateOf(ctx, workspace)
 	if err != nil {
 		return nil, err
 	}
-	if !allowed {
+	if !gate.CanSend() {
 		return nil, refuse(http.StatusPaymentRequired, "billing_required", billing.Required)
 	}
 	interval, err := connectionRegion.SendInterval(ctx)
