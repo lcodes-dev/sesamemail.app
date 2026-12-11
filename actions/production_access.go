@@ -4,10 +4,14 @@ import (
 	"context"
 	"strings"
 
+	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/workflow"
 
 	"app/aws"
 	"app/models"
+	"app/workflows"
 )
 
 // ProductionAccessDraft is a first version of the request, written from the workspace's verified domain and what it already sends.
@@ -60,4 +64,45 @@ func DraftProductionAccess(ctx context.Context, workspace *models.Workspace) (Pr
 	draft.UseCase = strings.Join(useCase, " ")
 
 	return draft, nil
+}
+
+// RequestProductionAccess asks AWS to take the region out of the sandbox, puts the region in review and records who
+// asked, all or nothing.
+func RequestProductionAccess(ctx context.Context, workspace *models.Workspace, connection *models.AwsConnection, region *models.ConnectionRegion, request aws.ProductionAccessRequest, ip string) error {
+	run := workflows.RequestProductionAccess{
+		ConnectionRegionID: region.ID,
+		CredentialVersion:  connection.CredentialVersion,
+		Request:            &request,
+	}
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		err := model.Update(ctx, region, db.Values{
+			"status":           models.RegionReview,
+			"pa_mail_type":     request.MailType,
+			"pa_website_url":   request.WebsiteURL,
+			"pa_use_case":      request.UseCase,
+			"pa_review_status": aws.ReviewPending,
+			"pa_case_id":       nil,
+			"pa_requested_at":  date.Now(ctx),
+		})
+		if err != nil {
+			return err
+		}
+		_, err = models.Audit{
+			ActorType:   models.ActorUser,
+			ActorID:     &models.CurrentUser(ctx).ID,
+			Action:      "production_access.requested",
+			WorkspaceID: &workspace.ID,
+			TargetType:  "connection_region",
+			TargetID:    region.ID.String(),
+			IP:          ip,
+			Summary:     map[string]any{"region": region.Region, "mail_type": request.MailType},
+		}.Record(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = workflow.StartOnce(ctx, run.Key(), run)
+
+		return err
+	})
 }

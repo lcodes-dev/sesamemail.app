@@ -4,19 +4,16 @@ import (
 	"context"
 
 	"go.laravel.com/auth"
-	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
-	"go.laravel.com/workflow"
 
 	"app/actions"
 	"app/aws"
 	"app/models"
-	"app/workflows"
 )
 
 type ProductionAccessRequests struct{}
@@ -63,48 +60,12 @@ func (ProductionAccessRequests) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	request := workflows.RequestProductionAccess{
-		ConnectionRegionID: region.ID,
-		CredentialVersion:  connection.CredentialVersion,
-		Request: &aws.ProductionAccessRequest{
-			MailType:   form.MailType,
-			WebsiteURL: form.WebsiteURL,
-			UseCase:    form.UseCase,
-			Contacts:   form.Contacts,
-		},
-	}
-	err = db.Transaction(r, func(ctx context.Context) error {
-		err := model.Update(ctx, &region, db.Values{
-			"status":           models.RegionReview,
-			"pa_mail_type":     form.MailType,
-			"pa_website_url":   form.WebsiteURL,
-			"pa_use_case":      form.UseCase,
-			"pa_review_status": aws.ReviewPending,
-			"pa_case_id":       nil,
-			"pa_requested_at":  date.Now(ctx),
-		})
-		if err != nil {
-			return err
-		}
-
-		_, err = models.Audit{
-			ActorType:   models.ActorUser,
-			ActorID:     &models.CurrentUser(ctx).ID,
-			Action:      "production_access.requested",
-			WorkspaceID: &workspace.ID,
-			TargetType:  "connection_region",
-			TargetID:    region.ID.String(),
-			IP:          r.IP(),
-			Summary:     map[string]any{"region": region.Region, "mail_type": form.MailType},
-		}.Record(ctx)
-		if err != nil {
-			return err
-		}
-
-		_, err = workflow.StartOnce(ctx, request.Key(), request)
-
-		return err
-	})
+	err = actions.RequestProductionAccess(r, &workspace, connection, &region, aws.ProductionAccessRequest{
+		MailType:   form.MailType,
+		WebsiteURL: form.WebsiteURL,
+		UseCase:    form.UseCase,
+		Contacts:   form.Contacts,
+	}, r.IP())
 	if err != nil {
 		return web.Fail(err)
 	}
