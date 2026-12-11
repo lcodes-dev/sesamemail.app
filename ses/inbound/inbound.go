@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -182,7 +183,7 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 			if err := model.Update(ctx, inbox, db.Values{"last_email_at": date.Now(ctx)}); err != nil {
 				return err
 			}
-			confirmed, err := confirmsForward(ctx, inbox, email)
+			confirmed, err := confirmsForward(ctx, inbox, email, verdicts)
 			if err != nil {
 				return err
 			}
@@ -252,31 +253,39 @@ func addressed(ctx context.Context, workspaceID uuid.UUID, recipient string) (*m
 
 var confirmationCode = regexp.MustCompile(`\d{6,10}`)
 
-// confirmsForward keeps the code and link Gmail and Outlook email to confirm a new forward: they send it to the
-// address the forward goes to, which is Sesame, so the owner finishes the forward here.
-func confirmsForward(ctx context.Context, inbox *models.Inbox, email *Email) (bool, error) {
-	if inbox.ForwardConfirmedAt != nil || !inbox.Forwarded {
+// forwardConfirmationSenders are the addresses providers send forward confirmations from. Outlook and Microsoft 365
+// forward without asking for one.
+var forwardConfirmationSenders = []string{"forwarding-noreply@google.com"}
+
+// confirmsForward keeps the code and link a provider emails to confirm a new forward: it goes to the address the
+// forward points at, which is Sesame, so the owner finishes the forward here. Only a provider's own sender that
+// passes DMARC counts, so nobody can plant a link on the inbox page.
+func confirmsForward(ctx context.Context, inbox *models.Inbox, email *Email, verdicts models.Verdicts) (bool, error) {
+	if inbox.ForwardConfirmedAt != nil || !inbox.Forwarded || verdicts.Dmarc {
 		return false, nil
 	}
-	from, _ := email.From()
-	subject := strings.ToLower(email.Subject())
-	fromProvider := false
-	for _, provider := range []string{"google.com", "microsoft.com", "outlook.com"} {
-		fromProvider = fromProvider || strings.HasSuffix(from, "@"+provider) || strings.HasSuffix(from, "."+provider)
+	if from, _ := email.From(); !slices.Contains(forwardConfirmationSenders, from) {
+		return false, nil
 	}
-	if !fromProvider || !strings.Contains(subject, "confirm") {
+
+	code := confirmationCode.FindString(email.Subject() + " " + email.Text)
+	link := ""
+	for _, word := range strings.Fields(email.Text) {
+		if strings.HasPrefix(word, "https://") {
+			link = word
+			break
+		}
+	}
+	if code == "" && link == "" {
 		return false, nil
 	}
 
 	values := db.Values{"forward_code": nil, "forward_link": nil}
-	if code := confirmationCode.FindString(subject + " " + email.Text); code != "" {
+	if code != "" {
 		values["forward_code"] = code
 	}
-	for _, word := range strings.Fields(email.Text) {
-		if strings.HasPrefix(word, "https://") {
-			values["forward_link"] = word
-			break
-		}
+	if link != "" {
+		values["forward_link"] = link
 	}
 
 	return true, model.Update(ctx, inbox, values)

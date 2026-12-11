@@ -284,3 +284,24 @@ func TestAGuessedReplyAddressFromAStrangerOpensANewConversation(t *testing.T) {
 		t.Errorf("messages in the first conversation = %d", count)
 	}
 }
+
+func TestOnlyARealProviderConfirmationIsTakenForOne(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	inbox := receivingInbox(client, &workspace)
+	fake := tests.FakeAWS(client)
+	spoofed := "From: Gmail Team <forwarding-noreply@google.com>\r\nTo: support@in.acme.io\r\nX-Fake-Dmarc-Fail: yes\r\nSubject: (#111111111) Gmail Forwarding Confirmation\r\nContent-Type: text/plain\r\n\r\nClick https://evil.example/vf\r\n"
+	customer := "From: Ann <ann@outlook.com>\r\nTo: support@in.acme.io\r\nSubject: Please confirm my order\r\nContent-Type: text/plain\r\n\r\nOrder 12345678, thanks\r\n"
+
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", spoofed)
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", customer)
+	check(client.Tick("ses.inbound"))
+
+	inbox = must(model.Find[models.Inbox](client.Context(), inbox.ID))
+	if inbox.ForwardCode != nil || inbox.ForwardLink != nil {
+		t.Errorf("forward = %v %v", inbox.ForwardCode, inbox.ForwardLink)
+	}
+	if count := len(conversations(client)); count != 2 {
+		t.Errorf("conversations = %d; want both stored", count)
+	}
+}
