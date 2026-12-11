@@ -5,7 +5,7 @@ use laravel::str::Uuid;
 use laravel::time::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::models::{ConnectionRegion, DnsRecord, PolicyParameter, Sender, Workspace};
+use crate::models::{ConnectionRegion, DnsRecord, PolicyParameter, RecordPurpose, RecordStatus, Sender, Workspace};
 use crate::services::aws::{DkimStatus, MailFromStatus, Target};
 
 #[model]
@@ -104,6 +104,22 @@ impl Identity {
             true => self.name.clone(),
             false => Self::receiving_for(&self.name),
         }
+    }
+
+    /// Where answers to this domain's email come back. A directly receiving domain only gets them once its own MX
+    /// points at SES: until then they'd bounce, so they keep coming through the `in.` sub-domain.
+    pub async fn reply_domain(&self) -> laravel::Result<String> {
+        let ready = self.receives_directly
+            && self
+                .dns_records()
+                .filter(DnsRecord::purpose.eq(RecordPurpose::InboundMx) & DnsRecord::status.eq(RecordStatus::Verified))
+                .exists()
+                .await?;
+
+        Ok(match ready {
+            true => self.name.clone(),
+            false => Self::receiving_for(&self.name),
+        })
     }
 
     /// What the workspace can send from: each domain with the addresses already in use there, and each single address.
