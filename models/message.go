@@ -1,9 +1,13 @@
 package models
 
 import (
+	"context"
+	"maps"
+	"slices"
 	"time"
 
 	"go.laravel.com/crypt"
+	"go.laravel.com/model"
 	"uuid"
 
 	"app/aws"
@@ -132,5 +136,77 @@ func (p Payload) Outgoing() aws.OutgoingEmail {
 		HTML:    p.HTML,
 		Text:    p.Text,
 		Headers: p.Headers,
+	}
+}
+
+// ReplyDelivery is how far a reply got: sending, sent (SES took it), delivered, or failed with SES's reason.
+type ReplyDelivery struct {
+	Status ReplyStatus `json:"status"`
+	Detail *string     `json:"detail"`
+}
+
+type ReplyStatus string
+
+const (
+	ReplySending   ReplyStatus = "sending"
+	ReplySent      ReplyStatus = "sent"
+	ReplyDelivered ReplyStatus = "delivered"
+	ReplyFailed    ReplyStatus = "failed"
+)
+
+// failingEvents are the events after which the email didn't reach the recipient.
+var failingEvents = []EventType{BounceEvent, RejectEvent, RenderingFailureEvent}
+
+// DeliveriesOf is how far each outbound conversation message got, from its message and the events SES reported,
+// keyed by conversation message.
+func DeliveriesOf(ctx context.Context, replies []ConversationMessage) (map[uuid.UUID]ReplyDelivery, error) {
+	replyOf := map[uuid.UUID]uuid.UUID{}
+	for _, reply := range replies {
+		if reply.Kind == OutboundMessage && reply.MessageID != nil {
+			replyOf[*reply.MessageID] = reply.ID
+		}
+	}
+	deliveries := make(map[uuid.UUID]ReplyDelivery, len(replyOf))
+	if len(replyOf) == 0 {
+		return deliveries, nil
+	}
+	ids := slices.Collect(maps.Keys(replyOf))
+	messages, err := model.Query[Message]().WhereIn("id", ids).Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	events, err := model.Query[EmailEvent]().
+		WhereIn("message_id", ids).
+		WhereIn("event_type", append([]EventType{DeliveryEvent}, failingEvents...)).
+		OrderBy("occurred_at").
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, message := range messages {
+		deliveries[replyOf[message.ID]] = deliveryOf(&message)
+	}
+	for _, event := range events {
+		reply := replyOf[*event.MessageID]
+		switch {
+		case slices.Contains(failingEvents, event.EventType):
+			deliveries[reply] = ReplyDelivery{Status: ReplyFailed, Detail: event.Detail}
+		case deliveries[reply].Status != ReplyFailed:
+			deliveries[reply] = ReplyDelivery{Status: ReplyDelivered}
+		}
+	}
+
+	return deliveries, nil
+}
+
+func deliveryOf(message *Message) ReplyDelivery {
+	switch message.State {
+	case Accepted:
+		return ReplyDelivery{Status: ReplySent}
+	case Rejected:
+		return ReplyDelivery{Status: ReplyFailed, Detail: message.StateReason}
+	default:
+		return ReplyDelivery{Status: ReplySending}
 	}
 }

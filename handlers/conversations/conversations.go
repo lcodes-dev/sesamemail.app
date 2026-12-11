@@ -100,7 +100,10 @@ func Show(r *web.Request) *web.Response {
 			"address":   inbox.Address(inbox.Identity.Name),
 			"signature": inbox.Signature,
 		},
-		"messages":      messages,
+		"messages": messages,
+		"deliveries": inertia.Lazy(func(ctx context.Context) (map[uuid.UUID]models.ReplyDelivery, error) {
+			return models.DeliveriesOf(ctx, messages)
+		}),
 		"members":       members,
 		"contact":       known,
 		"sent":          sent,

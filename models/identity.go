@@ -125,6 +125,21 @@ func (i *Identity) InboundDomain() string {
 	return ReceivingFor(i.Name)
 }
 
+// ReplyDomain is where answers to this domain's email come back. A directly receiving domain only gets them once
+// its own MX points at SES: until then they'd bounce, so they keep coming through the in. sub-domain.
+func (i *Identity) ReplyDomain(ctx context.Context) (string, error) {
+	if !i.ReceivesDirectly {
+		return ReceivingFor(i.Name), nil
+	}
+	ready, err := model.Related[DnsRecord](i, "dns_records").
+		WhereEq("purpose", dns.InboundMx).WhereEq("status", RecordVerified).Exists(ctx)
+	if err != nil || !ready {
+		return ReceivingFor(i.Name), err
+	}
+
+	return i.Name, nil
+}
+
 func (i *Identity) Target() aws.Target {
 	return aws.Target{Connection: i.AwsConnectionID, Region: i.Region}
 }

@@ -25,6 +25,7 @@ func mailboxRoutes(route *routing.Router) {
 	route.Resource("conversations", routing.Resource{Show: conversations.Show, Update: conversations.Update})
 	route.Prefix("/conversations/{conversation}").Name("conversations.").Group(func(route *routing.Router) {
 		route.Resource("replies", routing.Resource{Store: conversations.Replies{}.Store})
+		route.Resource("retries", routing.Resource{Store: conversations.Retries{}.Store})
 		route.Resource("notes", routing.Resource{Store: conversations.Notes{}.Store})
 		route.Singleton("attachment", routing.Singleton{Show: conversations.Attachment{}.Show})
 	})

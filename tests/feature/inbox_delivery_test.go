@@ -153,3 +153,26 @@ func TestInboxesWaitForReceivingPermissions(t *testing.T) {
 	}).AssertInvalid("identity_id")
 	client.AssertDatabaseCount("inboxes", 0)
 }
+
+func TestInboxSettingsShowTheMxRecordUntilItIsInPlace(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	inbox := receivingInbox(client, &workspace)
+	fake := tests.FakeAWS(client)
+	settings := inboxPath(&workspace, &inbox) + "/edit"
+
+	client.ActingAs(&user).Get(settings).AssertOK().
+		AssertProp("direct", false).
+		AssertProp("inbound_mx", nil).
+		AssertProp("receiving.status", string(models.IdentityVerified))
+
+	changeDelivery(client, &user, &workspace, &inbox, "direct").AssertRedirect(inboxPath(&workspace, &inbox))
+	client.ActingAs(&user).Get(settings).AssertOK().
+		AssertProp("direct", true).
+		AssertProp("inbound_mx.host", "acme.io").
+		AssertProp("inbound_mx.value", "inbound-smtp.eu-west-1.amazonaws.com").
+		AssertProp("inbound_mx.status", string(models.RecordPending))
+
+	fake.Publish(dns.MX, "acme.io", "10 inbound-smtp.eu-west-1.amazonaws.com")
+	client.ActingAs(&user).Get(settings).AssertOK().AssertProp("inbound_mx.status", string(models.RecordVerified))
+}

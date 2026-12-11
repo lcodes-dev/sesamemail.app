@@ -32,7 +32,11 @@ func reply(ctx context.Context, conversation *models.Conversation, author *model
 	if err != nil {
 		return models.ConversationMessage{}, err
 	}
-	payload, err := composeReply(ctx, conversation, &thread, author, body)
+	text := body
+	if author != nil && thread.inbox.Signature != nil && strings.TrimSpace(*thread.inbox.Signature) != "" {
+		text = body + "\n\n" + *thread.inbox.Signature
+	}
+	payload, err := composeReply(ctx, conversation, &thread, text, author == nil)
 	if err != nil {
 		return models.ConversationMessage{}, err
 	}
@@ -46,6 +50,24 @@ func reply(ctx context.Context, conversation *models.Conversation, author *model
 	}
 
 	return stored, markAnsweredBy(ctx, conversation, author, body)
+}
+
+// RetryReply sends a reply that failed again, as written, and points the conversation's copy at the new send.
+func RetryReply(ctx context.Context, conversation *models.Conversation, reply *models.ConversationMessage) error {
+	thread, err := loadReplyThread(ctx, conversation)
+	if err != nil {
+		return err
+	}
+	payload, err := composeReply(ctx, conversation, &thread, reply.Text, reply.AuthorID == nil)
+	if err != nil {
+		return err
+	}
+	message, _, err := Admit(ctx, &thread.workspace, InboxSend, Outgoing{Payload: payload, Region: thread.domain.Region}, "")
+	if err != nil {
+		return err
+	}
+
+	return model.Update(ctx, reply, db.Values{"message_id": message.ID})
 }
 
 // replyThread is what a reply needs to know about the conversation it answers.
@@ -80,15 +102,15 @@ func loadReplyThread(ctx context.Context, conversation *models.Conversation) (re
 }
 
 // composeReply addresses the reply from the inbox, with a signed reply-to so the customer's answer comes back to
-// this conversation, and signs a member's reply with the inbox's signature.
-func composeReply(ctx context.Context, conversation *models.Conversation, thread *replyThread, author *models.User, body string) (models.Payload, error) {
+// this conversation.
+func composeReply(ctx context.Context, conversation *models.Conversation, thread *replyThread, text string, automatic bool) (models.Payload, error) {
 	token, err := models.SignedConversationToken(ctx, &thread.inbox, conversation.Number)
 	if err != nil {
 		return models.Payload{}, err
 	}
-	text := body
-	if author != nil && thread.inbox.Signature != nil && strings.TrimSpace(*thread.inbox.Signature) != "" {
-		text = body + "\n\n" + *thread.inbox.Signature
+	replyTo, err := models.ReplyAddress(ctx, &thread.inbox, &thread.domain, token)
+	if err != nil {
+		return models.Payload{}, err
 	}
 	subject := conversation.Subject
 	if !strings.HasPrefix(strings.ToLower(subject), "re:") {
@@ -98,10 +120,10 @@ func composeReply(ctx context.Context, conversation *models.Conversation, thread
 	return models.Payload{
 		From:    thread.inbox.Name + " <" + thread.inbox.Address(thread.domain.Name) + ">",
 		To:      []string{conversation.CustomerEmail},
-		ReplyTo: []string{models.ReplyAddress(&thread.inbox, &thread.domain, token)},
+		ReplyTo: []string{replyTo},
 		Subject: subject,
 		Text:    &text,
-		Headers: threading(thread.latestInbound, author == nil),
+		Headers: threading(thread.latestInbound, automatic),
 	}, nil
 }
 
