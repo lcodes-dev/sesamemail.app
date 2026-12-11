@@ -114,3 +114,19 @@ func (m ConnectionNeedsAttention) Build() mail.Message {
 		Data:    m,
 	}
 }
+
+// IdentityVerificationFailed tells a workspace's managers that SES did not verify one of its domains or addresses.
+type IdentityVerificationFailed struct {
+	Workspace string
+	Identity  string
+	Reason    string
+	URL       string
+}
+
+func (m IdentityVerificationFailed) Build() mail.Message {
+	return mail.Message{
+		Subject: m.Identity + " couldn't be verified",
+		View:    "mails.identity-verification-failed",
+		Data:    m,
+	}
+}

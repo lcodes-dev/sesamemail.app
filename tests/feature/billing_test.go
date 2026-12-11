@@ -13,14 +13,13 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/httpclienttest"
 	"go.laravel.com/laraveltest"
-	"go.laravel.com/mail"
-	"go.laravel.com/mailtest"
 	"go.laravel.com/model"
+	"go.laravel.com/notificationtest"
 	"go.laravel.com/webtest"
 
 	"app/billing"
-	"app/mails"
 	"app/models"
+	"app/notifications"
 	"app/tests"
 )
 
@@ -383,22 +382,24 @@ func TestOtherRolesOnlySeeTheTrial(t *testing.T) {
 
 func TestOwnersHearTwoDaysBeforeTheTrialEndsOnce(t *testing.T) {
 	client := billed(t)
-	emails := mailtest.New(client)
+	sent := notificationtest.New(client)
 	owner, workspace := tests.Member(client, models.Owner)
+	admin := tests.MemberOf(client, &workspace, models.Admin)
 	_, paying := tests.Member(client, models.Owner)
 	subscribed(client, &paying, models.PlanSend)
 
 	check(billing.RemindTrials(client.Context()))
-	emails.AssertNothingSent()
+	sent.AssertNothingSent()
 
 	client.Travel(121 * time.Hour)
 	check(billing.RemindTrials(client.Context()))
 	check(billing.RemindTrials(client.Context()))
 
-	emails.AssertQueuedTimes[mails.TrialEnding](1)
-	emails.AssertQueued(func(m mails.TrialEnding, email mail.QueuedEmail) bool {
-		return email.HasTo(owner.Email) && m.Workspace == workspace.Name
+	sent.AssertSentTimes[notifications.TrialEnding](1)
+	sent.AssertSentTo(&owner, func(trial notificationtest.Sent[notifications.TrialEnding]) bool {
+		return trial.Notification.Workspace == workspace.Name
 	})
+	sent.AssertNotSentTo[notifications.TrialEnding](&admin)
 }
 
 func TestOnlyTheOwnerSeesBilling(t *testing.T) {

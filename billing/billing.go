@@ -18,14 +18,13 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/httpclient"
-	"go.laravel.com/mail"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
 	"go.laravel.com/urls"
 	"uuid"
 
-	"app/mails"
 	"app/models"
+	"app/notifications"
 	"app/services"
 )
 
@@ -208,25 +207,18 @@ func RemindTrials(ctx context.Context) error {
 }
 
 func remind(ctx context.Context, workspace *models.Workspace) error {
-	owners, err := model.Related[models.Membership](workspace, "memberships").
-		WhereEq("role", models.Owner).
-		WhereEq("status", models.MembershipActive).
-		With("user").
-		Get(ctx)
-	if err != nil {
-		return err
-	}
 	overview, err := urls.Route(ctx, "dashboard.show", "workspace", workspace.Slug)
 	if err != nil {
 		return err
 	}
-	for _, owner := range owners {
-		if err := mail.To(owner.User).Queue(ctx, mails.TrialEnding{Workspace: workspace.Name, URL: overview}); err != nil {
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Update(ctx, workspace, db.Values{"trial_reminded_at": date.Now(ctx)}); err != nil {
 			return err
 		}
-	}
 
-	return model.Update(ctx, workspace, db.Values{"trial_reminded_at": date.Now(ctx)})
+		return notifications.TellOwners(ctx, workspace, notifications.TrialEnding{Workspace: workspace.Name, URL: overview})
+	})
 }
 
 // Portal is a link into Creem's customer portal, where the owner changes card, cancels or downloads invoices.

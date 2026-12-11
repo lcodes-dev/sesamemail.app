@@ -4,6 +4,7 @@ package notifications
 import (
 	"context"
 
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/notification"
 	"go.laravel.com/urls"
@@ -47,6 +48,56 @@ func (n ConnectionNeedsAttention) Messages(*models.User) (notification.Messages,
 	return notification.Messages{Mail: mails.ConnectionNeedsAttention{Workspace: n.Workspace, Problem: n.Problem, URL: n.URL}}, nil
 }
 
+// TrialEnding is a workspace whose free trial ends in two days while it has no plan.
+type TrialEnding struct {
+	Workspace string
+	URL       string
+}
+
+func (n TrialEnding) Messages(*models.User) (notification.Messages, error) {
+	return notification.Messages{Mail: mails.TrialEnding{Workspace: n.Workspace, URL: n.URL}}, nil
+}
+
+// IdentityVerificationFailed is a domain or address SES did not verify, with the reason the identity's page gives.
+type IdentityVerificationFailed struct {
+	Workspace string
+	Identity  string
+	Reason    string
+	URL       string
+}
+
+func (n IdentityVerificationFailed) Messages(*models.User) (notification.Messages, error) {
+	return notification.Messages{Mail: mails.IdentityVerificationFailed{
+		Workspace: n.Workspace, Identity: n.Identity, Reason: n.Reason, URL: n.URL,
+	}}, nil
+}
+
+// FailVerification marks the identity failed with the reason and tells its workspace's owners and admins.
+func FailVerification(ctx context.Context, identity *models.Identity, reason string) error {
+	workspace, err := model.Find[models.Workspace](ctx, identity.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	page, err := urls.Route(ctx, "identities.show", "workspace", workspace.Slug, "identity", identity.ID.String())
+	if err != nil {
+		return err
+	}
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Update(ctx, identity, db.Values{
+			"status":        models.IdentityFailed,
+			"last_error":    reason,
+			"next_check_at": nil,
+		}); err != nil {
+			return err
+		}
+
+		return TellManagers(ctx, &workspace, IdentityVerificationFailed{
+			Workspace: workspace.Name, Identity: identity.Name, Reason: reason, URL: page,
+		})
+	})
+}
+
 // DegradeConnection marks the connection degraded by problem and, the first time, tells its workspace's owners and
 // admins.
 func DegradeConnection(ctx context.Context, connectionID uuid.UUID, problem, detail string) error {
@@ -64,6 +115,16 @@ func DegradeConnection(ctx context.Context, connectionID uuid.UUID, problem, det
 	}
 
 	return TellManagers(ctx, &workspace, ConnectionNeedsAttention{Workspace: workspace.Name, Problem: problem, URL: settings})
+}
+
+// TellOwners queues the notification for the workspace's active owners, who alone see billing.
+func TellOwners(ctx context.Context, workspace *models.Workspace, n notification.Notification[*models.User]) error {
+	owners, err := models.MembersWithRoles(ctx, workspace, models.Owner)
+	if err != nil || len(owners) == 0 {
+		return err
+	}
+
+	return notification.QueueAll(ctx, n, owners)
 }
 
 // TellManagers queues the notification for the workspace's active owners and admins. Inside a transaction it is

@@ -15,6 +15,7 @@ import (
 	"app/aws"
 	"app/dns"
 	"app/models"
+	"app/notifications"
 	"app/services"
 )
 
@@ -67,11 +68,7 @@ func (v VerifyIdentity) Failed(ctx context.Context, err error) error {
 		return ignoreNotFound(findErr)
 	}
 
-	return model.Update(ctx, &identity, db.Values{
-		"status":        models.IdentityFailed,
-		"last_error":    failureMessage(err),
-		"next_check_at": nil,
-	})
+	return notifications.FailVerification(ctx, &identity, failureMessage(err))
 }
 
 func (v VerifyIdentity) createIdentity(ctx context.Context) error {
