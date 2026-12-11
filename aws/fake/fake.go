@@ -603,6 +603,10 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 	switch {
 	case strings.Contains(first, "+timeout"):
 		return aws.SendOutcome{Kind: aws.TimedOut}, nil
+	case strings.Contains(first, "+quota"):
+		return aws.SendOutcome{Kind: aws.Blocked, Code: "LimitExceededException", Message: "Daily message quota exceeded."}, nil
+	case strings.Contains(first, "+paused"):
+		return aws.SendOutcome{Kind: aws.Blocked, Code: "SendingPausedException", Message: "Sending is paused for this account."}, nil
 	case strings.Contains(first, "+throttle"):
 		return aws.SendOutcome{Kind: aws.Throttled}, nil
 	case strings.Contains(first, "+error"):
@@ -620,6 +624,9 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 	for _, recipient := range email.Recipients() {
 		eventType, detail := outcomeFor(now, recipient)
 		queue = append(queue, notification(now, target, email, messageID, eventType, detail))
+		if strings.Contains(recipient, "+open") {
+			queue = append(queue, notification(now, target, email, messageID, "Open", map[string]any{"open": map[string]any{"timestamp": timestampOf(now)}}))
+		}
 
 		if reason := suppressionReason[eventType]; reason != "" {
 			f.accountSuppressions[target.Region] = append(f.accountSuppressions[target.Region], aws.AccountSuppression{Email: recipient, Reason: reason})

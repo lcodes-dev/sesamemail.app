@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strings"
+	"time"
 
 	"go.laravel.com/config"
 	"go.laravel.com/date"
@@ -14,7 +15,9 @@ import (
 	"uuid"
 
 	"app/billing"
+	"app/dns"
 	"app/models"
+	"app/services"
 )
 
 // CampaignReady checks what a campaign needs to start, at launch and again when a scheduled one comes due. A
@@ -42,6 +45,9 @@ func CampaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	} else if err != nil {
 		return sender, "", err
 	}
+	if reason, err := authenticationGap(ctx, &workspace, &sender, campaign.FromAddress); err != nil || reason != "" {
+		return sender, reason, err
+	}
 	approved, err := model.Query[models.TemplateApproval]().WhereEq("template_version_id", campaign.TemplateVersionID).Exists(ctx)
 	if err != nil {
 		return sender, "", err
@@ -51,6 +57,41 @@ func CampaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	}
 
 	return sender, "", nil
+}
+
+// authenticationGap is why the campaign's mail would fail DMARC, or "". Gmail, Yahoo and Microsoft reject bulk mail
+// that fails it: the From domain needs a DMARC record and DKIM signatures of its own, which SES adds only for a
+// verified domain, not for a lone verified address.
+func authenticationGap(ctx context.Context, workspace *models.Workspace, sender *models.Identity, from string) (string, error) {
+	domain := dns.DomainOf(from)
+	if sender.Kind != models.DomainIdentity {
+		signed, err := model.Related[models.Identity](workspace, "identities").
+			WhereEq("kind", models.DomainIdentity).
+			WhereEq("name", domain).
+			WhereEq("region", sender.Region).
+			WhereEq("status", models.IdentityVerified).
+			Exists(ctx)
+		if err != nil {
+			return "", err
+		}
+		if !signed {
+			return "Verify " + domain + " as a domain before sending campaigns from " + from +
+				": without it the emails aren't DKIM-signed as " + domain + ", and Gmail and Yahoo reject bulk mail that fails DMARC.", nil
+		}
+	}
+
+	published, err := dns.HasDmarc(ctx, services.From(ctx).DNS, domain)
+	if err != nil {
+		// A resolver hiccup shouldn't stop a launch; the mailbox providers will check DMARC themselves.
+		slog.WarnContext(ctx, "couldn't look up DMARC", "domain", domain, "error", err)
+		return "", nil
+	}
+	if !published {
+		return "Add a DMARC record for " + dns.OrganizationalDomain(domain) + " before sending campaigns: a TXT record at _dmarc." +
+			dns.OrganizationalDomain(domain) + " with " + dns.StarterDmarc + ". Gmail and Yahoo reject bulk mail without one.", nil
+	}
+
+	return "", nil
 }
 
 func publicAppURL(raw string) bool {
@@ -100,17 +141,39 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 
 		// One insert-select, so a list of any size becomes recipients without loading it; the builder's InsertUsing
 		// can't skip the rows a retried start already inserted.
+		unengaged, err := unengagedSince(ctx)
+		if err != nil {
+			return 0, err
+		}
+		// Each mailbox provider's recipients are spread evenly through the send, instead of in list order, so
+		// no provider takes a long burst. Contacts who stopped engaging are kept as skipped, so the campaign shows
+		// who it left out.
 		inserted, err := db.Exec(ctx, `
 			insert into campaign_recipients
-				(id, campaign_id, workspace_id, contact_id, email, status, next_attempt_at, created_at, updated_at)
-			select gen_random_uuid(), ?, ?, contacts.id, contacts.email, ?, ?, ?, ?
-			from list_members join contacts on contacts.id = list_members.contact_id
-			where list_members.list_id = ? and list_members.status = ?
-			  and contacts.status = ?
-			  and not exists (select 1 from suppressions
-			                  where suppressions.workspace_id = ? and suppressions.email = contacts.email)
+				(id, campaign_id, workspace_id, contact_id, email, status, last_error, next_attempt_at, created_at, updated_at)
+			select gen_random_uuid(), ?, ?, contacts.id, contacts.email,
+				case when unengaged then ? else ? end,
+				case when unengaged then ? end,
+				?::timestamptz - interval '1000 seconds'
+					+ (row_number() over provider - 0.5) / count(*) over (partition by lower(split_part(contacts.email, '@', 2)))
+						* interval '999 seconds',
+				?, ?
+			from (
+				select contacts.*, ? and (contacts.last_engaged_at is null or contacts.last_engaged_at < ?)
+					and (select count(*) from campaign_recipients past
+					     where past.contact_id = contacts.id and past.status = ? and past.sent_at >= ?) >= ? as unengaged
+				from list_members join contacts on contacts.id = list_members.contact_id
+				where list_members.list_id = ? and list_members.status = ?
+				  and contacts.status = ?
+				  and not exists (select 1 from suppressions
+				                  where suppressions.workspace_id = ? and suppressions.email = contacts.email)
+			) contacts
+			window provider as (partition by lower(split_part(contacts.email, '@', 2)) order by contacts.id)
 			on conflict do nothing`,
-			campaign.ID, campaign.WorkspaceID, models.RecipientQueued, now, now, now,
+			campaign.ID, campaign.WorkspaceID,
+			models.RecipientSkipped, models.RecipientQueued, unengagedReason,
+			now, now, now,
+			campaign.SkipUnengaged, unengaged.since, models.RecipientSent, unengaged.since, unengaged.minSends,
 			campaign.ListID, models.MemberSubscribed, models.ContactActive, campaign.WorkspaceID)
 		if err != nil {
 			return 0, err
@@ -135,6 +198,28 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 	}
 
 	return nil
+}
+
+const unengagedReason = "not engaged lately"
+
+type unengagedRule struct {
+	since    time.Time
+	minSends int
+}
+
+// unengagedSince is who counts as unengaged: contacts sent at least minSends campaign emails since, who opened or
+// clicked none of them. Mailing them anyway drags down the reputation everyone else's mail depends on.
+func unengagedSince(ctx context.Context) (unengagedRule, error) {
+	days, err := models.Policy[int](ctx, "audience.unengaged_days")
+	if err != nil {
+		return unengagedRule{}, err
+	}
+	minSends, err := models.Policy[int](ctx, "audience.unengaged_min_sends")
+	if err != nil {
+		return unengagedRule{}, err
+	}
+
+	return unengagedRule{since: date.Now(ctx).AddDate(0, 0, -days), minSends: minSends}, nil
 }
 
 // LaunchDueCampaigns starts scheduled campaigns whose time has come; one that can no longer start is paused with
@@ -194,7 +279,12 @@ func ResumeCampaign(ctx context.Context, campaign *models.Campaign) (string, err
 		}
 		return "", LaunchCampaign(ctx, campaign, &sender)
 	}
-	if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignSending, "paused_by": nil, "pause_reason": nil}); err != nil {
+	resumed := db.Values{"status": models.CampaignSending, "paused_by": nil, "pause_reason": nil}
+	if campaign.HealthStop != nil {
+		// The person saw why it stopped itself and chose to go on.
+		resumed["health_stop"] = models.HealthStopOverridden
+	}
+	if err := model.Update(ctx, campaign, resumed); err != nil {
 		return "", err
 	}
 

@@ -35,9 +35,16 @@ type Campaign struct {
 	FedUntil     *time.Time `json:"-"`
 	PausedBy     *uuid.UUID `json:"paused_by"`
 	PauseReason  *string    `json:"pause_reason"`
-	CreatedBy    *uuid.UUID `json:"created_by"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	// HoldReason is why a sending campaign waits without being paused, such as a used-up quota or warm-up.
+	HoldReason *string `json:"hold_reason"`
+	// HealthStop is "stopped" once the campaign paused itself for bounces or complaints, and "overridden" once a
+	// person resumed it anyway, so it doesn't stop again for the same emails.
+	HealthStop *string `json:"health_stop"`
+	// SkipUnengaged leaves out contacts who got several campaigns and opened or clicked none in months.
+	SkipUnengaged bool       `json:"skip_unengaged" db:",default"`
+	CreatedBy     *uuid.UUID `json:"created_by"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 
 	Workspace  *Workspace          `json:"workspace,omitzero" model:"belongs_to"`
 	Recipients []CampaignRecipient `json:"recipients,omitzero" model:"has_many"`
@@ -52,6 +59,11 @@ const (
 	CampaignPaused    CampaignStatus = "paused"
 	CampaignCompleted CampaignStatus = "completed"
 	CampaignCancelled CampaignStatus = "cancelled"
+)
+
+const (
+	HealthStopped        = "stopped"
+	HealthStopOverridden = "overridden"
 )
 
 type CampaignRecipient struct {

@@ -49,4 +49,5 @@ var All = []db.Migration{
 	{Name: "2026_12_11_150000_email_on_close", Run: emailOnClose},
 	{Name: "2026_12_11_160000_inbox_kinds", Run: inboxKinds},
 	{Name: "2026_12_11_170000_conversation_read_state", Run: conversationReadState},
+	{Name: "2026_12_11_180000_protect_deliverability", Run: protectDeliverability},
 }

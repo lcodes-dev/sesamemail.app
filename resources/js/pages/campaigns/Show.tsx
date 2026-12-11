@@ -16,7 +16,12 @@ interface Props {
     version: TemplateVersion;
     recipients: { status: string; count: number }[];
     events: { event_type: string; count: number }[];
-    failures: { email: string; attempts: number; last_error: string | null; updated_at: string }[];
+    failures: {
+        email: string;
+        attempts: number;
+        last_error: string | null;
+        updated_at: string;
+    }[];
     send_rate: number | null;
     can_manage: boolean;
 }
@@ -68,6 +73,12 @@ export default function Show({ campaign, list, version, recipients, events, fail
             {campaign.status === 'paused' && campaign.pause_reason && (
                 <p className="mb-3 rounded-lg bg-warn-bg px-3.5 py-2.5 text-[13.5px] text-warn">
                     {campaign.pause_reason}
+                </p>
+            )}
+
+            {campaign.status === 'sending' && campaign.hold_reason && (
+                <p className="mb-3 rounded-lg bg-warn-bg px-3.5 py-2.5 text-[13.5px] text-warn">
+                    {campaign.hold_reason}
                 </p>
             )}
 

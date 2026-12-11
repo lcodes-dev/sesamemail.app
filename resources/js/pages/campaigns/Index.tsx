@@ -167,6 +167,7 @@ function NewCampaign({
         from_address: fromFor(lists[0]),
         template_version_id: emails[0]?.version_id ?? '',
         reply_inbox_id: remembered ? reply_inbox_id : (inboxes[0]?.id ?? null),
+        skip_unengaged: true,
     });
     const replyInbox = inboxes.find((inbox) => inbox.id === form.data.reply_inbox_id);
     const errors: Partial<Record<string, string>> = form.errors;
@@ -246,6 +247,21 @@ function NewCampaign({
                             }))}
                         />
                     )}
+                    <label className="flex cursor-pointer items-start gap-2.5 text-[13px]">
+                        <input
+                            type="checkbox"
+                            className="mt-0.5"
+                            checked={form.data.skip_unengaged}
+                            onChange={(event) => form.setData('skip_unengaged', event.target.checked)}
+                        />
+                        <span>
+                            Skip people who stopped engaging
+                            <span className="block text-xs text-ink-muted">
+                                Leaves out anyone who got 5 or more campaigns in the last 6 months and opened or clicked
+                                none. Mailing them hurts how inboxes treat everyone else.
+                            </span>
+                        </span>
+                    </label>
                 </Section>
 
                 <Section title="From" error={errors.from_address}>

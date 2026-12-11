@@ -3,6 +3,7 @@ package audience
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"app/billing"
 	"app/models"
 	"app/notifications"
+	"app/ses/sending"
 )
 
 // regionBacklogLimit is how far ahead a region's send slots may be booked before campaigns stop feeding it, so
@@ -31,6 +33,7 @@ type feeding struct {
 	version   models.TemplateVersion
 	admission *actions.Admission
 	replyTo   []string
+	warmup    sending.Warmup
 }
 
 // Feed is one tick: each sending campaign hands the recipients its rate allows since the last tick to the send
@@ -84,6 +87,19 @@ func loadCampaignFeeding(ctx context.Context, campaign *models.Campaign) (*feedi
 	if admission.Region().MktgConfigSet == nil {
 		return nil, pause(ctx, &workspace, campaign, "the sending region isn't ready")
 	}
+	if stop, err := sending.CampaignStopReason(ctx, campaign); err != nil || stop != "" {
+		if err != nil {
+			return nil, err
+		}
+		if err := model.Update(ctx, campaign, db.Values{"health_stop": models.HealthStopped}); err != nil {
+			return nil, err
+		}
+		return nil, pause(ctx, &workspace, campaign, stop)
+	}
+	warmup, err := sending.WarmupOf(ctx, admission.Identity().ID)
+	if err != nil {
+		return nil, err
+	}
 	list, err := model.Find[models.ContactList](ctx, campaign.ListID)
 	if err != nil {
 		return nil, err
@@ -104,6 +120,7 @@ func loadCampaignFeeding(ctx context.Context, campaign *models.Campaign) (*feedi
 		version:   version,
 		admission: admission,
 		replyTo:   replyTo,
+		warmup:    warmup,
 	}, nil
 }
 
@@ -126,6 +143,12 @@ func campaignReplyTo(ctx context.Context, campaign *models.Campaign) ([]string, 
 // feedDue admits as many recipients as the campaign's rate allows since it was last fed, up to one second's worth.
 func feedDue(ctx context.Context, f *feeding) error {
 	now := date.Now(ctx)
+	if reason := holdReason(f, now); reason != "" {
+		return hold(ctx, &f.campaign, reason)
+	}
+	if err := hold(ctx, &f.campaign, ""); err != nil {
+		return err
+	}
 	if next := f.admission.Region().NextSendAt; next != nil && next.After(now.Add(regionBacklogLimit)) {
 		return nil
 	}
@@ -137,7 +160,7 @@ func feedDue(ctx context.Context, f *feeding) error {
 		from = *f.campaign.FedUntil
 	}
 	from = latest(from, now.Add(-seconds(burst/rate)))
-	due := int(math.Floor(rate * now.Sub(from).Seconds()))
+	due := min(int(math.Floor(rate*now.Sub(from).Seconds())), f.warmup.Left())
 	if due == 0 {
 		return nil
 	}
@@ -238,7 +261,7 @@ func admitRecipient(ctx context.Context, f *feeding, recipient *models.CampaignR
 	case refused.Code == "suppression":
 		return true, finishRecipient(ctx, recipient, models.RecipientSkipped, "suppressed")
 	case refused.Code == "quota":
-		return false, errors.Join(requeue(ctx, recipient.ID), pause(ctx, &f.workspace, &f.campaign, refused.Message))
+		return false, errors.Join(requeue(ctx, recipient.ID), hold(ctx, &f.campaign, refused.Message))
 	}
 
 	return true, finishRecipient(ctx, recipient, models.RecipientFailed, refused.Message)
@@ -296,6 +319,37 @@ func compose(ctx context.Context, f *feeding, contact *models.Contact, recipient
 			{"List-Unsubscribe-Post", "List-Unsubscribe=One-Click"},
 		},
 	}, nil
+}
+
+// holdReason is why the campaign waits this tick without being paused, or "": it resumes by itself once the
+// region's quota frees up, SES takes mail again, or the next day's warm-up allowance starts.
+func holdReason(f *feeding, now time.Time) string {
+	region := f.admission.Region()
+	switch {
+	case region.Blocked(now):
+		return "Waiting: SES stopped taking email in " + region.Region + " for now. Sesame tries again at " +
+			region.BlockedUntil.UTC().Format("15:04") + " UTC."
+	case region.QuotaUsedUp():
+		return "Waiting: the 24-hour sending quota in " + region.Region + " is used up. Sending resumes as it frees up."
+	case f.warmup.Limited && f.warmup.Left() == 0:
+		return fmt.Sprintf("Warming up %s: it sent its %d emails for today. The rest go out from midnight UTC.",
+			f.admission.Identity().Name, f.warmup.Cap)
+	}
+
+	return ""
+}
+
+// hold records why the campaign waits, or clears it with "".
+func hold(ctx context.Context, campaign *models.Campaign, reason string) error {
+	if reason == "" && campaign.HoldReason == nil || campaign.HoldReason != nil && *campaign.HoldReason == reason {
+		return nil
+	}
+	var value *string
+	if reason != "" {
+		value = &reason
+	}
+
+	return model.Update(ctx, campaign, db.Values{"hold_reason": value})
 }
 
 func requeue(ctx context.Context, recipientIDs ...uuid.UUID) error {

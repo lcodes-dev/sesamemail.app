@@ -121,6 +121,20 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
                 </section>
             )}
 
+            {isDomain && identity.status === 'verified' && (
+                <section className="flex flex-col gap-1.5 text-[13px]">
+                    <h3 className="m-0 text-[13px] font-semibold text-ink-muted">Watch your reputation</h3>
+                    <p className="m-0 text-ink-muted">
+                        Gmail doesn’t tell SES who marked your email as spam, so Sesame can’t see your Gmail spam rate.
+                        Add {identity.name} to{' '}
+                        <a href="https://postmaster.google.com" target="_blank" rel="noreferrer" className="underline">
+                            Google Postmaster Tools
+                        </a>{' '}
+                        and keep it under 0.1% (Gmail and Yahoo start rejecting mail at 0.3%).
+                    </p>
+                </section>
+            )}
+
             {!isDomain && !identity.imported && (
                 <div className="rounded-lg bg-warn-bg px-3.5 py-3 text-[13px] text-warn">
                     Mail from this address isn’t signed by {domain}, so strict inboxes may filter it. Add {domain} as a

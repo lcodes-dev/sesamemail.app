@@ -126,6 +126,11 @@ func (p Payload) Recipients() []string {
 }
 
 func (p Payload) Outgoing() aws.OutgoingEmail {
+	text := p.Text
+	if text == nil && p.HTML != nil {
+		text = new(PlainText(*p.HTML))
+	}
+
 	return aws.OutgoingEmail{
 		From:    p.From,
 		To:      p.To,
@@ -134,7 +139,7 @@ func (p Payload) Outgoing() aws.OutgoingEmail {
 		ReplyTo: p.ReplyTo,
 		Subject: p.Subject,
 		HTML:    p.HTML,
-		Text:    p.Text,
+		Text:    text,
 		Headers: p.Headers,
 	}
 }

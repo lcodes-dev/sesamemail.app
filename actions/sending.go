@@ -101,6 +101,9 @@ func OpenAdmission(ctx context.Context, workspace *models.Workspace, from, regio
 	return &Admission{workspace: workspace, identity: identity, region: connectionRegion, from: from, interval: interval}, nil
 }
 
+// Identity is the verified identity the sender sends as.
+func (a *Admission) Identity() *models.Identity { return &a.identity }
+
 // Region is the region the sender sends from.
 func (a *Admission) Region() *models.ConnectionRegion { return &a.region }
 
@@ -156,11 +159,11 @@ func (a *Admission) checkRecipients(ctx context.Context, recipients []string) er
 	if err := checkSandboxAllowsRecipients(ctx, &a.region, recipients); err != nil {
 		return err
 	}
-	if err := checkDailyQuota(&a.region, len(recipients)); err != nil {
+	if err := checkNoSuppressedRecipients(ctx, a.workspace, recipients); err != nil {
 		return err
 	}
 
-	return checkNoSuppressedRecipients(ctx, a.workspace, recipients)
+	return countTowardQuota(ctx, &a.region, len(recipients))
 }
 
 // messageFor is the queued messages row for the email, to be sent at slot.
@@ -352,12 +355,21 @@ func checkSandboxAllowsRecipients(ctx context.Context, connectionRegion *models.
 	return sandboxed
 }
 
-func checkDailyQuota(connectionRegion *models.ConnectionRegion, sends int) error {
-	if connectionRegion.Sent24h+float64(sends) > connectionRegion.Max24h {
-		return refuse(http.StatusTooManyRequests, "quota", "This would go over the region's 24-hour sending quota.")
+// countTowardQuota counts the sends against the region's 24-hour quota at once, so a burst between two quota
+// refreshes can't run past it.
+func countTowardQuota(ctx context.Context, connectionRegion *models.ConnectionRegion, sends int) error {
+	counted, err := connectionRegion.CountTowardQuota(ctx, sends)
+	switch {
+	case err != nil:
+		return err
+	case counted:
+		return nil
+	case connectionRegion.Blocked(date.Now(ctx)):
+		return refuse(http.StatusTooManyRequests, "quota", "SES stopped taking this region's email for now. Try again after "+
+			connectionRegion.BlockedUntil.UTC().Format("15:04")+" UTC.")
 	}
 
-	return nil
+	return refuse(http.StatusTooManyRequests, "quota", "This would go over the region's 24-hour sending quota.")
 }
 
 func checkNoSuppressedRecipients(ctx context.Context, workspace *models.Workspace, recipients []string) error {
