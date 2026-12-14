@@ -15,11 +15,12 @@ const sendIncludes = ['Addresses and domains', 'Regions', 'Sending API', 'Templa
 export default function PlanPicker({ billing, onClose }: { billing: Billing; onClose: () => void }) {
     const { base } = useWorkspace();
     const [interval, setInterval] = useState<BillingInterval>('monthly');
-    const [chosen, setChosen] = useState({ inbox: true, marketing: true });
+    const [chosen, setChosen] = useState({ inbox: false, marketing: false });
     const [processing, setProcessing] = useState(false);
     const plan = planWith(chosen.inbox, chosen.marketing);
     const separately =
         price('send', interval) + (addOns.inbox.price + addOns.marketing.price) * (interval === 'yearly' ? 10 : 1);
+    const engage = price('engage', interval);
     const trial = billing.trial && !billing.trial.ended ? billing.trial : null;
 
     const checkout = () =>
@@ -84,10 +85,35 @@ export default function PlanPicker({ billing, onClose }: { billing: Billing; onC
                 </button>
             ))}
 
+            <button
+                type="button"
+                aria-pressed={plan === 'engage'}
+                onClick={() =>
+                    setChosen(plan === 'engage' ? { inbox: false, marketing: false } : { inbox: true, marketing: true })
+                }
+                className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-primary bg-tint-1 px-3.5 py-2.5 text-left text-ink hover:border-solid aria-pressed:border-solid"
+            >
+                <span className="rounded-full bg-panel px-2.5 py-0.5 text-xs font-bold text-honey">Engage</span>
+                <span className="text-[13px]">
+                    <b className="font-semibold">Inbox and Marketing together</b>
+                    <span className="block text-[12.5px] text-ink-muted">
+                        ${engage}
+                        {per(interval)} for everything, instead of ${separately}
+                    </span>
+                </span>
+                <span className="ml-auto text-[13px] font-semibold whitespace-nowrap text-ok">
+                    {plan === 'engage' ? (
+                        <span className="flex items-center gap-1.5">
+                            <Icon name="check" className="size-[15px]" />
+                            Saving ${separately - engage}
+                        </span>
+                    ) : (
+                        `Save $${separately - engage}`
+                    )}
+                </span>
+            </button>
+
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-2 border-t border-line pt-3">
-                {plan === 'engage' && (
-                    <span className="rounded-full bg-panel px-2.5 py-0.5 text-xs font-bold text-honey">Engage</span>
-                )}
                 <span className="text-sm">
                     <strong className="font-display text-lg font-extrabold tracking-[-0.03em]">
                         ${price(plan, interval)}
