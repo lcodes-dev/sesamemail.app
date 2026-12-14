@@ -2,7 +2,7 @@
 
 {{define "content"}}
 <h1>Your trial ends in 2 days</h1>
-<p>The {{.Workspace}} workspace can use everything in Sesame until its trial ends. Choose a plan from $5 a month to keep sending after that. Nothing is deleted if you don't.</p>
+<p>The {{.Workspace}} workspace can use everything in Sesame until its trial ends on {{.EndsOn}}. Choose a plan from $5 a month to keep sending after that. Nothing is deleted if you don't.</p>
 
 {{template "mail::button" (dict "Label" "Choose a plan" "URL" .URL)}}
 {{end}}

@@ -265,6 +265,7 @@ func TestOwnersCheckOutThePlanTheyPick(t *testing.T) {
 		metadata, _ := data["metadata"].(map[string]any)
 		return req.HasHeader("x-api-key", "creem_test_key") &&
 			data["product_id"] == "prod_engage_y" &&
+			strings.HasSuffix(data["success_url"].(string), "/w/"+workspace.Slug+"?checkout=done") &&
 			metadata["workspace_id"] == workspace.ID.String()
 	})
 
@@ -374,10 +375,12 @@ func TestSubscribingEndsTheTrialBox(t *testing.T) {
 func TestOtherRolesOnlySeeTheTrial(t *testing.T) {
 	client := billed(t)
 	developer, workspace := tests.Member(client, models.Developer)
+	owner := tests.MemberOf(client, &workspace, models.Owner)
 
 	client.ActingAs(&developer).Get("/w/"+workspace.Slug).
 		AssertProp("can_manage_billing", false).
-		AssertProp("billing.trial.ended", false)
+		AssertProp("billing.trial.ended", false).
+		AssertProp("billing.owner", owner.Name)
 }
 
 func TestOwnersHearTwoDaysBeforeTheTrialEndsOnce(t *testing.T) {
@@ -397,7 +400,8 @@ func TestOwnersHearTwoDaysBeforeTheTrialEndsOnce(t *testing.T) {
 
 	sent.AssertSentTimes[notifications.TrialEnding](1)
 	sent.AssertSentTo(&owner, func(trial notificationtest.Sent[notifications.TrialEnding]) bool {
-		return trial.Notification.Workspace == workspace.Name
+		return trial.Notification.Workspace == workspace.Name &&
+			trial.Notification.EndsOn == workspace.TrialEndsAt.Format("Jan 2")
 	})
 	sent.AssertNotSentTo[notifications.TrialEnding](&admin)
 }

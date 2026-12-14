@@ -61,6 +61,7 @@ func (m ConfirmSubscription) Build() mail.Message {
 
 type TrialEnding struct {
 	Workspace string
+	EndsOn    string
 	URL       string
 }
 

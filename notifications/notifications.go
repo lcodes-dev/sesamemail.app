@@ -48,11 +48,12 @@ func (n ConnectionNeedsAttention) Messages(*models.User) (notification.Messages,
 // TrialEnding is a workspace whose free trial ends in two days while it has no plan.
 type TrialEnding struct {
 	Workspace string
+	EndsOn    string
 	URL       string
 }
 
 func (n TrialEnding) Messages(*models.User) (notification.Messages, error) {
-	return notification.Messages{Mail: mails.TrialEnding{Workspace: n.Workspace, URL: n.URL}}, nil
+	return notification.Messages{Mail: mails.TrialEnding{Workspace: n.Workspace, EndsOn: n.EndsOn, URL: n.URL}}, nil
 }
 
 // IdentityVerificationFailed is a domain or address SES did not verify, with the reason the identity's page gives.

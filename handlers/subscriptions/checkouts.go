@@ -48,7 +48,7 @@ func (Checkouts) Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	url, err := billing.Checkout(r, &workspace, models.CurrentUser(r), form.Plan, form.Interval, overview)
+	url, err := billing.Checkout(r, &workspace, models.CurrentUser(r), form.Plan, form.Interval, overview+"?checkout=done")
 	if err != nil {
 		return web.Fail(err)
 	}

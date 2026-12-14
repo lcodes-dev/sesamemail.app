@@ -45,6 +45,8 @@ type Summary struct {
 	Trial        *Trial                      `json:"trial"`
 	Subscribed   bool                        `json:"subscribed"`
 	CanSend      bool                        `json:"can_send"`
+	// Owner is who teammates ask to choose or change the plan.
+	Owner string `json:"owner"`
 }
 
 // Trial is the workspace's free trial, until it first subscribes.
@@ -105,12 +107,21 @@ func SummaryOf(ctx context.Context, workspace *models.Workspace) (*Summary, erro
 	if subscription == nil && workspace.TrialEndsAt != nil {
 		trial = trialEnding(ctx, *workspace.TrialEndsAt)
 	}
+	owners, err := models.MembersWithRoles(ctx, workspace, models.Owner)
+	if err != nil {
+		return nil, err
+	}
+	owner := ""
+	if len(owners) > 0 {
+		owner = owners[0].Name
+	}
 
 	return &Summary{
 		Subscription: subscription,
 		Trial:        trial,
 		Subscribed:   subscribed,
 		CanSend:      subscribed || workspace.InTrial(ctx),
+		Owner:        owner,
 	}, nil
 }
 
@@ -214,7 +225,11 @@ func remind(ctx context.Context, workspace *models.Workspace) error {
 			return err
 		}
 
-		return notifications.TellOwners(ctx, workspace, notifications.TrialEnding{Workspace: workspace.Name, URL: overview})
+		return notifications.TellOwners(ctx, workspace, notifications.TrialEnding{
+			Workspace: workspace.Name,
+			EndsOn:    workspace.TrialEndsAt.Format("Jan 2"),
+			URL:       overview,
+		})
 	})
 }
 
