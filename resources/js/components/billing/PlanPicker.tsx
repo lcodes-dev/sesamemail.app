@@ -168,6 +168,7 @@ export default function PlanPicker({ billing, onClose, preselect, lead }: Props)
                         </span>
                         <small className="block text-xs text-ink-muted">
                             {planNames[plan]} · billed {interval}
+                            {trial ? `, from when your trial ends on ${day(trial.ends_at)}` : ', from today'}
                         </small>
                     </div>
                     <div className="ml-auto grid justify-items-end gap-1">

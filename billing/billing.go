@@ -142,17 +142,35 @@ func Checkout(
 		return "", err
 	}
 
-	response, err := client(ctx).JSON(map[string]any{
+	request := map[string]any{
 		"product_id":  product,
 		"request_id":  str.UUID7(),
 		"customer":    map[string]string{"email": owner.Email},
 		"success_url": successURL,
 		"metadata":    map[string]any{"workspace_id": workspace.ID},
-	}).PostJSON[struct {
+	}
+	if days := trialDaysLeft(ctx, workspace); days > 0 {
+		request["trial_period_days"] = days
+	}
+	response, err := client(ctx).JSON(request).PostJSON[struct {
 		URL string `json:"checkout_url"`
 	}](ctx, "/v1/checkouts")
 
 	return response.URL, err
+}
+
+// trialDaysLeft is the free time Creem gives a checkout made during the trial, so its first charge lands when the
+// trial ends rather than when the plan is chosen. Rounded up: the owner is never charged before the end.
+func trialDaysLeft(ctx context.Context, workspace *models.Workspace) int {
+	if workspace.TrialEndsAt == nil {
+		return 0
+	}
+	left := workspace.TrialEndsAt.Sub(date.Now(ctx))
+	if left <= 0 {
+		return 0
+	}
+
+	return int((left + 24*time.Hour - 1) / (24 * time.Hour))
 }
 
 // ChangePlan moves the subscription to another plan or interval: a dearer one is charged now, prorated, and a

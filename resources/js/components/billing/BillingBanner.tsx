@@ -347,7 +347,9 @@ function CheckoutDone({ billing }: { billing: Billing }) {
                 </b>
                 <small className="text-xs text-ink-muted">
                     {subscription
-                        ? 'Creem emails the receipt.'
+                        ? subscription.status === 'trialing'
+                            ? 'Your first charge comes when the trial ends. Creem emails the receipt.'
+                            : 'Creem emails the receipt.'
                         : 'Your plan shows up here as soon as Creem confirms it. You can keep working meanwhile.'}
                 </small>
             </div>

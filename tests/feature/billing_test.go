@@ -271,11 +271,26 @@ func TestOwnersCheckOutThePlanTheyPick(t *testing.T) {
 		return req.HasHeader("x-api-key", "creem_test_key") &&
 			data["product_id"] == "prod_engage_y" &&
 			strings.HasSuffix(data["success_url"].(string), "/w/"+workspace.Slug+"?checkout=done") &&
-			metadata["workspace_id"] == workspace.ID.String()
+			metadata["workspace_id"] == workspace.ID.String() &&
+			data["trial_period_days"] == nil
 	})
 
 	subscribed(client, &workspace, models.PlanSend)
 	as.Post("/w/"+workspace.Slug+"/billing-portals", nil).AssertRedirect("https://creem.io/portal/cus_1")
+}
+
+func TestACheckoutDuringTheTrialIsFirstChargedWhenTheTrialEnds(t *testing.T) {
+	client := billed(t)
+	creem := httpclienttest.New(client).
+		Respond("api.creem.io/v1/checkouts", httpclienttest.JSON(map[string]string{"checkout_url": "https://checkout.creem.io/ch_1"}))
+	owner, workspace := tests.Member(client, models.Owner)
+	check(model.Update(client.Context(), &workspace, db.Values{"trial_ends_at": client.Now().Add(36 * time.Hour)}))
+
+	client.ActingAs(&owner).PostJSON("/w/"+workspace.Slug+"/checkouts", map[string]string{"plan": "send", "interval": "monthly"}).
+		AssertRedirect("https://checkout.creem.io/ch_1")
+	creem.AssertSent(func(req *httpclienttest.Request) bool {
+		return req.Data()["trial_period_days"] == float64(2)
+	})
 }
 
 func TestAddingAnAddOnChargesNowAndRemovingOneWaits(t *testing.T) {
