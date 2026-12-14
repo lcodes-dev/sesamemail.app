@@ -1,4 +1,4 @@
-// Package developers shows API keys, direct sending, webhooks and AI apps on one page.
+// Package developers shows API keys, direct sending and AI apps on one page.
 package developers
 
 import (
@@ -27,15 +27,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	webhooks, err := models.HealthOf(r, workspace.ID)
-	if err != nil {
-		return web.Fail(err)
-	}
 	connections, err := models.AIConnectionsOf(r, &workspace, user)
-	if err != nil {
-		return web.Fail(err)
-	}
-	tokens, err := model.Related[models.PersonalAccessToken](user, "personal_access_tokens").WhereNull("revoked_at").WhereNull("oauth_client_id").Latest("created_at").Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -55,9 +47,7 @@ func Show(r *web.Request) *web.Response {
 	return inertia.Render("developers/Show", inertia.Props{
 		"keys":               keys,
 		"regions":            regions,
-		"webhooks":           webhooks,
 		"connections":        connections,
-		"tokens":             tokens,
 		"ai":                 ai,
 		"can_edit_templates": canEditTemplates,
 		"can_manage":         canManage,

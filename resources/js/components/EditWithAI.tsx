@@ -170,20 +170,11 @@ function Step({ number, title, children }: { number: number; title: string; chil
 }
 
 function Developers({ url }: { url: string }) {
-    const { base } = useWorkspace();
-
     return (
         <div className="flex flex-col gap-2 text-[13.5px]">
             <p className="m-0">Claude Code and the Codex CLI sign in through your browser:</p>
             <CopyField value={`claude mcp add --transport http sesame ${url}`} />
             <CopyField value={`codex mcp add sesame --url ${url} && codex mcp login sesame`} />
-            <p className="m-0">
-                For CI and scripts without a browser, make a{' '}
-                <Link href={`${base}/developers?token=1`} className="font-semibold">
-                    new token
-                </Link>{' '}
-                and send it as a bearer token.
-            </p>
         </div>
     );
 }

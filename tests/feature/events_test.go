@@ -27,23 +27,31 @@ func TestMembersBrowseEventsByTypeAndRecipient(t *testing.T) {
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("events.data", 2).Count("counts", 2).Etc() })
 	as.Get(eventsPath + "?recipient=A@example.com").
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("events.data", 2).Etc() })
-
-	client.WithToken(key).Get("/v1/events?type=delivery&recipient=a@example.com").
-		AssertOK().
-		AssertJSONCount("data", 1).
-		AssertJSONPath("data.0.recipient", "a@example.com")
 }
 
-func TestKeysManageSuppressions(t *testing.T) {
+func TestEventsSayWhichKeySentThroughTheAPI(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Owner)
-	_, key := issued(client, &workspace, &user)
+	user, workspace, region := sendingMember(client, models.CampaignManager)
+	addedDomain(client, &region, "acme.io", models.IdentityVerified)
+	key, plaintext := must2(models.IssueApiKey(client.Context(), &workspace, "Billing service", &user))
+	other, _ := issued(client, &workspace, &user)
+	client.WithToken(plaintext).PostJSON("/v1/send", email("a@example.com")).AssertAccepted()
+	check(client.Tick("ses.ingest"))
+	as := client.ActingAs(&user)
+	eventsPath := "/w/" + workspace.Slug + "/events"
 
-	client.WithToken(key).PostJSON("/v1/suppressions", map[string]any{"email": "A@example.com"}).AssertOK()
-	client.WithToken(key).Get("/v1/suppressions").AssertJSONPath("data.0.email", "a@example.com")
-	client.WithToken(key).Delete("/v1/suppressions/a@example.com").AssertNoContent()
-
-	client.AssertDatabaseEmpty("suppressions")
+	as.Get(eventsPath).
+		AssertProp("events.data.0.message.source", "api").
+		AssertProp("events.data.0.message.api_key.name", "Billing service").
+		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("keys", 2).Etc() })
+	as.Get(eventsPath + "?source=api&api_key=" + key.ID.String()).
+		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("events.data", 2).Count("counts", 2).Etc() })
+	as.Get(eventsPath + "?api_key=" + other.ID.String()).
+		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("events.data", 0).Count("counts", 0).Etc() })
+	as.Get(eventsPath + "?source=campaign").
+		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("events.data", 0).Etc() })
+	as.Get(eventsPath + "?source=nope").
+		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("events.data", 2).Etc() })
 }
 
 func TestCampaignManagersSuppressAndReleaseAddresses(t *testing.T) {

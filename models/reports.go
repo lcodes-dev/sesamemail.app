@@ -7,6 +7,7 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"uuid"
 )
 
@@ -57,13 +58,14 @@ type EventTypeCount struct {
 	Count     int64  `json:"count"`
 }
 
-// EventTypeCountsOf counts the workspace's events by type, for one recipient when one is given.
-func EventTypeCountsOf(ctx context.Context, workspaceID uuid.UUID, recipient string) ([]EventTypeCount, error) {
-	return db.Table("email_events").
+// EventTypeCountsOf counts the workspace's events by type, among those the filter keeps whatever their type.
+func EventTypeCountsOf(ctx context.Context, workspace *Workspace, filter EventFilter) ([]EventTypeCount, error) {
+	filter.EventType = ""
+
+	return model.Related[EmailEvent](workspace, "email_events").
+		Scope(filter.Apply).
 		Select("event_type").
 		SelectRaw("count(*) as count").
-		WhereEq("workspace_id", workspaceID).
-		When(recipient != "", func(q *db.Query) *db.Query { return q.WhereEq("recipient", recipient) }).
 		GroupBy("event_type").
 		OrderByRaw("count desc").
 		Get[EventTypeCount](ctx)
@@ -112,21 +114,6 @@ func TemplateListOf(ctx context.Context, workspaceID uuid.UUID) ([]TemplateListI
 		WhereEq("templates.workspace_id", workspaceID).
 		OrderBy("templates.name").
 		Get[TemplateListItem](ctx)
-}
-
-// WebhookSuccessRate is how many of an endpoint's deliveries in the last week went through.
-type WebhookSuccessRate struct {
-	EndpointID uuid.UUID `json:"endpoint_id"`
-	Delivered  int64     `json:"delivered"`
-	Total      int64     `json:"total"`
-}
-
-func WebhookSuccessRatesOf(ctx context.Context, workspaceID uuid.UUID) ([]WebhookSuccessRate, error) {
-	return db.Select[WebhookSuccessRate](ctx, `
-		select endpoint_id, count(*) filter (where status = ?) as delivered, count(*) as total
-		from webhook_deliveries where workspace_id = ? and created_at >= ?
-		group by endpoint_id`,
-		DeliveryDelivered, workspaceID, date.Now(ctx).Add(-7*24*time.Hour))
 }
 
 // ConversationCounts are how many conversations each inbox view holds, for the inbox's chips and footer.

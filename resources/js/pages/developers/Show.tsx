@@ -1,4 +1,4 @@
-import { Link, router, useForm, usePage } from '@inertiajs/react';
+import { router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 import Button, { ButtonLink } from '@/components/Button';
@@ -6,7 +6,6 @@ import Card from '@/components/Card';
 import CopyField from '@/components/CopyField';
 import Dialog from '@/components/Dialog';
 import Drawer from '@/components/Drawer';
-import { Choice, Question } from '@/components/Choice';
 import { type AiPanel, ConnectDrawer } from '@/components/EditWithAI';
 import Field from '@/components/Field';
 import PageHeader from '@/components/PageHeader';
@@ -14,58 +13,40 @@ import Pill from '@/components/Pill';
 import AppLayout from '@/layouts/AppLayout';
 import { ago, dateTime } from '@/lib/format';
 import { useQuery, useWorkspace } from '@/lib/hooks';
-import type { AccessToken, ApiKey } from '@/types';
-
-interface Endpoint {
-    id: string;
-    url: string;
-    event_types: string[];
-    enabled: boolean;
-    waiting: number;
-    last_code: number | null;
-    last_attempt_at: string | null;
-}
+import type { ApiKey } from '@/types';
 
 interface Connection {
     id: string;
     name: string;
     connected_by: string;
     mine: boolean;
-    can_write: boolean;
     last_used_at: string;
 }
 
 interface Props {
     keys: ApiKey[];
     regions: { region: string; smtp_host: string; configuration_set: string | null }[];
-    webhooks: Endpoint[];
     connections: Connection[];
-    tokens: AccessToken[];
     ai: AiPanel;
-    can_edit_templates: boolean;
     can_manage: boolean;
 }
 
 export default function Show(props: Props) {
-    const { keys, regions, webhooks, connections, tokens, ai, can_edit_templates, can_manage } = props;
+    const { keys, regions, connections, ai, can_manage } = props;
     const { base, name } = useWorkspace();
     const page = usePage();
     const query = useQuery();
     const [creating, setCreating] = useState(can_manage && query.has('create'));
-    const [creatingToken, setCreatingToken] = useState(query.has('token'));
-    const [revealedToken, setRevealedToken] = useState<string | null>(null);
-    const createdToken = page.flash.access_token;
     const [revoking, setRevoking] = useState<ApiKey | null>(null);
     const [connecting, setConnecting] = useState(false);
     const [revealed, setRevealed] = useState<string | null>(null);
     const created = page.flash.api_key;
-    const failing = webhooks.filter((endpoint) => endpoint.enabled && endpoint.waiting > 0).length;
 
     return (
         <AppLayout title="Developers">
             <PageHeader
                 title="Developers"
-                description={`Keys, sending setup, webhooks and AI apps for ${name}, in one place.`}
+                description={`Keys, sending setup and AI apps for ${name}, in one place.`}
                 actions={
                     <>
                         <ButtonLink href="/docs/api" variant="secondary">
@@ -79,7 +60,7 @@ export default function Show(props: Props) {
             <div className="grid items-start gap-3 lg:grid-cols-2">
                 <Card
                     title={<Counted count={keys.length}>API keys</Counted>}
-                    description="Your apps send through Sesame’s HTTP API with these. Shown once."
+                    description="Your apps send email through Sesame’s API with these. Shown once."
                     flush
                 >
                     <table className="data-table">
@@ -116,41 +97,8 @@ export default function Show(props: Props) {
                 <SendDirectly regions={regions} />
 
                 <Card
-                    title={
-                        <Counted count={failing} urgent>
-                            Webhooks
-                        </Counted>
-                    }
-                    description="Sesame posts delivery, bounce and complaint events to these URLs."
-                    actions={
-                        can_manage && (
-                            <ButtonLink href={`${base}/webhooks?add=1`} variant="secondary">
-                                + Add endpoint
-                            </ButtonLink>
-                        )
-                    }
-                    flush
-                >
-                    <table className="data-table">
-                        <thead>
-                            <tr>
-                                <th>Endpoint</th>
-                                <th>Status</th>
-                                <th className="max-sm:hidden">Last attempt</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {webhooks.map((endpoint) => (
-                                <WebhookRow key={endpoint.id} endpoint={endpoint} canRetry={can_manage} />
-                            ))}
-                        </tbody>
-                    </table>
-                    {webhooks.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">No endpoints yet.</p>}
-                </Card>
-
-                <Card
-                    title="AI apps and tokens"
-                    description="Let Claude or Codex edit templates, and give CI a token of its own."
+                    title="AI apps"
+                    description="Let Claude or Codex edit templates."
                     actions={
                         <Button variant="secondary" onClick={() => setConnecting(true)}>
                             + Connect Claude or Codex
@@ -165,8 +113,7 @@ export default function Show(props: Props) {
                                     <td>
                                         <span className="font-semibold">{connection.name}</span>
                                         <span className="block text-[12.5px] text-ink-muted">
-                                            Connected by {connection.connected_by} · Templates,{' '}
-                                            {connection.can_write ? 'read and write' : 'read only'}
+                                            Connected by {connection.connected_by} · Templates, read and write
                                         </span>
                                     </td>
                                     <td>
@@ -192,42 +139,6 @@ export default function Show(props: Props) {
                     {connections.length === 0 && (
                         <p className="m-0 px-3.5 py-3 text-ink-muted">No AI apps connected yet.</p>
                     )}
-                    <div className="flex items-center border-t border-line px-3.5 pt-2 pb-1.5 text-xs font-semibold text-ink-muted">
-                        Access tokens
-                        <button
-                            type="button"
-                            onClick={() => setCreatingToken(true)}
-                            className="ml-auto cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-ink underline"
-                        >
-                            New token
-                        </button>
-                    </div>
-                    <table className="data-table">
-                        <tbody>
-                            {tokens.map((token) => (
-                                <tr key={token.id}>
-                                    <td className="font-semibold">{token.name}</td>
-                                    <td>
-                                        <code className="font-mono text-[12.5px]">ssm_pat_{token.public_id}…</code>
-                                    </td>
-                                    <td className="text-right text-ink-muted">
-                                        {token.last_used_at ? ago(token.last_used_at) : 'Never'}
-                                    </td>
-                                    <td className="w-0 text-right">
-                                        <RowAction
-                                            label="Revoke"
-                                            onClick={() =>
-                                                router.delete(`${base}/access-tokens/${token.id}`, {
-                                                    preserveScroll: true,
-                                                })
-                                            }
-                                        />
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                    {tokens.length === 0 && <p className="m-0 px-3.5 pb-3 text-ink-muted">No tokens yet.</p>}
                 </Card>
             </div>
 
@@ -237,28 +148,16 @@ export default function Show(props: Props) {
             )}
             {revoking && <RevokeKey base={base} apiKey={revoking} onClose={() => setRevoking(null)} />}
             {connecting && <ConnectDrawer ai={ai} onClose={() => setConnecting(false)} />}
-            {creatingToken && (
-                <CreateToken base={base} canEdit={can_edit_templates} onClose={() => setCreatingToken(false)} />
-            )}
-            {createdToken && revealedToken !== createdToken && (
-                <RevealToken
-                    plaintext={createdToken}
-                    mcpUrl={ai.mcp_url}
-                    onClose={() => setRevealedToken(createdToken)}
-                />
-            )}
         </AppLayout>
     );
 }
 
-function Counted({ count, urgent = false, children }: { count: number; urgent?: boolean; children: string }) {
+function Counted({ count, children }: { count: number; children: string }) {
     return (
         <>
             {children}
             {count > 0 && (
-                <span
-                    className={`rounded-full px-[7px] text-[11px] leading-[18px] font-semibold ${urgent ? 'bg-[#2e2025] text-[#ffd760]' : 'bg-fill text-ink-muted'}`}
-                >
+                <span className="rounded-full bg-fill px-[7px] text-[11px] leading-[18px] font-semibold text-ink-muted">
                     {count}
                 </span>
             )}
@@ -326,54 +225,6 @@ function SendDirectly({ regions }: { regions: Props['regions'] }) {
     );
 }
 
-function WebhookRow({ endpoint, canRetry }: { endpoint: Endpoint; canRetry: boolean }) {
-    const { base } = useWorkspace();
-    const failing = endpoint.enabled && endpoint.waiting > 0;
-    const retry = () => router.post(`${base}/webhooks/${endpoint.id}/retries`, {}, { preserveScroll: true });
-
-    return (
-        <tr>
-            <td>
-                <Link href={`${base}/webhooks`} className="font-mono text-[12.5px] break-all text-ink">
-                    {endpoint.url.replace(/^https?:\/\//, '')}
-                </Link>
-                {failing ? (
-                    <span className="block text-[12.5px] text-bad">
-                        {endpoint.last_code ? `HTTP ${endpoint.last_code}` : 'No response'} · {endpoint.waiting}{' '}
-                        {endpoint.waiting === 1 ? 'delivery' : 'deliveries'} waiting
-                        {canRetry && (
-                            <>
-                                {' · '}
-                                <button
-                                    type="button"
-                                    onClick={retry}
-                                    className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-bad underline"
-                                >
-                                    Retry
-                                </button>
-                            </>
-                        )}
-                    </span>
-                ) : (
-                    <span className="block text-[12.5px] text-ink-muted">{endpoint.event_types.join(', ')}</span>
-                )}
-            </td>
-            <td>
-                {!endpoint.enabled ? (
-                    <Pill tone="neutral">Off</Pill>
-                ) : failing ? (
-                    <Pill tone="bad">Failing</Pill>
-                ) : (
-                    <Pill tone="ok">Healthy</Pill>
-                )}
-            </td>
-            <td className="text-ink-muted max-sm:hidden">
-                {endpoint.last_attempt_at ? dateTime(endpoint.last_attempt_at) : '—'}
-            </td>
-        </tr>
-    );
-}
-
 function CreateKey({ base, workspace, onClose }: { base: string; workspace: string; onClose: () => void }) {
     const form = useForm({ name: '' });
     const submit = () => form.post(`${base}/api-keys`, { onSuccess: onClose });
@@ -410,7 +261,8 @@ function CreateKey({ base, workspace, onClose }: { base: string; workspace: stri
                     hint="So you know which app uses it, like “Production app”."
                 />
                 <p className="m-0 rounded-[10px] bg-warn-bg px-3 py-2.5 text-[13px] text-ink">
-                    Keys can use the whole API for {workspace}. You’ll see it once, so copy it before you close this.
+                    Keys send email for {workspace} through the API. You’ll see it once, so copy it before you close
+                    this.
                 </p>
             </form>
         </Drawer>
@@ -435,7 +287,7 @@ function RevealKey({ apiKey, plaintext, onClose }: { apiKey: ApiKey; plaintext: 
                 <dt className="text-ink-muted">Name</dt>
                 <dd className="m-0 font-semibold">{apiKey.name}</dd>
                 <dt className="text-ink-muted">Access</dt>
-                <dd className="m-0">Whole API</dd>
+                <dd className="m-0">Sending through POST /v1/send</dd>
                 <dt className="text-ink-muted">Created</dt>
                 <dd className="m-0">
                     {dateTime(apiKey.created_at)}
@@ -486,7 +338,7 @@ function RevokeKey({ base, apiKey, onClose }: { base: string; apiKey: ApiKey; on
             <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[13px]">
                 <li className="flex gap-2">
                     <span className="text-bad">⊘</span>
-                    Any app still using this key stops sending at once, and its API calls get 401 errors.
+                    Any app still using this key stops sending at once, and its sends get 401 errors.
                 </li>
                 <li className="flex gap-2">
                     <span className="text-bad">⚠</span>
@@ -494,88 +346,5 @@ function RevokeKey({ base, apiKey, onClose }: { base: string; apiKey: ApiKey; on
                 </li>
             </ul>
         </Dialog>
-    );
-}
-
-function CreateToken({ base, canEdit, onClose }: { base: string; canEdit: boolean; onClose: () => void }) {
-    const form = useForm({ name: '', this_workspace_only: true, can_edit: canEdit });
-    const submit = () => form.post(`${base}/access-tokens`, { onSuccess: onClose });
-
-    return (
-        <Drawer
-            title="New access token"
-            onClose={onClose}
-            footer={
-                <>
-                    <Button variant="secondary" onClick={onClose}>
-                        Cancel
-                    </Button>
-                    <Button onClick={submit} disabled={form.processing}>
-                        Create token
-                    </Button>
-                </>
-            }
-        >
-            <form
-                className="flex flex-col gap-3.5"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    submit();
-                }}
-            >
-                <Question title="Name the token" lead="Where you'll use it, so you can spot it later." />
-                <Field
-                    label="Name"
-                    placeholder="Claude Code on my laptop"
-                    autoFocus
-                    value={form.data.name}
-                    onChange={(event) => form.setData('name', event.target.value)}
-                    error={form.errors.name}
-                />
-                <div className="grid gap-2">
-                    <Choice
-                        selected={form.data.this_workspace_only}
-                        onSelect={() => form.setData('this_workspace_only', true)}
-                        title="This workspace only (recommended)"
-                        detail="The token sees nothing else you belong to."
-                    />
-                    <Choice
-                        selected={!form.data.this_workspace_only}
-                        onSelect={() => form.setData('this_workspace_only', false)}
-                        title="All my workspaces"
-                        detail="Handy when one harness works on several."
-                    />
-                </div>
-                {canEdit && (
-                    <div className="grid gap-2">
-                        <Choice
-                            selected={form.data.can_edit}
-                            onSelect={() => form.setData('can_edit', true)}
-                            title="Create and edit templates"
-                            detail="Every save is a new version. It can't approve or send."
-                        />
-                        <Choice
-                            selected={!form.data.can_edit}
-                            onSelect={() => form.setData('can_edit', false)}
-                            title="Read templates only"
-                            detail="Look and preview, change nothing."
-                        />
-                    </div>
-                )}
-            </form>
-        </Drawer>
-    );
-}
-
-function RevealToken({ plaintext, mcpUrl, onClose }: { plaintext: string; mcpUrl: string; onClose: () => void }) {
-    const claude = `claude mcp add --transport http sesame ${mcpUrl} --header "Authorization: Bearer ${plaintext}"`;
-
-    return (
-        <Drawer title="New access token" onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
-            <Question title="Copy your token now." lead="It won’t be shown again." />
-            <CopyField value={plaintext} />
-            <p className="m-0 text-[12.5px] font-semibold text-ink-muted">Add it to Claude Code</p>
-            <CopyField value={claude} />
-        </Drawer>
     );
 }

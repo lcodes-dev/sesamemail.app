@@ -41,14 +41,13 @@ func TestACampaignToAConfirmedListCompletesAndItsFalloutIsReflected(t *testing.T
 	ctx := client.Context()
 	owner, workspace := tests.Member(client, models.Owner)
 	tests.VerifiedDomain(client, &workspace, "acme.io")
-	_, key := must2(models.IssueApiKey(ctx, &workspace, "Signup form", &owner))
 	people := []string{"ana@example.com", "bo+bounce@example.com", "cy+complaint@example.com", "fay@example.com"}
 
 	client.ActingAs(&owner).PostJSON("/w/"+workspace.Slug+"/contact-lists", map[string]any{"name": "News", "double_opt_in": true, "from_address": "news@acme.io"}).
 		AssertRedirectContains("/contact-lists")
 	list := must(model.Related[models.ContactList](&workspace, "contact_lists").First(ctx))
 	for _, email := range people {
-		client.WithToken(key).PostJSON("/v1/lists/"+list.ID.String()+"/contacts", map[string]any{"email": email}).AssertJSONPath("status", "pending")
+		client.ActingAs(&owner).PostJSON("/w/"+workspace.Slug+"/contact-lists/"+list.ID.String()+"/contacts", map[string]any{"email": email}).AssertRedirectContains("/contact-lists/")
 		contact := must(model.Related[models.Contact](&workspace, "contacts").WhereEq("email", email).First(ctx))
 		client.Post(must(audience.ConfirmationURL(ctx, &contact, &list)), nil).AssertStatus(302)
 		if status := must(audience.MemberStatusOf(ctx, &list, contact.ID)); status != models.MemberSubscribed {

@@ -68,19 +68,6 @@ func TestMarketingPlansAndTheTrialOpenCampaigns(t *testing.T) {
 		AssertProp("workspace.locked", []any{})
 }
 
-func TestTheAPIAnswersListsWithPlanRequired(t *testing.T) {
-	client := planned(t)
-	owner, workspace := onPlan(client, models.PlanSend)
-	_, key := issued(client, &workspace, &owner)
-	engaged, engagedWorkspace := onPlan(client, models.PlanEngage)
-	_, engagedKey := issued(client, &engagedWorkspace, &engaged)
-
-	client.WithToken(key).Get("/v1/lists").
-		AssertStatus(http.StatusPaymentRequired).
-		AssertJSONPath("error.code", "plan_required")
-	client.WithToken(engagedKey).Get("/v1/lists").AssertOK()
-}
-
 func TestADowngradeKeepsMarketingUntilThePeriodEnds(t *testing.T) {
 	client := planned(t)
 	owner, workspace := onPlan(client, models.PlanEngage)

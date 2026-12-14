@@ -90,7 +90,7 @@ func HashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ManageSending covers senders, API keys and webhooks: the day-to-day sending setup.
+// ManageSending covers senders and API keys: the day-to-day sending setup.
 func ManageSending(workspace *Workspace) auth.Ability[User] {
 	return roleAbility(workspace, "Only owners, admins and developers can change the sending setup.", Owner, Admin, Developer)
 }

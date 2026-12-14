@@ -10,15 +10,7 @@ import { day } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import type { Billing, BillingInterval } from '@/types';
 
-const sendIncludes = [
-    'Addresses and domains',
-    'Regions',
-    'Sending API',
-    'Templates with AI editing',
-    'Events',
-    'Webhooks',
-    'MCP',
-];
+const sendIncludes = ['Addresses and domains', 'Regions', 'Sending API', 'Templates with AI editing', 'Events', 'MCP'];
 
 export default function PlanPicker({ billing, onClose }: { billing: Billing; onClose: () => void }) {
     const { base } = useWorkspace();

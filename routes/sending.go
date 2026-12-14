@@ -7,7 +7,6 @@ import (
 	"app/handlers/events"
 	"app/handlers/identities"
 	"app/handlers/suppressions"
-	"app/handlers/webhooks"
 )
 
 func sendingRoutes(route *routing.Router) {
@@ -33,26 +32,10 @@ func sendingRoutes(route *routing.Router) {
 		Store:   developers.APIKeys{}.Store,
 		Destroy: developers.APIKeys{}.Destroy,
 	})
-	route.Resource("access-tokens", routing.Resource{
-		Index:   developers.AccessTokens{}.Index,
-		Store:   developers.AccessTokens{}.Store,
-		Destroy: developers.AccessTokens{}.Destroy,
-	})
 	route.Redirect("/ai-connections", "/w/{workspace}/developers")
 	route.Resource("ai-connections", routing.Resource{Destroy: developers.AIConnections{}.Destroy})
 
 	route.Resource("events", routing.Resource{Index: events.Index})
-	route.Resource("webhooks", routing.Resource{
-		Index:   webhooks.Index,
-		Store:   webhooks.Store,
-		Update:  webhooks.Update,
-		Destroy: webhooks.Destroy,
-	})
-	route.Prefix("/webhooks/{webhook}").Name("webhooks.").Group(func(route *routing.Router) {
-		route.Resource("tests", routing.Resource{Store: webhooks.Tests{}.Store})
-		route.Resource("retries", routing.Resource{Store: webhooks.Retries{}.Store})
-	})
-	route.Resource("webhook-secret-rotations", routing.Resource{Store: webhooks.SecretRotations{}.Store})
 
 	route.Resource("suppressions", routing.Resource{
 		Index:   suppressions.Index,

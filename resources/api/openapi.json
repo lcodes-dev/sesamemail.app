@@ -3,7 +3,7 @@
     "info": {
         "title": "Sesame API",
         "version": "1",
-        "description": "Send email through your Sesame workspace and read what happened to it. Authenticate with an API key from the Developers page as a bearer token. Webhooks receive the same SES event types (delivery, bounce, complaint, \u2026) plus message.accepted and message.rejected when SES takes or refuses a send, signed with a Sesame-Signature header."
+        "description": "Send email through your Sesame workspace. Authenticate with an API key from the Developers page as a bearer token. Every email you send shows on the Events page, with the key that sent it."
     },
     "servers": [
         {
@@ -69,6 +69,9 @@
                             }
                         }
                     },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
                     "402": {
                         "$ref": "#/components/responses/Error"
                     },
@@ -86,253 +89,6 @@
                     }
                 }
             }
-        },
-        "/messages": {
-            "get": {
-                "summary": "List messages",
-                "description": "Newest first, 50 per page. Follow next_page_url for more.",
-                "parameters": [
-                    {
-                        "name": "state",
-                        "in": "query",
-                        "schema": {
-                            "type": "string",
-                            "enum": ["queued", "sending", "accepted", "rejected", "uncertain"]
-                        }
-                    },
-                    {
-                        "name": "cursor",
-                        "in": "query",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "A page of messages",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "type": "array",
-                                            "items": {
-                                                "$ref": "#/components/schemas/Message"
-                                            }
-                                        },
-                                        "next_page_url": {
-                                            "type": ["string", "null"]
-                                        },
-                                        "next_cursor": {
-                                            "type": ["string", "null"]
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/messages/{id}": {
-            "get": {
-                "summary": "Get a message",
-                "parameters": [
-                    {
-                        "name": "id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "string",
-                            "format": "uuid"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "The message",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Message"
-                                }
-                            }
-                        }
-                    },
-                    "404": {
-                        "description": "No such message in this workspace"
-                    }
-                }
-            }
-        },
-        "/domains": {
-            "get": {
-                "summary": "List senders",
-                "description": "Domains and single addresses, with their DNS records.",
-                "responses": {
-                    "200": {
-                        "description": "The workspace's senders",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "type": "array",
-                                            "items": {
-                                                "$ref": "#/components/schemas/Sender"
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/events": {
-            "get": {
-                "summary": "List events",
-                "description": "What SES reported for your emails, newest first, 100 per page.",
-                "parameters": [
-                    {
-                        "name": "type",
-                        "in": "query",
-                        "schema": {
-                            "type": "string",
-                            "enum": [
-                                "send",
-                                "reject",
-                                "bounce",
-                                "complaint",
-                                "delivery",
-                                "delivery_delay",
-                                "open",
-                                "click",
-                                "rendering_failure",
-                                "subscription"
-                            ]
-                        }
-                    },
-                    {
-                        "name": "recipient",
-                        "in": "query",
-                        "schema": {
-                            "type": "string",
-                            "format": "email"
-                        }
-                    },
-                    {
-                        "name": "message_id",
-                        "in": "query",
-                        "schema": {
-                            "type": "string",
-                            "format": "uuid"
-                        }
-                    },
-                    {
-                        "name": "since",
-                        "in": "query",
-                        "description": "Only events at or after this time.",
-                        "schema": {
-                            "type": "string",
-                            "format": "date-time"
-                        }
-                    },
-                    {
-                        "name": "cursor",
-                        "in": "query",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "A page of events",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "type": "array",
-                                            "items": {
-                                                "$ref": "#/components/schemas/Event"
-                                            }
-                                        },
-                                        "next_page_url": {
-                                            "type": ["string", "null"]
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/suppressions": {
-            "get": {
-                "summary": "List suppressed addresses",
-                "description": "Sesame never sends to these.",
-                "responses": {
-                    "200": {
-                        "description": "A page of suppressed addresses"
-                    }
-                }
-            },
-            "post": {
-                "summary": "Suppress an address",
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "required": ["email"],
-                                "properties": {
-                                    "email": {
-                                        "type": "string",
-                                        "format": "email"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "Suppressed"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/Error"
-                    }
-                }
-            }
-        },
-        "/suppressions/{email}": {
-            "delete": {
-                "summary": "Stop suppressing an address",
-                "parameters": [
-                    {
-                        "name": "email",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "responses": {
-                    "204": {
-                        "description": "Removed"
-                    }
-                }
-            }
         }
     },
     "components": {
@@ -340,7 +96,7 @@
             "apiKey": {
                 "type": "http",
                 "scheme": "bearer",
-                "description": "An API key such as ssm_live_4fa9\u2026"
+                "description": "An API key such as ssm_live_4fa9…"
             }
         },
         "schemas": {
@@ -414,75 +170,6 @@
                     }
                 }
             },
-            "Message": {
-                "type": "object",
-                "properties": {
-                    "id": {
-                        "type": "string",
-                        "format": "uuid"
-                    },
-                    "region": {
-                        "type": "string"
-                    },
-                    "source": {
-                        "type": "string",
-                        "enum": ["api", "test", "system"]
-                    },
-                    "from_address": {
-                        "type": "string"
-                    },
-                    "recipients_preview": {
-                        "type": "string"
-                    },
-                    "client_ref": {
-                        "type": ["string", "null"]
-                    },
-                    "state": {
-                        "type": "string",
-                        "enum": ["queued", "sending", "accepted", "rejected", "uncertain"],
-                        "description": "uncertain means SES may or may not have the email; Sesame never resends it."
-                    },
-                    "state_reason": {
-                        "type": ["string", "null"]
-                    },
-                    "ses_message_id": {
-                        "type": ["string", "null"]
-                    },
-                    "created_at": {
-                        "type": "string",
-                        "format": "date-time"
-                    }
-                }
-            },
-            "Sender": {
-                "type": "object",
-                "properties": {
-                    "id": {
-                        "type": "string",
-                        "format": "uuid"
-                    },
-                    "name": {
-                        "type": "string"
-                    },
-                    "kind": {
-                        "type": "string",
-                        "enum": ["domain", "email"]
-                    },
-                    "region": {
-                        "type": "string"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["pending", "verifying", "verified", "failed"]
-                    },
-                    "dns_records": {
-                        "type": "array",
-                        "items": {
-                            "type": "object"
-                        }
-                    }
-                }
-            },
             "Error": {
                 "type": "object",
                 "properties": {
@@ -511,43 +198,6 @@
                         }
                     }
                 }
-            },
-            "Event": {
-                "type": "object",
-                "properties": {
-                    "id": {
-                        "type": "string",
-                        "format": "uuid"
-                    },
-                    "event_type": {
-                        "type": "string"
-                    },
-                    "stream": {
-                        "type": "string",
-                        "enum": ["transactional", "marketing", "external"],
-                        "description": "external means the email was sent directly through SES, not through Sesame."
-                    },
-                    "recipient": {
-                        "type": "string"
-                    },
-                    "message_id": {
-                        "type": ["string", "null"]
-                    },
-                    "detail": {
-                        "type": ["string", "null"]
-                    },
-                    "client_ref": {
-                        "type": ["string", "null"]
-                    },
-                    "payload": {
-                        "type": "object",
-                        "description": "The SES event without headers or IP addresses."
-                    },
-                    "occurred_at": {
-                        "type": "string",
-                        "format": "date-time"
-                    }
-                }
             }
         },
         "responses": {
@@ -557,6 +207,24 @@
                     "application/json": {
                         "schema": {
                             "$ref": "#/components/schemas/Error"
+                        }
+                    }
+                }
+            },
+            "Unauthenticated": {
+                "description": "The Authorization header is missing, or the key is wrong or revoked",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "message": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "example": {
+                            "message": "Unauthenticated."
                         }
                     }
                 }

@@ -33,7 +33,6 @@ type Workspace struct {
 	Messages       []Message       `json:"messages,omitzero" model:"has_many"`
 	Suppressions   []Suppression   `json:"suppressions,omitzero" model:"has_many"`
 	EmailEvents    []EmailEvent    `json:"email_events,omitzero" model:"has_many"`
-	Webhooks       []Webhook       `json:"webhooks,omitzero" model:"has_many"`
 	ContactLists   []ContactList   `json:"contact_lists,omitzero" model:"has_many"`
 	Contacts       []Contact       `json:"contacts,omitzero" model:"has_many"`
 	Templates      []Template      `json:"templates,omitzero" model:"has_many"`

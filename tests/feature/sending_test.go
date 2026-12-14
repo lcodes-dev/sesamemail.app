@@ -49,8 +49,7 @@ func TestASendIsQueuedWithItsContent(t *testing.T) {
 
 	client.WithToken(s.key).PostJSON("/v1/send", email("Giulia@Example.com")).
 		AssertAccepted().
-		AssertJSONPath("state", "queued").
-		AssertHeaderPresent("Location")
+		AssertJSONPath("state", "queued")
 
 	message := firstMessage(client, &s.workspace)
 	if message.State != models.Queued || message.FromAddress != "hello@acme.io" || message.RecipientsPreview != "giulia@example.com" {

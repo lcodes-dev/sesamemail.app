@@ -79,7 +79,6 @@ interface Props {
     identities: Identity[];
     stats: Stats;
     latest_events: { id: string; event_type: string; recipient: string; email: string | null; occurred_at: string }[];
-    failing_webhooks: { id: string; url: string; waiting: number; last_code: number | null }[];
     sending: SendingNow[];
     ai_drafts: { id: string; name: string; app: string | null; issues: number }[];
     first_run: boolean;
@@ -99,12 +98,12 @@ const statusPills = {
 const severity: Record<Tone, number> = { bad: 0, warn: 1, info: 2, ok: 3 };
 
 export default function Dashboard(props: Props) {
-    const { regions, stats, latest_events, failing_webhooks, sending, first_run, billing, can_manage_billing } = props;
+    const { regions, stats, latest_events, sending, first_run, billing, can_manage_billing } = props;
     const { unanswered } = props;
     const { user } = usePage().props;
     const workspace = useWorkspace();
     const needs = needsOf(workspace, props).sort((a, b) => severity[a.tone] - severity[b.tone]);
-    const count = failing_webhooks.length + needs.length;
+    const count = needs.length;
     const ready = regions.some((region) => region.status === 'ready');
     const starting = first_run && ready ? needs.filter((need) => need.icon).length : 0;
 
@@ -180,9 +179,6 @@ export default function Dashboard(props: Props) {
                     )}
 
                     <Card title={<Counted count={count}>Needs you</Counted>} flush>
-                        {failing_webhooks.map((webhook) => (
-                            <FailingWebhook key={webhook.id} webhook={webhook} />
-                        ))}
                         {needs.map((need) => (
                             <NeedRow key={need.title} need={need} buttons />
                         ))}
@@ -466,34 +462,6 @@ function needsOf(workspace: ReturnType<typeof useWorkspace>, props: Props): Need
     }
 
     return needs;
-}
-
-function FailingWebhook({ webhook }: { webhook: Props['failing_webhooks'][number] }) {
-    const { base } = useWorkspace();
-    const retry = () => router.post(`${base}/webhooks/${webhook.id}/retries`, {}, { preserveScroll: true });
-
-    return (
-        <div className="flex min-h-11 items-center gap-2.5 border-b border-line bg-bad-bg/50 px-3.5 py-2 last:border-b-0">
-            <span className="size-2.5 flex-none rounded-full bg-bad ring-4 ring-bad/20" />
-            <span className="min-w-0">
-                <b className="block font-semibold text-bad">
-                    Webhook to {new URL(webhook.url).host} is failing{' '}
-                    <span className="ml-1 text-[11px] font-bold tracking-wide">URGENT</span>
-                </b>
-                <small className="block text-xs text-ink-muted">
-                    {number(webhook.waiting)} {webhook.waiting === 1 ? 'delivery' : 'deliveries'} waiting
-                    {webhook.last_code && ` · HTTP ${webhook.last_code}`}
-                </small>
-            </span>
-            <button
-                type="button"
-                onClick={retry}
-                className="ml-auto h-7 cursor-pointer rounded-full border-0 bg-ink px-3 text-[12.5px] font-semibold text-page"
-            >
-                Retry →
-            </button>
-        </div>
-    );
 }
 
 /** The small links in a card's header: where to go next from what the card shows. */

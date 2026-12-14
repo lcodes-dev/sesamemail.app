@@ -3,7 +3,6 @@ package dashboard
 import (
 	"cmp"
 	"context"
-	"slices"
 	"time"
 
 	"go.laravel.com/auth"
@@ -77,10 +76,6 @@ func Show(r *web.Request) *web.Response {
 		"identities": inertia.Lazy(model.Related[models.Identity](&workspace, "identities").OrderBy("created_at").Get),
 		"stats": inertia.Lazy(func(ctx context.Context) (models.Stats, error) {
 			return models.StatsOf(ctx, &workspace.ID)
-		}),
-		"failing_webhooks": inertia.Lazy(func(ctx context.Context) ([]models.EndpointHealth, error) {
-			endpoints, err := models.HealthOf(ctx, workspace.ID)
-			return slices.DeleteFunc(endpoints, func(e models.EndpointHealth) bool { return !e.Failing() }), err
 		}),
 		"sending": inertia.Lazy(func(ctx context.Context) ([]models.CampaignUnderWay, error) {
 			return models.CampaignsSendingNow(ctx, workspace.ID)

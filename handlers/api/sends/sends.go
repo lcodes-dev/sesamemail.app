@@ -102,9 +102,7 @@ func Store(r *web.Request) *web.Response {
 		status = http.StatusAccepted
 	}
 
-	return web.JSON(map[string]any{"id": message.ID, "state": message.State}).
-		WithStatus(status).
-		WithHeader("Location", "/v1/messages/"+message.ID.String())
+	return web.JSON(map[string]any{"id": message.ID, "state": message.State}).WithStatus(status)
 }
 
 func invalid(message string) error {

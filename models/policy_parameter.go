@@ -10,8 +10,6 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"uuid"
-
-	"app/services"
 )
 
 // PolicyParameter is a platform-wide setting an operator can tune without a deploy.
@@ -26,7 +24,7 @@ type PolicyParameter struct {
 var storedParameter = laravel.OnceFor(func(ctx context.Context, key string) (json.RawMessage, error) {
 	parameter, err := model.Find[PolicyParameter](ctx, key)
 	if db.IsNotFound(err) {
-		return installDefault(ctx, key)
+		return nil, fmt.Errorf("unknown policy parameter %s", key)
 	}
 
 	return parameter.Value.V, err
@@ -45,13 +43,4 @@ func Policy[T any](ctx context.Context, key string) (T, error) {
 	}
 
 	return value, nil
-}
-
-func installDefault(ctx context.Context, key string) (json.RawMessage, error) {
-	switch key {
-	case "webhooks.allow_private_targets":
-		return json.Marshal(!services.From(ctx).Sesame.SaasEnabled)
-	}
-
-	return nil, fmt.Errorf("unknown policy parameter %s", key)
 }

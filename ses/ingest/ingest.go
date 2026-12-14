@@ -23,7 +23,6 @@ import (
 	"app/models"
 	"app/notifications"
 	"app/services"
-	"app/webhooks"
 )
 
 const (
@@ -226,8 +225,8 @@ func attributeEvent(ctx context.Context, region *models.ConnectionRegion, event 
 	return nil
 }
 
-// storeEventPerRecipient stores the event once for each address it names, and for each notifies webhooks, counts
-// usage and suppresses the address if it bounced or complained.
+// storeEventPerRecipient stores the event once for each address it names, and for each counts usage and
+// suppresses the address if it bounced or complained.
 func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion, event *sesEvent) error {
 	workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
 	if err != nil {
@@ -259,9 +258,6 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 			stored.CampaignID, stored.CampaignRecipientID = &event.recipient.CampaignID, &event.recipient.ID
 		}
 		if err := model.Create(ctx, &stored); err != nil {
-			return err
-		}
-		if err := webhooks.Notify(ctx, &workspace, string(event.kind), &stored.ID, stored.WebhookData()); err != nil {
 			return err
 		}
 		if err := countEventUsage(ctx, region, event.kind); err != nil {

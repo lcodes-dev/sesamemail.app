@@ -139,9 +139,6 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavItem[] {
             href: `${base}/developers`,
             section: 'developers',
             group: 'Workspace',
-            badge: workspace.failing_webhooks,
-            urgent: true,
-            also: [`${base}/webhooks`],
         },
         {
             label: 'Settings',

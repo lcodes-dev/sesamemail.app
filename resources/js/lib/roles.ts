@@ -16,7 +16,7 @@ export const invitableRoles = [
     {
         value: 'developer',
         title: 'Developer',
-        description: 'Senders, templates, API keys, webhooks and events. Can’t change the AWS connection or the team.',
+        description: 'Senders, templates, API keys and events. Can’t change the AWS connection or the team.',
     },
     {
         value: 'campaign_manager',

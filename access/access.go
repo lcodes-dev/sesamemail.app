@@ -90,7 +90,7 @@ func APIKey(r *web.Request) (*models.ApiKey, error) {
 	return &key, touch(r, &key, key.LastUsedAt)
 }
 
-// MCPToken finds the unrevoked, unexpired personal access token in the request's bearer token.
+// MCPToken finds the unrevoked, unexpired token of an AI app in the request's bearer token.
 func MCPToken(r *web.Request) (*models.PersonalAccessToken, error) {
 	plaintext := r.BearerToken()
 	if plaintext == "" {
@@ -170,30 +170,5 @@ func requireFeature(r *web.Request, next web.Next, feature models.Feature) *web.
 		"feature":            feature,
 		"billing":            summary,
 		"can_manage_billing": canManage,
-	})
-}
-
-// MarketingAPI answers the lists API with 402 plan_required without the Marketing add-on.
-type MarketingAPI struct{}
-
-func (MarketingAPI) Handle(r *web.Request, next web.Next) *web.Response {
-	key := auth.User[models.ApiKey](r)
-	workspace, err := model.Find[models.Workspace](r, key.WorkspaceID)
-	if err != nil {
-		return web.Fail(err)
-	}
-	gate, err := billing.GateOf(r, &workspace)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if gate.Has(models.Marketing) {
-		return next(r)
-	}
-
-	return web.Fail(&actions.SendError{
-		Status:  http.StatusPaymentRequired,
-		Code:    "plan_required",
-		Message: billing.MarketingRequired,
-		Details: map[string]any{"feature": models.Marketing},
 	})
 }

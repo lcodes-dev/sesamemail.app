@@ -24,7 +24,7 @@ Jobs run on three queues, each with its own worker pool, so a large import or a 
 | Queue | Jobs | Command |
 | --- | --- | --- |
 | `sends` | `SendMessage`, one per email | `laravel queue:work --queue=sends --concurrency=8 --sleep=1` |
-| `default` | webhooks, confirmation emails; also runs the SQS ticks (SES events, received email, onboarding) | `laravel queue:work --queue=default --concurrency=4` |
+| `default` | confirmation emails; also runs the SQS ticks (SES events, received email, onboarding) | `laravel queue:work --queue=default --concurrency=4` |
 | `imports` | contact imports, which can run for minutes | `laravel queue:work --queue=imports` |
 
 Run the scheduler with a cron entry for `schedule:run` every minute (Laravel Cloud runs it for you); its tasks run on one server only. In development, `npm run dev` starts one worker that serves all three queues.

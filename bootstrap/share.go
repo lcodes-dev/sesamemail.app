@@ -28,7 +28,6 @@ type sharedWorkspace struct {
 	Role                models.Role      `json:"role"`
 	UnverifiedSenders   int              `json:"unverified_senders"`
 	UnreadConversations int              `json:"unread_conversations"`
-	FailingWebhooks     int              `json:"failing_webhooks"`
 	Locked              []models.Feature `json:"locked"`
 }
 
@@ -91,11 +90,6 @@ func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sha
 		return nil, err
 	}
 
-	failing, err := models.FailingCount(ctx, workspace.ID)
-	if err != nil {
-		return nil, err
-	}
-
 	gate, err := billing.GateOf(ctx, &workspace)
 	if err != nil {
 		return nil, err
@@ -109,7 +103,6 @@ func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sha
 		HomeRegion:          workspace.HomeRegion,
 		Role:                role,
 		UnverifiedSenders:   unverified,
-		FailingWebhooks:     failing,
 	}, nil
 }
 

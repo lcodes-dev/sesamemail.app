@@ -12,7 +12,6 @@ import (
 
 	"app/actions"
 	"app/models"
-	"app/webhooks"
 )
 
 // Replies sends the customer a reply.
@@ -54,9 +53,6 @@ func (Replies) Store(r *web.Request) *web.Response {
 	if form.Close {
 		// The reply is the last word, so no closing email follows it.
 		if err := model.Update(r, &conversation, db.Values{"status": models.ConversationClosed}); err != nil {
-			return web.Fail(err)
-		}
-		if err := webhooks.Notify(r, &workspace, "conversation.updated", nil, conversation.WebhookData()); err != nil {
 			return web.Fail(err)
 		}
 	}

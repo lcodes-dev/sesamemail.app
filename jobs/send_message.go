@@ -14,7 +14,6 @@ import (
 	"app/aws"
 	"app/models"
 	"app/services"
-	"app/webhooks"
 )
 
 const (
@@ -281,35 +280,7 @@ func finishMessage(ctx context.Context, message *models.Message, state models.Me
 		if _, err := model.Query[models.TransientPayload]().WhereEq("message_id", message.ID).Delete(ctx); err != nil {
 			return err
 		}
-		if err := models.FinishCampaignRecipient(ctx, message); err != nil {
-			return err
-		}
-
-		return notify(ctx, message)
-	})
-}
-
-// notify tells webhooks what happened to a send, before SES reports anything about delivery.
-func notify(ctx context.Context, message *models.Message) error {
-	eventType, ok := map[models.MessageState]string{
-		models.Accepted: "message.accepted",
-		models.Rejected: "message.rejected",
-	}[message.State]
-	if !ok {
-		return nil
-	}
-	workspace, err := model.Find[models.Workspace](ctx, message.WorkspaceID)
-	if err != nil {
-		return err
-	}
-
-	return webhooks.Notify(ctx, &workspace, eventType, nil, map[string]any{
-		"message_id":     message.ID,
-		"ses_message_id": message.SesMessageID,
-		"client_ref":     message.ClientRef,
-		"state":          message.State,
-		"state_reason":   message.StateReason,
-		"recipients":     message.RecipientsPreview,
+		return models.FinishCampaignRecipient(ctx, message)
 	})
 }
 

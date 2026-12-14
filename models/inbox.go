@@ -297,17 +297,3 @@ func ReplyAddress(ctx context.Context, inbox *Inbox, domain *Identity, token Rep
 
 	return inbox.LocalPart + "+" + token.Tag() + "@" + replyDomain, err
 }
-
-// WebhookData is what c.* webhooks carry.
-func (c *Conversation) WebhookData() map[string]any {
-	return map[string]any{
-		"id":             c.ID,
-		"number":         c.Number,
-		"inbox_id":       c.InboxID,
-		"subject":        c.Subject,
-		"status":         c.Status,
-		"priority":       c.Priority,
-		"customer_email": c.CustomerEmail,
-		"assignee_id":    c.AssigneeID,
-	}
-}

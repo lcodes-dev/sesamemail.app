@@ -38,8 +38,7 @@ func TestOnceConnectedThePanelNamesTheAppAndItsRecentCalls(t *testing.T) {
 		AssertProp("ai.activity.0.summary", "welcome → v2").
 		AssertProp("connections.0.name", "Claude").
 		AssertProp("connections.0.connected_by", user.Name).
-		AssertProp("connections.0.mine", true).
-		AssertProp("connections.0.can_write", true)
+		AssertProp("connections.0.mine", true)
 	if activity := response.Prop[[]any]("ai.activity"); len(activity) != 1 {
 		t.Errorf("activity = %v", activity)
 	}

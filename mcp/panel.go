@@ -18,7 +18,6 @@ func Panel(ctx context.Context, user *models.User, workspace *models.Workspace) 
 	var connected *string
 	token, err := model.Related[models.PersonalAccessToken](user, "personal_access_tokens").
 		WhereEq("workspace_id", workspace.ID).
-		WhereNotNull("oauth_client_id").
 		WhereNull("revoked_at").
 		With("oauth_client").
 		Latest("created_at").

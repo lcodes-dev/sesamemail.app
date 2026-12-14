@@ -3,7 +3,6 @@ package feature_test
 import (
 	"testing"
 
-	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
 	"app/database/factories"
@@ -28,20 +27,6 @@ func TestSeededParametersAreTyped(t *testing.T) {
 func TestUnknownParametersAreAnError(t *testing.T) {
 	if _, err := models.Policy[int](tests.New(t).Context(), "send.nope"); err == nil {
 		t.Error("expected an error")
-	}
-}
-
-func TestPrivateWebhookTargetsAreAllowedWhenSelfHosting(t *testing.T) {
-	if allowed, err := models.Policy[bool](tests.New(t).Context(), "webhooks.allow_private_targets"); !allowed || err != nil {
-		t.Errorf("allowed = %v, %v", allowed, err)
-	}
-}
-
-func TestPrivateWebhookTargetsAreRefusedWithSaas(t *testing.T) {
-	client := tests.New(t, laraveltest.Env(map[string]string{"SAAS_ENABLED": "true"}))
-
-	if allowed, err := models.Policy[bool](client.Context(), "webhooks.allow_private_targets"); allowed || err != nil {
-		t.Errorf("allowed = %v, %v", allowed, err)
 	}
 }
 

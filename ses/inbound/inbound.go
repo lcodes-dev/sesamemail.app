@@ -27,7 +27,6 @@ import (
 	"app/models"
 	"app/notifications"
 	"app/services"
-	"app/webhooks"
 )
 
 const (
@@ -346,9 +345,6 @@ func storeInboundMessage(ctx context.Context, inbox *models.Inbox, token models.
 	if err := model.Create(ctx, &stored); err != nil {
 		return nil, err
 	}
-	if err := announceInbound(ctx, conversation, &stored, created); err != nil {
-		return nil, err
-	}
 	if !created || conversation.Status == models.ConversationSpam {
 		return nil, nil
 	}
@@ -402,30 +398,6 @@ func inboundMessageOf(conversation *models.Conversation, email *Email, verdicts 
 	}
 
 	return stored
-}
-
-// announceInbound sends the workspace's webhooks for the received message, and for the conversation when it is new.
-func announceInbound(ctx context.Context, conversation *models.Conversation, stored *models.ConversationMessage, created bool) error {
-	workspace, err := model.Find[models.Workspace](ctx, conversation.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	if created {
-		if err := webhooks.Notify(ctx, &workspace, "conversation.created", nil, conversation.WebhookData()); err != nil {
-			return err
-		}
-	}
-
-	return webhooks.Notify(ctx, &workspace, "inbound.received", nil, map[string]any{
-		"id":                  stored.ID,
-		"conversation_id":     conversation.ID,
-		"conversation_number": conversation.Number,
-		"from":                stored.FromEmail,
-		"to":                  stored.ToAddresses.V,
-		"subject":             stored.Subject,
-		"text":                stored.Text,
-		"attachments":         stored.Attachments.V,
-	})
 }
 
 func openConversation(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, email *Email, verdicts models.Verdicts) (*models.Conversation, error) {

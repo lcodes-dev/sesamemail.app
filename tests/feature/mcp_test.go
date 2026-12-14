@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
@@ -14,15 +15,15 @@ import (
 	"app/tests"
 )
 
-func issueToken(client *laraveltest.Client, role models.Role, abilities []models.Ability, restricted bool) (models.Workspace, string) {
+// connectedApp is a workspace and the access token of an AI app its member signed in to it.
+func connectedApp(client *laraveltest.Client, role models.Role) (models.Workspace, string) {
+	ctx := client.Context()
 	user, workspace := tests.Member(client, role)
-	var restriction *models.Workspace
-	if restricted {
-		restriction = &workspace
-	}
-	_, plaintext := must2(models.IssueAccessToken(client.Context(), &user, "Claude", restriction, abilities))
+	app := models.OauthClient{ClientID: "ssm_client_" + workspace.Slug, Name: "Claude", RedirectURIs: db.JSON[[]string]{V: []string{"https://claude.ai/api/mcp/auth_callback"}}}
+	check(model.Create(ctx, &app))
+	access, _ := must2(models.ConnectApp(ctx, user.ID, &app, workspace.ID))
 
-	return workspace, plaintext
+	return workspace, access
 }
 
 func rpc(client *laraveltest.Client, token, method string, params map[string]any) map[string]any {
@@ -41,8 +42,6 @@ func structured(result map[string]any) map[string]any {
 	return result["structuredContent"].(map[string]any)
 }
 
-var readOnly = []models.Ability{models.TemplatesRead}
-
 func TestMCPRequestsWithoutAValidTokenAreUnauthenticated(t *testing.T) {
 	client := tests.New(t)
 
@@ -52,7 +51,7 @@ func TestMCPRequestsWithoutAValidTokenAreUnauthenticated(t *testing.T) {
 
 func TestTheServerListsItsTools(t *testing.T) {
 	client := tests.New(t)
-	_, token := issueToken(client, models.Developer, readOnly, true)
+	_, token := connectedApp(client, models.Developer)
 
 	var names []string
 	for _, tool := range rpc(client, token, "tools/list", map[string]any{})["tools"].([]any) {
@@ -71,7 +70,7 @@ func TestTheServerListsItsTools(t *testing.T) {
 
 func TestTheReadToolsSeeTheTokensWorkspace(t *testing.T) {
 	client := tests.New(t)
-	workspace, token := issueToken(client, models.Developer, readOnly, true)
+	workspace, token := connectedApp(client, models.Developer)
 	newTemplate(client, &workspace, models.TemplateMarketing, "<p>Hello</p>")
 
 	workspaces := structured(callTool(client, token, "list_workspaces", map[string]any{}))["workspaces"].([]any)
@@ -101,30 +100,18 @@ func TestTheReadToolsSeeTheTokensWorkspace(t *testing.T) {
 
 func TestTokensNeverReachOtherWorkspaces(t *testing.T) {
 	client := tests.New(t)
-	_, token := issueToken(client, models.Owner, readOnly, true)
+	_, token := connectedApp(client, models.Owner)
 	_, other := tests.Member(client, models.Owner)
 	newTemplate(client, &other, models.TemplateMarketing, "<p>Hello</p>")
-	_, unrestricted := issueToken(client, models.Owner, readOnly, false)
 
-	for _, call := range []struct {
-		token string
-		args  map[string]any
-	}{
-		{token, map[string]any{"workspace": other.Slug}},
-		{unrestricted, map[string]any{"workspace": other.Slug}},
-		{unrestricted, map[string]any{}},
-	} {
-		if result := callTool(client, call.token, "list_templates", call.args); result["isError"] != true {
-			t.Errorf("list_templates(%v) = %v", call.args, result)
-		}
+	if result := callTool(client, token, "list_templates", map[string]any{"workspace": other.Slug}); result["isError"] != true {
+		t.Errorf("list_templates = %v", result)
 	}
 }
 
-var edit = []models.Ability{models.TemplatesRead, models.TemplatesWrite}
-
 func TestEverySaveOverMCPIsANewVersion(t *testing.T) {
 	client := tests.New(t)
-	workspace, token := issueToken(client, models.CampaignManager, edit, true)
+	workspace, token := connectedApp(client, models.CampaignManager)
 
 	created := structured(callTool(client, token, "create_template", map[string]any{"name": "Spring sale", "kind": "marketing", "subject": "Hi", "html": "<p>Sale</p>"}))
 	if created["version"] != float64(1) || created["lint"].([]any)[0].(map[string]any)["level"] != "error" {
@@ -161,7 +148,7 @@ func TestEverySaveOverMCPIsANewVersion(t *testing.T) {
 
 func TestImagesUploadOnceAndOnlyAsImages(t *testing.T) {
 	client := tests.New(t)
-	workspace, token := issueToken(client, models.Developer, edit, true)
+	workspace, token := connectedApp(client, models.Developer)
 	// A 1×1 transparent PNG.
 	png := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
 
@@ -178,15 +165,4 @@ func TestImagesUploadOnceAndOnlyAsImages(t *testing.T) {
 	if refused := callTool(client, token, "upload_asset", map[string]any{"filename": "x.png", "data": "aGVsbG8="}); refused["isError"] != true {
 		t.Errorf("text upload = %v", refused)
 	}
-}
-
-func TestReadTokensCannotChangeTemplates(t *testing.T) {
-	client := tests.New(t)
-	create := map[string]any{"name": "Nope", "kind": "marketing", "subject": "Hi", "html": "<p>Hi</p>"}
-
-	_, readToken := issueToken(client, models.Developer, readOnly, true)
-	if result := callTool(client, readToken, "create_template", create); result["isError"] != true {
-		t.Errorf("create_template = %v", result)
-	}
-	client.AssertDatabaseCount("templates", 0)
 }

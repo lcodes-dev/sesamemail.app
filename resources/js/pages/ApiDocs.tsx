@@ -123,7 +123,8 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
                                 <code className="font-mono">{code}</code>
                             </span>
                         ))}
-                        .
+                        . A missing, wrong or revoked key gets a <code className="font-mono">401</code> with{' '}
+                        <code className="font-mono">{'{"message": "Unauthenticated."}'}</code> instead.
                     </p>
                 </Card>
 

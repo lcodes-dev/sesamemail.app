@@ -7,7 +7,6 @@ import (
 
 	"app/audience"
 	"app/jobs"
-	"app/webhooks"
 )
 
 // Each job has its own queue so a burst of one kind can't starve the others; the README lists a worker per queue.
@@ -19,7 +18,6 @@ func TestEachJobRunsOnItsOwnQueue(t *testing.T) {
 		{jobs.SendMessage{}, "sends"},
 		{audience.ImportContacts{}, "imports"},
 		{audience.SendConfirmation{}, "default"},
-		{webhooks.DeliverWebhook{}, "default"},
 	}
 	for _, c := range cases {
 		if got := c.job.JobOptions().Queue; got != c.queue {

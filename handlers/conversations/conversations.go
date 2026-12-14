@@ -18,7 +18,6 @@ import (
 
 	"app/actions"
 	"app/models"
-	"app/webhooks"
 )
 
 // Change changes any of status, priority, assignee or unread; the others stay as they are.
@@ -62,7 +61,7 @@ func (f *Change) Refused(ctx context.Context, workspaceID uuid.UUID, inbox *mode
 	return nil, nil
 }
 
-// Apply makes the change and tells the workspace's webhooks.
+// Apply makes the change.
 func (f *Change) Apply(ctx context.Context, workspace *models.Workspace, conversation *models.Conversation) error {
 	values := db.Values{}
 	if f.Status != nil && *f.Status == models.ConversationClosed {
@@ -84,13 +83,11 @@ func (f *Change) Apply(ctx context.Context, workspace *models.Workspace, convers
 	case f.AssigneeID != nil:
 		values["assignee_id"] = *f.AssigneeID
 	}
-	if len(values) > 0 {
-		if err := model.Update(ctx, conversation, values); err != nil {
-			return err
-		}
+	if len(values) == 0 {
+		return nil
 	}
 
-	return webhooks.Notify(ctx, workspace, "conversation.updated", nil, conversation.WebhookData())
+	return model.Update(ctx, conversation, values)
 }
 
 type Member struct {

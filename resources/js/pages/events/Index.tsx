@@ -8,6 +8,7 @@ import EventPill, { EventDot } from '@/components/EventPill';
 import AppLayout from '@/layouts/AppLayout';
 import { clock, dateTime } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
+import type { ApiKey } from '@/types';
 
 interface EmailEvent {
     id: string;
@@ -17,14 +18,22 @@ interface EmailEvent {
     client_ref: string | null;
     payload: unknown;
     occurred_at: string;
+    message: { source: string; api_key: ApiKey | null } | null;
 }
 
 interface Props {
     events: { data: EmailEvent[] };
     counts: { event_type: string; count: number }[];
+    keys: ApiKey[];
 }
 
-export default function Index({ events, counts }: Props) {
+const sources = [
+    ['campaign', 'Campaigns'],
+    ['inbox', 'Inbox replies'],
+    ['direct', 'Sent directly'],
+];
+
+export default function Index({ events, counts, keys }: Props) {
     const { base } = useWorkspace();
     const query = new URLSearchParams(usePage().url.split('?')[1]);
     const [recipient, setRecipient] = useState(query.get('recipient') ?? '');
@@ -41,6 +50,12 @@ export default function Index({ events, counts }: Props) {
         router.get(`${base}/events`, params, { preserveState: true, replace: true });
     };
     const selected = query.get('event_type');
+    const apiKey = query.get('api_key');
+    const source = apiKey ? `key:${apiKey}` : (query.get('source') ?? '');
+    const pickSource = (value: string) =>
+        value.startsWith('key:')
+            ? filter({ source: 'api', api_key: value.slice(4) })
+            : filter({ source: value || null, api_key: null });
 
     return (
         <AppLayout title="Events">
@@ -59,8 +74,28 @@ export default function Index({ events, counts }: Props) {
                             <EventDot type={event_type} /> <span className="font-normal opacity-70">{count}</span>
                         </button>
                     ))}
+                    <select
+                        aria-label="Sent via"
+                        value={source}
+                        onChange={(event) => pickSource(event.target.value)}
+                        className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-[13px] sm:ml-auto sm:h-8 sm:w-auto"
+                    >
+                        <option value="">Sent any way</option>
+                        <option value="api">Sent via API</option>
+                        {keys.map((key) => (
+                            <option key={key.id} value={`key:${key.id}`}>
+                                API key: {key.name}
+                                {key.revoked_at ? ' (revoked)' : ''}
+                            </option>
+                        ))}
+                        {sources.map(([value, label]) => (
+                            <option key={value} value={value}>
+                                {label}
+                            </option>
+                        ))}
+                    </select>
                     <form
-                        className="flex w-full gap-1.5 sm:ml-auto sm:w-auto"
+                        className="flex w-full gap-1.5 sm:w-auto"
                         onSubmit={(event) => {
                             event.preventDefault();
                             filter({ recipient: recipient.trim() || null });
@@ -99,11 +134,9 @@ export default function Index({ events, counts }: Props) {
                                 <span className="font-mono text-xs text-ink-muted">{clock(event.occurred_at)}</span>
                                 <span className="min-w-0 flex-1">
                                     <b className="block truncate text-[13.5px]">{event.recipient}</b>
-                                    {event.client_ref && (
-                                        <span className="block truncate text-xs text-ink-muted">
-                                            {event.client_ref}
-                                        </span>
-                                    )}
+                                    <span className="block truncate text-xs text-ink-muted">
+                                        {[via(event), event.client_ref].filter(Boolean).join(' · ')}
+                                    </span>
                                 </span>
                                 <EventPill type={event.event_type} />
                             </li>
@@ -115,6 +148,7 @@ export default function Index({ events, counts }: Props) {
                                 <th>When</th>
                                 <th>Event</th>
                                 <th>Recipient</th>
+                                <th>Sent via</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -130,18 +164,20 @@ export default function Index({ events, counts }: Props) {
                                         <td>
                                             <EventPill type={event.event_type} />
                                         </td>
-                                        <td>
-                                            {event.recipient}
-                                            {event.stream === 'external' && (
-                                                <span className="ml-1.5 text-[11.5px] text-ink-muted">
-                                                    sent directly
-                                                </span>
+                                        <td>{event.recipient}</td>
+                                        <td className="text-ink-muted">
+                                            {via(event)}
+                                            {event.message?.api_key && (
+                                                <code className="ml-1.5 font-mono text-[11.5px]">
+                                                    ssm_live_{event.message.api_key.public_id.slice(0, 4)}…
+                                                    {event.message.api_key.hint}
+                                                </code>
                                             )}
                                         </td>
                                     </tr>
                                     {open === event.id && (
                                         <tr>
-                                            <td colSpan={3} className="bg-fill">
+                                            <td colSpan={4} className="bg-fill">
                                                 <pre className="m-0 overflow-x-auto font-mono text-xs leading-relaxed">
                                                     {JSON.stringify(event.payload, null, 2)}
                                                 </pre>
@@ -161,4 +197,24 @@ export default function Index({ events, counts }: Props) {
             </Card>
         </AppLayout>
     );
+}
+
+function via(event: EmailEvent): string | null {
+    if (event.stream === 'external') {
+        return 'Sent directly';
+    }
+    switch (event.message?.source) {
+        case 'api':
+            return `API · ${event.message.api_key?.name ?? 'deleted key'}`;
+        case 'campaign':
+            return 'Campaign';
+        case 'inbox':
+            return 'Inbox reply';
+        case 'test':
+            return 'Test send';
+        case 'system':
+            return 'Sesame';
+        default:
+            return null;
+    }
 }

@@ -62,11 +62,11 @@ func tool[In any](fn func(context.Context, *models.PersonalAccessToken, In) (any
 }
 
 type inWorkspace struct {
-	Workspace string `json:"workspace,omitempty" jsonschema:"The workspace's slug, from list_workspaces. Leave it out when the token only reaches one workspace."`
+	Workspace string `json:"workspace,omitempty" jsonschema:"Optional: the workspace the app was connected to is used when you leave it out."`
 }
 
 type templateRef struct {
-	Workspace string `json:"workspace,omitempty" jsonschema:"The workspace's slug, from list_workspaces. Leave it out when the token only reaches one workspace."`
+	Workspace string `json:"workspace,omitempty" jsonschema:"Optional: the workspace the app was connected to is used when you leave it out."`
 	Template  string `json:"template" jsonschema:"The template's slug, from list_templates."`
 }
 
@@ -410,12 +410,7 @@ func reachable(ctx context.Context, token *models.PersonalAccessToken) (*model.B
 	if err != nil {
 		return nil, err
 	}
-	query := models.WorkspacesOf(&owner)
-	if token.WorkspaceID != nil {
-		query = query.WhereEq("workspaces.id", *token.WorkspaceID)
-	}
-
-	return query, nil
+	return models.WorkspacesOf(&owner).WhereEq("workspaces.id", token.WorkspaceID), nil
 }
 
 // workspaceFor is the workspace a call is about: the one named, among those the token reaches.
@@ -424,11 +419,8 @@ func workspaceFor(ctx context.Context, token *models.PersonalAccessToken, slug s
 	if err != nil {
 		return models.Workspace{}, err
 	}
-	switch {
-	case slug != "":
+	if slug != "" {
 		query = query.WhereEq("slug", slug)
-	case token.WorkspaceID == nil:
-		return models.Workspace{}, refusal("Name a workspace: list_workspaces shows the ones you can reach.")
 	}
 	workspace, err := query.First(ctx)
 	if db.IsNotFound(err) {
@@ -438,11 +430,8 @@ func workspaceFor(ctx context.Context, token *models.PersonalAccessToken, slug s
 	return workspace, err
 }
 
-// editable is a workspace the token may change templates in: it can write, and its owner may edit marketing there.
+// editable is a workspace the token may change templates in: its owner may edit marketing there.
 func editable(ctx context.Context, token *models.PersonalAccessToken, slug string) (models.Workspace, error) {
-	if !token.Can(models.TemplatesWrite) {
-		return models.Workspace{}, refusal("This token can only read templates.")
-	}
 	workspace, err := workspaceFor(ctx, token, slug)
 	if err != nil {
 		return workspace, err

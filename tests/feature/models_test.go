@@ -32,9 +32,6 @@ func TestEveryModelMatchesItsTable(t *testing.T) {
 		"suppressions":       loads[models.Suppression],
 		"transient payloads": loads[models.TransientPayload],
 		"users":              loads[models.User],
-		"webhooks":           loads[models.Webhook],
-		"webhook deliveries": loads[models.WebhookDelivery],
-		"webhook secrets":    loads[models.WebhookSecret],
 		"workspaces":         loads[models.Workspace],
 	} {
 		if err := load(ctx); err != nil {

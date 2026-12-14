@@ -6,7 +6,6 @@ declare module '@inertiajs/core' {
         flashDataType: {
             toast?: string;
             api_key?: string;
-            access_token?: string;
             share_url?: string;
         };
     }

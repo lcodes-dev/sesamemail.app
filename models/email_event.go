@@ -77,18 +77,6 @@ func EventTypeFromSes(name string) (EventType, bool) {
 	return eventType, ok
 }
 
-func (e *EmailEvent) WebhookData() map[string]any {
-	return map[string]any{
-		"message_id":     e.MessageID,
-		"ses_message_id": e.SesMessageID,
-		"recipient":      e.Recipient,
-		"detail":         e.Detail,
-		"campaign_id":    e.CampaignID,
-		"client_ref":     e.ClientRef,
-		"event":          e.Payload.V,
-	}
-}
-
 type InboundReceipt struct {
 	ID                 string    `json:"sns_message_id" db:"sns_message_id"`
 	ConnectionRegionID uuid.UUID `json:"connection_region_id"`
@@ -151,17 +139,30 @@ func StatsOf(ctx context.Context, workspaceID *uuid.UUID) (Stats, error) {
 	return s, err
 }
 
-// EventsMatching narrows events to a type and a recipient, when they're given, newest first.
-func EventsMatching(eventType EventType, recipient string) func(*model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
-	return func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
-		return q.
-			When(eventType != "", func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
-				return q.WhereEq("event_type", eventType)
-			}).
-			When(recipient != "", func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
-				return q.WhereEq("recipient", strings.ToLower(recipient))
-			}).
-			Latest("occurred_at").
-			Latest("id")
-	}
+// EventFilter narrows the events page. Source is how the email went out: "api", "campaign", "inbox" or "direct"
+// (SMTP or an AWS SDK, straight through SES). ApiKeyID keeps only what one key sent.
+type EventFilter struct {
+	EventType EventType  `json:"event_type"`
+	Recipient string     `json:"recipient" transform:"lowercase"`
+	Source    string     `json:"source"`
+	ApiKeyID  *uuid.UUID `json:"api_key"`
+}
+
+func (f EventFilter) Apply(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
+	return q.
+		When(f.EventType != "", func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
+			return q.WhereEq("event_type", f.EventType)
+		}).
+		When(f.Recipient != "", func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
+			return q.WhereEq("recipient", strings.ToLower(f.Recipient))
+		}).
+		When(f.Source == "direct", func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
+			return q.WhereEq("stream", ExternalStream)
+		}).
+		When(f.Source == string(FromAPI) || f.Source == string(FromCampaign) || f.Source == string(FromInbox), func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
+			return q.WhereRelationEq("message", "source", f.Source)
+		}).
+		When(f.ApiKeyID != nil, func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
+			return q.WhereRelationEq("message", "api_key_id", *f.ApiKeyID)
+		})
 }

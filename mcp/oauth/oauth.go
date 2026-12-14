@@ -25,7 +25,6 @@ import (
 	"uuid"
 
 	"app/models"
-	"app/webhooks"
 )
 
 // Scope is what every AI app gets: everything the template tools do, nothing more.
@@ -77,7 +76,7 @@ type metadataDocument struct {
 }
 
 func metadata(ctx context.Context, address string) (metadataDocument, bool) {
-	res, err := httpclient.Timeout(5*time.Second).Transport(webhooks.PublicOnly).EnsureSuccessful().Get(ctx, address)
+	res, err := httpclient.Timeout(5*time.Second).Transport(publicOnly).EnsureSuccessful().Get(ctx, address)
 	if err != nil {
 		slog.WarnContext(ctx, "couldn't fetch an OAuth client's metadata document", "error", err)
 		return metadataDocument{}, false

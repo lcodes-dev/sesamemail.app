@@ -14,7 +14,6 @@ export interface SharedWorkspace {
     role: WorkspaceRole;
     unverified_senders: number;
     unread_conversations: number;
-    failing_webhooks: number;
     locked: Feature[];
 }
 
@@ -82,17 +81,7 @@ export interface ApiKey {
     public_id: string;
     hint: string;
     last_used_at: string | null;
-    created_at: string;
-}
-
-export interface AccessToken {
-    id: string;
-    name: string;
-    public_id: string;
-    hint: string;
-    workspace_id: string | null;
-    abilities: ('templates:read' | 'templates:write')[];
-    last_used_at: string | null;
+    revoked_at: string | null;
     created_at: string;
 }
 
