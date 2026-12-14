@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/db"
 	"go.laravel.com/httpclienttest"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
@@ -131,5 +132,23 @@ func TestInboxesStopReceivingWithoutTheInboxAddOn(t *testing.T) {
 	}
 	if drops(client, "inbound_not_in_plan") != 1 {
 		t.Error("the email wasn't counted as dropped for the plan")
+	}
+}
+
+func TestInboxesKeepReceivingWhileAPaymentIsOverdue(t *testing.T) {
+	client := planned(t)
+	_, workspace := onPlan(client, models.PlanEngage)
+	longAgo := client.Now().Add(-30 * 24 * time.Hour)
+	must(model.Query[models.BillingSubscription]().WhereEq("workspace_id", workspace.ID).
+		Update(client.Context(), db.Values{"status": models.SubscriptionUnpaid, "past_due_since": longAgo}))
+	receivingInbox(client, &workspace)
+
+	if !tests.FakeAWS(client).ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", "")) {
+		t.Fatal("SES didn't receive the email")
+	}
+	check(client.Tick("ses.inbound"))
+
+	if got := conversations(client); len(got) != 1 {
+		t.Errorf("conversations = %d, want the email filed", len(got))
 	}
 }
