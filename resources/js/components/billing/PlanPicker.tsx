@@ -91,7 +91,7 @@ export default function PlanPicker({ billing, onClose }: { billing: Billing; onC
                 onClick={() =>
                     setChosen(plan === 'engage' ? { inbox: false, marketing: false } : { inbox: true, marketing: true })
                 }
-                className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-primary bg-tint-1 px-3.5 py-2.5 text-left text-ink hover:border-solid aria-pressed:border-solid"
+                className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-primary bg-tint-1 dark:bg-primary/10 px-3.5 py-2.5 text-left text-ink hover:border-solid aria-pressed:border-solid"
             >
                 <span className="rounded-full bg-panel px-2.5 py-0.5 text-xs font-bold text-honey">Engage</span>
                 <span className="text-ui">
