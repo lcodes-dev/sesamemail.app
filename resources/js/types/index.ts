@@ -255,6 +255,7 @@ export interface Billing {
     trial: { ends_at: string; days_left: number; ended: boolean } | null;
     subscribed: boolean;
     can_send: boolean;
+    owner: string;
 }
 
 export type ConversationStatus = 'open' | 'waiting' | 'closed' | 'spam';
