@@ -94,14 +94,14 @@ export default function PlanPicker({ billing, onClose }: { billing: Billing; onC
                 className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-primary bg-tint-1 px-3.5 py-2.5 text-left text-ink hover:border-solid aria-pressed:border-solid"
             >
                 <span className="rounded-full bg-panel px-2.5 py-0.5 text-xs font-bold text-honey">Engage</span>
-                <span className="text-[13px]">
+                <span className="text-ui">
                     <b className="font-semibold">Inbox and Marketing together</b>
-                    <span className="block text-[12.5px] text-ink-muted">
+                    <span className="block text-ui text-ink-muted">
                         ${engage}
                         {per(interval)} for everything, instead of ${separately}
                     </span>
                 </span>
-                <span className="ml-auto text-[13px] font-semibold whitespace-nowrap text-ok">
+                <span className="ml-auto text-ui font-semibold whitespace-nowrap text-ok">
                     {plan === 'engage' ? (
                         <span className="flex items-center gap-1.5">
                             <Icon name="check" className="size-[15px]" />
