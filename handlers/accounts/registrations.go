@@ -25,7 +25,7 @@ func (f *SignUp) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
 		rule.Field(&f.Email, rule.Required, rule.Email, rule.Max(255), model.Unique[models.User]()),
-		rule.Field(&f.Password, rule.Required, rule.Password.Min(12), hash.Password),
+		rule.Field(&f.Password, rule.Required, rule.Password, hash.Password),
 	)
 }
 
@@ -48,14 +48,14 @@ func (Registrations) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	audit := models.Audit{ActorType: models.ActorUser, ActorID: &user.ID, Action: "user.signed_up"}
+	audit := models.Audit{ActorType: models.ActorUser, ActorID: &user.ID, Action: "user.signed_up", IP: r.IP()}
 	if _, err := audit.Record(r); err != nil {
 		return web.Fail(err)
 	}
 	if err := auth.Login(r, &user, false); err != nil {
 		return web.Fail(err)
 	}
-	if err := Send(r, &user); err != nil {
+	if err := sendVerification(r, &user); err != nil {
 		return web.Fail(err)
 	}
 

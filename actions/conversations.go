@@ -54,20 +54,22 @@ func reply(ctx context.Context, conversation *models.Conversation, author *model
 
 // RetryReply sends a reply that failed again, as written, and points the conversation's copy at the new send.
 func RetryReply(ctx context.Context, conversation *models.Conversation, reply *models.ConversationMessage) error {
-	thread, err := loadReplyThread(ctx, conversation)
-	if err != nil {
-		return err
-	}
-	payload, err := composeReply(ctx, conversation, &thread, reply.Text, reply.AuthorID == nil)
-	if err != nil {
-		return err
-	}
-	message, _, err := Admit(ctx, &thread.workspace, InboxSend, Outgoing{Payload: payload, Region: thread.domain.Region}, "")
-	if err != nil {
-		return err
-	}
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		thread, err := loadReplyThread(ctx, conversation)
+		if err != nil {
+			return err
+		}
+		payload, err := composeReply(ctx, conversation, &thread, reply.Text, reply.AuthorID == nil)
+		if err != nil {
+			return err
+		}
+		message, _, err := Admit(ctx, &thread.workspace, InboxSend, Outgoing{Payload: payload, Region: thread.domain.Region}, "")
+		if err != nil {
+			return err
+		}
 
-	return model.Update(ctx, reply, db.Values{"message_id": message.ID})
+		return model.Update(ctx, reply, db.Values{"message_id": message.ID})
+	})
 }
 
 // replyThread is what a reply needs to know about the conversation it answers.
@@ -80,16 +82,14 @@ type replyThread struct {
 }
 
 func loadReplyThread(ctx context.Context, conversation *models.Conversation) (replyThread, error) {
-	var thread replyThread
-	var err error
-	if thread.inbox, err = model.Find[models.Inbox](ctx, conversation.InboxID); err != nil {
-		return thread, err
+	loaded := *conversation
+	if err := model.Load(ctx, &loaded, "inbox.identity", "workspace"); err != nil {
+		return replyThread{}, err
 	}
-	if thread.domain, err = model.Find[models.Identity](ctx, thread.inbox.IdentityID); err != nil {
-		return thread, err
-	}
-	if thread.workspace, err = model.Find[models.Workspace](ctx, conversation.WorkspaceID); err != nil {
-		return thread, err
+	thread := replyThread{
+		inbox:     *loaded.Inbox,
+		domain:    *loaded.Inbox.Identity,
+		workspace: *loaded.Workspace,
 	}
 	latest, err := model.Related[models.ConversationMessage](conversation, "messages").
 		WhereEq("kind", models.InboundMessage).OrderByDesc("created_at").First(ctx)
@@ -259,4 +259,132 @@ func threading(answered *models.ConversationMessage, automatic bool) [][2]string
 	}
 
 	return headers
+}
+
+// ConversationChange changes any of status, priority, assignee or unread; the others stay as they are.
+type ConversationChange struct {
+	Status     *models.ConversationStatus `json:"status"`
+	Priority   *models.Priority           `json:"priority"`
+	AssigneeID *uuid.UUID                 `json:"assignee_id"`
+	Unassign   bool                       `json:"unassign"`
+	Unread     *bool                      `json:"unread"`
+}
+
+// ApplyConversationChange validates change against the conversation's inbox and applies it atomically.
+func ApplyConversationChange(ctx context.Context, workspace *models.Workspace, conversation *models.Conversation, change ConversationChange) error {
+	inbox := conversation.Inbox
+	if inbox == nil {
+		found, err := model.Find[models.Inbox](ctx, conversation.InboxID)
+		if err != nil {
+			return err
+		}
+		inbox = &found
+	}
+	if err := validateInboxChange(inbox, change); err != nil {
+		return err
+	}
+	if err := validateAssignee(ctx, workspace.ID, change); err != nil {
+		return err
+	}
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		return applyConversationChange(ctx, conversation, change)
+	})
+}
+
+// ApplyConversationBatch validates change across every matching conversation and applies it in one transaction.
+func ApplyConversationBatch(ctx context.Context, workspace *models.Workspace, ids []uuid.UUID, change ConversationChange) error {
+	picked, err := model.Related[models.Conversation](workspace, "conversations").With("inbox").WhereIn("id", ids).Get(ctx)
+	if err != nil {
+		return err
+	}
+	if len(picked) == 0 {
+		return nil
+	}
+	for i := range picked {
+		if err := validateInboxChange(picked[i].Inbox, change); err != nil {
+			return err
+		}
+	}
+	if err := validateAssignee(ctx, workspace.ID, change); err != nil {
+		return err
+	}
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		for i := range picked {
+			if err := applyConversationChange(ctx, &picked[i], change); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+}
+
+func validateInboxChange(inbox *models.Inbox, change ConversationChange) error {
+	switch {
+	case inbox.ForSupport():
+		return nil
+	case change.Status != nil && *change.Status == models.ConversationWaiting:
+		return Invalid("status", "A shared inbox only keeps conversations open or archived.")
+	case change.Priority != nil:
+		return Invalid("priority", "Only support inboxes have priorities.")
+	case change.AssigneeID != nil || change.Unassign:
+		return Invalid("assignee_id", "Only support inboxes assign conversations.")
+	}
+
+	return nil
+}
+
+func validateAssignee(ctx context.Context, workspaceID uuid.UUID, change ConversationChange) error {
+	if change.AssigneeID == nil || change.Unassign {
+		return nil
+	}
+	role, err := models.RoleOf(ctx, workspaceID, *change.AssigneeID)
+	if err != nil {
+		return err
+	}
+	if role == "" {
+		return Invalid("assignee_id", "Pick a member of this workspace.")
+	}
+
+	return nil
+}
+
+func applyConversationChange(ctx context.Context, conversation *models.Conversation, change ConversationChange) error {
+	values := db.Values{}
+	if change.Status != nil && *change.Status == models.ConversationClosed {
+		if err := Close(ctx, conversation); err != nil {
+			return err
+		}
+	} else if change.Status != nil {
+		values["status"] = *change.Status
+	}
+	if change.Priority != nil {
+		values["priority"] = *change.Priority
+	}
+	if change.Unread != nil {
+		values["unread"] = *change.Unread
+	}
+	switch {
+	case change.Unassign:
+		values["assignee_id"] = nil
+	case change.AssigneeID != nil:
+		values["assignee_id"] = *change.AssigneeID
+	}
+	if len(values) == 0 {
+		return nil
+	}
+
+	return model.Update(ctx, conversation, values)
+}
+
+// MarkConversationRead marks the workspace's conversation read, as opening it does.
+func MarkConversationRead(ctx context.Context, workspace *models.Workspace, id uuid.UUID) error {
+	_, err := model.Related[models.Conversation](workspace, "conversations").
+		WhereEq("id", id).
+		WhereEq("unread", true).
+		Update(ctx, db.Values{"unread": false})
+
+	return err
 }

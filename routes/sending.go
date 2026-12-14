@@ -27,8 +27,8 @@ func sendingRoutes(route *routing.Router) {
 
 	route.Singleton("developers", routing.Singleton{Show: developers.Show})
 	route.Redirect("/direct-sending", "/w/{workspace}/developers")
+	route.Redirect("/api-keys", "/w/{workspace}/developers")
 	route.Resource("api-keys", routing.Resource{
-		Index:   developers.APIKeys{}.Index,
 		Store:   developers.APIKeys{}.Store,
 		Destroy: developers.APIKeys{}.Destroy,
 	})

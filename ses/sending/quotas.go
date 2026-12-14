@@ -3,11 +3,11 @@ package sending
 import (
 	"context"
 	"log/slog"
-	"sync"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/task"
 
 	"app/aws"
 	"app/models"
@@ -23,33 +23,22 @@ func RefreshQuotas(ctx context.Context) error {
 		return err
 	}
 	usable := model.Query[models.AwsConnection]().WhereNe("status", models.ConnectionFailed).Select("id")
-	regions, err := model.Query[models.ConnectionRegion]().WhereNull("archived_at").WhereIn("aws_connection_id", usable).Get(ctx)
+	regions, err := model.Query[models.ConnectionRegion]().Scope(models.ActiveRegions).WhereIn("aws_connection_id", usable).Get(ctx)
 	if err != nil {
 		return err
 	}
 
-	limit := make(chan struct{}, 8)
-	var wg sync.WaitGroup
-	for _, region := range regions {
-		wg.Go(func() {
-			limit <- struct{}{}
-			defer func() { <-limit }()
-			if err := refreshRegion(ctx, driver, &region); err != nil {
-				slog.WarnContext(ctx, "couldn't refresh a region's sending quota", "region", region.ID, "error", err)
-			}
-		})
-	}
-	wg.Wait()
+	return task.Each(ctx, regions, 8, func(ctx context.Context, region models.ConnectionRegion) error {
+		if err := refreshRegion(ctx, driver, &region); err != nil {
+			slog.WarnContext(ctx, "couldn't refresh a region's sending quota", "region", region.ID, "error", err)
+		}
 
-	return nil
+		return nil
+	})
 }
 
 func refreshRegion(ctx context.Context, driver aws.Driver, region *models.ConnectionRegion) error {
-	connection, err := model.Find[models.AwsConnection](ctx, region.AwsConnectionID)
-	if err != nil {
-		return err
-	}
-	account, err := driver.Account(ctx, connection.Target(region.Region))
+	account, err := driver.Account(ctx, region.Target())
 	if err != nil {
 		return err
 	}

@@ -2,8 +2,11 @@ package bootstrap
 
 import (
 	"errors"
+	"net/http"
 	"strings"
 
+	"go.laravel.com/inertia"
+	"go.laravel.com/middleware"
 	"go.laravel.com/web"
 
 	"app/actions"
@@ -11,6 +14,10 @@ import (
 
 // renderError answers the API's refusals in one shape: {"error": {"code", "message", "details"}}.
 func renderError(r *web.Request, err error) *web.Response {
+	if errors.Is(err, middleware.ErrCSRFTokenMismatch) && r.Header.Get("X-Inertia") != "" {
+		inertia.Flash(r, "toast", "The page expired. Please try again.")
+		return web.Back().WithStatus(http.StatusSeeOther)
+	}
 	if refused, ok := errors.AsType[*actions.SendError](err); ok {
 		return apiError(refused.Status, refused.Code, refused.Message, refused.Details)
 	}

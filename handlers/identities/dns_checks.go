@@ -1,9 +1,9 @@
 package identities
 
 import (
-	"go.laravel.com/auth"
+	"context"
+
 	"go.laravel.com/inertia"
-	"go.laravel.com/model"
 	"go.laravel.com/web"
 	"go.laravel.com/workflow"
 
@@ -16,16 +16,8 @@ import (
 type DNSChecks struct{}
 
 func (DNSChecks) Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	_, identity, err := managedFromRoute(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-
-	identity, err := model.Related[models.Identity](&workspace, "identities").FromRoute(r, "identity")
-	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageSending(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 
@@ -39,17 +31,17 @@ func (DNSChecks) Store(r *web.Request) *web.Response {
 }
 
 // check wakes the identity's run, or starts over when it failed or its run was lost.
-func check(r *web.Request, identity *models.Identity) (string, error) {
+func check(ctx context.Context, identity *models.Identity) (string, error) {
 	switch identity.Status {
 	case models.IdentityVerified:
 		return "Already verified.", nil
 	case models.IdentityFailed:
-		return "Checking again…", actions.RestartVerification(r, identity)
+		return "Checking again…", actions.RestartVerification(ctx, identity)
 	}
 
-	resumed, err := workflow.Resume(r, workflows.CheckNow(identity.ID), struct{}{})
+	resumed, err := workflow.Resume(ctx, workflows.CheckNow(identity.ID), struct{}{})
 	if err == nil && resumed == workflow.ResumeNotFound {
-		err = actions.RestartVerification(r, identity)
+		err = actions.RestartVerification(ctx, identity)
 	}
 
 	return "Checking DNS…", err

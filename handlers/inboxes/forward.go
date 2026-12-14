@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/models"
 )
 
@@ -24,10 +25,7 @@ func (Forward) Destroy(r *web.Request) *web.Response {
 }
 
 func change(r *web.Request, values db.Values) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	inbox, err := model.Related[models.Inbox](&workspace, "inboxes").FromRoute(r, "inbox")
 	if err != nil {
 		return web.Fail(err)

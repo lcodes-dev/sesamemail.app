@@ -1,7 +1,7 @@
 import { useForm } from '@inertiajs/react';
 
-import Button from '@/components/Button';
-import { Choice } from '@/components/Choice';
+import Button from '@/components/ui/Button';
+import RadioCards from '@/components/ui/RadioCards';
 import AuthLayout from '@/layouts/AuthLayout';
 
 interface Request {
@@ -59,19 +59,18 @@ function Consent({
     return (
         <AuthLayout title={`Allow ${app} to edit ${chosen}’s templates?`} lead={`You’ll go back to ${appHost}.`}>
             {workspaces.length > 1 && (
-                <div className="grid gap-2">
-                    {workspaces.map((workspace) => (
-                        <Choice
-                            key={workspace.slug}
-                            selected={form.data.workspace === workspace.slug}
-                            onSelect={() => form.setData('workspace', workspace.slug)}
-                            title={workspace.name}
-                            detail="Only this workspace"
-                        />
-                    ))}
-                </div>
+                <RadioCards
+                    name="workspace"
+                    value={form.data.workspace}
+                    onChange={(workspace) => form.setData('workspace', workspace)}
+                    options={workspaces.map((workspace) => ({
+                        value: workspace.slug,
+                        title: workspace.name,
+                        description: 'Only this workspace',
+                    }))}
+                />
             )}
-            <div className="grid gap-1 text-[13.5px]">
+            <div className="grid gap-1 text-ui">
                 <p className="m-0 font-semibold">It can</p>
                 <p className="m-0 text-ink-muted">Read and write templates and their images, and preview them.</p>
                 <p className="mt-2 mb-0 font-semibold">It can’t</p>

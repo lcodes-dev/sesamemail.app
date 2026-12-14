@@ -27,12 +27,7 @@ func (f *Approve) Rules() validation.Rules {
 }
 
 func (Approvals) Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	template, err := model.Related[models.Template](&workspace, "templates").FromRoute(r, "template")
+	workspace, template, err := templateFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -54,7 +49,7 @@ func (Approvals) Store(r *web.Request) *web.Response {
 		return web.Invalid("version_id", "Fix the errors to approve this version.")
 	}
 
-	if err := actions.Approve(r, &template, &version, auth.User[models.User](r)); err != nil {
+	if err := actions.Approve(r, &template, &version, models.CurrentUser(r)); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", fmt.Sprintf("v%d approved.", version.Number))

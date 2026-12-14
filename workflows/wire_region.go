@@ -120,11 +120,11 @@ func (w WireRegion) enableSuppression(ctx context.Context) error {
 		return err
 	}
 
-	_, err = models.RecordAWSCall(ctx, connection.Subject(), "ses:PutAccountSuppressionAttributes · "+region.Region,
+	_, err = RecordAWSCall(ctx, connection.Subject(), "ses:PutAccountSuppressionAttributes · "+region.Region,
 		func() (struct{}, error) {
 			return withoutResult(driver.EnableAccountSuppression(ctx, connection.Target(region.Region)))
 		},
-		func(struct{}) *string { return stringPointer("bounces and complaints") },
+		func(struct{}) *string { return new("bounces and complaints") },
 	)
 
 	return err
@@ -150,11 +150,11 @@ func (w WireRegion) createConfigurationSet(ctx context.Context, stream stream) e
 	}
 	name := stream.configurationSet(&workspace)
 
-	_, err = models.RecordAWSCall(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSet %s · %s", name, region.Region),
+	_, err = RecordAWSCall(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSet %s · %s", name, region.Region),
 		func() (struct{}, error) {
 			return withoutResult(driver.CreateConfigurationSet(ctx, connection.Target(region.Region), name))
 		},
-		models.NoCallDetail,
+		NoCallDetail,
 	)
 	if err != nil {
 		return err
@@ -175,11 +175,11 @@ func (w WireRegion) putEventDestination(ctx context.Context, stream stream, topi
 	name := stream.configurationSet(&workspace)
 	destination := aws.EventDestination{Name: events, TopicARN: topicARN, EventTypes: stream.events}
 
-	_, err = models.RecordAWSCall(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSetEventDestination %s · %s", name, region.Region),
+	_, err = RecordAWSCall(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSetEventDestination %s · %s", name, region.Region),
 		func() (struct{}, error) {
 			return withoutResult(driver.PutEventDestination(ctx, connection.Target(region.Region), name, destination))
 		},
-		func(struct{}) *string { return stringPointer("→ " + events) },
+		func(struct{}) *string { return new("→ " + events) },
 	)
 
 	return err
@@ -206,7 +206,7 @@ func loadRegion(ctx context.Context, id uuid.UUID, credentialVersion int32) (mod
 	if err != nil {
 		return region, models.AwsConnection{}, nil, err
 	}
-	connection, err := models.CurrentConnection(ctx, region.AwsConnectionID, credentialVersion)
+	connection, err := CurrentConnection(ctx, region.AwsConnectionID, credentialVersion)
 	if err != nil {
 		return region, connection, nil, err
 	}

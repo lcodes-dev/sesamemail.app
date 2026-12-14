@@ -11,7 +11,7 @@ interface Props {
 }
 
 export default function AppLayout({ title, parent, bleed, children }: Props) {
-    const { user, workspace, workspaces } = usePage().props;
+    const { user, workspace, workspaces, saas_enabled } = usePage().props;
 
     if (!workspace) {
         throw new Error('AppLayout needs a current workspace');
@@ -34,7 +34,7 @@ export default function AppLayout({ title, parent, bleed, children }: Props) {
                 ...workspaces
                     .filter((other) => other.slug !== workspace.slug)
                     .map((other) => ({ label: other.name, href: `/w/${other.slug}` })),
-                ...(user?.platform_role ? [{ label: 'Platform admin', href: '/admin' }] : []),
+                ...(saas_enabled && user?.platform_role ? [{ label: 'Platform admin', href: '/admin' }] : []),
             ]}
             workspace={{ base, name: workspace.name, me: user?.id ?? '' }}
             actions={[

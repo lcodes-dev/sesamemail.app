@@ -1,10 +1,10 @@
 import { router } from '@inertiajs/react';
 import { useState } from 'react';
 
-import Button from '@/components/Button';
-import Icon from '@/components/Icon';
-import PageHeader from '@/components/PageHeader';
-import PlanPicker from '@/components/PlanPicker';
+import Button from '@/components/ui/Button';
+import Icon from '@/components/ui/Icon';
+import PageHeader from '@/components/ui/PageHeader';
+import PlanPicker from '@/components/billing/PlanPicker';
 import AppLayout from '@/layouts/AppLayout';
 import { addOns, includes, per, planNames, planWith, price } from '@/lib/billing';
 import { useWorkspace } from '@/lib/hooks';
@@ -63,7 +63,7 @@ export default function PlanRequired({ feature, billing, can_manage_billing }: P
                 <h2 className="m-0 font-display text-xl font-extrabold">
                     Add {addOn.name} for ${addOn.price}/month
                 </h2>
-                <p className="m-0 text-[13.5px] text-ink-muted">{unlocks[feature]}</p>
+                <p className="m-0 text-ui text-ink-muted">{unlocks[feature]}</p>
                 {can_manage_billing ? (
                     <>
                         <Button onClick={add} disabled={processing}>
@@ -77,7 +77,7 @@ export default function PlanRequired({ feature, billing, can_manage_billing }: P
                         )}
                     </>
                 ) : (
-                    <p className="m-0 text-[13px]">Ask the workspace owner to add {addOn.name}.</p>
+                    <p className="m-0 text-ui">Ask the workspace owner to add {addOn.name}.</p>
                 )}
             </section>
 

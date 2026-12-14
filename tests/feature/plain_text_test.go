@@ -3,6 +3,7 @@ package feature_test
 import (
 	"testing"
 
+	emailpkg "app/email"
 	"app/models"
 )
 
@@ -14,7 +15,7 @@ func TestHTMLOnlyEmailsGetATextPart(t *testing.T) {
 		<img src="x.png" alt="Acme logo"></body></html>`
 
 	want := "Spring sale\n\nHi Ana,\neverything is 20% off.\n\n- Shoes\n- Hats\n\nShop now (https://acme.io/shop) or https://acme.io\n\nAcme logo"
-	if got := models.PlainText(html); got != want {
+	if got := emailpkg.PlainText(html); got != want {
 		t.Errorf("text =\n%q\nwant\n%q", got, want)
 	}
 

@@ -35,7 +35,7 @@ const MarketingRequired = "Campaigns need the Marketing add-on. Its owner can ad
 const Required = "This workspace needs an active subscription to send. Its owner can set one up in Settings."
 
 // TrialDays is the length of the free trial, in days.
-const TrialDays = 7
+const TrialDays = int(models.Trial / (24 * time.Hour))
 
 const reminder = 48 * time.Hour
 
@@ -182,6 +182,7 @@ func RemindTrials(ctx context.Context) error {
 	}
 	now := date.Now(ctx)
 	workspaces, err := model.Query[models.Workspace]().
+		With("billing_subscription").
 		WhereNull("trial_reminded_at").
 		Where("trial_ends_at", ">", now).
 		Where("trial_ends_at", "<=", now.Add(reminder)).
@@ -190,15 +191,11 @@ func RemindTrials(ctx context.Context) error {
 		return err
 	}
 
-	for _, workspace := range workspaces {
-		subscription, err := models.SubscriptionOf(ctx, workspace.ID)
-		if err != nil {
-			return err
-		}
-		if subscription != nil && subscription.AllowsSending(ctx) {
+	for i := range workspaces {
+		if subscription := workspaces[i].BillingSubscription; subscription != nil && subscription.AllowsSending(ctx) {
 			continue
 		}
-		if err := remind(ctx, &workspace); err != nil {
+		if err := remind(ctx, &workspaces[i]); err != nil {
 			return err
 		}
 	}
@@ -413,19 +410,21 @@ func pastDueSince(ctx context.Context, status models.SubscriptionStatus, since *
 // productFor reads the plan and interval's product from CREEM_PRODUCTS.
 func productFor(ctx context.Context, plan models.Plan, interval models.Interval) (string, error) {
 	name := string(plan) + "_" + string(interval)
-	for entry := range strings.SplitSeq(services.From(ctx).Creem.Products, ",") {
-		if key, id, ok := strings.Cut(strings.TrimSpace(entry), "="); ok && key == name {
-			return id, nil
-		}
+	if id := services.From(ctx).Creem.Products[name]; id != "" {
+		return id, nil
 	}
 
 	return "", fmt.Errorf("CREEM_PRODUCTS has no %s", name)
 }
 
 func planOf(ctx context.Context, productID string) (models.Plan, models.Interval, bool) {
+	if productID == "" {
+		return "", "", false
+	}
+	products := services.From(ctx).Creem.Products
 	for _, plan := range models.Plans {
 		for _, interval := range []models.Interval{models.Monthly, models.Yearly} {
-			if id, err := productFor(ctx, plan, interval); err == nil && id == productID {
+			if products[string(plan)+"_"+string(interval)] == productID {
 				return plan, interval, true
 			}
 		}

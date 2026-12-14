@@ -1,8 +1,8 @@
 import { router } from '@inertiajs/react';
 import { useState } from 'react';
 
-import Button from '@/components/Button';
-import Card from '@/components/Card';
+import Button from '@/components/ui/Button';
+import Card from '@/components/ui/Card';
 import PublicLayout from '@/layouts/PublicLayout';
 import type { MemberStatus } from '@/types';
 

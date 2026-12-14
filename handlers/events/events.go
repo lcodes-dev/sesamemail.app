@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/models"
 )
 
@@ -25,19 +26,8 @@ func (f *Filters) Rules() validation.Rules {
 }
 
 func Index(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	filters, err := r.Query[Filters]()
-	if err != nil {
-		return web.Fail(err)
-	}
-	counts, err := models.EventTypeCountsOf(r, &workspace, filters.EventFilter)
-	if err != nil {
-		return web.Fail(err)
-	}
-	keys, err := model.Related[models.ApiKey](&workspace, "api_keys").OrderBy("name").Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -56,8 +46,10 @@ func Index(r *web.Request) *web.Response {
 
 			return page.Appends(filters.query()), nil
 		}),
-		"counts": counts,
-		"keys":   keys,
+		"counts": inertia.Lazy(func(ctx context.Context) ([]models.EventCount, error) {
+			return models.EventTypeCountsOf(ctx, &workspace, filters.EventFilter)
+		}),
+		"keys": inertia.Lazy(model.Related[models.ApiKey](&workspace, "api_keys").OrderBy("name").Get),
 	})
 }
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
-import Button from '@/components/Button';
-import Card from '@/components/Card';
+import Button from '@/components/ui/Button';
+import Card from '@/components/ui/Card';
 import PublicLayout from '@/layouts/PublicLayout';
 import type { MemberStatus } from '@/types';
 
@@ -41,7 +41,7 @@ export default function Unsubscribe({ list, email, status, preferences_url }: Pr
                             </div>
                         </>
                     )}
-                    <a href={preferences_url} className="text-[13px]">
+                    <a href={preferences_url} className="text-ui">
                         Choose which emails you get
                     </a>
                 </div>

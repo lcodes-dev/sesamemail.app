@@ -45,18 +45,18 @@ func PauseUnhealthy(ctx context.Context) error {
 }
 
 func loadGuardrail(ctx context.Context) (guardrail, bool, error) {
-	enabled, err := models.Policy[bool](ctx, "guardrail.enabled")
+	enabled, err := models.Policy[bool](ctx, models.PolicyGuardrailEnabled)
 	if err != nil || !enabled {
 		return guardrail{}, false, err
 	}
 	var limits guardrail
-	if limits.minVolume, err = models.Policy[int64](ctx, "guardrail.min_volume"); err != nil {
+	if limits.minVolume, err = models.Policy[int64](ctx, models.PolicyGuardrailMinVolume); err != nil {
 		return guardrail{}, false, err
 	}
-	if limits.bounceLimit, err = models.Policy[float64](ctx, "guardrail.bounce_rate_pause"); err != nil {
+	if limits.bounceLimit, err = models.Policy[float64](ctx, models.PolicyGuardrailBounceRatePause); err != nil {
 		return guardrail{}, false, err
 	}
-	if limits.complaintLimit, err = models.Policy[float64](ctx, "guardrail.complaint_rate_pause"); err != nil {
+	if limits.complaintLimit, err = models.Policy[float64](ctx, models.PolicyGuardrailComplaintRatePause); err != nil {
 		return guardrail{}, false, err
 	}
 

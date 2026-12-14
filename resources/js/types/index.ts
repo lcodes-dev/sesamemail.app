@@ -43,6 +43,23 @@ export interface Identity {
     created_at: string;
 }
 
+export interface DnsRecord {
+    id: string;
+    record_type: 'CNAME' | 'MX' | 'TXT';
+    purpose: string;
+    host: string;
+    value: string;
+    priority: number | null;
+    status: string;
+}
+
+export interface ReceivingDomain {
+    id: string;
+    name: string;
+    status: Identity['status'];
+    records: DnsRecord[];
+}
+
 export interface ConnectionRegion {
     id: string;
     region: string;

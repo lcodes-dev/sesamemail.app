@@ -1,16 +1,14 @@
 package inboxes
 
 import (
-	"cmp"
-
 	"go.laravel.com/auth"
-	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/handlers/conversations"
+	"app/access"
+	"app/actions"
 	"app/models"
 )
 
@@ -18,7 +16,7 @@ import (
 type Batches struct{}
 
 type Batch struct {
-	conversations.Change
+	actions.ConversationChange
 	IDs []uuid.UUID `json:"ids"`
 }
 
@@ -31,31 +29,17 @@ func (f *Batch) Rules() validation.Rules {
 }
 
 func (Batches) Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.WorkConversations(&workspace)); err != nil {
 		return web.Fail(err)
 	}
-	var form Batch
-	if err := r.ValidateInto(&form); err != nil {
-		return web.Fail(err)
-	}
-
-	picked, err := model.Related[models.Conversation](&workspace, "conversations").With("inbox").WhereIn("id", form.IDs).Get(r)
+	form, err := r.Validate[Batch]()
 	if err != nil {
 		return web.Fail(err)
 	}
-	for _, conversation := range picked {
-		if refused, err := form.Refused(r, workspace.ID, conversation.Inbox); refused != nil || err != nil {
-			return cmp.Or(refused, web.Fail(err))
-		}
-	}
-	for _, conversation := range picked {
-		if err := form.Apply(r, &workspace, &conversation); err != nil {
-			return web.Fail(err)
-		}
+
+	if err := actions.ApplyConversationBatch(r, &workspace, form.IDs, form.ConversationChange); err != nil {
+		return web.Fail(err)
 	}
 
 	return web.Back()

@@ -32,7 +32,7 @@ func (EmailVerifications) Store(r *web.Request) *web.Response {
 		return auth.RedirectIntended("/")
 	}
 
-	if err := Send(r, user); err != nil {
+	if err := sendVerification(r, user); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", "We've sent you a new link.")
@@ -54,8 +54,8 @@ func (EmailVerifications) Show(r *web.Request) *web.Response {
 	return auth.RedirectIntended("/")
 }
 
-// Send emails the user a link that confirms their address.
-func Send(r *web.Request, user *models.User) error {
+// sendVerification emails the user a link that confirms their address.
+func sendVerification(r *web.Request, user *models.User) error {
 	return auth.SendVerificationLinkWith(r, user, func(ctx context.Context, user *models.User, link string) error {
 		return mail.To(user).Queue(ctx, mails.VerifyEmail{Name: user.Name, URL: link})
 	})

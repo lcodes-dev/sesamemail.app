@@ -1,13 +1,14 @@
-import { InfiniteScroll, router, useForm } from '@inertiajs/react';
+import { router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
-import AudienceTabs, { type AudienceCounts } from '@/components/AudienceTabs';
-import Button from '@/components/Button';
-import Card from '@/components/Card';
-import Drawer from '@/components/Drawer';
-import Field from '@/components/Field';
-import PageHeader from '@/components/PageHeader';
-import Pill from '@/components/Pill';
+import AudienceTabs, { type AudienceCounts } from '@/components/marketing/AudienceTabs';
+import Button from '@/components/ui/Button';
+import Card from '@/components/ui/Card';
+import { FormDrawer } from '@/components/ui/Drawer';
+import Field from '@/components/ui/Field';
+import LoadMore from '@/components/ui/LoadMore';
+import PageHeader from '@/components/ui/PageHeader';
+import Pill from '@/components/ui/Pill';
 import AppLayout from '@/layouts/AppLayout';
 import { day, clock } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
@@ -51,19 +52,7 @@ export default function Index({ tabs, suppressions, account, can_manage }: Props
 
             <div className="flex flex-col gap-3">
                 <Card flush>
-                    <InfiniteScroll
-                        data="suppressions"
-                        manual
-                        next={({ loading, fetch, hasMore }) =>
-                            hasMore && (
-                                <div className="border-t border-line p-3 text-center">
-                                    <Button variant="secondary" onClick={fetch} disabled={loading}>
-                                        {loading ? 'Loading…' : 'Load more'}
-                                    </Button>
-                                </div>
-                            )
-                        }
-                    >
+                    <LoadMore data="suppressions">
                         <table className="data-table">
                             <thead>
                                 <tr>
@@ -91,7 +80,7 @@ export default function Index({ tabs, suppressions, account, can_manage }: Props
                                             <td className="text-right">
                                                 <Button
                                                     variant="secondary"
-                                                    className="h-8 px-2.5 text-[12.5px]"
+                                                    size="sm"
                                                     onClick={() =>
                                                         router.delete(`${base}/suppressions/${suppression.id}`, {
                                                             preserveScroll: true,
@@ -106,7 +95,7 @@ export default function Index({ tabs, suppressions, account, can_manage }: Props
                                 ))}
                             </tbody>
                         </table>
-                    </InfiniteScroll>
+                    </LoadMore>
                     {suppressions.data.length === 0 && (
                         <p className="m-0 px-3.5 py-4 text-ink-muted">Nobody is suppressed.</p>
                     )}
@@ -151,48 +140,32 @@ function origin(suppression: Suppression) {
 
 function AddAddress({ base, onClose }: { base: string; onClose: () => void }) {
     const form = useForm({ email: '', note: '' });
-    const submit = () => form.post(`${base}/suppressions`, { onSuccess: onClose });
 
     return (
-        <Drawer
+        <FormDrawer
             title="Suppress an address"
             onClose={onClose}
-            footer={
-                <>
-                    <Button variant="secondary" onClick={onClose}>
-                        Cancel
-                    </Button>
-                    <Button onClick={submit} disabled={form.processing}>
-                        Suppress
-                    </Button>
-                </>
-            }
+            onSubmit={() => form.post(`${base}/suppressions`, { onSuccess: onClose })}
+            submitLabel="Suppress"
+            submitting={form.processing}
         >
-            <form
-                className="flex flex-col gap-3.5"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    submit();
-                }}
-            >
-                <Field
-                    label="Email address"
-                    type="email"
-                    placeholder="name@example.com"
-                    autoFocus
-                    value={form.data.email}
-                    onChange={(event) => form.setData('email', event.target.value)}
-                    error={form.errors.email}
-                    hint="Sesame won’t send anything to this address from this workspace until it’s removed."
-                />
-                <Field
-                    label="Note (optional)"
-                    placeholder="Asked not to be emailed"
-                    value={form.data.note}
-                    onChange={(event) => form.setData('note', event.target.value)}
-                    error={form.errors.note}
-                />
-            </form>
-        </Drawer>
+            <Field
+                label="Email address"
+                type="email"
+                placeholder="name@example.com"
+                autoFocus
+                value={form.data.email}
+                onChange={(event) => form.setData('email', event.target.value)}
+                error={form.errors.email}
+                hint="Sesame won’t send anything to this address from this workspace until it’s removed."
+            />
+            <Field
+                label="Note (optional)"
+                placeholder="Asked not to be emailed"
+                value={form.data.note}
+                onChange={(event) => form.setData('note', event.target.value)}
+                error={form.errors.note}
+            />
+        </FormDrawer>
     );
 }

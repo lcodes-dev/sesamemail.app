@@ -12,6 +12,33 @@ import (
 	"uuid"
 )
 
+// PolicyKey names a platform-wide policy parameter stored in policy_parameters.
+type PolicyKey string
+
+const (
+	PolicySendMaxRecipients           PolicyKey = "send.max_recipients"
+	PolicySendMaxBytes                PolicyKey = "send.max_bytes"
+	PolicySendPayloadTTLSeconds       PolicyKey = "send.payload_ttl_seconds"
+	PolicySendMaxThrottleRetries      PolicyKey = "send.max_throttle_retries"
+	PolicySendStaleClaimSeconds       PolicyKey = "send.stale_claim_seconds"
+	PolicySendAccountRateFraction     PolicyKey = "send.account_rate_fraction"
+	PolicyAWSControlPlaneRPS          PolicyKey = "aws.control_plane_rps"
+	PolicyIdentitySESPollHours        PolicyKey = "identity.ses_poll_hours"
+	PolicyAudienceUnengagedDays       PolicyKey = "audience.unengaged_days"
+	PolicyAudienceUnengagedMinSends   PolicyKey = "audience.unengaged_min_sends"
+	PolicyWarmupEnabled               PolicyKey = "warmup.enabled"
+	PolicyWarmupFirstDay              PolicyKey = "warmup.first_day"
+	PolicyWarmupDailyGrowth           PolicyKey = "warmup.daily_growth"
+	PolicyGuardrailEnabled            PolicyKey = "guardrail.enabled"
+	PolicyGuardrailMinVolume          PolicyKey = "guardrail.min_volume"
+	PolicyGuardrailBounceRatePause    PolicyKey = "guardrail.bounce_rate_pause"
+	PolicyGuardrailComplaintRatePause PolicyKey = "guardrail.complaint_rate_pause"
+	PolicyCampaignStopMinSent         PolicyKey = "campaign.stop_min_sent"
+	PolicyCampaignStopBounceRate      PolicyKey = "campaign.stop_bounce_rate"
+	PolicyCampaignStopComplaintRate   PolicyKey = "campaign.stop_complaint_rate"
+	PolicyEventsRetentionDays         PolicyKey = "events.retention_days"
+)
+
 // PolicyParameter is a platform-wide setting an operator can tune without a deploy.
 type PolicyParameter struct {
 	ID          string                   `json:"key" db:"key"`
@@ -21,8 +48,8 @@ type PolicyParameter struct {
 	UpdatedBy   *uuid.UUID               `json:"updated_by"`
 }
 
-var storedParameter = laravel.OnceFor(func(ctx context.Context, key string) (json.RawMessage, error) {
-	parameter, err := model.Find[PolicyParameter](ctx, key)
+var storedParameter = laravel.OnceFor(func(ctx context.Context, key PolicyKey) (json.RawMessage, error) {
+	parameter, err := model.Find[PolicyParameter](ctx, string(key))
 	if db.IsNotFound(err) {
 		return nil, fmt.Errorf("unknown policy parameter %s", key)
 	}
@@ -31,7 +58,7 @@ var storedParameter = laravel.OnceFor(func(ctx context.Context, key string) (jso
 })
 
 // Policy reads a policy parameter as T.
-func Policy[T any](ctx context.Context, key string) (T, error) {
+func Policy[T any](ctx context.Context, key PolicyKey) (T, error) {
 	var value T
 
 	raw, err := storedParameter(ctx, key)

@@ -42,7 +42,7 @@ export function Stat({ label, value, change, series, note, children }: StatProps
                 )}
             </div>
             <Sparkline values={series} />
-            {children ?? <small className="text-[11.5px] text-ink-muted">{note ?? ' '}</small>}
+            {children ?? <small className="text-xs text-ink-muted">{note ?? ' '}</small>}
         </div>
     );
 }
@@ -73,7 +73,7 @@ export function Limit({ rate, limit, label }: { rate: number; limit: number; lab
     const share = Math.min(1, rate / limit);
 
     return (
-        <div className="flex items-center gap-2 text-[11.5px] text-ink-muted">
+        <div className="flex items-center gap-2 text-xs text-ink-muted">
             <span className="h-1 w-12 flex-none overflow-hidden rounded-full bg-ink/10">
                 <span
                     className={`block h-full rounded-full ${share >= 0.5 ? 'bg-bad' : 'bg-ok'}`}

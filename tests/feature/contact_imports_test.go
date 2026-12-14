@@ -15,6 +15,7 @@ import (
 	"go.laravel.com/webtest"
 
 	"app/audience"
+	"app/jobs"
 	"app/models"
 	"app/tests"
 )
@@ -46,7 +47,7 @@ func TestAnAttestedImportSubscribesEveryoneItCanAndCountsTheRest(t *testing.T) {
 	check(models.Suppress(client.Context(), workspace.ID, "blocked@example.com", models.Bounced, "test", models.Origin{}))
 	imp := uploaded(client, &list, "contacts.csv", true)
 
-	client.Attempt(audience.ImportContacts{ImportID: imp.ID}).AssertSucceeded()
+	client.Attempt(jobs.ImportContacts{ImportID: imp.ID}).AssertSucceeded()
 
 	imp = must(model.Find[models.ContactImport](client.Context(), imp.ID))
 	if imp.Status != models.ImportDone || imp.FinishedAt == nil {
@@ -94,12 +95,12 @@ func TestAnImportWithoutConsentAsksEachContactToConfirm(t *testing.T) {
 	list := newList(client, &workspace, true)
 	imp := uploaded(client, &list, "contacts.csv", false)
 
-	client.Attempt(audience.ImportContacts{ImportID: imp.ID}).AssertSucceeded()
+	client.Attempt(jobs.ImportContacts{ImportID: imp.ID}).AssertSucceeded()
 
 	if status := statusOn(client, &list, "ana@example.com"); status != models.MemberPending {
 		t.Errorf("ana = %s", status)
 	}
-	queued.AssertPushedTimes[audience.SendConfirmation](6)
+	queued.AssertPushedTimes[jobs.SendConfirmation](6)
 	client.AssertDatabaseCount("consent_records", 0)
 }
 
@@ -109,7 +110,7 @@ func TestAFileWithoutAnEmailColumnFailsWithAReason(t *testing.T) {
 	list := newList(client, &workspace, true)
 	imp := uploaded(client, &list, "no-email.csv", true)
 
-	client.Attempt(audience.ImportContacts{ImportID: imp.ID}).AssertSucceeded()
+	client.Attempt(jobs.ImportContacts{ImportID: imp.ID}).AssertSucceeded()
 
 	imp = must(model.Find[models.ContactImport](client.Context(), imp.ID))
 	if imp.Status != models.ImportFailed || imp.Error == nil || *imp.Error != "The file needs an email column." {
@@ -133,7 +134,7 @@ func TestUploadingACSVQueuesTheImportAndTheListShowsIt(t *testing.T) {
 		t.Errorf("import = %s %v %v", imp.Filename, imp.Attested, imp.CreatedBy)
 	}
 	client.Disk("local").AssertExists(imp.Path())
-	queued.AssertPushed(func(job queuetest.Job[audience.ImportContacts]) bool { return job.Job.ImportID == imp.ID })
+	queued.AssertPushed(func(job queuetest.Job[jobs.ImportContacts]) bool { return job.Job.ImportID == imp.ID })
 
 	as.Get(listPath(&workspace, &list)).AssertInertia("contact_lists/Show").AssertProp("import.status", "queued")
 }
@@ -153,7 +154,7 @@ func TestAnImportThatFailsForGoodShowsFailedAndDropsTheFile(t *testing.T) {
 	list := newList(client, &workspace, true)
 	imp := uploaded(client, &list, "contacts.csv", true)
 	check(model.Update(client.Context(), &imp, db.Values{"status": models.ImportRunning}))
-	job := audience.ImportContacts{ImportID: imp.ID}
+	job := jobs.ImportContacts{ImportID: imp.ID}
 
 	options := job.JobOptions()
 	if options.Queue != "imports" || options.Tries != 3 || options.Timeout != 30*time.Minute {

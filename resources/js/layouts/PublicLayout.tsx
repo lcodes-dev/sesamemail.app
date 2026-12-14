@@ -1,6 +1,6 @@
 import { Head } from '@inertiajs/react';
 
-import Logo from '@/components/Logo';
+import { Logo } from '@/components/ui/primitives';
 
 export default function PublicLayout({ title, children }: { title: string; children: React.ReactNode }) {
     return (

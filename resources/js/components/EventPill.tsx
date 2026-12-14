@@ -1,4 +1,4 @@
-import Pill, { type Tone } from '@/components/Pill';
+import Pill, { type Tone } from '@/components/ui/Pill';
 
 const tones: Record<string, Tone> = {
     delivery: 'ok',

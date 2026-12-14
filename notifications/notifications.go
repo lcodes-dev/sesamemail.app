@@ -4,11 +4,8 @@ package notifications
 import (
 	"context"
 
-	"go.laravel.com/db"
-	"go.laravel.com/model"
 	"go.laravel.com/notification"
 	"go.laravel.com/urls"
-	"uuid"
 
 	"app/mails"
 	"app/models"
@@ -70,51 +67,6 @@ func (n IdentityVerificationFailed) Messages(*models.User) (notification.Message
 	return notification.Messages{Mail: mails.IdentityVerificationFailed{
 		Workspace: n.Workspace, Identity: n.Identity, Reason: n.Reason, URL: n.URL,
 	}}, nil
-}
-
-// FailVerification marks the identity failed with the reason and tells its workspace's owners and admins.
-func FailVerification(ctx context.Context, identity *models.Identity, reason string) error {
-	workspace, err := model.Find[models.Workspace](ctx, identity.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	page, err := urls.Route(ctx, "identities.show", "workspace", workspace.Slug, "identity", identity.ID.String())
-	if err != nil {
-		return err
-	}
-
-	return db.Transaction(ctx, func(ctx context.Context) error {
-		if err := model.Update(ctx, identity, db.Values{
-			"status":        models.IdentityFailed,
-			"last_error":    reason,
-			"next_check_at": nil,
-		}); err != nil {
-			return err
-		}
-
-		return TellManagers(ctx, &workspace, IdentityVerificationFailed{
-			Workspace: workspace.Name, Identity: identity.Name, Reason: reason, URL: page,
-		})
-	})
-}
-
-// DegradeConnection marks the connection degraded by problem and, the first time, tells its workspace's owners and
-// admins.
-func DegradeConnection(ctx context.Context, connectionID uuid.UUID, problem, detail string) error {
-	connection, newly, err := models.DegradeConnection(ctx, connectionID, problem, detail)
-	if err != nil || !newly {
-		return err
-	}
-	workspace, err := model.Find[models.Workspace](ctx, connection.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	settings, err := urls.Route(ctx, "settings.aws", "workspace", workspace.Slug)
-	if err != nil {
-		return err
-	}
-
-	return TellManagers(ctx, &workspace, ConnectionNeedsAttention{Workspace: workspace.Name, Problem: problem, URL: settings})
 }
 
 // TellOwners queues the notification for the workspace's active owners, who alone see billing.

@@ -77,5 +77,5 @@ func recordRegionCall[T any](ctx context.Context, load func(context.Context) (re
 		return *new(T), err
 	}
 
-	return models.RecordAWSCall(ctx, at.connection.Subject(), label+" · "+at.region, func() (T, error) { return call(at) }, models.NoCallDetail)
+	return RecordAWSCall(ctx, at.connection.Subject(), label+" · "+at.region, func() (T, error) { return call(at) }, NoCallDetail)
 }

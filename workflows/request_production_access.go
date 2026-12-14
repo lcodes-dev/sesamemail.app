@@ -37,20 +37,23 @@ func (r RequestProductionAccess) Failed(ctx context.Context, _ error) error {
 		return ignoreNotFound(err)
 	}
 	connection, err := model.Find[models.AwsConnection](ctx, region.AwsConnectionID)
-	if err != nil || connection.CredentialVersion != r.CredentialVersion || region.Status != models.RegionReview {
-		return err
+	if err != nil {
+		return ignoreNotFound(err)
+	}
+	if connection.CredentialVersion != r.CredentialVersion || region.Status != models.RegionReview {
+		return nil
 	}
 
 	return model.Update(ctx, &region, db.Values{"status": models.RegionSandbox, "pa_review_status": aws.ReviewFailed})
 }
 
 func (r RequestProductionAccess) request(ctx context.Context) error {
-	region, connection, driver, err := r.load(ctx)
+	region, _, driver, err := r.load(ctx)
 	if err != nil {
 		return err
 	}
 
-	return aws.StepError(driver.RequestProductionAccess(ctx, connection.Target(region.Region), *r.Request))
+	return stepError(driver.RequestProductionAccess(ctx, region.Target(), *r.Request))
 }
 
 func (r RequestProductionAccess) load(ctx context.Context) (models.ConnectionRegion, models.AwsConnection, aws.Driver, error) {

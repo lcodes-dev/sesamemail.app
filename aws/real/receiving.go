@@ -2,7 +2,7 @@ package real
 
 import (
 	"context"
-	"encoding/json/v2"
+	"encoding/json"
 	"io"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
@@ -74,6 +74,21 @@ func (a *AWS) CreateInboundBucket(ctx context.Context, target aws.Target, bucket
 	}
 	if _, err := client.PutBucketPolicy(ctx, &s3.PutBucketPolicyInput{Bucket: &bucket, Policy: awssdk.String(string(policy))}); err != nil {
 		return failure("s3:PutBucketPolicy", err)
+	}
+
+	_, err = client.PutBucketLifecycleConfiguration(ctx, &s3.PutBucketLifecycleConfigurationInput{
+		Bucket: &bucket,
+		LifecycleConfiguration: &s3types.BucketLifecycleConfiguration{
+			Rules: []s3types.LifecycleRule{{
+				ID:         awssdk.String("expire-inbound-mail"),
+				Status:     s3types.ExpirationStatusEnabled,
+				Filter:     &s3types.LifecycleRuleFilter{},
+				Expiration: &s3types.LifecycleExpiration{Days: awssdk.Int32(30)},
+			}},
+		},
+	})
+	if err != nil {
+		return failure("s3:PutLifecycleConfiguration", err)
 	}
 
 	return nil

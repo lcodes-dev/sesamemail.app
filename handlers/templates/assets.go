@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"context"
 	"io"
 
 	"go.laravel.com/auth"
@@ -11,6 +12,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/actions"
 	"app/models"
 )
@@ -22,14 +24,24 @@ type UploadImage struct {
 }
 
 func (f *UploadImage) Rules() validation.Rules {
-	return validation.For(f, rule.Field(&f.Image, rule.Required, rule.Image, rule.Max(5120)))
+	return validation.For(f,
+		rule.Field(&f.Image,
+			rule.Required,
+			rule.Max(actions.MaxTemplateAssetBytes/1024),
+			rule.Func(func(_ context.Context, field validation.Field) error {
+				file, ok := field.File()
+				if !ok || !actions.AllowedTemplateAssetMIME(file.ContentType()) {
+					return field.Fail("Upload a PNG, JPEG, GIF or WebP image.")
+				}
+
+				return nil
+			}),
+		),
+	)
 }
 
 func (Assets) Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
@@ -42,7 +54,7 @@ func (Assets) Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	user := auth.User[models.User](r)
+	user := models.CurrentUser(r)
 	if _, err := actions.StoreAsset(r, &workspace, form.Image.Name, form.Image.ContentType(), content, user.ID); err != nil {
 		return web.Fail(err)
 	}
@@ -62,10 +74,7 @@ func read(upload *web.Upload) ([]byte, error) {
 }
 
 func (Assets) Destroy(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
@@ -74,10 +83,10 @@ func (Assets) Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if err := storage.Use(models.TemplateAssetDisk).Delete(r, asset.Path); err != nil {
+	if err := model.Delete(r, &asset); err != nil {
 		return web.Fail(err)
 	}
-	if err := model.Delete(r, &asset); err != nil {
+	if err := storage.Use(models.TemplateAssetDisk).Delete(r, asset.Path); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", "Image deleted. Emails already sent with it show a broken image.")

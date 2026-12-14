@@ -1,31 +1,26 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
-import AutoReply from '@/components/AutoReply';
-import Button from '@/components/Button';
-import CopyField from '@/components/CopyField';
-import InboxKindChoice from '@/components/InboxKindChoice';
-import DeliveryChoice, { type Delivery as DeliveryMode } from '@/components/DeliveryChoice';
-import Dialog from '@/components/Dialog';
-import PageHeader from '@/components/PageHeader';
-import ReceivingRecords from '@/components/ReceivingRecords';
-import type { DnsRecord } from '@/components/RecordTable';
+import AutoReply from '@/components/inboxes/AutoReply';
+import Button from '@/components/ui/Button';
+import CopyField from '@/components/ui/CopyField';
+import DeliveryChoice, { type Delivery as DeliveryMode } from '@/components/inboxes/DeliveryChoice';
+import Dialog from '@/components/ui/Dialog';
+import Field, { TextareaField } from '@/components/ui/Field';
+import InboxKindChoice from '@/components/inboxes/InboxKindChoice';
+import PageHeader from '@/components/ui/PageHeader';
+import ReceivingRecords from '@/components/inboxes/ReceivingRecords';
 import AppLayout from '@/layouts/AppLayout';
 import { ago } from '@/lib/format';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
-import type { Identity, Inbox } from '@/types';
+import type { DnsRecord, Inbox, ReceivingDomain } from '@/types';
 
 interface Props {
     inbox: Inbox;
     address: string;
     receiving_address: string;
     direct: boolean;
-    receiving: {
-        id: string;
-        name: string;
-        status: Identity['status'];
-        records: DnsRecord[];
-    } | null;
+    receiving: ReceivingDomain | null;
     inbound_mx: DnsRecord | null;
     saved_replies: number;
     can_manage: boolean;
@@ -62,8 +57,6 @@ export default function Edit({
         close_email_text: inbox.close_email_text ?? '',
     });
     const field = 'flex flex-col gap-1.5 border-b border-line px-4 py-3.5';
-    const input =
-        'rounded-lg border border-line bg-surface px-3 text-base outline-none focus:border-primary disabled:bg-fill sm:text-sm';
 
     return (
         <AppLayout title={`${inbox.name} settings`} parent={{ label: 'Inbox', href: `${base}/inboxes` }}>
@@ -77,7 +70,7 @@ export default function Edit({
             />
 
             <div className="flex max-w-[640px] flex-col gap-3">
-                <div className="flex items-center gap-2 rounded-card border border-line bg-surface px-3.5 py-2.5 text-[13.5px] shadow-card">
+                <div className="flex items-center gap-2 rounded-card border border-line bg-surface px-3.5 py-2.5 text-ui shadow-card">
                     {!ready ? (
                         <>
                             <span className="size-2 rounded-full bg-warn" />
@@ -113,27 +106,26 @@ export default function Edit({
                     }}
                     className="overflow-hidden rounded-card border border-line bg-surface shadow-card"
                 >
-                    <label className={field}>
-                        <span className="text-[13px] font-semibold">Name</span>
-                        <input
+                    <div className={field}>
+                        <Field
+                            label="Name"
                             value={form.data.name}
                             disabled={!can_manage}
                             onChange={(event) => form.setData('name', event.target.value)}
-                            className={`${input} h-10`}
+                            error={form.errors.name}
                         />
-                        {form.errors.name && <span className="text-[13px] text-bad">{form.errors.name}</span>}
-                    </label>
+                    </div>
 
                     <div className={field}>
                         <InboxKindChoice
                             value={form.data.kind}
                             onChange={(kind) => can_manage && form.setData('kind', kind)}
                         />
-                        {form.errors.kind && <span className="text-[13px] text-bad">{form.errors.kind}</span>}
+                        {form.errors.kind && <span className="text-ui text-bad">{form.errors.kind}</span>}
                     </div>
 
                     <div className={field}>
-                        <span className="text-[13px] font-semibold">Address</span>
+                        <span className="text-ui font-semibold">Address</span>
                         <code className="font-mono text-[15px]">{address}</code>
                         {!direct && (
                             <span className="flex items-center gap-2 text-xs text-ink-muted">
@@ -145,18 +137,17 @@ export default function Edit({
                         )}
                     </div>
 
-                    <label className={field}>
-                        <span className="text-[13px] font-semibold">Signature</span>
-                        <textarea
+                    <div className={field}>
+                        <TextareaField
+                            label="Signature"
                             value={form.data.signature}
                             disabled={!can_manage}
                             rows={2}
-                            placeholder={`${inbox.name} · ${address.split('@')[1]}`}
+                            placeholder={`${inbox.name} · ${domain}`}
                             onChange={(event) => form.setData('signature', event.target.value)}
-                            className={`${input} py-2`}
+                            hint="Added under every reply from this inbox."
                         />
-                        <span className="text-xs text-ink-muted">Added under every reply from this inbox.</span>
-                    </label>
+                    </div>
 
                     {form.data.kind === 'support' && (
                         <>
@@ -192,11 +183,11 @@ export default function Edit({
                     )}
 
                     <div className="flex items-center gap-2 border-b border-line px-4 py-3.5">
-                        <span className="text-[13px] font-semibold">Saved replies</span>
-                        <span className="text-[13px] text-ink-muted">
+                        <span className="text-ui font-semibold">Saved replies</span>
+                        <span className="text-ui text-ink-muted">
                             {saved_replies} saved repl{saved_replies === 1 ? 'y' : 'ies'}
                         </span>
-                        <Link href={`${base}/saved-replies`} className="ml-auto text-[13px] font-semibold text-ink">
+                        <Link href={`${base}/saved-replies`} className="ml-auto text-ui font-semibold text-ink">
                             Manage
                         </Link>
                     </div>
@@ -223,7 +214,7 @@ export default function Edit({
                     <button
                         type="button"
                         onClick={() => setDeleting(true)}
-                        className="mx-1 cursor-pointer self-start border-0 bg-transparent p-0 text-[13px] font-semibold text-bad"
+                        className="mx-1 cursor-pointer self-start border-0 bg-transparent p-0 text-ui font-semibold text-bad"
                     >
                         Delete inbox
                     </button>
@@ -276,11 +267,11 @@ function Delivery({
                         This changes how every inbox on {domain} receives email.
                     </p>
                 )}
-                {errors.mode && <p className="m-0 text-[13px] text-bad">{errors.mode}</p>}
+                {errors.mode && <p className="m-0 text-ui text-bad">{errors.mode}</p>}
             </div>
             {mode === current && pending.length > 0 && (
                 <div className="flex flex-col gap-2.5 border-t border-line bg-warn-bg px-4 py-3.5">
-                    <p className="m-0 text-[13px]">
+                    <p className="m-0 text-ui">
                         <b className="block">Email can’t reach this inbox yet.</b>
                         {current === 'direct'
                             ? `Add this record where you manage ${domain}, and remove any other MX records there. Until it’s in place, email to @${domain} bounces, and replies come back through in.${domain} instead.`

@@ -62,7 +62,7 @@ func (e EnableReceiving) wireRegion(run *workflow.Run) error {
 	if err := run.Do("allow SES to publish", func(ctx context.Context) error { return e.allowSesPublish(ctx, wired.TopicARN) }); err != nil {
 		return err
 	}
-	ruleSet, err := run.Step("activate rule set", e.activateRuleSet)
+	ruleSet, err := run.Step("activate rule set", e.activateRuleSet, workflow.Tries(aws.ThrottledStepTries))
 	if err != nil {
 		return err
 	}
@@ -86,6 +86,9 @@ func (e EnableReceiving) Failed(ctx context.Context, err error) error {
 	_, region, _, findErr := e.load(ctx)
 	if findErr != nil {
 		return ignoreNotFound(findErr)
+	}
+	if region.ReceivingStatus != nil && *region.ReceivingStatus == models.WiringReady {
+		return nil
 	}
 
 	return model.Update(ctx, &region, db.Values{"receiving_status": models.WiringFailed, "receiving_error": failureMessage(err)})
@@ -122,9 +125,9 @@ func (e EnableReceiving) createBucket(ctx context.Context) (string, error) {
 	accountID := accountIDOf(&at.connection)
 	bucket := fmt.Sprintf("sesame-inbound-%s-%s", accountID, at.region)
 
-	return recordRegionCall(ctx, e.loadTarget, "s3:CreateBucket "+bucket, func(at regionTarget) (string, error) {
+	return RecordAWSCall(ctx, at.connection.Subject(), "s3:CreateBucket "+bucket+" · "+at.region, func() (string, error) {
 		return bucket, at.driver.CreateInboundBucket(ctx, at.target(), bucket, accountID)
-	})
+	}, NoCallDetail)
 }
 
 func (e EnableReceiving) allowSesPublish(ctx context.Context, topicARN string) error {
@@ -167,7 +170,7 @@ func (e EnableReceiving) addRule(ctx context.Context) error {
 		return err
 	}
 
-	return aws.StepError(driver.PutReceiptRule(ctx, identity.Target(), *region.InboundRuleSet, aws.ReceiptRule{
+	return stepError(driver.PutReceiptRule(ctx, identity.Target(), *region.InboundRuleSet, aws.ReceiptRule{
 		Name:       RuleName(&identity),
 		Recipients: []string{identity.Name},
 		Bucket:     *region.InboundBucket,

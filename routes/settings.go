@@ -22,6 +22,7 @@ func settingsRoutes(route *routing.Router) {
 	})
 	route.Resource("connection-regions", routing.Resource{Store: awsconnections.Regions{}.Store})
 	route.Resource("production-access-requests", routing.Resource{Store: awsconnections.ProductionAccessRequests{}.Store})
+	route.Resource("dead-letter-replays", routing.Resource{Store: awsconnections.DeadLetterReplays{}.Store})
 	route.Redirect("/regions", "/w/{workspace}/settings")
 
 	route.Singleton("settings", routing.Singleton{Show: settings.Show})

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/mail"
 	"slices"
 	"strings"
 	"time"
@@ -17,8 +18,8 @@ import (
 
 	"app/billing"
 	"app/dns"
-	"app/jobs"
 	"app/models"
+	"app/services"
 )
 
 // SendError is a send Sesame refuses, named by Code after the gate that refused it.
@@ -70,6 +71,9 @@ type Admission struct {
 	region    models.ConnectionRegion
 	from      string
 	interval  time.Duration
+
+	sandboxChecked    bool
+	sandboxIdentities []models.Identity
 }
 
 // OpenAdmission checks what every email from one address shares: the address is a verified sender, its region can
@@ -107,35 +111,61 @@ func (a *Admission) Identity() *models.Identity { return &a.identity }
 // Region is the region the sender sends from.
 func (a *Admission) Region() *models.ConnectionRegion { return &a.region }
 
-// Message is one email to admit through an open admission.
-type Message struct {
-	Origin              Origin
-	Payload             models.Payload
-	ClientRef           *string
-	KeyDigest           *string
-	RequestDigest       string
-	CampaignRecipientID *uuid.UUID
+// ReserveSlots books n consecutive send slots in the region, returning the first slot and spacing between slots.
+func (a *Admission) ReserveSlots(ctx context.Context, n int) (time.Time, time.Duration, error) {
+	first, err := a.region.ReserveSendSlots(ctx, n, a.interval)
+
+	return first, a.interval, err
 }
 
-// Send runs the checks of one email (sandbox, quota, suppressions), gives it the region's next send slot, and stores
-// it with its content and its job in one transaction.
+// Message is one email to admit through an open admission.
+type Message struct {
+	Origin               Origin
+	Payload              models.Payload
+	ClientRef            *string
+	KeyDigest            *string
+	RequestDigest        string
+	CampaignRecipientID  *uuid.UUID
+	SendAt               *time.Time
+	SkipSuppressionCheck bool
+}
+
+// Send runs the checks of one email (sandbox, suppressions, quota), gives it a send slot, and stores it with its
+// content and its job in one transaction so a failure never leaks quota or a slot.
 func (a *Admission) Send(ctx context.Context, email Message) (models.Message, error) {
 	payload := email.Payload
 	recipients := payload.Recipients()
-	if err := a.checkRecipients(ctx, recipients); err != nil {
+	if err := a.checkSandboxAllowsRecipients(ctx, recipients); err != nil {
 		return models.Message{}, err
 	}
-	slot, err := a.region.ReserveSendSlots(ctx, 1, a.interval)
-	if err != nil {
-		return models.Message{}, err
+	if !email.SkipSuppressionCheck {
+		if err := checkNoSuppressedRecipients(ctx, a.workspace, recipients); err != nil {
+			return models.Message{}, err
+		}
 	}
 
-	message := a.messageFor(ctx, email, slot)
-	err = db.Transaction(ctx, func(ctx context.Context) error {
+	var message models.Message
+	prevSent24h := a.region.Sent24h
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		if err := countTowardQuota(ctx, &a.region, len(recipients)); err != nil {
+			return err
+		}
+		var slot time.Time
+		if email.SendAt != nil {
+			slot = *email.SendAt
+		} else {
+			var err error
+			slot, err = a.region.ReserveSendSlots(ctx, 1, a.interval)
+			if err != nil {
+				return err
+			}
+		}
+
+		message = a.messageFor(ctx, email, slot)
 		if err := model.Create(ctx, &message); err != nil {
 			return err
 		}
-		ttl, err := models.Policy[int](ctx, "send.payload_ttl_seconds")
+		ttl, err := models.Policy[int](ctx, models.PolicySendPayloadTTLSeconds)
 		if err != nil {
 			return err
 		}
@@ -147,23 +177,15 @@ func (a *Admission) Send(ctx context.Context, email Message) (models.Message, er
 		if err := countAccepted(ctx, &message, len(recipients)); err != nil {
 			return err
 		}
-		_, err = queue.DelayUntil(slot).Dispatch(ctx, jobs.SendMessage{MessageID: message.ID})
+		_, err = queue.DelayUntil(slot).Dispatch(ctx, services.From(ctx).SendMessageJob(message.ID))
 
 		return err
 	})
+	if err != nil {
+		a.region.Sent24h = prevSent24h
+	}
 
 	return message, err
-}
-
-func (a *Admission) checkRecipients(ctx context.Context, recipients []string) error {
-	if err := checkSandboxAllowsRecipients(ctx, &a.region, recipients); err != nil {
-		return err
-	}
-	if err := checkNoSuppressedRecipients(ctx, a.workspace, recipients); err != nil {
-		return err
-	}
-
-	return countTowardQuota(ctx, &a.region, len(recipients))
 }
 
 // messageFor is the queued messages row for the email, to be sent at slot.
@@ -232,8 +254,10 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 	}
 
 	// A concurrent request with the same key won the insert, so answer as it did.
-	if existing, found, _ := replayed(ctx, workspace, keyDigest, requestDigest); found {
-		return existing, false, nil
+	if db.IsUniqueViolation(err) {
+		if existing, found, replayErr := replayed(ctx, workspace, keyDigest, requestDigest); found || replayErr != nil {
+			return existing, false, replayErr
+		}
 	}
 
 	return message, false, err
@@ -261,7 +285,7 @@ func validate(ctx context.Context, payload models.Payload, request []byte) error
 		return invalidSend("Add an html or text body.")
 	}
 
-	maxRecipients, err := models.Policy[int](ctx, "send.max_recipients")
+	maxRecipients, err := models.Policy[int](ctx, models.PolicySendMaxRecipients)
 	if err != nil {
 		return err
 	}
@@ -269,7 +293,7 @@ func validate(ctx context.Context, payload models.Payload, request []byte) error
 		return invalidSend(fmt.Sprintf("A send can have at most %d recipients.", maxRecipients))
 	}
 
-	maxBytes, err := models.Policy[int](ctx, "send.max_bytes")
+	maxBytes, err := models.Policy[int](ctx, models.PolicySendMaxBytes)
 	if err != nil {
 		return err
 	}
@@ -319,22 +343,26 @@ func checkRegionCanSend(connectionRegion *models.ConnectionRegion) error {
 	return refuse(http.StatusConflict, "region", connectionRegion.Region+" "+reason+".")
 }
 
-func checkSandboxAllowsRecipients(ctx context.Context, connectionRegion *models.ConnectionRegion, recipients []string) error {
-	if connectionRegion.Status == models.RegionProduction {
+func (a *Admission) checkSandboxAllowsRecipients(ctx context.Context, recipients []string) error {
+	if a.region.Status == models.RegionProduction {
 		return nil
 	}
 
-	verified, err := model.Query[models.Identity]().
-		WhereEq("aws_connection_id", connectionRegion.AwsConnectionID).
-		WhereEq("region", connectionRegion.Region).
-		WhereEq("status", models.IdentityVerified).
-		Get(ctx)
-	if err != nil {
-		return err
+	if !a.sandboxChecked {
+		verified, err := model.Query[models.Identity]().
+			WhereEq("aws_connection_id", a.region.AwsConnectionID).
+			WhereEq("region", a.region.Region).
+			WhereEq("status", models.IdentityVerified).
+			Get(ctx)
+		if err != nil {
+			return err
+		}
+		a.sandboxIdentities = verified
+		a.sandboxChecked = true
 	}
 	allowed := func(recipient string) bool {
 		domain := dns.DomainOf(recipient)
-		return domain == models.SimulatorDomain || slices.ContainsFunc(verified, func(i models.Identity) bool {
+		return domain == models.SimulatorDomain || slices.ContainsFunc(a.sandboxIdentities, func(i models.Identity) bool {
 			return i.Kind == models.EmailIdentity && i.Name == recipient || i.Kind == models.DomainIdentity && i.Name == domain
 		})
 	}
@@ -390,14 +418,13 @@ func countAccepted(ctx context.Context, message *models.Message, sends int) erro
 
 // bareEmailAddress is the bare address of a From value such as `Acme <hello@acme.io>`.
 func bareEmailAddress(from string) (string, error) {
-	address := from
-	if i := strings.LastIndex(from, "<"); i >= 0 {
-		address = strings.TrimSuffix(from[i+1:], ">")
+	parsed, err := mail.ParseAddress(from)
+	if err != nil {
+		return "", invalidSend(from + " isn't a valid From address.")
 	}
-	address = strings.ToLower(strings.TrimSpace(address))
-
+	address := strings.ToLower(strings.TrimSpace(parsed.Address))
 	local, domain, found := strings.Cut(address, "@")
-	if !found || local == "" || !strings.Contains(domain, ".") || strings.Contains(address, " ") {
+	if !found || local == "" || !strings.Contains(domain, ".") || strings.ContainsAny(address, " \t\r\n") {
 		return "", invalidSend(from + " isn't a valid From address.")
 	}
 

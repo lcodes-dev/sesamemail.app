@@ -10,7 +10,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/audience"
+	"app/jobs"
 	"app/models"
 )
 
@@ -28,12 +28,7 @@ func (f *UploadContacts) Rules() validation.Rules {
 }
 
 func (Imports) Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	list, err := model.Related[models.ContactList](&workspace, "contact_lists").FromRoute(r, "contact_list")
+	workspace, list, err := listFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -44,7 +39,7 @@ func (Imports) Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	user := auth.User[models.User](r)
+	user := models.CurrentUser(r)
 
 	filename := []rune(form.File.Name)
 	imp := models.ContactImport{
@@ -58,10 +53,14 @@ func (Imports) Store(r *web.Request) *web.Response {
 	if err := model.Create(r, &imp); err != nil {
 		return web.Fail(err)
 	}
-	if _, err := form.File.StoreAs(r, storage.From(r), "imports", imp.ID.String()+".csv"); err != nil {
+	path, err := form.File.StoreAs(r, storage.From(r), "imports", imp.ID.String()+".csv")
+	if err != nil {
+		_ = model.Delete(r, &imp)
 		return web.Fail(err)
 	}
-	if _, err := queue.Dispatch(r, audience.ImportContacts{ImportID: imp.ID}); err != nil {
+	if _, err := queue.Dispatch(r, jobs.ImportContacts{ImportID: imp.ID}); err != nil {
+		_ = storage.From(r).Delete(r, path)
+		_ = model.Delete(r, &imp)
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", "Importing "+imp.Filename+".")

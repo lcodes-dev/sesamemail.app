@@ -1,5 +1,6 @@
-import { ButtonLink } from '@/components/Button';
-import LogTerminal, { type LogLine } from '@/components/LogTerminal';
+import { ButtonLink } from '@/components/ui/Button';
+import LogTerminal, { type LogLine } from '@/components/ui/LogTerminal';
+import Notice from '@/components/ui/Notice';
 import AuthLayout from '@/layouts/AuthLayout';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
 import type { AwsConnection, ConnectionRegion } from '@/types';
@@ -49,11 +50,13 @@ export default function Show({ connection, regions, steps }: Props) {
             </div>
 
             {failed && (
-                <div className="rounded-lg bg-bad-bg px-3.5 py-3 text-[13px] text-bad">
+                <Notice tone="bad">
                     {errors.map((error) => (
-                        <p key={error}>{error}</p>
+                        <p key={error} className="m-0">
+                            {error}
+                        </p>
                     ))}
-                </div>
+                </Notice>
             )}
 
             <div className="mt-1 flex items-center justify-between gap-2">

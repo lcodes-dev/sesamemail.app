@@ -1,8 +1,9 @@
 package awsconnections
 
 import (
-	"io"
+	"context"
 	"net/http"
+	"strings"
 
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -33,7 +34,7 @@ func (Templates) IAMPolicy(r *web.Request) *web.Response {
 		partition = iam.Partition(caller)
 	}
 
-	return download("sesame-policy.json", iam.NewPolicy(partition).JSON())
+	return web.Attachment("sesame-policy.json", strings.NewReader(iam.NewPolicy(partition).JSON()))
 }
 
 func (Templates) CloudFormation(r *web.Request) *web.Response {
@@ -52,22 +53,15 @@ func (Templates) CloudFormation(r *web.Request) *web.Response {
 
 	principal := iam.PrincipalARN(caller)
 
-	return download(iam.TemplateName(), iam.CloudFormationTemplate(iam.Partition(principal), principal, query.ExternalID, ""))
+	return web.Attachment(iam.TemplateName(), strings.NewReader(iam.CloudFormationTemplate(iam.Partition(principal), principal, query.ExternalID, "")))
 }
 
 // workloadARN is the ARN this server runs as, or "" when it has no AWS credentials of its own.
-func workloadARN(r *web.Request) (string, error) {
-	caller, err := workloadIdentity(r)
+func workloadARN(ctx context.Context) (string, error) {
+	caller, err := workloadIdentity(ctx)
 	if caller == nil {
 		return "", err
 	}
 
 	return caller.ARN, err
-}
-
-func download(name, content string) *web.Response {
-	return web.StreamDownload(name, func(w io.Writer) error {
-		_, err := io.WriteString(w, content)
-		return err
-	})
 }

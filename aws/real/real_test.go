@@ -6,7 +6,9 @@ import (
 	"net"
 	"testing"
 
+	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/smithy-go"
+	"uuid"
 
 	"app/aws"
 )
@@ -45,5 +47,42 @@ func TestAnAccountWideRefusalBlocksTheRegion(t *testing.T) {
 		if got := outcome(c.err).Kind; got != c.want {
 			t.Errorf("%s: outcome = %s, want %s", name, got, c.want)
 		}
+	}
+}
+
+func TestProviderCacheKeysByRegionAndEvictsOlderVersions(t *testing.T) {
+	connID := uuid.NewV7()
+	version := int32(1)
+	driver := &AWS{
+		providers: map[connectionKey]awssdk.CredentialsProvider{},
+		credentials: func(_ context.Context, _ uuid.UUID) (aws.Credentials, error) {
+			return aws.Credentials{
+				Version:         version,
+				AccessKeyID:     "AKIAEXAMPLE",
+				SecretAccessKey: "secret",
+			}, nil
+		},
+	}
+
+	ctx := t.Context()
+	if _, err := driver.provider(ctx, aws.Target{Connection: connID, Region: "eu-west-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.provider(ctx, aws.Target{Connection: connID, Region: "us-east-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(driver.providers); got != 2 {
+		t.Fatalf("providers = %d, want 2 (one per region)", got)
+	}
+
+	version = 2
+	if _, err := driver.provider(ctx, aws.Target{Connection: connID, Region: "eu-west-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(driver.providers); got != 1 {
+		t.Fatalf("providers after rotation = %d, want 1 (older versions evicted)", got)
+	}
+	if _, ok := driver.providers[connectionKey{connID, 2, "eu-west-1"}]; !ok {
+		t.Errorf("missing rotated provider entry in %v", driver.providers)
 	}
 }

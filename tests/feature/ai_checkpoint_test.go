@@ -8,7 +8,7 @@ import (
 	"go.laravel.com/queuetest"
 	"go.laravel.com/webtest"
 
-	"app/audience"
+	"app/campaigns"
 	"app/jobs"
 	"app/models"
 	"app/tests"
@@ -57,7 +57,7 @@ func TestAnAIDraftedTemplateReachesInboxesOnlyAfterAPersonApprovesIt(t *testing.
 	as.PostJSON(templatePath(&workspace, &template)+"/approvals", map[string]any{"version_id": template.DraftVersionID}).AssertRedirectContains(templatePath(&workspace, &template))
 
 	campaign := launchCampaign(t, client, &owner, &workspace, "Winter")
-	check(audience.Feed(ctx))
+	check(campaigns.Feed(ctx))
 
 	campaign = must(model.Find[models.Campaign](ctx, campaign.ID))
 	if campaign.Status != models.CampaignCompleted || campaign.Sent != 2 {

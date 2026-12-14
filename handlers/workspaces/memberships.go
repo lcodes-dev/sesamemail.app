@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/actions"
 	"app/models"
 )
@@ -97,10 +98,7 @@ func (Memberships) Destroy(r *web.Request) *web.Response {
 }
 
 func authorized(r *web.Request) (models.Workspace, error) {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return workspace, err
-	}
+	workspace := access.Workspace(r)
 
 	return workspace, auth.Authorize(r, models.ManageTeam(&workspace))
 }

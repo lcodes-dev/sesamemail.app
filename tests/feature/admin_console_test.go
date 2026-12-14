@@ -30,7 +30,7 @@ func busyWorkspace(client *laraveltest.Client) {
 }
 
 func TestTheOverviewAddsUpEveryWorkspacesSending(t *testing.T) {
-	client := tests.New(t)
+	client := tests.New(t, laraveltest.Env(map[string]string{"SAAS_ENABLED": "true"}))
 	busyWorkspace(client)
 	admin := tests.PlatformAdmin(client, models.PlatformOwner)
 
@@ -47,7 +47,7 @@ func TestTheOverviewAddsUpEveryWorkspacesSending(t *testing.T) {
 }
 
 func TestIngestShowsEveryRegion(t *testing.T) {
-	client := tests.New(t)
+	client := tests.New(t, laraveltest.Env(map[string]string{"SAAS_ENABLED": "true"}))
 	sendingMember(client, models.Owner)
 	admin := tests.PlatformAdmin(client, models.PlatformOwner)
 
@@ -60,7 +60,7 @@ func TestIngestShowsEveryRegion(t *testing.T) {
 }
 
 func TestOwnersReplayDeadLetters(t *testing.T) {
-	client := tests.New(t)
+	client := tests.New(t, laraveltest.Env(map[string]string{"SAAS_ENABLED": "true"}))
 	_, _, region := sendingMember(client, models.Owner)
 	admin := tests.PlatformAdmin(client, models.PlatformOwner)
 	support := tests.PlatformAdmin(client, models.PlatformSupport)
@@ -70,5 +70,53 @@ func TestOwnersReplayDeadLetters(t *testing.T) {
 	client.ActingAs(&admin).PostJSON("/admin/dead-letter-replays", replay).AssertRedirect("/admin/ingest")
 	if calls := tests.FakeAWS(client).CallsTo("sqs:StartMessageMoveTask"); calls != 1 {
 		t.Errorf("calls = %d", calls)
+	}
+}
+
+func TestTheAdminConsoleIsHiddenWhenSaasIsOff(t *testing.T) {
+	client := tests.New(t)
+	_, _, region := sendingMember(client, models.Owner)
+	admin := tests.PlatformAdmin(client, models.PlatformOwner)
+
+	client.ActingAs(&admin).Get("/").AssertOK().AssertInertia("NoWorkspace")
+	client.ActingAs(&admin).Get("/admin").AssertNotFound()
+	client.ActingAs(&admin).Get("/admin/ingest").AssertNotFound()
+	client.ActingAs(&admin).PostJSON("/admin/dead-letter-replays", map[string]any{"connection_region_id": region.ID}).AssertNotFound()
+}
+
+func TestSettingsAwsShowsWorkspaceIngestAndReplaysDeadLetters(t *testing.T) {
+	client := tests.New(t)
+	owner, workspace, region := sendingMember(client, models.Owner)
+	developer := tests.MemberOf(client, &workspace, models.Developer)
+	_, otherWorkspace := tests.Member(client, models.Owner)
+	otherRegion := tests.SendingRegion(client, &otherWorkspace, "us-east-1")
+
+	page := client.ActingAs(&owner).Get("/w/"+workspace.Slug+"/settings/aws").
+		AssertInertia("settings/Aws").
+		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("ingest", 1).Etc() }).
+		AssertProp("ingest.0.waiting", 0).
+		AssertProp("ingest.0.dead_letters", 0)
+	if page.Prop[any]("drops") == nil {
+		t.Error("drops = nil, want non-nil slice when SAAS_ENABLED is false")
+	}
+
+	replay := map[string]any{"connection_region_id": region.ID}
+	client.ActingAs(&developer).PostJSON("/w/"+workspace.Slug+"/dead-letter-replays", replay).AssertForbidden()
+	client.ActingAs(&owner).PostJSON("/w/"+workspace.Slug+"/dead-letter-replays", map[string]any{"connection_region_id": otherRegion.ID}).AssertNotFound()
+	client.ActingAs(&owner).PostJSON("/w/"+workspace.Slug+"/dead-letter-replays", replay).AssertRedirect("/w/" + workspace.Slug + "/settings/aws")
+	if calls := tests.FakeAWS(client).CallsTo("sqs:StartMessageMoveTask"); calls != 1 {
+		t.Errorf("calls = %d", calls)
+	}
+}
+
+func TestSettingsAwsHidesGlobalDropsInSaas(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{"SAAS_ENABLED": "true"}))
+	owner, workspace, _ := sendingMember(client, models.Owner)
+
+	page := client.ActingAs(&owner).Get("/w/" + workspace.Slug + "/settings/aws").
+		AssertInertia("settings/Aws").
+		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("ingest", 1).Etc() })
+	if page.Prop[any]("drops") != nil {
+		t.Errorf("drops = %v, want nil when SAAS_ENABLED is true", page.Prop[any]("drops"))
 	}
 }

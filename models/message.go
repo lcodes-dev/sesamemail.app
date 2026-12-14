@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"app/aws"
+	"app/email"
 )
 
 type Message struct {
@@ -82,9 +83,7 @@ type SendAttempt struct {
 	StartedAt    time.Time       `json:"started_at"`
 	FinishedAt   *time.Time      `json:"finished_at"`
 	Outcome      *AttemptOutcome `json:"outcome"`
-	HTTPStatus   *int32          `json:"http_status" db:"http_status"`
 	AwsErrorCode *string         `json:"aws_error_code"`
-	AwsRequestID *string         `json:"aws_request_id"`
 	SesMessageID *string         `json:"ses_message_id"`
 }
 
@@ -128,7 +127,7 @@ func (p Payload) Recipients() []string {
 func (p Payload) Outgoing() aws.OutgoingEmail {
 	text := p.Text
 	if text == nil && p.HTML != nil {
-		text = new(PlainText(*p.HTML))
+		text = new(email.PlainText(*p.HTML))
 	}
 
 	return aws.OutgoingEmail{

@@ -1,8 +1,6 @@
 package conversations
 
 import (
-	"go.laravel.com/auth"
-	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -23,19 +21,12 @@ func (f *Note) Rules() validation.Rules {
 }
 
 func (Notes) Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	_, conversation, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	conversation, err := model.Related[models.Conversation](&workspace, "conversations").FromRoute(r, "conversation")
+	form, err := r.Validate[Note]()
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.WorkConversations(&workspace)); err != nil {
-		return web.Fail(err)
-	}
-	var form Note
-	if err := r.ValidateInto(&form); err != nil {
 		return web.Fail(err)
 	}
 

@@ -28,10 +28,11 @@ var publicOnly = &http.Transport{
 	TLSHandshakeTimeout: 10 * time.Second,
 }
 
+var carrierGradeNAT = netip.MustParsePrefix("100.64.0.0/10")
+
 func IsPublic(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	shared := netip.MustParsePrefix("100.64.0.0/10")
 
 	return !(ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsUnspecified() || ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) || shared.Contains(ip))
+		ip.IsUnspecified() || ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) || carrierGradeNAT.Contains(ip))
 }

@@ -2,6 +2,7 @@
 package authorizations
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 
@@ -41,6 +42,18 @@ func (f *Decision) Rules() validation.Rules {
 	)
 }
 
+type workspaceOption struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+type consentRequest struct {
+	ClientID      string  `json:"client_id"`
+	RedirectURI   string  `json:"redirect_uri"`
+	CodeChallenge string  `json:"code_challenge"`
+	State         *string `json:"state"`
+}
+
 func Create(r *web.Request) *web.Response {
 	request, err := r.Query[AuthorizationRequest]()
 	if err != nil {
@@ -64,10 +77,10 @@ func Create(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	workspaces := []map[string]string{}
+	workspaces := []workspaceOption{}
 	for i := range member {
 		if models.EditTemplates(&member[i])(r, user) == nil {
-			workspaces = append(workspaces, map[string]string{"slug": member[i].Slug, "name": member[i].Name})
+			workspaces = append(workspaces, workspaceOption{Slug: member[i].Slug, Name: member[i].Name})
 		}
 	}
 
@@ -75,11 +88,11 @@ func Create(r *web.Request) *web.Response {
 		"app":        client.Name,
 		"app_host":   oauth.Host(request.RedirectURI),
 		"workspaces": workspaces,
-		"request": map[string]any{
-			"client_id":      client.ClientID,
-			"redirect_uri":   request.RedirectURI,
-			"code_challenge": request.CodeChallenge,
-			"state":          nullable(request.State),
+		"request": consentRequest{
+			ClientID:      client.ClientID,
+			RedirectURI:   request.RedirectURI,
+			CodeChallenge: request.CodeChallenge,
+			State:         models.OptionalString(request.State),
 		},
 	})
 }
@@ -121,8 +134,8 @@ func Store(r *web.Request) *web.Response {
 }
 
 // trusted is the app, when the redirect address is one it registered: only then can the code safely go there.
-func trusted(r *web.Request, clientID, redirectURI string) (models.OauthClient, bool, error) {
-	client, ok, err := oauth.Client(r, clientID)
+func trusted(ctx context.Context, clientID, redirectURI string) (models.OauthClient, bool, error) {
+	client, ok, err := oauth.Client(ctx, clientID)
 
 	return client, ok && client.AllowsRedirect(redirectURI), err
 }
@@ -143,12 +156,4 @@ func backToApp(redirectURI string, params url.Values, state, issuer string) *web
 	target.RawQuery = query.Encode()
 
 	return inertia.Location(target.String())
-}
-
-func nullable(value string) *string {
-	if value == "" {
-		return nil
-	}
-
-	return &value
 }

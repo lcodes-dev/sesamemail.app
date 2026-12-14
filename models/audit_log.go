@@ -28,11 +28,8 @@ type AuditLog struct {
 type ActorType string
 
 const (
-	ActorUser          ActorType = "user"
-	ActorAPIKey        ActorType = "api_key"
-	ActorToken         ActorType = "token"
-	ActorSystem        ActorType = "system"
-	ActorPlatformAdmin ActorType = "platform_admin"
+	ActorUser   ActorType = "user"
+	ActorSystem ActorType = "system"
 )
 
 // Audit is one entry for the audit log, recorded with Record.
@@ -53,8 +50,8 @@ func (a Audit) Record(ctx context.Context) (AuditLog, error) {
 		ActorType:   a.ActorType,
 		ActorID:     a.ActorID,
 		Action:      a.Action,
-		TargetType:  optional(a.TargetType),
-		TargetID:    optional(a.TargetID),
+		TargetType:  OptionalString(a.TargetType),
+		TargetID:    OptionalString(a.TargetID),
 		IP:          ParseIP(a.IP),
 		Summary:     db.NewJSON(redact(a.Summary)),
 		CreatedAt:   date.Now(ctx),
@@ -104,10 +101,14 @@ func ParseIP(ip string) *netip.Addr {
 	return &addr
 }
 
-func optional(value string) *string {
+func OptionalString(value string) *string {
 	if value == "" {
 		return nil
 	}
 
 	return &value
+}
+
+func EqualString(a, b *string) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
 }

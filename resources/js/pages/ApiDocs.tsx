@@ -1,7 +1,8 @@
 import { Head } from '@inertiajs/react';
 
-import Card from '@/components/Card';
-import Logo from '@/components/Logo';
+import Card from '@/components/ui/Card';
+import { Logo } from '@/components/ui/primitives';
+import Notice from '@/components/ui/Notice';
 
 interface Schema {
     $ref?: string;
@@ -41,7 +42,7 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
                 <div className="mt-4">
                     <h1 className="m-0">{spec.info.title}</h1>
                     <p className="mt-1 text-ink-muted">{spec.info.description}</p>
-                    <p className="mt-1 text-[13px] text-ink-muted">
+                    <p className="mt-1 text-ui text-ink-muted">
                         Base path <code className="font-mono">{spec.servers[0]?.url}</code> · header{' '}
                         <code className="font-mono">Authorization: Bearer ssm_live_…</code> · OpenAPI at{' '}
                         <a href="/v1/openapi.json">/v1/openapi.json</a>
@@ -57,12 +58,12 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
                                     <span className="rounded-md bg-honey px-1.5 font-mono text-xs text-bubble-ink uppercase">
                                         {method}
                                     </span>
-                                    <code className="font-mono text-[13.5px]">{path}</code>
+                                    <code className="font-mono text-ui">{path}</code>
                                 </>
                             }
                             description={operation.summary}
                         >
-                            <div className="flex flex-col gap-3 text-[13.5px]">
+                            <div className="flex flex-col gap-3 text-ui">
                                 {operation.description && <p className="m-0">{operation.description}</p>}
                                 {operation.parameters && (
                                     <Fields
@@ -87,15 +88,11 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
                                                     required: body.required?.includes(name),
                                                 }))}
                                             />
-                                            {example !== undefined && (
-                                                <pre className="m-0 overflow-x-auto rounded-[10px] bg-panel px-3 py-2.5 font-mono text-xs leading-relaxed text-panel-ink">
-                                                    {JSON.stringify(example, null, 2)}
-                                                </pre>
-                                            )}
+                                            {example !== undefined && <Code>{JSON.stringify(example, null, 2)}</Code>}
                                         </div>
                                     );
                                 })}
-                                <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+                                <ul className="m-0 flex list-none flex-col gap-1 p-0 text-ui">
                                     {Object.entries(operation.responses).map(([status, response]) => (
                                         <li key={status}>
                                             <code className="font-mono font-semibold">{status}</code>{' '}
@@ -113,7 +110,7 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
                 )}
 
                 <Card title="Errors">
-                    <p className="m-0 text-[13.5px]">
+                    <p className="m-0 text-ui">
                         Refusals come back as{' '}
                         <code className="font-mono">{'{"error": {"code", "message", "details"}}'}</code>. The code names
                         the check that refused the request:{' '}
@@ -130,7 +127,7 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
 
                 <section id="direct-sending">
                     <Card title="Sending directly through SES">
-                        <div className="flex flex-col gap-3 text-[13.5px]">
+                        <div className="flex flex-col gap-3 text-ui">
                             <p className="m-0">
                                 With your own AWS account, apps can also send straight through SES and Sesame still
                                 tracks those emails. Use SMTP on port <b>587</b> (STARTTLS) or <b>465</b> (TLS) with SES
@@ -147,10 +144,10 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
   ConfigurationSetName: "sesame-acme",
 }));`}
                             </Code>
-                            <p className="m-0 rounded-[9px] bg-warn-bg px-2.5 py-2 font-semibold text-warn">
+                            <Notice tone="warn" className="font-semibold text-warn">
                                 Sesame’s suppression list can’t stop direct sends, so check it before you send. SES
                                 still blocks addresses on your account’s own suppression list.
-                            </p>
+                            </Notice>
                         </div>
                     </Card>
                 </section>
@@ -161,7 +158,7 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
 
 function Code({ children }: { children: string }) {
     return (
-        <pre className="m-0 overflow-x-auto rounded-[10px] bg-panel px-3 py-2.5 font-mono text-xs leading-relaxed text-panel-ink">
+        <pre className="m-0 overflow-x-auto rounded-control bg-panel px-3 py-2.5 font-mono text-xs leading-relaxed text-panel-ink">
             {children}
         </pre>
     );
@@ -169,16 +166,16 @@ function Code({ children }: { children: string }) {
 
 function Fields({ rows }: { rows: { name: string; type: string; description?: string; required?: boolean }[] }) {
     return (
-        <table className="data-table rounded-[10px] border border-line">
+        <table className="data-table rounded-control border border-line">
             <tbody>
                 {rows.map((row) => (
                     <tr key={row.name}>
                         <td className="w-[30%] align-top">
-                            <code className="font-mono text-[12.5px] font-semibold">{row.name}</code>
+                            <code className="font-mono text-ui font-semibold">{row.name}</code>
                             {row.required && <span className="ml-1.5 text-[11px] text-warn">required</span>}
-                            <div className="font-mono text-[11.5px] text-ink-muted">{row.type}</div>
+                            <div className="font-mono text-xs text-ink-muted">{row.type}</div>
                         </td>
-                        <td className="align-top text-[13px] text-ink-soft">{row.description}</td>
+                        <td className="align-top text-ui text-ink-soft">{row.description}</td>
                     </tr>
                 ))}
             </tbody>

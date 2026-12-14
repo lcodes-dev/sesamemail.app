@@ -63,6 +63,7 @@ func NewPolicy(partition string) Policy {
 					"sqs:SetQueueAttributes",
 					"sqs:ReceiveMessage",
 					"sqs:DeleteMessage",
+					"sqs:StartMessageMoveTask",
 				},
 			},
 			{

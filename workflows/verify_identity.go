@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/urls"
 	"go.laravel.com/workflow"
 	"uuid"
 
@@ -68,7 +69,32 @@ func (v VerifyIdentity) Failed(ctx context.Context, err error) error {
 		return ignoreNotFound(findErr)
 	}
 
-	return notifications.FailVerification(ctx, &identity, failureMessage(err))
+	return failVerification(ctx, &identity, failureMessage(err))
+}
+
+func failVerification(ctx context.Context, identity *models.Identity, reason string) error {
+	workspace, err := model.Find[models.Workspace](ctx, identity.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	page, err := urls.Route(ctx, "identities.show", "workspace", workspace.Slug, "identity", identity.ID.String())
+	if err != nil {
+		return err
+	}
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Update(ctx, identity, db.Values{
+			"status":        models.IdentityFailed,
+			"last_error":    reason,
+			"next_check_at": nil,
+		}); err != nil {
+			return err
+		}
+
+		return notifications.TellManagers(ctx, &workspace, notifications.IdentityVerificationFailed{
+			Workspace: workspace.Name, Identity: identity.Name, Reason: reason, URL: page,
+		})
+	})
 }
 
 func (v VerifyIdentity) createIdentity(ctx context.Context) error {
@@ -91,15 +117,15 @@ func (v VerifyIdentity) createIdentity(ctx context.Context) error {
 
 	created, err := ses.CreateEmailIdentity(ctx, target, identity.Name, configurationSet)
 	if err != nil {
-		return aws.StepError(err)
+		return stepError(err)
 	}
 	// Deleted while SES was creating it: the delete may have landed first, so undo the create.
 	if _, err := model.Find[models.Identity](ctx, identity.ID); db.IsNotFound(err) {
-		return aws.StepError(ses.DeleteEmailIdentity(ctx, target, identity.Name))
+		return stepError(ses.DeleteEmailIdentity(ctx, target, identity.Name))
 	}
 	if created.ConfigurationSet != configurationSet {
 		if err := ses.PutIdentityConfigurationSet(ctx, target, identity.Name, configurationSet); err != nil {
-			return aws.StepError(err)
+			return stepError(err)
 		}
 	}
 
@@ -128,11 +154,11 @@ func (v VerifyIdentity) createIdentity(ctx context.Context) error {
 
 // importIdentity leaves an identity that was already in SES as its owner set it up: Sesame only reads its status,
 // and sends name the configuration set themselves.
-func importIdentity(ctx context.Context, identity *models.Identity, ses aws.SES) error {
+func importIdentity(ctx context.Context, identity *models.Identity, ses aws.Driver) error {
 	found, err := ses.EmailIdentity(ctx, identity.Target(), identity.Name)
 	switch {
 	case err != nil:
-		return aws.StepError(err)
+		return stepError(err)
 	case found == nil:
 		return workflow.Fatal(errDeletedInSES)
 	}
@@ -155,15 +181,7 @@ func replaceRecords(ctx context.Context, identity *models.Identity, expected []d
 		}
 		records := make([]models.DnsRecord, len(expected))
 		for i, record := range expected {
-			records[i] = models.DnsRecord{
-				IdentityID: identity.ID,
-				Purpose:    record.Purpose,
-				RecordType: record.Type,
-				Host:       record.Host,
-				Value:      record.Value,
-				Priority:   record.Priority,
-				Status:     models.RecordPending,
-			}
+			records[i] = models.NewDnsRecord(identity.ID, record)
 		}
 
 		return model.CreateMany(ctx, records)
@@ -178,7 +196,7 @@ func (v VerifyIdentity) setMailFrom(ctx context.Context) error {
 	mailFrom := dns.MailFrom(identity.Name)
 
 	if err := ses.PutMailFrom(ctx, identity.Target(), identity.Name, mailFrom); err != nil {
-		return aws.StepError(err)
+		return stepError(err)
 	}
 
 	return model.Update(ctx, identity, db.Values{"mail_from_domain": mailFrom})
@@ -212,7 +230,7 @@ func (v VerifyIdentity) check(attempt int) func(context.Context) (bool, error) {
 		found, err := ses.EmailIdentity(ctx, identity.Target(), identity.Name)
 		switch {
 		case err != nil:
-			return false, aws.StepError(err)
+			return false, stepError(err)
 		case found == nil:
 			return false, workflow.Fatal(errDeletedInSES)
 		case found.DkimStatus == aws.DkimFailed:
@@ -271,7 +289,7 @@ func sesPollDue(ctx context.Context, identity *models.Identity, now time.Time) (
 	if identity.SesCheckedAt == nil {
 		return true, nil
 	}
-	hours, err := models.Policy[int](ctx, "identity.ses_poll_hours")
+	hours, err := models.Policy[int](ctx, models.PolicyIdentitySESPollHours)
 
 	return now.Sub(*identity.SesCheckedAt) >= time.Duration(hours)*time.Hour, err
 }

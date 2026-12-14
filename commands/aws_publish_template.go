@@ -8,7 +8,7 @@ import (
 
 	"app/aws"
 	"app/aws/iam"
-	"app/aws/onboarding"
+	"app/onboarding"
 	"app/services"
 )
 

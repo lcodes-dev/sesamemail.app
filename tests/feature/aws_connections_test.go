@@ -105,7 +105,7 @@ func TestTheLogPageShowsEachStep(t *testing.T) {
 	ctx := client.Context()
 	user, workspace := tests.Member(client, models.Admin)
 	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) { c.WorkspaceID = workspace.ID })
-	must(models.RecordAWSCall(ctx, connection.Subject(), "sts:GetCallerIdentity",
+	must(workflows.RecordAWSCall(ctx, connection.Subject(), "sts:GetCallerIdentity",
 		func() (struct{}, error) { return struct{}{}, nil },
 		func(struct{}) *string { return new("account 123456789012") }))
 
@@ -294,8 +294,8 @@ func connected(client *laraveltest.Client, role models.Role) (models.User, model
 	tests.SendingRegion(client, &workspace, "eu-west-1")
 	tests.SendingRegion(client, &workspace, "us-east-1")
 	connection := connectionOf(client, &workspace)
-	must(models.RecordAWSCall(client.Context(), connection.Subject(), "sts:GetCallerIdentity",
-		func() (struct{}, error) { return struct{}{}, nil }, models.NoCallDetail))
+	must(workflows.RecordAWSCall(client.Context(), connection.Subject(), "sts:GetCallerIdentity",
+		func() (struct{}, error) { return struct{}{}, nil }, workflows.NoCallDetail))
 
 	return user, workspace, connection
 }

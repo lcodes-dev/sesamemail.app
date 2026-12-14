@@ -36,7 +36,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/forgot-password", accounts.PasswordResets{}.Store).
 			Middleware(middleware.Throttle{Limit: rate.PerHour(5), Bucket: "password-resets"})
 		route.Get("/reset-password/{token}", accounts.PasswordResets{}.Edit).Name("password.reset")
-		route.Post("/reset-password", accounts.PasswordResets{}.Update)
+		route.Post("/reset-password", accounts.PasswordResets{}.Update).
+			Middleware(middleware.Throttle{Limit: rate.PerHour(10), Bucket: "password-reset-submit"})
 
 		route.Middleware(access.Saas{}).Group(func(route *routing.Router) {
 			route.Get("/register", accounts.Registrations{}.Create).Name("register")
@@ -87,7 +88,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Middleware(access.Marketing{}).Group(marketingRoutes)
 		})
 
-		route.Prefix("/admin").Name("admin.").Middleware(access.PlatformStaff{}).Group(func(route *routing.Router) {
+		route.Prefix("/admin").Name("admin.").Middleware(access.Saas{}, access.PlatformStaff{}).Group(func(route *routing.Router) {
 			route.Get("/", overview.Show).Name("overview")
 			route.Singleton("ingest", routing.Singleton{Show: ingest.Show})
 			route.Redirect("/settings", "/admin/ingest")

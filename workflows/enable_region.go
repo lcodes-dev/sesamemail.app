@@ -29,10 +29,7 @@ func (e EnableRegion) Key() string {
 }
 
 func (e EnableRegion) Handle(run *workflow.Run) error {
-	if err := run.Do("read account "+e.Region, e.readAccount, workflow.Tries(aws.ThrottledStepTries)); err != nil {
-		return err
-	}
-	regionID, err := run.Step("find region", e.findRegion)
+	regionID, err := run.Step("read account "+e.Region, e.readAccount, workflow.Tries(aws.ThrottledStepTries))
 	if err != nil {
 		return err
 	}
@@ -52,25 +49,15 @@ func (e EnableRegion) Failed(ctx context.Context, err error) error {
 	return updateErr
 }
 
-func (e EnableRegion) readAccount(ctx context.Context) error {
-	connection, err := models.CurrentConnection(ctx, e.ConnectionID, e.CredentialVersion)
-	if err != nil {
-		return err
-	}
-	driver, err := services.From(ctx).AWS()
-	if err != nil {
-		return err
-	}
-
-	return readSesAccount(ctx, &connection, driver, e.Region)
-}
-
-func (e EnableRegion) findRegion(ctx context.Context) (uuid.UUID, error) {
-	connection, err := models.CurrentConnection(ctx, e.ConnectionID, e.CredentialVersion)
+func (e EnableRegion) readAccount(ctx context.Context) (uuid.UUID, error) {
+	connection, err := CurrentConnection(ctx, e.ConnectionID, e.CredentialVersion)
 	if err != nil {
 		return uuid.UUID{}, err
 	}
-	region, err := connection.Regions().WhereEq("region", e.Region).First(ctx)
+	driver, err := services.From(ctx).AWS()
+	if err != nil {
+		return uuid.UUID{}, err
+	}
 
-	return region.ID, err
+	return readSesAccount(ctx, &connection, driver, e.Region)
 }

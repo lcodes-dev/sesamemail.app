@@ -26,6 +26,9 @@ func (t *telemetry) start(next slog.Handler, env *config.Env) (slog.Handler, err
 	if t.production {
 		t.dsn = env.String("SENTRY_DSN", "")
 	}
+	if !t.production || t.dsn == "" {
+		return next, nil
+	}
 
 	transport := sentry.NewHTTPSyncTransport()
 	transport.Timeout = 3 * time.Second
@@ -44,7 +47,10 @@ func (t *telemetry) viewFuncs(context.Context) template.FuncMap {
 	}
 }
 
-func reportError(ctx context.Context, err error) {
+func (t *telemetry) reportError(ctx context.Context, err error) {
+	if t.dsn == "" {
+		return
+	}
 	sentry.WithScope(func(scope *sentry.Scope) {
 		if id := web.RequestID(ctx); id != "" {
 			scope.SetTag("request_id", id)

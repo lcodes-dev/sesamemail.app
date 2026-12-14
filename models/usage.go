@@ -8,7 +8,6 @@ import (
 	"uuid"
 )
 
-// CountUsage adds n to a workspace's count of a metric in a region today, such as accepted sends or bounces.
 // UsageMetric is what a usage_daily row counts.
 type UsageMetric string
 
@@ -23,6 +22,7 @@ const (
 	UsageRejected   UsageMetric = "rejected"
 )
 
+// CountUsage adds n to a workspace's count of a metric in a region today, such as accepted sends or bounces.
 func CountUsage(ctx context.Context, workspaceID uuid.UUID, region string, metric UsageMetric, n int) error {
 	_, err := db.Table("usage_daily").UpsertSet(ctx,
 		[]db.Values{{"workspace_id": workspaceID, "region": region, "day": date.Of(date.Now(ctx)), "metric": metric, "count": n}},
@@ -60,8 +60,21 @@ type WeekOfSending struct {
 	Complained  int64
 }
 
-func (w WeekOfSending) BounceRate() float64    { return float64(w.Bounced) / float64(w.Sent) }
-func (w WeekOfSending) ComplaintRate() float64 { return float64(w.Complained) / float64(w.Sent) }
+func (w WeekOfSending) BounceRate() float64 {
+	if w.Sent == 0 {
+		return 0
+	}
+
+	return float64(w.Bounced) / float64(w.Sent)
+}
+
+func (w WeekOfSending) ComplaintRate() float64 {
+	if w.Sent == 0 {
+		return 0
+	}
+
+	return float64(w.Complained) / float64(w.Sent)
+}
 
 // LastWeekOfSending is every workspace's WeekOfSending, from the daily usage counts.
 func LastWeekOfSending(ctx context.Context) ([]WeekOfSending, error) {

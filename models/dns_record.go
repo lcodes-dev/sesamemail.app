@@ -27,8 +27,20 @@ type RecordStatus string
 const (
 	RecordPending  RecordStatus = "pending"
 	RecordVerified RecordStatus = "verified"
-	RecordFailed   RecordStatus = "failed"
 )
+
+// NewDnsRecord turns an expected DNS record into a pending database row for an identity.
+func NewDnsRecord(identityID uuid.UUID, r dns.Record) DnsRecord {
+	return DnsRecord{
+		IdentityID: identityID,
+		Purpose:    r.Purpose,
+		RecordType: r.Type,
+		Host:       r.Host,
+		Value:      r.Value,
+		Priority:   r.Priority,
+		Status:     RecordPending,
+	}
+}
 
 func (r *DnsRecord) Expected() dns.Record {
 	return dns.Record{Purpose: r.Purpose, Type: r.RecordType, Host: r.Host, Value: r.Value, Priority: r.Priority}

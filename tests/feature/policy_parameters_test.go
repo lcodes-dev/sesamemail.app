@@ -13,19 +13,19 @@ import (
 func TestSeededParametersAreTyped(t *testing.T) {
 	ctx := tests.New(t).Context()
 
-	if got, _ := models.Policy[int](ctx, "send.max_recipients"); got != 50 {
+	if got, _ := models.Policy[int](ctx, models.PolicySendMaxRecipients); got != 50 {
 		t.Errorf("max recipients = %d", got)
 	}
-	if got, _ := models.Policy[float64](ctx, "guardrail.bounce_rate_pause"); got != 0.05 {
+	if got, _ := models.Policy[float64](ctx, models.PolicyGuardrailBounceRatePause); got != 0.05 {
 		t.Errorf("bounce rate pause = %v", got)
 	}
-	if got, _ := models.Policy[string](ctx, "signup.mode"); got != "open" {
+	if got, _ := models.Policy[string](ctx, models.PolicyKey("signup.mode")); got != "open" {
 		t.Errorf("signup mode = %q", got)
 	}
 }
 
 func TestUnknownParametersAreAnError(t *testing.T) {
-	if _, err := models.Policy[int](tests.New(t).Context(), "send.nope"); err == nil {
+	if _, err := models.Policy[int](tests.New(t).Context(), models.PolicyKey("send.nope")); err == nil {
 		t.Error("expected an error")
 	}
 }

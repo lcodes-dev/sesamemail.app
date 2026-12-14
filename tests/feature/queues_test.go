@@ -5,7 +5,6 @@ import (
 
 	"go.laravel.com/queue"
 
-	"app/audience"
 	"app/jobs"
 )
 
@@ -16,8 +15,8 @@ func TestEachJobRunsOnItsOwnQueue(t *testing.T) {
 		queue string
 	}{
 		{jobs.SendMessage{}, "sends"},
-		{audience.ImportContacts{}, "imports"},
-		{audience.SendConfirmation{}, "default"},
+		{jobs.ImportContacts{}, "imports"},
+		{jobs.SendConfirmation{}, "default"},
 	}
 	for _, c := range cases {
 		if got := c.job.JobOptions().Queue; got != c.queue {
@@ -27,7 +26,7 @@ func TestEachJobRunsOnItsOwnQueue(t *testing.T) {
 }
 
 func TestAConfirmationEmailThatFailsIsTriedAgain(t *testing.T) {
-	options := audience.SendConfirmation{}.JobOptions()
+	options := jobs.SendConfirmation{}.JobOptions()
 	if options.Tries != 3 || len(options.Backoff) == 0 {
 		t.Errorf("options = %+v; want 3 tries with a backoff", options)
 	}

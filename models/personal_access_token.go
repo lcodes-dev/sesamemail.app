@@ -44,6 +44,10 @@ type PersonalAccessToken struct {
 	OauthClient *OauthClient `json:"oauth_client,omitzero" model:"belongs_to"`
 }
 
+func (t PersonalAccessToken) AuthIdentifier() string    { return t.ID.String() }
+func (t PersonalAccessToken) AuthPassword() string      { return "" }
+func (t PersonalAccessToken) AuthRememberToken() string { return "" }
+
 // ConnectApp signs an AI app in to one workspace, returning its access and refresh tokens.
 func ConnectApp(ctx context.Context, userID uuid.UUID, client *OauthClient, workspaceID uuid.UUID) (access, refresh string, err error) {
 	publicID, secret := strings.ToLower(str.Random(12)), str.Random(32)
@@ -68,28 +72,34 @@ func ConnectApp(ctx context.Context, userID uuid.UUID, client *OauthClient, work
 // RotateRefreshToken trades a refresh token for new tokens, once. A refresh token used twice has leaked, so that
 // signs the app out. ok is false when the refresh token doesn't work.
 func RotateRefreshToken(ctx context.Context, client *OauthClient, plaintext string) (access, refresh string, ok bool, err error) {
-	token, err := model.Query[PersonalAccessToken]().
-		WhereEq("refresh_token_hash", HashToken(plaintext)).
-		WhereEq("oauth_client_id", client.ID).
-		First(ctx)
-	if db.IsNotFound(err) {
-		return "", "", false, nil
-	} else if err != nil {
-		return "", "", false, err
-	}
-	if token.RevokedAt != nil {
-		_, err := DisconnectApp(ctx, token.UserID, client)
-		return "", "", false, err
-	}
-	if token.CreatedAt.Add(refreshLifetime).Before(date.Now(ctx)) {
-		return "", "", false, nil
-	}
-	if err := model.Update(ctx, &token, db.Values{"revoked_at": date.Now(ctx)}); err != nil {
-		return "", "", false, err
-	}
-	access, refresh, err = ConnectApp(ctx, token.UserID, client, token.WorkspaceID)
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		token, err := model.Query[PersonalAccessToken]().
+			WhereEq("refresh_token_hash", HashToken(plaintext)).
+			WhereEq("oauth_client_id", client.ID).
+			LockForUpdate().
+			First(ctx)
+		if db.IsNotFound(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if token.RevokedAt != nil {
+			_, err := DisconnectApp(ctx, token.UserID, client)
+			return err
+		}
+		if token.CreatedAt.Add(refreshLifetime).Before(date.Now(ctx)) {
+			return nil
+		}
+		if err := model.Update(ctx, &token, db.Values{"revoked_at": date.Now(ctx)}); err != nil {
+			return err
+		}
+		access, refresh, err = ConnectApp(ctx, token.UserID, client, token.WorkspaceID)
+		ok = err == nil
 
-	return access, refresh, err == nil, err
+		return err
+	})
+
+	return access, refresh, ok, err
 }
 
 // DisconnectApp signs the app out of every workspace the user connected it to.
@@ -141,8 +151,17 @@ func PruneMcpCalls(ctx context.Context) error {
 	return err
 }
 
+// AIConnection is one AI app and person currently signed in to a workspace.
+type AIConnection struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	ConnectedBy string    `json:"connected_by"`
+	Mine        bool      `json:"mine"`
+	LastUsedAt  time.Time `json:"last_used_at"`
+}
+
 // AIConnectionsOf is one row per AI app and person signed in to the workspace, from its newest token.
-func AIConnectionsOf(ctx context.Context, workspace *Workspace, user *User) ([]map[string]any, error) {
+func AIConnectionsOf(ctx context.Context, workspace *Workspace, user *User) ([]AIConnection, error) {
 	tokens, err := model.Query[PersonalAccessToken]().
 		WhereEq("workspace_id", workspace.ID).
 		WhereNull("revoked_at").
@@ -154,10 +173,10 @@ func AIConnectionsOf(ctx context.Context, workspace *Workspace, user *User) ([]m
 	}
 
 	type key struct{ user, client uuid.UUID }
-	connections := []map[string]any{}
+	connections := []AIConnection{}
 	seen := map[key]bool{}
 	for _, token := range tokens {
-		if token.OauthClient == nil {
+		if token.OauthClient == nil || token.User == nil {
 			continue
 		}
 		k := key{token.UserID, token.OauthClient.ID}
@@ -169,12 +188,12 @@ func AIConnectionsOf(ctx context.Context, workspace *Workspace, user *User) ([]m
 		if token.LastUsedAt != nil {
 			lastUsed = *token.LastUsedAt
 		}
-		connections = append(connections, map[string]any{
-			"id":           token.OauthClient.ID,
-			"name":         token.OauthClient.Name,
-			"connected_by": token.User.Name,
-			"mine":         token.UserID == user.ID,
-			"last_used_at": lastUsed,
+		connections = append(connections, AIConnection{
+			ID:          token.OauthClient.ID,
+			Name:        token.OauthClient.Name,
+			ConnectedBy: token.User.Name,
+			Mine:        token.UserID == user.ID,
+			LastUsedAt:  lastUsed,
 		})
 	}
 

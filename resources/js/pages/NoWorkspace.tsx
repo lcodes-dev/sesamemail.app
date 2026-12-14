@@ -1,6 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 
-import { ButtonLink, buttonClass } from '@/components/Button';
+import { ButtonLink, buttonClass } from '@/components/ui/Button';
 import AuthLayout from '@/layouts/AuthLayout';
 
 export default function NoWorkspace() {

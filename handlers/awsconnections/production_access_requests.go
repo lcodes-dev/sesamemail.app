@@ -6,11 +6,11 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
-	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/actions"
 	"app/aws"
 	"app/models"
@@ -43,10 +43,7 @@ func (f *NewRequest) Rules() validation.Rules {
 }
 
 func (ProductionAccessRequests) Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {
 		return web.Fail(err)
 	}

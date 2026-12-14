@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/models"
 )
 
@@ -45,8 +46,8 @@ func (SavedReplies) Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	var form SaveReply
-	if err := r.ValidateInto(&form); err != nil {
+	form, err := r.Validate[SaveReply]()
+	if err != nil {
 		return web.Fail(err)
 	}
 
@@ -66,8 +67,8 @@ func (SavedReplies) Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	var form SaveReply
-	if err := r.ValidateInto(&form); err != nil {
+	form, err := r.Validate[SaveReply]()
+	if err != nil {
 		return web.Fail(err)
 	}
 
@@ -96,10 +97,7 @@ func (SavedReplies) Destroy(r *web.Request) *web.Response {
 }
 
 func workspaceFromRoute(r *web.Request) (models.Workspace, error) {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return workspace, err
-	}
+	workspace := access.Workspace(r)
 
 	return workspace, auth.Authorize(r, models.WorkConversations(&workspace))
 }

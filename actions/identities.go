@@ -72,15 +72,9 @@ func ReceiveDirectly(ctx context.Context, domain *models.Identity) error {
 			return err
 		}
 
-		return model.Create(ctx, &models.DnsRecord{
-			IdentityID: domain.ID,
-			Purpose:    mx.Purpose,
-			RecordType: mx.Type,
-			Host:       mx.Host,
-			Value:      mx.Value,
-			Priority:   mx.Priority,
-			Status:     models.RecordPending,
-		})
+		record := models.NewDnsRecord(domain.ID, mx)
+
+		return model.Create(ctx, &record)
 	})
 	if err != nil {
 		return err
@@ -174,19 +168,22 @@ func addIdentity(ctx context.Context, user *models.User, workspace *models.Works
 		Status:             models.IdentityPending,
 		VerifyDeadlineAt:   deadline,
 	}
-	if err := model.Create(ctx, &identity); err != nil {
-		return identity, err
-	}
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Create(ctx, &identity); err != nil {
+			return err
+		}
+		_, err := models.Audit{
+			ActorType:   models.ActorUser,
+			ActorID:     &user.ID,
+			Action:      "identity.added",
+			WorkspaceID: &workspace.ID,
+			TargetType:  "identity",
+			TargetID:    identity.ID.String(),
+			Summary:     map[string]any{"name": name, "kind": kind, "region": region},
+		}.Record(ctx)
 
-	_, err = models.Audit{
-		ActorType:   models.ActorUser,
-		ActorID:     &user.ID,
-		Action:      "identity.added",
-		WorkspaceID: &workspace.ID,
-		TargetType:  "identity",
-		TargetID:    identity.ID.String(),
-		Summary:     map[string]any{"name": name, "kind": kind, "region": region},
-	}.Record(ctx)
+		return err
+	})
 	if err != nil {
 		return identity, err
 	}
@@ -235,18 +232,37 @@ func ResendVerification(ctx context.Context, identity *models.Identity) error {
 	if err := DeleteFromSES(ctx, identity); err != nil {
 		return err
 	}
+	if err := cancelVerifying(ctx, identity, "resending the verification email"); err != nil {
+		return err
+	}
 
-	started, err := startVerifying(ctx, identity)
+	return RestartVerification(ctx, identity)
+}
+
+func cancelVerifying(ctx context.Context, identity *models.Identity, reason string) error {
+	runs, err := workflow.From(ctx).Store().List(ctx, workflow.Filter{
+		Workflow:   workflows.VerifyIdentity{}.WorkflowName(),
+		Attributes: map[string]string{"identity_id": identity.ID.String()},
+	})
 	if err != nil {
 		return err
 	}
-	if started.Outcome == workflow.StartedExisting {
-		if _, err := workflow.Cancel(ctx, started.ID, "resending the verification email"); err != nil {
+	for _, run := range runs {
+		if !run.Status.Ended() {
+			if _, err := workflow.Cancel(ctx, run.ID, reason); err != nil {
+				return err
+			}
+		}
+	}
+	if waiting, found, err := workflow.WaitingFor(ctx, workflows.CheckNow(identity.ID)); err != nil {
+		return err
+	} else if found {
+		if _, err := workflow.Cancel(ctx, waiting.ID, reason); err != nil {
 			return err
 		}
 	}
 
-	return RestartVerification(ctx, identity)
+	return nil
 }
 
 // DeleteFromSES removes the identity from SES, unless it was imported: that one isn't Sesame's to delete.
@@ -265,7 +281,9 @@ func DeleteFromSES(ctx context.Context, identity *models.Identity) error {
 func startVerifying(ctx context.Context, identity *models.Identity) (workflow.Started, error) {
 	verify := workflows.VerifyIdentity{IdentityID: identity.ID}
 
-	return workflow.ClaimToken(workflows.CheckNow(identity.ID)).StartOnce(ctx, verify.Key(), verify)
+	return workflow.ClaimToken(workflows.CheckNow(identity.ID)).
+		Attribute("identity_id", identity.ID.String()).
+		StartOnce(ctx, verify.Key(), verify)
 }
 
 // IdentityInUse refuses to delete a domain that still has inboxes: deleting it would take their conversations with it.

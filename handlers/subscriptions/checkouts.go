@@ -5,12 +5,12 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
-	"go.laravel.com/model"
 	"go.laravel.com/urls"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/billing"
 	"app/models"
 )
@@ -35,10 +35,7 @@ func (Checkouts) Store(r *web.Request) *web.Response {
 	if !billing.Enabled(r) {
 		return web.Abort(http.StatusNotFound)
 	}
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageBilling(&workspace)); err != nil {
 		return web.Fail(err)
 	}
@@ -47,7 +44,7 @@ func (Checkouts) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	overview, err := urls.Route(r, "dashboard.show", "workspace", workspace.Slug)
+	overview, err := urls.Route(r, "dashboard.show", "workspace", &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}

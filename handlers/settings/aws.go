@@ -1,7 +1,7 @@
 package settings
 
 import (
-	"slices"
+	"context"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
@@ -9,10 +9,12 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
+	"app/access"
 	"app/actions"
-	"app/aws/onboarding"
 	"app/models"
+	"app/onboarding"
 	"app/services"
+	"app/ses/ingest"
 )
 
 // sendingIdentity is an address or domain, for the regions it sends from.
@@ -28,10 +30,7 @@ type sendingIdentity struct {
 type AWS struct{}
 
 func (AWS) Show(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {
 		return web.Fail(err)
 	}
@@ -51,21 +50,9 @@ func (AWS) Show(r *web.Request) *web.Response {
 		}
 	}
 
-	setup, err := onboarding.OfServer(r)
+	updatePermissionsURL, err := onboarding.UpdatePermissionsURL(r, connection)
 	if err != nil {
 		return web.Fail(err)
-	}
-	var updatePermissionsURL *string
-	if setup != nil && connection != nil {
-		if url := setup.UpdatePermissionsURL(connection); url != "" {
-			updatePermissionsURL = &url
-		}
-	}
-	available := []string{}
-	for _, offered := range services.From(r).Sesame.OfferedRegions() {
-		if !slices.ContainsFunc(regions, func(region models.ConnectionRegion) bool { return region.Region == offered }) {
-			available = append(available, offered)
-		}
 	}
 
 	draft, err := actions.DraftProductionAccess(r, &workspace)
@@ -88,6 +75,16 @@ func (AWS) Show(r *web.Request) *web.Response {
 		"external_id":            externalID,
 		"update_permissions_url": updatePermissionsURL,
 		"regions":                regions,
-		"available":              available,
+		"available":              actions.RegionsNotConnected(r, regions),
+		"ingest": inertia.Lazy(func(ctx context.Context) ([]ingest.RegionHealth, error) {
+			return ingest.HealthForConnection(ctx, connection, regions)
+		}),
+		"drops": inertia.Lazy(func(ctx context.Context) (any, error) {
+			if services.From(ctx).Sesame.SaasEnabled {
+				return nil, nil
+			}
+
+			return models.DropsInTheLastWeek(ctx)
+		}),
 	})
 }

@@ -1,52 +1,23 @@
-import { router } from '@inertiajs/react';
 import { Fragment, useEffect, useState } from 'react';
 
-import Icon, { type IconName } from '@/components/Icon';
-import { ago } from '@/lib/format';
+import Icon from '@/components/ui/Icon';
+import { Kbd } from '@/components/ui/primitives';
+import {
+    type Command,
+    type CommandMenu,
+    buildSuggestions,
+    contactCommand,
+    conversationCommand,
+    loadCommandMenu,
+    matchingCommands,
+    templateCommand,
+} from '@/lib/commands';
 
-export interface Command {
-    label: string;
-    hint: string;
-    run: () => void;
-    detail?: string;
-    icon?: IconName;
-    tone?: string;
-    /** Further choices shown under the command once it's picked; Enter runs the first. */
-    choices?: { label: string; run: () => void }[];
-}
+export type { Command };
 
 interface Group {
     title: string;
     commands: Command[];
-}
-
-interface Found {
-    id: string;
-    name: string;
-    detail: string;
-    inbox_id?: string;
-    number?: number;
-    assigned?: boolean;
-}
-
-/** What the workspace's command menu endpoint answers. */
-interface Menu {
-    unassigned: { ids: string[]; inbox: string; oldest: string } | null;
-    unanswered: {
-        id: string;
-        inbox_id: string;
-        number: number;
-        subject: string;
-        customer_name: string | null;
-        customer_email: string;
-        last_message_at: string;
-    } | null;
-    pending: { id: string; name: string }[] | null;
-    sandbox: string[] | null;
-    members: { id: string; name: string }[] | null;
-    conversations: Found[] | null;
-    templates: Found[] | null;
-    contacts: Found[] | null;
 }
 
 export function usePaletteShortcut(toggle: () => void) {
@@ -79,8 +50,8 @@ export default function CommandPalette({
 }) {
     const [query, setQuery] = useState('');
     const [active, setActive] = useState(0);
-    const [menu, setMenu] = useState<Menu | null>(null);
-    const [found, setFound] = useState<Menu | null>(null);
+    const [menu, setMenu] = useState<CommandMenu | null>(null);
+    const [found, setFound] = useState<CommandMenu | null>(null);
     const typed = query.trim();
     const base = workspace?.base;
 
@@ -89,7 +60,7 @@ export default function CommandPalette({
             return;
         }
         const controller = new AbortController();
-        load(`${base}/command-menu`, controller.signal).then(setMenu, () => {});
+        loadCommandMenu(`${base}/command-menu`, controller.signal).then(setMenu, () => {});
         return () => controller.abort();
     }, [base]);
 
@@ -101,7 +72,7 @@ export default function CommandPalette({
         const controller = new AbortController();
         const timer = setTimeout(
             () =>
-                load(`${base}/command-menu?${new URLSearchParams({ q: typed })}`, controller.signal).then(
+                loadCommandMenu(`${base}/command-menu?${new URLSearchParams({ q: typed })}`, controller.signal).then(
                     setFound,
                     () => {},
                 ),
@@ -113,7 +84,7 @@ export default function CommandPalette({
         };
     }, [base, typed]);
 
-    const waiting = menu && workspace ? suggestions(menu, workspace) : [];
+    const waiting = menu && workspace ? buildSuggestions(menu, workspace) : [];
     const words = typed.toLowerCase().replace(/^[#@]/, '');
     const scoped = typed.startsWith('#') || typed.startsWith('@');
     const groups: Group[] =
@@ -121,17 +92,23 @@ export default function CommandPalette({
             ? [
                   {
                       title: 'Actions',
-                      commands: scoped ? [] : matching([...waiting, ...common, ...more], words),
+                      commands: scoped ? [] : matchingCommands([...waiting, ...common, ...more], words),
                   },
                   {
                       title: 'Conversations',
-                      commands: (found?.conversations ?? []).map((item) => conversation(item, base)),
+                      commands: (found?.conversations ?? []).map((item) => conversationCommand(item, base)),
                   },
-                  { title: 'Templates', commands: (found?.templates ?? []).map((item) => template(item, base)) },
-                  { title: 'Contacts', commands: (found?.contacts ?? []).map((item) => contact(item, base)) },
+                  {
+                      title: 'Templates',
+                      commands: (found?.templates ?? []).map((item) => templateCommand(item, base)),
+                  },
+                  {
+                      title: 'Contacts',
+                      commands: (found?.contacts ?? []).map((item) => contactCommand(item, base)),
+                  },
               ]
             : typed
-              ? [{ title: 'Actions', commands: matching([...common, ...more], words) }]
+              ? [{ title: 'Actions', commands: matchingCommands([...common, ...more], words) }]
               : [
                     { title: 'Waiting on you', commands: waiting },
                     { title: 'Common actions', commands: common },
@@ -192,7 +169,7 @@ export default function CommandPalette({
                         className="h-[54px] min-w-0 flex-1 border-0 bg-transparent text-base text-ink outline-none"
                     />
                     {workspace && <span className="text-xs text-ink-muted max-sm:hidden">{workspace.name}</span>}
-                    <Key>esc</Key>
+                    <Kbd>esc</Kbd>
                 </div>
                 <div className="min-h-0 flex-1 overflow-auto p-1.5">
                     {shown.map((group) => (
@@ -208,7 +185,7 @@ export default function CommandPalette({
                                 return (
                                     <div
                                         key={`${group.title}-${command.label}-${command.detail}`}
-                                        className={`rounded-[10px] ${on ? 'bg-fill' : ''}`}
+                                        className={`rounded-control ${on ? 'bg-fill' : ''}`}
                                     >
                                         <button
                                             type="button"
@@ -231,7 +208,7 @@ export default function CommandPalette({
                                             </span>
                                             <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-muted">
                                                 {command.hint}
-                                                {on && <Key>↵</Key>}
+                                                {on && <Kbd>↵</Kbd>}
                                             </span>
                                         </button>
                                         {on && command.choices && (
@@ -244,7 +221,7 @@ export default function CommandPalette({
                                                             onClose();
                                                             choice.run();
                                                         }}
-                                                        className={`h-7 cursor-pointer rounded-full border px-2.5 text-[12.5px] font-semibold ${i === 0 ? 'border-primary bg-primary text-primary-ink' : 'border-line bg-surface text-ink hover:bg-page'}`}
+                                                        className={`h-7 cursor-pointer rounded-full border px-2.5 text-ui font-semibold ${i === 0 ? 'border-primary bg-primary text-primary-ink' : 'border-line bg-surface text-ink hover:bg-page'}`}
                                                     >
                                                         {choice.label}
                                                     </button>
@@ -266,10 +243,10 @@ export default function CommandPalette({
                     )}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 border-t border-line bg-page px-4 py-2 text-xs text-ink-muted">
-                    <Key>↑</Key>
-                    <Key>↓</Key> Move <span className="w-2" />
-                    <Key>↵</Key> Run <span className="w-2" />
-                    <Key>esc</Key> {query ? 'Back' : 'Close'}
+                    <Kbd>↑</Kbd>
+                    <Kbd>↓</Kbd> Move <span className="w-2" />
+                    <Kbd>↵</Kbd> Run <span className="w-2" />
+                    <Kbd>esc</Kbd> {query ? 'Back' : 'Close'}
                     <span className="ml-auto max-sm:hidden">
                         Type a page name to go there{base && ' · # conversation · @ contact'}
                     </span>
@@ -279,143 +256,20 @@ export default function CommandPalette({
     );
 }
 
-function matching(commands: Command[], words: string) {
-    return commands.filter((command) => `${command.label} ${command.detail ?? ''}`.toLowerCase().includes(words));
-}
-
-async function load(url: string, signal: AbortSignal): Promise<Menu> {
-    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
-    if (!response.ok) {
-        throw new Error(`command menu: ${response.status}`);
-    }
-    return response.json();
-}
-
-const since = (value: string) => ago(value).replace(' ago', '');
-
-function suggestions(menu: Menu, { base, me }: { base: string; me: string }): Command[] {
-    const commands: Command[] = [];
-    const { unassigned, unanswered } = menu;
-
-    if (unassigned) {
-        const count = unassigned.ids.length;
-        const them = count === 1 ? 'it' : count === 2 ? 'both' : `all ${count}`;
-        const assign = (assignee_id: string) =>
-            router.post(`${base}/conversation-batches`, { ids: unassigned.ids, assignee_id }, { preserveScroll: true });
-        const members = [...(menu.members ?? [])].sort((a) => (a.id === me ? -1 : 0));
-        commands.push({
-            label:
-                count === 1
-                    ? `Assign the unassigned ${unassigned.inbox} conversation`
-                    : `Assign the ${count} unassigned ${unassigned.inbox} conversations`,
-            detail: `oldest waiting ${since(unassigned.oldest)}`,
-            hint: 'Choose who',
-            icon: 'person',
-            tone: 'bg-(--section-inbox)',
-            run: () => assign(me),
-            choices: members.map((member) => ({
-                label: member.id === me ? `Assign ${them} to me` : member.name,
-                run: () => assign(member.id),
-            })),
-        });
-    }
-    if (unanswered) {
-        commands.push({
-            label: `#${unanswered.number} Reply to ${unanswered.customer_name ?? unanswered.customer_email}`,
-            detail: `${unanswered.subject} · no reply for ${since(unanswered.last_message_at)}`,
-            hint: 'Reply',
-            icon: 'chat',
-            tone: 'bg-(--section-inbox)',
-            run: () =>
-                router.visit(
-                    `${base}/inboxes?${new URLSearchParams({ inbox: unanswered.inbox_id, conversation: unanswered.id })}`,
-                ),
-        });
-    }
-    for (const domain of menu.pending ?? []) {
-        commands.push({
-            label: `Check DNS for ${domain.name}`,
-            detail: 'Pending · looks for its DNS records again, then AWS verifies the domain',
-            hint: 'Check',
-            icon: 'globe',
-            tone: 'bg-(--section-senders)',
-            run: () => router.post(`${base}/identities/${domain.id}/dns-checks`, {}, { preserveScroll: true }),
-        });
-    }
-    for (const region of menu.sandbox ?? []) {
-        commands.push({
-            label: `Request production access in ${region}`,
-            detail: 'Sandbox: verified recipients only, 200 a day · AWS reviews, usually within a day',
-            hint: 'Request…',
-            icon: 'shield',
-            tone: 'bg-(--section-settings)',
-            run: () => router.visit(`${base}/settings/aws?production=${region}`),
-        });
-    }
-
-    return commands;
-}
-
-function conversation(item: Found, base: string): Command {
-    return {
-        label: `#${item.number} ${item.name}`,
-        detail: `${item.detail}${item.assigned ? '' : ' · Unassigned'}`,
-        hint: 'Open',
-        icon: 'chat',
-        tone: 'bg-(--section-inbox)',
-        run: () =>
-            router.visit(
-                `${base}/inboxes?${new URLSearchParams({ inbox: item.inbox_id ?? '', conversation: item.id })}`,
-            ),
-    };
-}
-
-function template(item: Found, base: string): Command {
-    return {
-        label: item.name,
-        detail: item.detail,
-        hint: 'Open',
-        icon: 'templates',
-        tone: 'bg-(--section-templates)',
-        run: () => router.visit(`${base}/templates/${item.id}`),
-    };
-}
-
-function contact(item: Found, base: string): Command {
-    const email = item.detail.split(' · ')[0];
-
-    return {
-        label: item.name,
-        detail: `${item.detail} · their conversations`,
-        hint: 'Open',
-        icon: 'person',
-        tone: 'bg-(--section-audience)',
-        run: () => router.visit(`${base}/inboxes?${new URLSearchParams({ view: 'all', q: email })}`),
-    };
-}
-
 function Highlight({ text, words }: { text: string; words: string }) {
     const at = words ? text.toLowerCase().indexOf(words) : -1;
 
     if (at < 0) {
-        return <span className="block truncate text-[14px] font-medium">{text}</span>;
+        return <span className="block truncate text-sm font-medium">{text}</span>;
     }
 
     return (
-        <span className="block truncate text-[14px] font-medium">
+        <span className="block truncate text-sm font-medium">
             {text.slice(0, at)}
             <b className="font-bold underline decoration-primary decoration-2 underline-offset-2">
                 {text.slice(at, at + words.length)}
             </b>
             {text.slice(at + words.length)}
         </span>
-    );
-}
-
-function Key({ children }: { children: React.ReactNode }) {
-    return (
-        <kbd className="inline-grid h-[18px] min-w-[18px] place-items-center rounded border border-line bg-surface px-1 font-mono text-[10.5px] leading-none text-ink-muted">
-            {children}
-        </kbd>
     );
 }

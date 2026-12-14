@@ -1,17 +1,21 @@
-import { router, useForm, usePage } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
-import Button, { ButtonLink } from '@/components/Button';
-import Card from '@/components/Card';
-import CopyField from '@/components/CopyField';
-import Dialog from '@/components/Dialog';
-import Drawer from '@/components/Drawer';
+import Button, { ButtonLink } from '@/components/ui/Button';
+import Card from '@/components/ui/Card';
+import CopyField from '@/components/ui/CopyField';
+import { Counted } from '@/components/ui/primitives';
+import Dialog from '@/components/ui/Dialog';
+import Drawer, { FormDrawer } from '@/components/ui/Drawer';
 import { type AiPanel, ConnectDrawer } from '@/components/EditWithAI';
-import Field from '@/components/Field';
-import PageHeader from '@/components/PageHeader';
-import Pill from '@/components/Pill';
+import Field from '@/components/ui/Field';
+import KeyValueList from '@/components/ui/KeyValueList';
+import Notice from '@/components/ui/Notice';
+import PageHeader from '@/components/ui/PageHeader';
+import Pill from '@/components/ui/Pill';
+import { RowAction } from '@/components/ui/primitives';
 import AppLayout from '@/layouts/AppLayout';
-import { ago, dateTime } from '@/lib/format';
+import { ago, dateTime, keyHint } from '@/lib/format';
 import { useQuery, useWorkspace } from '@/lib/hooks';
 import type { ApiKey } from '@/types';
 
@@ -59,7 +63,11 @@ export default function Show(props: Props) {
 
             <div className="grid items-start gap-3 lg:grid-cols-2">
                 <Card
-                    title={<Counted count={keys.length}>API keys</Counted>}
+                    title={
+                        <Counted count={keys.length} tone="neutral">
+                            API keys
+                        </Counted>
+                    }
                     description="Your apps send email through Sesame’s API with these. Shown once."
                     flush
                 >
@@ -77,7 +85,7 @@ export default function Show(props: Props) {
                                 <tr key={key.id}>
                                     <td className="font-semibold">{key.name}</td>
                                     <td>
-                                        <code className="font-mono text-[12.5px]">{keyHint(key)}</code>
+                                        <code className="font-mono text-ui">{keyHint(key)}</code>
                                     </td>
                                     <td className="text-ink-muted">
                                         {key.last_used_at ? ago(key.last_used_at) : 'Never'}
@@ -112,7 +120,7 @@ export default function Show(props: Props) {
                                 <tr key={`${connection.id}-${connection.connected_by}`}>
                                     <td>
                                         <span className="font-semibold">{connection.name}</span>
-                                        <span className="block text-[12.5px] text-ink-muted">
+                                        <span className="block text-ui text-ink-muted">
                                             Connected by {connection.connected_by} · Templates, read and write
                                         </span>
                                     </td>
@@ -152,35 +160,6 @@ export default function Show(props: Props) {
     );
 }
 
-function Counted({ count, children }: { count: number; children: string }) {
-    return (
-        <>
-            {children}
-            {count > 0 && (
-                <span className="rounded-full bg-fill px-[7px] text-[11px] leading-[18px] font-semibold text-ink-muted">
-                    {count}
-                </span>
-            )}
-        </>
-    );
-}
-
-function RowAction({ label, onClick }: { label: string; onClick: () => void }) {
-    return (
-        <button
-            type="button"
-            className="cursor-pointer border-0 bg-transparent text-[12.5px] font-semibold text-ink-muted hover:text-bad"
-            onClick={onClick}
-        >
-            {label}
-        </button>
-    );
-}
-
-function keyHint(key: ApiKey) {
-    return `ssm_live_${key.public_id.slice(0, 4)}…${key.hint}`;
-}
-
 function SendDirectly({ regions }: { regions: Props['regions'] }) {
     const configurationSet = regions[0]?.configuration_set;
 
@@ -195,7 +174,7 @@ function SendDirectly({ regions }: { regions: Props['regions'] }) {
                             , with configuration set <code className="font-mono">{configurationSet}</code>
                         </>
                     )}{' '}
-                    so events still reach Sesame. <a href="/docs/api#direct-sending">More in the API docs</a>
+                    so events still reach Sesame. <Link href="/docs/api#direct-sending">More in the API docs</Link>
                 </>
             }
             flush
@@ -210,13 +189,13 @@ function SendDirectly({ regions }: { regions: Props['regions'] }) {
                 <tbody>
                     {regions.map((region) => (
                         <tr key={region.region}>
-                            <td className="font-mono text-[12.5px]">{region.region}</td>
-                            <td className="font-mono text-[12.5px]">{region.smtp_host}</td>
+                            <td className="font-mono text-ui">{region.region}</td>
+                            <td className="font-mono text-ui">{region.smtp_host}</td>
                         </tr>
                     ))}
                 </tbody>
             </table>
-            <p className="m-0 border-t border-line px-3.5 py-2.5 text-[12.5px] text-ink-muted">
+            <p className="m-0 border-t border-line px-3.5 py-2.5 text-ui text-ink-muted">
                 {regions.length === 0
                     ? 'No region has finished setting up yet.'
                     : 'SMTP credentials and SDK access come from IAM in your AWS account.'}
@@ -227,45 +206,28 @@ function SendDirectly({ regions }: { regions: Props['regions'] }) {
 
 function CreateKey({ base, workspace, onClose }: { base: string; workspace: string; onClose: () => void }) {
     const form = useForm({ name: '' });
-    const submit = () => form.post(`${base}/api-keys`, { onSuccess: onClose });
 
     return (
-        <Drawer
+        <FormDrawer
             title="New API key"
             onClose={onClose}
-            footer={
-                <>
-                    <Button variant="secondary" onClick={onClose}>
-                        Cancel
-                    </Button>
-                    <Button onClick={submit} disabled={form.processing}>
-                        Create key
-                    </Button>
-                </>
-            }
+            onSubmit={() => form.post(`${base}/api-keys`, { onSuccess: onClose })}
+            submitLabel="Create key"
+            submitting={form.processing}
         >
-            <form
-                className="flex flex-col gap-3.5"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    submit();
-                }}
-            >
-                <Field
-                    label="Name"
-                    placeholder="Billing service"
-                    autoFocus
-                    value={form.data.name}
-                    onChange={(event) => form.setData('name', event.target.value)}
-                    error={form.errors.name}
-                    hint="So you know which app uses it, like “Production app”."
-                />
-                <p className="m-0 rounded-[10px] bg-warn-bg px-3 py-2.5 text-[13px] text-ink">
-                    Keys send email for {workspace} through the API. You’ll see it once, so copy it before you close
-                    this.
-                </p>
-            </form>
-        </Drawer>
+            <Field
+                label="Name"
+                placeholder="Billing service"
+                autoFocus
+                value={form.data.name}
+                onChange={(event) => form.setData('name', event.target.value)}
+                error={form.errors.name}
+                hint="So you know which app uses it, like “Production app”."
+            />
+            <Notice tone="warn">
+                Keys send email for {workspace} through the API. You’ll see it once, so copy it before you close this.
+            </Notice>
+        </FormDrawer>
     );
 }
 
@@ -275,25 +237,25 @@ function RevealKey({ apiKey, plaintext, onClose }: { apiKey: ApiKey; plaintext: 
     return (
         <Drawer title="New API key" onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
             <div>
-                <h2 className="m-0 font-display text-[20px] font-bold">✓ {apiKey.name} is ready</h2>
+                <h2 className="m-0 font-display text-xl font-bold">✓ {apiKey.name} is ready</h2>
                 <p className="mt-1 mb-0 text-ink-muted">Copy the key into your app’s secrets now.</p>
             </div>
             <CopyField value={plaintext} />
-            <p className="m-0 rounded-[10px] bg-warn-bg px-3 py-2.5 text-[13px] text-ink">
+            <Notice tone="warn">
                 <b>This is the only time you’ll see this key.</b> Once you close this, Sesame can’t show it again. If
                 you lose it, create a new one.
-            </p>
-            <dl className="m-0 grid grid-cols-[110px_1fr] gap-y-2 text-[13px]">
-                <dt className="text-ink-muted">Name</dt>
-                <dd className="m-0 font-semibold">{apiKey.name}</dd>
-                <dt className="text-ink-muted">Access</dt>
-                <dd className="m-0">Sending through POST /v1/send</dd>
-                <dt className="text-ink-muted">Created</dt>
-                <dd className="m-0">
-                    {dateTime(apiKey.created_at)}
-                    {user && ` by ${user.name}`}
-                </dd>
-            </dl>
+            </Notice>
+            <KeyValueList
+                labelWidth="110px"
+                items={[
+                    { label: 'Name', value: <span className="font-semibold">{apiKey.name}</span> },
+                    { label: 'Access', value: 'Sending through POST /v1/send' },
+                    {
+                        label: 'Created',
+                        value: `${dateTime(apiKey.created_at)}${user ? ` by ${user.name}` : ''}`,
+                    },
+                ]}
+            />
         </Drawer>
     );
 }
@@ -317,25 +279,20 @@ function RevokeKey({ base, apiKey, onClose }: { base: string; apiKey: ApiKey; on
                     <Button variant="secondary" onClick={onClose}>
                         Cancel
                     </Button>
-                    <button
-                        type="button"
-                        onClick={revoke}
-                        disabled={processing}
-                        className="inline-flex h-9 cursor-pointer items-center rounded-control border-0 bg-bad px-3.5 text-[13.5px] font-semibold text-white disabled:opacity-45"
-                    >
+                    <Button variant="danger" onClick={revoke} disabled={processing}>
                         Revoke key
-                    </button>
+                    </Button>
                 </>
             }
         >
-            <div className="flex items-center gap-2.5 rounded-[10px] border border-line bg-subtle px-3 py-2.5 text-[13px]">
+            <div className="flex items-center gap-2.5 rounded-control border border-line bg-subtle px-3 py-2.5 text-ui">
                 <b>{apiKey.name}</b>
                 <code className="font-mono text-xs text-ink-muted">{keyHint(apiKey)}</code>
                 <span className="ml-auto text-xs text-ink-muted">
                     {apiKey.last_used_at ? `Last used ${ago(apiKey.last_used_at)}` : 'Never used'}
                 </span>
             </div>
-            <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[13px]">
+            <ul className="m-0 flex list-none flex-col gap-2 p-0 text-ui">
                 <li className="flex gap-2">
                     <span className="text-bad">⊘</span>
                     Any app still using this key stops sending at once, and its sends get 401 errors.

@@ -1,8 +1,6 @@
 package factories
 
 import (
-	"time"
-
 	"go.laravel.com/factory"
 
 	"app/models"
@@ -10,7 +8,7 @@ import (
 
 var Workspace = factory.New(func(fake *factory.Faker) models.Workspace {
 	name := fake.Company()
-	trialEndsAt := time.Now().Add(models.Trial)
+	trialEndsAt := fake.Now().Add(models.Trial)
 
 	return models.Workspace{
 		Slug:          models.NewSlug(name),

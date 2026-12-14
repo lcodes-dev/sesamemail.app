@@ -1,7 +1,8 @@
 import { useForm } from '@inertiajs/react';
 
-import Button from '@/components/Button';
-import Card from '@/components/Card';
+import Button from '@/components/ui/Button';
+import Card from '@/components/ui/Card';
+import { CheckboxField } from '@/components/ui/Field';
 import PublicLayout from '@/layouts/PublicLayout';
 
 interface Choice {
@@ -20,7 +21,7 @@ export default function Preferences({ email, lists }: { email: string; lists: Ch
                 title={`Emails for ${email}`}
                 footer={
                     <>
-                        {form.recentlySuccessful && <span className="self-center text-[13px] text-ok">Saved</span>}
+                        {form.recentlySuccessful && <span className="self-center text-ui text-ok">Saved</span>}
                         <Button
                             onClick={() => form.put(window.location.href, { preserveScroll: true })}
                             disabled={form.processing || !form.isDirty}
@@ -32,22 +33,15 @@ export default function Preferences({ email, lists }: { email: string; lists: Ch
             >
                 <div className="flex flex-col gap-3">
                     {lists.map((list) => (
-                        <label key={list.id} className="flex items-start gap-2.5 text-[13.5px]">
-                            <input
-                                type="checkbox"
-                                className="mt-1"
-                                checked={form.data.lists[list.id]}
-                                onChange={(event) =>
-                                    form.setData('lists', { ...form.data.lists, [list.id]: event.target.checked })
-                                }
-                            />
-                            <span>
-                                <b className="block font-semibold">{list.name}</b>
-                                {list.description && (
-                                    <span className="text-[12.5px] text-ink-muted">{list.description}</span>
-                                )}
-                            </span>
-                        </label>
+                        <CheckboxField
+                            key={list.id}
+                            label={list.name}
+                            description={list.description}
+                            checked={form.data.lists[list.id]}
+                            onChange={(event) =>
+                                form.setData('lists', { ...form.data.lists, [list.id]: event.target.checked })
+                            }
+                        />
                     ))}
                     {lists.length === 0 && <p className="m-0 text-ink-muted">You’re not on any lists.</p>}
                 </div>

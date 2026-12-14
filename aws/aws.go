@@ -3,11 +3,10 @@ package aws
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"fmt"
 	"time"
 
-	"go.laravel.com/workflow"
 	"uuid"
 )
 
@@ -22,13 +21,14 @@ func Workload(region string) Target {
 	return Target{Region: region}
 }
 
-type Identity interface {
+// Driver is everything Sesame asks of AWS: STS, SES, SNS, SQS and S3.
+type Driver interface {
+	// STS identity
 	CallerIdentity(ctx context.Context, target Target) (CallerIdentity, error)
 	// WorkloadIdentity is the identity the server itself runs as, or nil when it has none.
 	WorkloadIdentity(ctx context.Context) (*CallerIdentity, error)
-}
 
-type SES interface {
+	// SES sending & configuration
 	Account(ctx context.Context, target Target) (SesAccount, error)
 	// RequestProductionAccess succeeds when a review is already open: AWS answers a repeat request with a conflict.
 	RequestProductionAccess(ctx context.Context, target Target, request ProductionAccessRequest) error
@@ -52,9 +52,8 @@ type SES interface {
 	// SendEmail must never retry: a retried send can deliver the same email twice... It returns an error only when
 	// the email never left Sesame, such as when the credentials couldn't be loaded, so sending again is safe.
 	SendEmail(ctx context.Context, target Target, email OutgoingEmail) (SendOutcome, error)
-}
 
-type EventQueue interface {
+	// SNS & SQS event pipeline
 	CreateTopic(ctx context.Context, target Target, name string) (string, error)
 	// OpenTopic lets any AWS account publish to the topic: customers' stacks report to Sesame's onboarding topic,
 	// and their account ids aren't known in advance. Trust comes from the external ID, never from a message.
@@ -67,11 +66,8 @@ type EventQueue interface {
 	Depth(ctx context.Context, target Target, queueURL string) (int64, error)
 	// Redrive moves a dead-letter queue's messages back to the queue they came from.
 	Redrive(ctx context.Context, target Target, deadLetterARN string) error
-}
 
-// Receiving is SES receiving: a receipt rule per receiving domain drops each message in a bucket and notifies a
-// topic.
-type Receiving interface {
+	// SES receiving & S3 inbound bucket
 	// CreateInboundBucket makes a private bucket SES may write into. It succeeds when the bucket already exists.
 	CreateInboundBucket(ctx context.Context, target Target, bucket, accountID string) error
 	// AllowSesPublish lets SES in this account publish to the topic.
@@ -135,19 +131,21 @@ func (e *ThrottledError) Error() string {
 // try counts against it.
 const ThrottledStepTries = 60
 
-// StepError fails a workflow step at once on a missing permission, which won't fix itself, and retries a
-// throttled one later rather than holding a worker.
-func StepError(err error) error {
-	var denied *AccessDenied
-	var throttled *ThrottledError
-	switch {
-	case errors.As(err, &denied):
-		return workflow.Fatal(err)
-	case errors.As(err, &throttled):
-		return workflow.RetryAfter(5*time.Second, err)
+// SNSEnvelope is the SNS wrapper around a notification delivered to an SQS queue.
+type SNSEnvelope struct {
+	MessageID string `json:"MessageId"`
+	TopicARN  string `json:"TopicArn"`
+	Message   string `json:"Message"`
+}
+
+// ParseSNSEnvelope unwraps an SNS notification envelope from an SQS message body.
+func ParseSNSEnvelope(raw string) (SNSEnvelope, error) {
+	var envelope SNSEnvelope
+	if err := json.Unmarshal([]byte(raw), &envelope); err != nil {
+		return SNSEnvelope{}, err
 	}
 
-	return err
+	return envelope, nil
 }
 
 type CallerIdentity struct {
@@ -289,12 +287,4 @@ type Credentials struct {
 	ExternalID      string
 	AccessKeyID     string
 	SecretAccessKey string
-}
-
-// Driver is everything Sesame asks of AWS.
-type Driver interface {
-	Identity
-	SES
-	EventQueue
-	Receiving
 }

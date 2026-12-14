@@ -1,11 +1,16 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Fragment, useCallback, useState } from 'react';
 
-import CommandPalette, { type Command, usePaletteShortcut } from '@/components/CommandPalette';
-import Icon, { type IconName } from '@/components/Icon';
-import Logo from '@/components/Logo';
-import { ToastProvider } from '@/components/Toast';
+import { initials } from '@/components/ui/primitives';
+import CommandPalette, { usePaletteShortcut } from '@/components/CommandPalette';
+import { CountBadge } from '@/components/ui/primitives';
+import Icon, { type IconName } from '@/components/ui/Icon';
+import { Logo } from '@/components/ui/primitives';
+import { ToastProvider } from '@/components/ui/Toast';
+import type { Command } from '@/lib/commands';
 import { toggleMode, useMode } from '@/lib/mode';
+
+export { initials };
 
 export type Section =
     | 'overview'
@@ -156,7 +161,7 @@ export default function Shell({
                     {parent && (
                         <Link
                             href={parent.href}
-                            className="mb-0.5 inline-block text-[13px] text-ink-muted no-underline hover:text-ink"
+                            className="mb-0.5 inline-block text-ui text-ink-muted no-underline hover:text-ink"
                         >
                             {parent.label} /
                         </Link>
@@ -178,15 +183,6 @@ function isActive(item: NavItem, path: string, items: NavItem[]) {
     return path === item.href || (!isRoot && within(item.href)) || (item.also ?? []).some(within);
 }
 
-export function initials(name: string) {
-    return name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((word) => word[0]?.toUpperCase())
-        .join('');
-}
-
 function WorkspaceCard({ card, switcher }: { card: Props['card']; switcher: Crumb[] }) {
     const [open, setOpen] = useState(false);
 
@@ -197,24 +193,24 @@ function WorkspaceCard({ card, switcher }: { card: Props['card']; switcher: Crum
                 onClick={() => setOpen(!open)}
                 disabled={switcher.length === 0}
                 aria-expanded={open}
-                className="flex min-h-10 w-full items-center gap-[9px] rounded-[10px] border border-side-line bg-surface px-2 py-1.5 text-left text-ink enabled:cursor-pointer"
+                className="flex min-h-10 w-full items-center gap-[9px] rounded-control border border-side-line bg-surface px-2 py-1.5 text-left text-ink enabled:cursor-pointer"
             >
                 <span className="grid size-[26px] flex-none place-items-center rounded-lg bg-honey font-display text-[11px] font-bold text-bubble-ink">
                     {card.initials}
                 </span>
                 <span className="min-w-0 flex-1">
                     <b className="block truncate font-semibold">{card.name}</b>
-                    <small className="block truncate text-[11.5px] text-side-muted">{card.context}</small>
+                    <small className="block truncate text-xs text-side-muted">{card.context}</small>
                 </span>
                 {switcher.length > 0 && <span className="text-side-muted">↕</span>}
             </button>
             {open && (
-                <div className="absolute inset-x-0 top-full z-20 mt-1 flex flex-col rounded-[10px] border border-line bg-surface p-1 shadow-float">
+                <div className="absolute inset-x-0 top-full z-20 mt-1 flex flex-col rounded-control border border-line bg-surface p-1 shadow-float">
                     {switcher.map((item) => (
                         <Link
                             key={item.href}
                             href={item.href}
-                            className="rounded-lg px-2.5 py-1.5 text-[13px] text-ink no-underline hover:bg-fill hover:no-underline"
+                            className="rounded-lg px-2.5 py-1.5 text-ui text-ink no-underline hover:bg-fill hover:no-underline"
                         >
                             {item.label}
                         </Link>
@@ -231,7 +227,7 @@ function Nav({ items, current }: { items: NavItem[]; current?: NavItem }) {
             {items.map((item, index) => (
                 <Fragment key={item.href}>
                     {item.group && item.group !== items[index - 1]?.group && (
-                        <div className="px-2 pt-3.5 pb-1 text-[11.5px] leading-4 font-semibold tracking-[.01em] text-side-muted">
+                        <div className="px-2 pt-3.5 pb-1 text-xs leading-4 font-semibold tracking-[.01em] text-side-muted">
                             {item.group}
                         </div>
                     )}
@@ -248,7 +244,7 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
             href={item.href}
             aria-current={active ? 'page' : undefined}
             style={{ '--c': sectionColor(item.section) } as React.CSSProperties}
-            className={`group flex min-h-[34px] flex-none items-center gap-[9px] rounded-[10px] py-1 pr-2 pl-[5px] font-semibold no-underline hover:no-underline ${
+            className={`group flex min-h-[34px] flex-none items-center gap-[9px] rounded-control py-1 pr-2 pl-[5px] font-semibold no-underline hover:no-underline ${
                 active ? 'bg-side-active text-side-active-ink' : 'text-ink hover:bg-side-hover'
             }`}
         >
@@ -259,11 +255,7 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
             {item.label}
             {item.locked && <Icon name="lock" className="ml-auto size-3.5 text-ink-muted" />}
             {item.badge ? (
-                <span
-                    className={`ml-auto rounded-full px-[7px] text-[11px] leading-[18px] font-semibold ${item.urgent ? 'bg-[#2e2025] text-[#ffd760]' : 'bg-surface text-ink-muted'}`}
-                >
-                    {item.badge}
-                </span>
+                <CountBadge count={item.badge} tone={item.urgent ? 'urgent' : 'surface'} className="ml-auto" />
             ) : null}
         </Link>
     );
@@ -285,7 +277,7 @@ function PhoneButton({
             type="button"
             onClick={onClick}
             aria-label={label}
-            className={`grid size-[38px] flex-none cursor-pointer place-items-center rounded-[10px] border border-side-line bg-surface text-ink md:hidden ${className}`}
+            className={`grid size-[38px] flex-none cursor-pointer place-items-center rounded-control border border-side-line bg-surface text-ink md:hidden ${className}`}
         >
             <Icon name={icon} className="size-5" />
         </button>
@@ -306,7 +298,7 @@ function Footer({ mode }: { mode: 'light' | 'dark' }) {
                         </span>
                         <span className="truncate">{user.name.split(' ')[0]}</span>
                     </summary>
-                    <div className="absolute bottom-full left-0 mb-2 w-56 overflow-hidden rounded-[10px] border border-line bg-surface shadow-float">
+                    <div className="absolute bottom-full left-0 mb-2 w-56 overflow-hidden rounded-control border border-line bg-surface shadow-float">
                         <div className="border-b border-line px-3.5 py-2.5">
                             <div className="truncate font-semibold">{user.name}</div>
                             <div className="truncate text-xs text-ink-muted">{user.email}</div>
@@ -315,7 +307,7 @@ function Footer({ mode }: { mode: 'light' | 'dark' }) {
                             href="/logout"
                             method="delete"
                             as="button"
-                            className="w-full cursor-pointer px-3.5 py-2.5 text-left text-[13px] hover:bg-fill"
+                            className="w-full cursor-pointer px-3.5 py-2.5 text-left text-ui hover:bg-fill"
                         >
                             Log out
                         </Link>

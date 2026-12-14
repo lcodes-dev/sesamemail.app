@@ -12,7 +12,7 @@ type Confirmations struct{}
 
 // Show only offers a button: mail scanners open links, and that mustn't count as consent.
 func (Confirmations) Show(r *web.Request) *web.Response {
-	contact, list, status, err := audience.FromLink(r)
+	contact, list, status, err := fromLink(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -21,12 +21,12 @@ func (Confirmations) Show(r *web.Request) *web.Response {
 }
 
 func (Confirmations) Store(r *web.Request) *web.Response {
-	contact, list, _, err := audience.FromLink(r)
+	contact, list, _, err := fromLink(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	if _, err := audience.Confirm(r, &list, &contact, audience.ConsentFrom(r, models.ConsentConfirmed)); err != nil {
+	if _, err := audience.Confirm(r, &list, &contact, consentFrom(r, models.ConsentConfirmed)); err != nil {
 		return web.Fail(err)
 	}
 

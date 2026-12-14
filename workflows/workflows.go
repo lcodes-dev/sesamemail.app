@@ -8,7 +8,12 @@ import (
 	"time"
 
 	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"go.laravel.com/workflow"
+	"uuid"
+
+	"app/aws"
+	"app/models"
 )
 
 var All = []any{
@@ -18,6 +23,71 @@ var All = []any{
 	RequestProductionAccess{},
 	VerifyIdentity{},
 	EnableReceiving{},
+}
+
+// ErrSuperseded stops a workflow run once newer credentials are saved: a later run owns the connection now.
+var ErrSuperseded = errors.New("superseded by newer credentials")
+
+// CurrentConnection is the connection, as long as its credentials are still the version a run started with.
+func CurrentConnection(ctx context.Context, id uuid.UUID, credentialVersion int32) (models.AwsConnection, error) {
+	connection, err := model.Find[models.AwsConnection](ctx, id)
+	if err == nil && connection.CredentialVersion != credentialVersion {
+		err = workflow.Fatal(ErrSuperseded)
+	}
+
+	return connection, err
+}
+
+// RecordAWSCall runs a workflow step's AWS call as a line of the setup log. A retried step reuses its line, so the log
+// shows each call once with its latest outcome, and a throttled try leaves it running rather than failed.
+func RecordAWSCall[T any](ctx context.Context, subject models.Subject, label string, work func() (T, error), detail func(T) *string) (T, error) {
+	line, err := startStep(ctx, subject, label)
+	if err != nil {
+		return *new(T), err
+	}
+
+	value, workErr := work()
+	var throttled *aws.ThrottledError
+	switch {
+	case workErr == nil:
+		err = model.Update(ctx, &line, db.Values{"status": models.StepOK, "detail": detail(value)})
+	case errors.As(workErr, &throttled):
+		err = model.Update(ctx, &line, db.Values{"detail": "waiting for the SES rate limit"})
+	default:
+		err = model.Update(ctx, &line, db.Values{"status": models.StepFailed, "detail": workErr.Error()})
+	}
+	if err != nil {
+		return value, err
+	}
+
+	return value, stepError(workErr)
+}
+
+func startStep(ctx context.Context, subject models.Subject, label string) (models.ProvisionStep, error) {
+	line, _, err := model.UpdateOrCreate[models.ProvisionStep](ctx,
+		db.Values{"subject_type": subject.Kind, "subject_id": subject.ID, "label": label},
+		db.Values{"status": models.StepRunning, "detail": nil},
+	)
+
+	return line, err
+}
+
+// NoCallDetail is for a tracked call whose result says nothing worth logging.
+func NoCallDetail[T any](T) *string { return nil }
+
+// stepError fails a workflow step at once on a missing permission, which won't fix itself, and retries a
+// throttled one later rather than holding a worker.
+func stepError(err error) error {
+	var denied *aws.AccessDenied
+	var throttled *aws.ThrottledError
+	switch {
+	case errors.As(err, &denied):
+		return workflow.Fatal(err)
+	case errors.As(err, &throttled):
+		return workflow.RetryAfter(5*time.Second, err)
+	}
+
+	return err
 }
 
 // keyed is a workflow that runs at most once at a time per key.
@@ -42,9 +112,7 @@ func backoff(attempt int) time.Duration {
 	return min(time.Minute<<min(attempt, 6), time.Hour)
 }
 
-func stringPointer(text string) *string { return &text }
-
-// withoutResult adapts a call that returns only an error to models.RecordAWSCall.
+// withoutResult adapts a call that returns only an error to RecordAWSCall.
 func withoutResult(err error) (struct{}, error) { return struct{}{}, err }
 
 // ignoreNotFound lets a Failed hook skip a record that was deleted while the run was in flight.

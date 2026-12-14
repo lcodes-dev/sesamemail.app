@@ -1,8 +1,8 @@
 import { Form, Link } from '@inertiajs/react';
 
-import Button from '@/components/Button';
-import Field from '@/components/Field';
-import Pill from '@/components/Pill';
+import Button from '@/components/ui/Button';
+import Field from '@/components/ui/Field';
+import Pill from '@/components/ui/Pill';
 import AuthLayout from '@/layouts/AuthLayout';
 import { day } from '@/lib/format';
 import { roleNames } from '@/lib/roles';

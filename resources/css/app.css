@@ -16,11 +16,13 @@
     --font-display: 'Bricolage Grotesque Variable', ui-sans-serif, system-ui, sans-serif;
     --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
 
+    --text-ui: 0.8125rem;
+    --text-ui--line-height: 1.45;
+
     --color-page: #faf6f0;
     --color-surface: #fffcf8;
     --color-subtle: #f8f2ea;
     --color-fill: #f3ebe1;
-    --color-fill-strong: #eee3d8;
 
     --color-ink: #2e2025;
     --color-ink-soft: #5a4a4c;
@@ -52,26 +54,17 @@
     --color-accent: #94600a;
     --color-bubble-ink: #2e2025;
 
-    --color-tint-1: #f8ebc4;
-    --color-tint-2: #f6e0d0;
-    --color-tint-3: #e9e6d2;
-    --color-tint-4: #efe1e6;
-    --color-tint-ink: #6e5d5c;
-
     --color-ok: #2f8f5b;
     --color-ok-bg: #e2f3e6;
     --color-warn: #a66300;
     --color-warn-bg: #ffefc9;
     --color-warn-seed: #f9e2a8;
-    --color-warn-seed-ink: #8a5600;
     --color-bad: #d63f2a;
     --color-bad-bg: #ffe1da;
     --color-bad-seed: #f8d3cb;
     --color-bad-seed-ink: #b3301a;
     --color-info: #94600a;
     --color-info-bg: #fbe8bf;
-    --color-info-seed: #dfe3f4;
-    --color-info-seed-ink: #2a50b8;
     --color-neutral: #5a4a4c;
     --color-neutral-bg: #f3ebe1;
 
@@ -112,7 +105,6 @@
         --color-surface: #25201c;
         --color-subtle: #2a2420;
         --color-fill: #302924;
-        --color-fill-strong: #3a322c;
 
         --color-ink: #f3e9de;
         --color-ink-soft: #d6c9bc;
@@ -142,26 +134,17 @@
         --color-accent: #e8c06a;
         --color-bubble-ink: #1c1815;
 
-        --color-tint-1: #3a3020;
-        --color-tint-2: #26322a;
-        --color-tint-3: #3b2a22;
-        --color-tint-4: #2e2a38;
-        --color-tint-ink: #c2b2a4;
-
         --color-ok: #9fd7a8;
         --color-ok-bg: #25382a;
         --color-warn: #f2c46d;
         --color-warn-bg: #3d311a;
         --color-warn-seed: #4a3b1c;
-        --color-warn-seed-ink: #f2c46d;
         --color-bad: #f39a8a;
         --color-bad-bg: #422420;
         --color-bad-seed: #4a2a24;
         --color-bad-seed-ink: #f39a8a;
         --color-info: #e8c06a;
         --color-info-bg: #3a3020;
-        --color-info-seed: #2a3450;
-        --color-info-seed-ink: #a9c1f5;
         --color-neutral: #d6c9bc;
         --color-neutral-bg: #302924;
 
@@ -242,5 +225,136 @@
 
     & tr:last-child td {
         border-bottom: 0;
+    }
+}
+
+@layer components {
+    .prose-email {
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+
+        & > :first-child {
+            margin-top: 0;
+        }
+
+        & > :last-child {
+            margin-bottom: 0;
+        }
+
+        & h1,
+        & h2,
+        & h3,
+        & h4 {
+            margin: 1em 0 0.4em;
+            font-family: var(--font-display);
+            font-weight: 700;
+            line-height: 1.3;
+            letter-spacing: -0.01em;
+        }
+
+        & h1 {
+            font-size: 1.25em;
+        }
+
+        & h2 {
+            font-size: 1.125em;
+        }
+
+        & h3,
+        & h4 {
+            font-size: 1em;
+        }
+
+        & p {
+            margin: 0.65em 0;
+        }
+
+        & ul,
+        & ol {
+            margin: 0.65em 0;
+            padding-left: 1.4em;
+        }
+
+        & ul {
+            list-style: disc;
+        }
+
+        & ol {
+            list-style: decimal;
+        }
+
+        & li + li {
+            margin-top: 0.25em;
+        }
+
+        & blockquote {
+            margin: 0.75em 0;
+            padding: 0.25em 0 0.25em 0.9em;
+            border-left: 3px solid var(--color-line);
+            color: var(--color-ink-muted);
+        }
+
+        & a {
+            color: var(--color-accent);
+            text-decoration: underline;
+        }
+
+        & code {
+            padding: 0.1em 0.3em;
+            border-radius: 4px;
+            background: var(--color-fill);
+            font-family: var(--font-mono);
+            font-size: 0.9em;
+        }
+
+        & pre {
+            margin: 0.75em 0;
+            padding: 0.65em 0.85em;
+            overflow-x: auto;
+            border-radius: 8px;
+            background: var(--color-fill);
+            font-family: var(--font-mono);
+            font-size: 0.88em;
+            line-height: 1.5;
+
+            & code {
+                padding: 0;
+                background: transparent;
+                font-size: inherit;
+            }
+        }
+
+        & table {
+            display: block;
+            max-width: 100%;
+            margin: 0.75em 0;
+            overflow-x: auto;
+            border-collapse: collapse;
+            font-size: 0.93em;
+        }
+
+        & th,
+        & td {
+            padding: 0.35em 0.6em;
+            border: 1px solid var(--color-line);
+            text-align: left;
+        }
+
+        & th {
+            background: var(--color-subtle);
+            font-weight: 600;
+        }
+
+        & img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 6px;
+        }
+
+        & hr {
+            margin: 1em 0;
+            border: 0;
+            border-top: 1px solid var(--color-line);
+        }
     }
 }

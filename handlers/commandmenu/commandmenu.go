@@ -9,10 +9,12 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/model"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 	"uuid"
 
-	"app/handlers/conversations"
+	"app/access"
+	"app/actions"
 	"app/models"
 )
 
@@ -37,30 +39,33 @@ type found struct {
 }
 
 type menu struct {
-	Unassigned    *unassigned            `json:"unassigned"`
-	Unanswered    *models.Conversation   `json:"unanswered"`
-	Pending       []pending              `json:"pending"`
-	Sandbox       []string               `json:"sandbox"`
-	Members       []conversations.Member `json:"members"`
-	Conversations []found                `json:"conversations"`
-	Templates     []found                `json:"templates"`
-	Contacts      []found                `json:"contacts"`
+	Unassigned    *unassigned               `json:"unassigned"`
+	Unanswered    *models.Conversation      `json:"unanswered"`
+	Pending       []pending                 `json:"pending"`
+	Sandbox       []string                  `json:"sandbox"`
+	Members       []actions.WorkspaceMember `json:"members"`
+	Conversations []found                   `json:"conversations"`
+	Templates     []found                   `json:"templates"`
+	Contacts      []found                   `json:"contacts"`
 }
 
 // Show is the menu as JSON. With no q it's the suggestions; with q, what matches it.
 func Show(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	works, err := auth.Can(r, models.WorkConversations(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}
+	var query struct {
+		Q string `json:"q"`
+	}
+	if err := r.QueryInto(&query, rule.Field(&query.Q, rule.Max(200))); err != nil {
+		return web.Fail(err)
+	}
 
 	var m menu
-	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
-		err = m.search(r, &workspace, q, works)
+	if query.Q != "" {
+		err = m.search(r, &workspace, query.Q, works)
 	} else {
 		err = m.suggest(r, &workspace, works)
 	}
@@ -91,12 +96,7 @@ func (m *menu) suggest(ctx context.Context, workspace *models.Workspace, works b
 			}
 		}
 
-		oldest, err := model.Related[models.Conversation](workspace, "conversations").
-			WhereEq("status", models.ConversationOpen).
-			WhereEq("last_from_us", false).
-			OrderBy("last_message_at").
-			Limit(1).
-			Get(ctx)
+		oldest, err := models.OldestUnanswered(workspace).Limit(1).Get(ctx)
 		if err != nil {
 			return err
 		}
@@ -104,7 +104,7 @@ func (m *menu) suggest(ctx context.Context, workspace *models.Workspace, works b
 			m.Unanswered = &oldest[0]
 		}
 
-		if m.Members, err = conversations.Members(ctx, workspace); err != nil {
+		if m.Members, err = actions.WorkspaceMembers(ctx, workspace); err != nil {
 			return err
 		}
 	}
@@ -132,7 +132,7 @@ func (m *menu) search(ctx context.Context, workspace *models.Workspace, q string
 	like := "%" + strings.TrimLeft(q, "#@") + "%"
 
 	if works && !strings.HasPrefix(q, "@") {
-		query := model.Related[models.Conversation](workspace, "conversations").With("inbox", "assignee")
+		query := model.Related[models.Conversation](workspace, "conversations").With("inbox")
 		if number, err := strconv.Atoi(strings.TrimPrefix(q, "#")); err == nil {
 			query = query.WhereEq("number", number)
 		} else {

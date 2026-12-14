@@ -75,9 +75,6 @@
                     "402": {
                         "$ref": "#/components/responses/Error"
                     },
-                    "403": {
-                        "$ref": "#/components/responses/Error"
-                    },
                     "409": {
                         "$ref": "#/components/responses/Error"
                     },
@@ -102,7 +99,7 @@
         "schemas": {
             "SendRequest": {
                 "type": "object",
-                "required": ["from", "to", "subject"],
+                "required": ["from", "to"],
                 "properties": {
                     "from": {
                         "type": "string",
@@ -138,14 +135,24 @@
                     },
                     "subject": {
                         "type": "string",
-                        "maxLength": 998
+                        "maxLength": 998,
+                        "description": "Required unless sending a template."
                     },
                     "html": {
                         "type": "string",
-                        "description": "An html or text body is required."
+                        "description": "An html or text body is required unless sending a template."
                     },
                     "text": {
                         "type": "string"
+                    },
+                    "template": {
+                        "type": "string",
+                        "maxLength": 255,
+                        "description": "Slug of an approved template to render instead of subject, html and text."
+                    },
+                    "data": {
+                        "type": "object",
+                        "description": "Variables passed to the template when template is set."
                     },
                     "client_ref": {
                         "type": "string",

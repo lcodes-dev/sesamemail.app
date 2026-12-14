@@ -20,6 +20,90 @@ import (
 	"app/services"
 )
 
+type NewCampaign struct {
+	Name              string
+	ListID            uuid.UUID
+	FromAddress       string
+	TemplateVersionID uuid.UUID
+	SubjectOverride   *string
+	ReplyInboxID      *uuid.UUID
+	ScheduledAt       *time.Time
+	SkipUnengaged     *bool
+	Launch            bool
+}
+
+// CreateCampaign validates the approved template, sender, and optional reply inbox, creates the campaign in one
+// insert, and launches it when requested — all in one transaction.
+func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *models.User, input NewCampaign) (models.Campaign, error) {
+	approved, err := model.Related[models.Template](workspace, "templates").
+		WhereEq("kind", models.TemplateMarketing).
+		WhereEq("approved_version_id", input.TemplateVersionID).
+		Exists(ctx)
+	if err != nil {
+		return models.Campaign{}, err
+	}
+	if !approved {
+		return models.Campaign{}, Invalid("template_version_id", "Pick an approved marketing email.")
+	}
+
+	sender, err := model.Related[models.Identity](workspace, "identities").Scope(models.SendsAs(input.FromAddress)).First(ctx)
+	if db.IsNotFound(err) {
+		return models.Campaign{}, Invalid("from_address", input.FromAddress+" isn't a verified sender of this workspace.")
+	} else if err != nil {
+		return models.Campaign{}, err
+	}
+
+	if input.ReplyInboxID != nil {
+		gate, err := billing.GateOf(ctx, workspace)
+		if err != nil {
+			return models.Campaign{}, err
+		}
+		allowed := gate.Has(models.Mailboxes)
+		if allowed {
+			allowed, err = model.Related[models.Inbox](workspace, "inboxes").WhereEq("id", *input.ReplyInboxID).Exists(ctx)
+			if err != nil {
+				return models.Campaign{}, err
+			}
+		}
+		if !allowed {
+			return models.Campaign{}, Invalid("reply_inbox_id", "Pick one of this workspace's inboxes.")
+		}
+	}
+
+	subjectOverride := input.SubjectOverride
+	if subjectOverride != nil && strings.TrimSpace(*subjectOverride) == "" {
+		subjectOverride = nil
+	}
+
+	return db.TransactionValue(ctx, func(ctx context.Context) (models.Campaign, error) {
+		campaign := models.Campaign{
+			WorkspaceID:       workspace.ID,
+			Name:              input.Name,
+			Status:            models.CampaignDraft,
+			ListID:            input.ListID,
+			TemplateVersionID: input.TemplateVersionID,
+			FromAddress:       input.FromAddress,
+			IdentityID:        &sender.ID,
+			Region:            sender.Region,
+			SubjectOverride:   subjectOverride,
+			ReplyInboxID:      input.ReplyInboxID,
+			ScheduledAt:       input.ScheduledAt,
+			SkipUnengaged:     input.SkipUnengaged,
+			CreatedBy:         &user.ID,
+		}
+		if err := model.Create(ctx, &campaign); err != nil {
+			return campaign, err
+		}
+		if input.Launch {
+			if err := LaunchDraft(ctx, &campaign); err != nil {
+				return campaign, err
+			}
+		}
+
+		return campaign, nil
+	})
+}
+
 // CampaignReady checks what a campaign needs to start, at launch and again when a scheduled one comes due. A
 // non-empty reason means it can't start.
 func CampaignReady(ctx context.Context, campaign *models.Campaign) (sender models.Identity, reason string, err error) {
@@ -95,13 +179,15 @@ func authenticationGap(ctx context.Context, workspace *models.Workspace, sender 
 }
 
 func publicAppURL(raw string) bool {
+	if IsPublicHTTPS(raw) {
+		return true
+	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
 		return false
 	}
-	host := parsed.Hostname()
 
-	return parsed.Scheme == "https" || host == "localhost" || host == "127.0.0.1" || strings.HasSuffix(host, ".test")
+	return parsed.Scheme == "https" || IsLocalHost(parsed.Hostname())
 }
 
 // LaunchDraft schedules the draft, or starts it when it has no time set, once its sender can still send.
@@ -173,7 +259,7 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 			campaign.ID, campaign.WorkspaceID,
 			models.RecipientSkipped, models.RecipientQueued, unengagedReason,
 			now, now, now,
-			campaign.SkipUnengaged, unengaged.since, models.RecipientSent, unengaged.since, unengaged.minSends,
+			campaign.SkipsUnengaged(), unengaged.since, models.RecipientSent, unengaged.since, unengaged.minSends,
 			campaign.ListID, models.MemberSubscribed, models.ContactActive, campaign.WorkspaceID)
 		if err != nil {
 			return 0, err
@@ -210,11 +296,11 @@ type unengagedRule struct {
 // unengagedSince is who counts as unengaged: contacts sent at least minSends campaign emails since, who opened or
 // clicked none of them. Mailing them anyway drags down the reputation everyone else's mail depends on.
 func unengagedSince(ctx context.Context) (unengagedRule, error) {
-	days, err := models.Policy[int](ctx, "audience.unengaged_days")
+	days, err := models.Policy[int](ctx, models.PolicyAudienceUnengagedDays)
 	if err != nil {
 		return unengagedRule{}, err
 	}
-	minSends, err := models.Policy[int](ctx, "audience.unengaged_min_sends")
+	minSends, err := models.Policy[int](ctx, models.PolicyAudienceUnengagedMinSends)
 	if err != nil {
 		return unengagedRule{}, err
 	}

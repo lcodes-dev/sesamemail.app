@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/hex"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -127,9 +126,7 @@ func (g Grant) Verifies(verifier string) bool {
 }
 
 func key(code string) string {
-	sum := sha256.Sum256([]byte(code))
-
-	return "oauth-code:" + hex.EncodeToString(sum[:])
+	return "oauth-code:" + models.HashToken(code)
 }
 
 // Refuse is an OAuth error response, in the shape apps expect from the token and registration endpoints.

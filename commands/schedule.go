@@ -7,8 +7,8 @@ import (
 	"go.laravel.com/schedule"
 
 	"app/actions"
-	"app/audience"
 	"app/billing"
+	"app/campaigns"
 	"app/jobs"
 	"app/models"
 	"app/ses/ingest"
@@ -21,7 +21,7 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("sends.requeue_orphans", jobs.RequeueOrphans).EveryMinute().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
 	s.Call("sends.give_up_stale_claims", jobs.GiveUpStaleClaims).EveryMinute().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
 	s.Call("sends.prune_expired_payloads", jobs.PruneExpiredPayloads).Hourly().OnOneRunner().WithoutOverlappingFor(time.Hour)
-	s.Call("campaigns.feed", audience.Feed).EverySecond().OnOneRunner().WithoutOverlappingFor(time.Minute)
+	s.Call("campaigns.feed", campaigns.Feed).EverySecond().OnOneRunner().WithoutOverlappingFor(time.Minute)
 	s.Call("campaigns.launch_due", actions.LaunchDueCampaigns).EveryFifteenSeconds().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
 	s.Call("guardrails.pause_unhealthy", sending.PauseUnhealthy).EveryFifteenMinutes().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("regions.refresh_quotas", sending.RefreshQuotas).EveryFiveMinutes().OnOneRunner().WithoutOverlappingFor(time.Hour)

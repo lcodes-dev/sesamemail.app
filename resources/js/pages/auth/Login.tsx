@@ -1,7 +1,7 @@
 import { Form, Link, usePage } from '@inertiajs/react';
 
-import Button from '@/components/Button';
-import Field from '@/components/Field';
+import Button from '@/components/ui/Button';
+import Field, { CheckboxField } from '@/components/ui/Field';
 import AuthLayout from '@/layouts/AuthLayout';
 
 export default function Login() {
@@ -40,10 +40,7 @@ export default function Login() {
                             error={errors.password}
                             hint={<Link href="/forgot-password">Forgot your password?</Link>}
                         />
-                        <label className="flex items-center gap-2 text-[13px] text-ink-soft">
-                            <input type="checkbox" name="remember" value="1" />
-                            Keep me logged in
-                        </label>
+                        <CheckboxField label="Keep me logged in" name="remember" value="1" className="text-ink-soft" />
                         <Button type="submit" disabled={processing} className="mt-1 w-full">
                             Log in
                         </Button>

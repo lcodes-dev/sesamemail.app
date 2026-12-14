@@ -2,8 +2,6 @@ package campaigns
 
 import (
 	"context"
-	"slices"
-	"strings"
 	"time"
 
 	"go.laravel.com/auth"
@@ -16,6 +14,7 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
+	"app/access"
 	"app/actions"
 	"app/billing"
 	"app/models"
@@ -35,23 +34,6 @@ type NewCampaign struct {
 	Launch bool `json:"launch"`
 }
 
-func (f *NewCampaign) Rules(r *web.Request) (validation.Rules, error) {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return validation.Rules{}, err
-	}
-	ourLists := model.Exists[models.ContactList]().Where("workspace_id", workspace.ID)
-
-	return validation.For(f,
-		rule.Field(&f.Name, rule.Required, rule.Max(255)),
-		rule.Field(&f.ListID, rule.Required, rule.Message(ourLists, "Pick one of this workspace's lists.")),
-		rule.Field(&f.FromAddress, rule.Required, rule.Email, rule.Max(254)),
-		rule.Field(&f.TemplateVersionID, rule.Required),
-		rule.Field(&f.SubjectOverride, rule.Max(998)),
-		rule.Field(&f.ScheduledAt, rule.Message(rule.After(date.Now(r)), "Pick a time in the future, or send it now.")),
-	), nil
-}
-
 type Throttle struct {
 	Rate float64 `json:"rate"`
 }
@@ -61,10 +43,7 @@ func (f *Throttle) Rules() validation.Rules {
 }
 
 func Index(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	campaigns, err := models.CampaignListOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
@@ -109,12 +88,7 @@ func Index(r *web.Request) *web.Response {
 }
 
 func Show(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	campaign, err := model.Related[models.Campaign](&workspace, "campaigns").FromRoute(r, "campaign")
+	workspace, campaign, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -165,69 +139,29 @@ func Show(r *web.Request) *web.Response {
 }
 
 func Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
-	form, err := r.Validate[NewCampaign]()
+	var form NewCampaign
+	ourLists := model.Exists[models.ContactList]().Where("workspace_id", workspace.ID)
+	err := r.ValidateInto(&form,
+		rule.Field(&form.Name, rule.Required, rule.Max(255)),
+		rule.Field(&form.ListID, rule.Required, rule.Message(ourLists, "Pick one of this workspace's lists.")),
+		rule.Field(&form.FromAddress, rule.Required, rule.Email, rule.Max(254), models.VerifiedSender(&workspace)),
+		rule.Field(&form.TemplateVersionID, rule.Required),
+		rule.Field(&form.SubjectOverride, rule.Max(998)),
+		rule.Field(&form.ScheduledAt, rule.Message(rule.After(date.Now(r)), "Pick a time in the future, or send it now.")),
+	)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	emails, err := models.ApprovedEmailsOf(r, workspace.ID)
+	campaign, err := actions.CreateCampaign(r, &workspace, models.CurrentUser(r), actions.NewCampaign(form))
 	if err != nil {
 		return web.Fail(err)
 	}
-	if !slices.ContainsFunc(emails, func(email models.ApprovedEmail) bool { return email.VersionID == form.TemplateVersionID }) {
-		return web.Invalid("template_version_id", "Pick an approved marketing email.")
-	}
-	sender, err := model.Related[models.Identity](&workspace, "identities").Scope(models.SendsAs(form.FromAddress)).First(r)
-	if db.IsNotFound(err) {
-		return web.Invalid("from_address", form.FromAddress+" isn't a verified sender of this workspace.")
-	} else if err != nil {
-		return web.Fail(err)
-	}
-	if form.ReplyInboxID != nil {
-		inboxes, err := replyInboxes(r, &workspace)
-		if err != nil {
-			return web.Fail(err)
-		}
-		if !slices.ContainsFunc(inboxes, func(inbox replyInbox) bool { return inbox.ID == *form.ReplyInboxID }) {
-			return web.Invalid("reply_inbox_id", "Pick one of this workspace's inboxes.")
-		}
-	}
-	if form.SubjectOverride != nil && strings.TrimSpace(*form.SubjectOverride) == "" {
-		form.SubjectOverride = nil
-	}
-	campaign := models.Campaign{
-		WorkspaceID:       workspace.ID,
-		Name:              form.Name,
-		Status:            models.CampaignDraft,
-		ListID:            form.ListID,
-		TemplateVersionID: form.TemplateVersionID,
-		FromAddress:       form.FromAddress,
-		IdentityID:        &sender.ID,
-		Region:            sender.Region,
-		SubjectOverride:   form.SubjectOverride,
-		ReplyInboxID:      form.ReplyInboxID,
-		ScheduledAt:       form.ScheduledAt,
-		CreatedBy:         &auth.User[models.User](r).ID,
-	}
-	if err := model.Create(r, &campaign); err != nil {
-		return web.Fail(err)
-	}
-	if form.SkipUnengaged != nil && !*form.SkipUnengaged {
-		if err := model.Update(r, &campaign, db.Values{"skip_unengaged": false}); err != nil {
-			return web.Fail(err)
-		}
-	}
 	if form.Launch {
-		if err := actions.LaunchDraft(r, &campaign); err != nil {
-			return web.Fail(err)
-		}
 		inertia.Flash(r, "toast", campaign.LaunchSummary())
 	}
 
@@ -236,16 +170,8 @@ func Store(r *web.Request) *web.Response {
 
 // Update sets how many emails a second the campaign sends.
 func Update(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	workspace, campaign, err := managedFromRoute(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-
-	campaign, err := model.Related[models.Campaign](&workspace, "campaigns").FromRoute(r, "campaign")
-	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	form, err := r.Validate[Throttle]()
@@ -261,16 +187,8 @@ func Update(r *web.Request) *web.Response {
 }
 
 func Destroy(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	workspace, campaign, err := managedFromRoute(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-
-	campaign, err := model.Related[models.Campaign](&workspace, "campaigns").FromRoute(r, "campaign")
-	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	if campaign.Status != models.CampaignDraft && campaign.Status != models.CampaignScheduled {
@@ -282,7 +200,23 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", "Campaign deleted.")
 
-	return web.RedirectRoute("campaigns.index", "workspace", workspace.Slug)
+	return web.RedirectRoute("campaigns.index", "workspace", &workspace)
+}
+
+func fromRoute(r *web.Request) (models.Workspace, models.Campaign, error) {
+	workspace := access.Workspace(r)
+	campaign, err := model.Related[models.Campaign](&workspace, "campaigns").FromRoute(r, "campaign")
+
+	return workspace, campaign, err
+}
+
+func managedFromRoute(r *web.Request) (models.Workspace, models.Campaign, error) {
+	workspace, campaign, err := fromRoute(r)
+	if err != nil {
+		return workspace, campaign, err
+	}
+
+	return workspace, campaign, auth.Authorize(r, models.ManageMarketing(&workspace))
 }
 
 // sendRate is how many emails a second the campaign's region sends in all, shared with transactional mail.
@@ -293,11 +227,10 @@ func sendRate(ctx context.Context, workspace *models.Workspace, region string) (
 	} else if err != nil {
 		return nil, err
 	}
-	fraction, err := models.Policy[float64](ctx, "send.account_rate_fraction")
+	rate, err := found.EffectiveRate(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rate := found.MaxRate * fraction
 
 	return &rate, nil
 }

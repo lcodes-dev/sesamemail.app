@@ -87,29 +87,47 @@ func RegionStatusOf(account aws.SesAccount) RegionStatus {
 	return RegionSandbox
 }
 
+// ActiveRegions keeps only regions currently in use (not archived).
+func ActiveRegions(q *model.Builder[ConnectionRegion]) *model.Builder[ConnectionRegion] {
+	return q.WhereNull("archived_at")
+}
+
+// Active filters ConnectionRegion relationships to regions currently in use.
+func (ConnectionRegion) Active(q *model.Builder[ConnectionRegion]) *model.Builder[ConnectionRegion] {
+	return ActiveRegions(q)
+}
+
 // ReadyRegion accepts only the workspace's regions that are wired and in use.
 func ReadyRegion(workspace *Workspace) model.ExistsRule[ConnectionRegion] {
 	return model.Exists[ConnectionRegion]("region").
 		Where("workspace_id", workspace.ID).
 		Where("wiring_status", WiringReady).
-		WhereGroup(func(q *model.Builder[ConnectionRegion]) *model.Builder[ConnectionRegion] {
-			return q.WhereNull("archived_at")
-		})
+		WhereGroup(ActiveRegions)
 }
 
 func (r *ConnectionRegion) Target() aws.Target {
 	return aws.Target{Connection: r.AwsConnectionID, Region: r.Region}
 }
 
-// SendInterval is the time between two sends in the region: Sesame keeps to a share of the account's SES rate,
-// leaving the rest to anything else in the account.
-func (r *ConnectionRegion) SendInterval(ctx context.Context) (time.Duration, error) {
-	fraction, err := Policy[float64](ctx, "send.account_rate_fraction")
+// EffectiveRate is Sesame's share of the region's SES send rate (emails/second).
+func (r *ConnectionRegion) EffectiveRate(ctx context.Context) (float64, error) {
+	fraction, err := Policy[float64](ctx, PolicySendAccountRateFraction)
 	if err != nil {
 		return 0, err
 	}
 
-	return time.Duration(float64(time.Second) / max(r.MaxRate*fraction, 0.1)), nil
+	return r.MaxRate * fraction, nil
+}
+
+// SendInterval is the time between two sends in the region: Sesame keeps to a share of the account's SES rate,
+// leaving the rest to anything else in the account.
+func (r *ConnectionRegion) SendInterval(ctx context.Context) (time.Duration, error) {
+	rate, err := r.EffectiveRate(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	return time.Duration(float64(time.Second) / max(rate, 0.1)), nil
 }
 
 // ReserveSendSlot books the region's next send slot.

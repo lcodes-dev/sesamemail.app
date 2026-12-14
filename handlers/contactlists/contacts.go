@@ -28,12 +28,7 @@ func (f *AddContact) Rules() validation.Rules {
 }
 
 func (Contacts) Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	list, err := model.Related[models.ContactList](&workspace, "contact_lists").FromRoute(r, "contact_list")
+	workspace, list, err := listFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -60,12 +55,7 @@ func (Contacts) Store(r *web.Request) *web.Response {
 }
 
 func (Contacts) Destroy(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	list, err := model.Related[models.ContactList](&workspace, "contact_lists").FromRoute(r, "contact_list")
+	workspace, list, err := listFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}

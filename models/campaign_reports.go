@@ -93,11 +93,6 @@ func RecipientCountsOf(ctx context.Context, campaignID uuid.UUID) ([]RecipientCo
 		Get[RecipientCount](ctx)
 }
 
-type EventCount struct {
-	EventType EventType `json:"event_type"`
-	Count     int64     `json:"count"`
-}
-
 func EventCountsOf(ctx context.Context, campaignID uuid.UUID) ([]EventCount, error) {
 	return db.Table("email_events").
 		Select("event_type").

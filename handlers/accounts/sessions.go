@@ -1,8 +1,12 @@
 package accounts
 
 import (
+	"errors"
+	"strings"
+
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
+	"go.laravel.com/rate"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -43,7 +47,7 @@ func (Sessions) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if err := actions.AttemptLogin(r, form.Email, form.Password, form.Remember); err != nil {
+	if err := attemptLogin(r, form.Email, form.Password, form.Remember); err != nil {
 		return web.Fail(err)
 	}
 
@@ -58,4 +62,26 @@ func (Sessions) Destroy(r *web.Request) *web.Response {
 	inertia.ClearHistory(r)
 
 	return web.RedirectRoute("login")
+}
+
+// attemptLogin logs the user in, allowing five failed tries a minute for each account and address.
+func attemptLogin(r *web.Request, email, password string, remember bool) error {
+	limit := rate.PerMinute(5)
+	key := "login:" + strings.ToLower(email) + "|" + r.IP()
+
+	if _, err := rate.Check(r, key, limit); err != nil {
+		return err
+	}
+
+	if err := auth.Attempt(r, email, password, remember); err != nil {
+		if _, invalid := errors.AsType[*web.InputError](err); invalid {
+			if err := rate.Hit(r, key, limit); err != nil {
+				return err
+			}
+		}
+
+		return err
+	}
+
+	return rate.Clear(r, key)
 }

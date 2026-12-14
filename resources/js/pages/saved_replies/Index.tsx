@@ -1,10 +1,12 @@
 import { router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
-import Button from '@/components/Button';
-import Drawer from '@/components/Drawer';
-import Menu from '@/components/Menu';
-import PageHeader from '@/components/PageHeader';
+import Button from '@/components/ui/Button';
+import { FormDrawer } from '@/components/ui/Drawer';
+import Field, { TextareaField } from '@/components/ui/Field';
+import { Kbd } from '@/components/ui/primitives';
+import Menu from '@/components/ui/Menu';
+import PageHeader from '@/components/ui/PageHeader';
 import AppLayout from '@/layouts/AppLayout';
 import { useWorkspace } from '@/lib/hooks';
 
@@ -24,8 +26,7 @@ export default function Index({ saved_replies }: { saved_replies: SavedReply[] }
                 title="Saved replies"
                 description={
                     <>
-                        Answers your team sends often. Type <kbd className="rounded bg-fill px-1 font-mono">/</kbd> in a
-                        reply to use one.
+                        Answers your team sends often. Type <Kbd>/</Kbd> in a reply to use one.
                     </>
                 }
                 actions={<Button onClick={() => setEditing('new')}>Add saved reply</Button>}
@@ -48,7 +49,7 @@ export default function Index({ saved_replies }: { saved_replies: SavedReply[] }
                                 className="min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left"
                             >
                                 <span className="block text-sm font-semibold text-ink">/{reply.name}</span>
-                                <span className="block truncate text-[13px] text-ink-muted">{reply.body}</span>
+                                <span className="block truncate text-ui text-ink-muted">{reply.body}</span>
                             </button>
                             <Menu
                                 label={`Actions for ${reply.name}`}
@@ -90,52 +91,31 @@ function Editor({ reply, path, onClose }: { reply: SavedReply | null; path: stri
             form.post(path, options);
         }
     };
-    const input =
-        'rounded-lg border border-line bg-surface px-3 text-base outline-none focus:border-primary aria-invalid:border-bad sm:text-sm';
 
     return (
-        <Drawer
+        <FormDrawer
             title={reply ? `Edit ${reply.name}` : 'Add saved reply'}
             onClose={onClose}
-            footer={
-                <Button onClick={submit} disabled={form.processing}>
-                    Save
-                </Button>
-            }
+            onSubmit={submit}
+            submitLabel="Save"
+            submitting={form.processing}
         >
-            <form
-                className="flex flex-col gap-4"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    submit();
-                }}
-            >
-                <label className="flex flex-col gap-1.5">
-                    <span className="text-[13px] font-semibold">Name</span>
-                    <input
-                        value={form.data.name}
-                        onChange={(event) => form.setData('name', event.target.value)}
-                        aria-invalid={form.errors.name !== undefined}
-                        placeholder="refund"
-                        className={`${input} h-10`}
-                    />
-                    {form.errors.name && <span className="text-[13px] text-bad">{form.errors.name}</span>}
-                </label>
-                <label className="flex flex-col gap-1.5">
-                    <span className="text-[13px] font-semibold">Reply</span>
-                    <textarea
-                        value={form.data.body}
-                        onChange={(event) => form.setData('body', event.target.value)}
-                        aria-invalid={form.errors.body !== undefined}
-                        rows={8}
-                        className={`${input} py-2`}
-                    />
-                    <span className="text-[13px] text-ink-muted">
-                        {'{{contact.name}}'} and {'{{conversation.number}}'} are filled in when you use it.
-                    </span>
-                    {form.errors.body && <span className="text-[13px] text-bad">{form.errors.body}</span>}
-                </label>
-            </form>
-        </Drawer>
+            <Field
+                label="Name"
+                autoFocus
+                placeholder="refund"
+                value={form.data.name}
+                onChange={(event) => form.setData('name', event.target.value)}
+                error={form.errors.name}
+            />
+            <TextareaField
+                label="Reply"
+                rows={8}
+                value={form.data.body}
+                onChange={(event) => form.setData('body', event.target.value)}
+                error={form.errors.body}
+                hint="{{contact.name}} and {{conversation.number}} are filled in when you use it."
+            />
+        </FormDrawer>
     );
 }

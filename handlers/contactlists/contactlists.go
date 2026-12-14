@@ -12,7 +12,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/actions"
+	"app/access"
 	"app/models"
 )
 
@@ -23,12 +23,19 @@ type SaveList struct {
 	FromAddress *string `json:"from_address" transform:"lowercase"`
 }
 
-func (f *SaveList) Rules() validation.Rules {
+func (f *SaveList) Rules(r *web.Request) (validation.Rules, error) {
+	workspace := access.Workspace(r)
+
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
 		rule.Field(&f.Description, rule.Max(1000)),
-		rule.Field(&f.FromAddress, rule.Email, rule.Max(254)),
-	)
+		rule.Field(&f.FromAddress,
+			rule.When(f.DoubleOptIn, rule.Required.Message("Pick who sends the confirmation email.")),
+			rule.Email,
+			rule.Max(254),
+			models.VerifiedSender(&workspace),
+		),
+	), nil
 }
 
 type MemberFilters struct {
@@ -40,10 +47,7 @@ func (f *MemberFilters) Rules() validation.Rules {
 }
 
 func Index(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	lists, err := model.Related[models.ContactList](&workspace, "contact_lists").OrderBy("name").Get(r)
 	if err != nil {
 		return web.Fail(err)
@@ -75,12 +79,7 @@ func Index(r *web.Request) *web.Response {
 }
 
 func Show(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	list, err := model.Related[models.ContactList](&workspace, "contact_lists").FromRoute(r, "contact_list")
+	workspace, list, err := listFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -89,28 +88,6 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	status := filters.Status
-	counts, err := models.MemberCountsOf(r, workspace.ID, list.ID)
-	if err != nil {
-		return web.Fail(err)
-	}
-	var listCounts *models.MemberCounts
-	if len(counts) > 0 {
-		listCounts = &counts[0]
-	}
-	senders, err := models.SenderOptions(r, &workspace)
-	if err != nil {
-		return web.Fail(err)
-	}
-	canManage, err := auth.Can(r, models.ManageMarketing(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
-	var latest *models.ContactImport
-	if imp, err := model.Query[models.ContactImport]().WhereEq("list_id", list.ID).Latest("created_at").First(r); err == nil {
-		latest = &imp
-	} else if !db.IsNotFound(err) {
-		return web.Fail(err)
-	}
 
 	return inertia.Render("contact_lists/Show", inertia.Props{
 		"members": inertia.Scroll(func(ctx context.Context) (any, error) {
@@ -127,16 +104,38 @@ func Show(r *web.Request) *web.Response {
 
 			return page.Appends(url.Values{"status": {string(status)}}), nil
 		}),
-		"list":       list,
-		"counts":     listCounts,
-		"import":     latest,
-		"senders":    senders,
-		"can_manage": canManage,
+		"list": list,
+		"counts": inertia.Lazy(func(ctx context.Context) (*models.MemberCounts, error) {
+			counts, err := models.MemberCountsOf(ctx, workspace.ID, list.ID)
+			if err != nil || len(counts) == 0 {
+				return nil, err
+			}
+
+			return &counts[0], nil
+		}),
+		"import": inertia.Lazy(func(ctx context.Context) (*models.ContactImport, error) {
+			imp, err := model.Query[models.ContactImport]().WhereEq("list_id", list.ID).Latest("created_at").First(ctx)
+			if db.IsNotFound(err) {
+				return nil, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+
+			return &imp, nil
+		}),
+		"senders": inertia.Lazy(func(ctx context.Context) ([]models.SenderOption, error) {
+			return models.SenderOptions(ctx, &workspace)
+		}),
+		"can_manage": inertia.Lazy(func(ctx context.Context) (bool, error) {
+			return auth.Can(ctx, models.ManageMarketing(&workspace))
+		}),
 	})
 }
 
 func Store(r *web.Request) *web.Response {
-	workspace, form, err := validated(r)
+	workspace := access.Workspace(r)
+	form, err := validated(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -157,11 +156,11 @@ func Store(r *web.Request) *web.Response {
 }
 
 func Update(r *web.Request) *web.Response {
-	workspace, form, err := validated(r)
+	workspace, list, err := listFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	list, err := model.Related[models.ContactList](&workspace, "contact_lists").FromRoute(r, "contact_list")
+	form, err := validated(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -181,12 +180,7 @@ func Update(r *web.Request) *web.Response {
 }
 
 func Destroy(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	list, err := model.Related[models.ContactList](&workspace, "contact_lists").FromRoute(r, "contact_list")
+	workspace, list, err := listFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -199,36 +193,22 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", "List deleted. Its contacts stay in the workspace.")
 
-	return web.RedirectRoute("contact-lists.index", "workspace", workspace.Slug)
+	return web.RedirectRoute("contact-lists.index", "workspace", &workspace)
 }
 
-// validated authorizes the user and checks the sender.
-func validated(r *web.Request) (models.Workspace, SaveList, error) {
+func listFromRoute(r *web.Request) (models.Workspace, models.ContactList, error) {
+	workspace := access.Workspace(r)
+	list, err := model.Related[models.ContactList](&workspace, "contact_lists").FromRoute(r, "contact_list")
+
+	return workspace, list, err
+}
+
+// validated authorizes the user and validates the list input.
+func validated(r *web.Request, workspace *models.Workspace) (SaveList, error) {
 	var form SaveList
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return workspace, form, err
-	}
-	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
-		return workspace, form, err
-	}
-	if err := r.ValidateInto(&form); err != nil {
-		return workspace, form, err
+	if err := auth.Authorize(r, models.ManageMarketing(workspace)); err != nil {
+		return form, err
 	}
 
-	if form.FromAddress == nil {
-		if form.DoubleOptIn {
-			return workspace, form, actions.Invalid("from_address", "Pick who sends the confirmation email.")
-		}
-		return workspace, form, nil
-	}
-	verified, err := model.Related[models.Identity](&workspace, "identities").Scope(models.SendsAs(*form.FromAddress)).Exists(r)
-	if err != nil {
-		return workspace, form, err
-	}
-	if !verified {
-		return workspace, form, actions.Invalid("from_address", *form.FromAddress+" isn't a verified sender of this workspace.")
-	}
-
-	return workspace, form, nil
+	return form, r.ValidateInto(&form)
 }

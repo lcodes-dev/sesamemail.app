@@ -18,8 +18,10 @@ type Template struct {
 	CreatedAt         time.Time    `json:"created_at"`
 	UpdatedAt         time.Time    `json:"updated_at"`
 
-	Workspace *Workspace        `json:"workspace,omitzero" model:"belongs_to"`
-	Versions  []TemplateVersion `json:"versions,omitzero" model:"has_many"`
+	Workspace       *Workspace        `json:"workspace,omitzero" model:"belongs_to"`
+	DraftVersion    *TemplateVersion  `json:"draft_version,omitzero" model:"belongs_to"`
+	ApprovedVersion *TemplateVersion  `json:"approved_version,omitzero" model:"belongs_to"`
+	Versions        []TemplateVersion `json:"versions,omitzero" model:"has_many"`
 }
 
 type TemplateKind string

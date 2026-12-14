@@ -11,9 +11,10 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/aws"
-	"app/aws/onboarding"
 	"app/models"
+	"app/onboarding"
 	"app/services"
 )
 
@@ -29,10 +30,7 @@ type regionIdentities struct {
 }
 
 func (Imports) Index(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageSending(&workspace)); err != nil {
 		return web.Fail(err)
 	}
@@ -43,45 +41,37 @@ func (Imports) Index(r *web.Request) *web.Response {
 	if connection == nil {
 		return web.Abort(http.StatusNotFound)
 	}
-	driver, err := services.From(r).AWS()
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	names, err := workspace.Regions().WhereEq("wiring_status", models.WiringReady).OrderBy("region").Pluck[string](r, "region")
-	if err != nil {
-		return web.Fail(err)
-	}
-	regions := []regionIdentities{}
-	for _, region := range names {
-		listed, err := importable(r, driver, connection, region)
-		if err != nil {
-			return web.Fail(err)
-		}
-		regions = append(regions, listed)
-	}
-
-	var updatePermissionsURL *string
-	setup, err := onboarding.OfServer(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if setup != nil {
-		if url := setup.UpdatePermissionsURL(connection); url != "" {
-			updatePermissionsURL = &url
-		}
-	}
 
 	return inertia.Render("identities/Import", inertia.Props{
-		"regions":                regions,
-		"update_permissions_url": updatePermissionsURL,
+		"regions": inertia.Lazy(func(ctx context.Context) ([]regionIdentities, error) {
+			driver, err := services.From(ctx).AWS()
+			if err != nil {
+				return nil, err
+			}
+			names, err := workspace.Regions().WhereEq("wiring_status", models.WiringReady).OrderBy("region").Pluck[string](ctx, "region")
+			if err != nil {
+				return nil, err
+			}
+			regions := make([]regionIdentities, 0, len(names))
+			for _, region := range names {
+				listed, err := importable(ctx, driver, connection, region)
+				if err != nil {
+					return nil, err
+				}
+				regions = append(regions, listed)
+			}
+
+			return regions, nil
+		}),
+		"update_permissions_url": inertia.Lazy(func(ctx context.Context) (*string, error) {
+			return onboarding.UpdatePermissionsURL(ctx, connection)
+		}),
 	})
 }
 
 func importable(ctx context.Context, driver aws.Driver, connection *models.AwsConnection, region string) (regionIdentities, error) {
 	listed, err := driver.EmailIdentities(ctx, connection.Target(region))
-	var denied *aws.AccessDenied
-	if errors.As(err, &denied) {
+	if _, ok := errors.AsType[*aws.AccessDenied](err); ok {
 		message := "Sesame isn't allowed to list identities yet. Update its permissions first."
 		return regionIdentities{Region: region, Identities: []aws.ListedIdentity{}, Error: &message}, nil
 	}

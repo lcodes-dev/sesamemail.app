@@ -12,6 +12,7 @@ import (
 
 	"app/audience"
 	"app/aws"
+	"app/campaigns"
 	"app/jobs"
 	"app/models"
 	"app/tests"
@@ -65,7 +66,7 @@ func TestACampaignToAConfirmedListCompletesAndItsFalloutIsReflected(t *testing.T
 	if campaign.Status != models.CampaignSending || campaign.Total != 4 {
 		t.Fatalf("campaign = %s %d", campaign.Status, campaign.Total)
 	}
-	check(audience.Feed(ctx))
+	check(campaigns.Feed(ctx))
 	check(client.Tick("ses.ingest"))
 
 	if campaign = reloadCampaign(client, &campaign); campaign.Status != models.CampaignCompleted || campaign.Sent != 4 {
@@ -93,7 +94,7 @@ func TestACampaignToAConfirmedListCompletesAndItsFalloutIsReflected(t *testing.T
 	if again.Total != 1 {
 		t.Errorf("total = %d", again.Total)
 	}
-	check(audience.Feed(ctx))
+	check(campaigns.Feed(ctx))
 	if sent := tests.FakeAWS(client).Sent(); sent[len(sent)-1].To[0] != "fay@example.com" {
 		t.Errorf("last = %v", sent[len(sent)-1].To)
 	}

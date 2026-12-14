@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/models"
 )
 
@@ -14,10 +15,7 @@ type SendingPause struct{}
 
 // Destroy resumes sending a guardrail paused, once an owner or admin has looked into why.
 func (SendingPause) Destroy(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {
 		return web.Fail(err)
 	}
@@ -25,7 +23,7 @@ func (SendingPause) Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	user := models.CurrentUser(r)
-	_, err = models.Audit{
+	_, err := models.Audit{
 		ActorType:   models.ActorUser,
 		ActorID:     &user.ID,
 		Action:      "workspace.resumed",

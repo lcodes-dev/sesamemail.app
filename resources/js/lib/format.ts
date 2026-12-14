@@ -23,6 +23,19 @@ export function ago(value: string) {
     return Math.abs(seconds) < 60 ? 'just now' : relativeFormat.format(Math.round(seconds / size), unit);
 }
 
+/** Short elapsed time without the trailing "ago" (e.g. "3 hours", "just now"). */
+export function since(value: string) {
+    return ago(value).replace(' ago', '');
+}
+
+export function keyHint(key: { public_id: string; hint: string }) {
+    return `ssm_live_${key.public_id.slice(0, 4)}…${key.hint}`;
+}
+
+export function meFirst<T extends { id: string }>(items: readonly T[], me: string): T[] {
+    return [...items].sort((a, b) => Number(b.id === me) - Number(a.id === me));
+}
+
 const clockFormat = new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 export function clock(value: string) {

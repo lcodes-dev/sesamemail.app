@@ -7,7 +7,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/notificationtest"
 
-	"app/audience"
+	"app/campaigns"
 	"app/models"
 	"app/notifications"
 	"app/ses/sending"
@@ -42,7 +42,7 @@ func TestACampaignSesamePausesTellsItsOwners(t *testing.T) {
 	campaign := s.sending(client)
 	check(model.Update(client.Context(), &s.workspace, db.Values{"sending_status": models.Paused}))
 
-	check(audience.Feed(client.Context()))
+	check(campaigns.Feed(client.Context()))
 
 	sent.AssertSentTo(&s.owner, func(paused notificationtest.Sent[notifications.CampaignPaused]) bool {
 		return paused.Notification.Campaign == campaign.Name && paused.Notification.Reason != ""

@@ -1,4 +1,4 @@
-import type { Tone } from '@/components/Pill';
+import type { Tone } from '@/components/ui/Pill';
 import type { BillingInterval, Plan, SubscriptionStatus } from '@/types';
 
 export const TRIAL_DAYS = 7;

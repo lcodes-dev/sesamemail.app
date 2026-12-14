@@ -61,12 +61,12 @@ func (c ConnectAws) Handle(run *workflow.Run) error {
 			return err
 		}
 	}
-	regions, err := run.Step("mark ready", c.markReady(kept))
+	unwired, err := run.Step("mark ready", c.markReady(kept))
 	if err != nil {
 		return err
 	}
 	// Wired regions keep sending while the connection is tested again; only new and failed ones are wired.
-	for _, id := range regions.Unwired {
+	for _, id := range unwired {
 		wire := WireRegion{ConnectionRegionID: id, CredentialVersion: c.CredentialVersion}
 		if err := run.Do("wire "+id.String(), func(ctx context.Context) error { return startOnce(ctx, wire) }); err != nil {
 			return err
@@ -95,7 +95,7 @@ func (c ConnectAws) verifyIdentity(ctx context.Context) error {
 		target = connection.Target(c.Regions[0])
 	}
 
-	caller, err := models.RecordAWSCall(ctx, connection.Subject(), "sts:GetCallerIdentity",
+	caller, err := RecordAWSCall(ctx, connection.Subject(), "sts:GetCallerIdentity",
 		func() (aws.CallerIdentity, error) {
 			caller, err := driver.CallerIdentity(ctx, target)
 			if err != nil {
@@ -106,7 +106,7 @@ func (c ConnectAws) verifyIdentity(ctx context.Context) error {
 			}
 			return caller, c.checkAccount(ctx, &connection, caller.AccountID)
 		},
-		func(caller aws.CallerIdentity) *string { return stringPointer("account " + caller.AccountID) },
+		func(caller aws.CallerIdentity) *string { return new("account " + caller.AccountID) },
 	)
 	if err != nil {
 		return err
@@ -145,19 +145,21 @@ func (c ConnectAws) readAccount(ctx context.Context, region string) error {
 	if err != nil {
 		return err
 	}
+	_, err = readSesAccount(ctx, &connection, driver, region)
 
-	return readSesAccount(ctx, &connection, driver, region)
+	return err
 }
 
-// readSesAccount records the SES account's limits and access in one region. A new region starts unwired; one that
-// exists keeps its wiring, so testing a connection again never stops it sending or receiving events.
-func readSesAccount(ctx context.Context, connection *models.AwsConnection, driver aws.Driver, region string) error {
-	account, err := models.RecordAWSCall(ctx, connection.Subject(), "ses:GetAccount "+region,
+// readSesAccount records the SES account's limits and access in one region and returns the region's ID. A new region
+// starts unwired; one that exists keeps its wiring, so testing a connection again never stops it sending or receiving
+// events.
+func readSesAccount(ctx context.Context, connection *models.AwsConnection, driver aws.Driver, region string) (uuid.UUID, error) {
+	account, err := RecordAWSCall(ctx, connection.Subject(), "ses:GetAccount "+region,
 		func() (aws.SesAccount, error) { return driver.Account(ctx, connection.Target(region)) },
-		func(account aws.SesAccount) *string { return stringPointer(accountSummary(account)) },
+		func(account aws.SesAccount) *string { return new(accountSummary(account)) },
 	)
 	if err != nil {
-		return err
+		return uuid.UUID{}, err
 	}
 
 	values := db.Values{
@@ -181,16 +183,16 @@ func readSesAccount(ctx context.Context, connection *models.AwsConnection, drive
 		db.Values{"workspace_id": connection.WorkspaceID, "status": models.RegionStatusOf(account), "wiring_status": models.WiringPending},
 	)
 	if err != nil {
-		return err
+		return uuid.UUID{}, err
 	}
 
-	return model.Update(ctx, &row, values)
+	return row.ID, model.Update(ctx, &row, values)
 }
 
 // keepRegionsInUse archives the regions a fresh account would have: in the sandbox, sending nothing, and not the
 // workspace's home region. At least one region always stays.
 func (c ConnectAws) keepRegionsInUse(ctx context.Context) ([]string, error) {
-	connection, err := models.CurrentConnection(ctx, c.ConnectionID, c.CredentialVersion)
+	connection, err := CurrentConnection(ctx, c.ConnectionID, c.CredentialVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -218,17 +220,11 @@ func (c ConnectAws) keepRegionsInUse(ctx context.Context) ([]string, error) {
 	return kept, err
 }
 
-// keptRegions are the connection's regions after a check, and those of them that still need wiring.
-type keptRegions struct {
-	All     []uuid.UUID `json:"all"`
-	Unwired []uuid.UUID `json:"unwired"`
-}
-
-func (c ConnectAws) markReady(kept []string) func(context.Context) (keptRegions, error) {
-	return func(ctx context.Context) (keptRegions, error) {
-		connection, err := models.CurrentConnection(ctx, c.ConnectionID, c.CredentialVersion)
+func (c ConnectAws) markReady(kept []string) func(context.Context) ([]uuid.UUID, error) {
+	return func(ctx context.Context) ([]uuid.UUID, error) {
+		connection, err := CurrentConnection(ctx, c.ConnectionID, c.CredentialVersion)
 		if err != nil {
-			return keptRegions{}, err
+			return nil, err
 		}
 
 		err = model.Update(ctx, &connection, db.Values{
@@ -237,21 +233,15 @@ func (c ConnectAws) markReady(kept []string) func(context.Context) (keptRegions,
 			"last_verified_at": date.Now(ctx),
 		})
 		if err != nil {
-			return keptRegions{}, err
+			return nil, err
 		}
 
-		all, err := connection.Regions().WhereIn("region", kept).Pluck[uuid.UUID](ctx, "id")
-		if err != nil {
-			return keptRegions{}, err
-		}
-		unwired, err := connection.Regions().WhereIn("region", kept).WhereNe("wiring_status", models.WiringReady).Pluck[uuid.UUID](ctx, "id")
-
-		return keptRegions{All: all, Unwired: unwired}, err
+		return connection.Regions().WhereIn("region", kept).WhereNe("wiring_status", models.WiringReady).Pluck[uuid.UUID](ctx, "id")
 	}
 }
 
 func (c ConnectAws) load(ctx context.Context) (models.AwsConnection, aws.Driver, error) {
-	connection, err := models.CurrentConnection(ctx, c.ConnectionID, c.CredentialVersion)
+	connection, err := CurrentConnection(ctx, c.ConnectionID, c.CredentialVersion)
 	if err != nil {
 		return connection, nil, err
 	}

@@ -1,13 +1,13 @@
 import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 
-import AudienceTabs, { type AudienceCounts } from '@/components/AudienceTabs';
-import Button from '@/components/Button';
-import Card from '@/components/Card';
-import ImportContacts from '@/components/ImportContacts';
-import ListForm from '@/components/ListForm';
-import PageHeader from '@/components/PageHeader';
-import Pill from '@/components/Pill';
+import AudienceTabs, { type AudienceCounts } from '@/components/marketing/AudienceTabs';
+import Button from '@/components/ui/Button';
+import Card from '@/components/ui/Card';
+import ImportContacts from '@/components/marketing/ImportContacts';
+import ListForm from '@/components/marketing/ListForm';
+import PageHeader from '@/components/ui/PageHeader';
+import Pill from '@/components/ui/Pill';
 import AppLayout from '@/layouts/AppLayout';
 import { number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';

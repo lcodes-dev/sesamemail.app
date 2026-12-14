@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/queuetest"
 
 	"app/audience"
+	"app/jobs"
 	"app/models"
 	"app/tests"
 )
@@ -40,11 +41,11 @@ func TestPendingMembersGetAConfirmationEmailFromTheListSender(t *testing.T) {
 	list := optInList(client, &workspace, "Product news")
 
 	contact := joined(client, &list, "ana@example.com", false)
-	queued.AssertPushed(func(job queuetest.Job[audience.SendConfirmation]) bool {
+	queued.AssertPushed(func(job queuetest.Job[jobs.SendConfirmation]) bool {
 		return job.Job.ContactID == contact.ID && job.Job.ListID == list.ID
 	})
 
-	client.Attempt(audience.SendConfirmation{ListID: list.ID, ContactID: contact.ID}).AssertSucceeded()
+	client.Attempt(jobs.SendConfirmation{ListID: list.ID, ContactID: contact.ID}).AssertSucceeded()
 
 	message := must(model.Query[models.Message]().First(client.Context()))
 	if message.Source != models.FromSystem || message.FromAddress != "news@acme.io" || message.RecipientsPreview != "ana@example.com" {
@@ -63,7 +64,7 @@ func TestAConfirmationThePipelineRefusesIsDropped(t *testing.T) {
 	list := optInList(client, &workspace, "News")
 	contact := joined(client, &list, "ana@example.com", false)
 
-	client.Attempt(audience.SendConfirmation{ListID: list.ID, ContactID: contact.ID}).AssertSucceeded()
+	client.Attempt(jobs.SendConfirmation{ListID: list.ID, ContactID: contact.ID}).AssertSucceeded()
 
 	client.AssertDatabaseCount("messages", 0)
 }

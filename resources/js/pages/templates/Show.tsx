@@ -1,14 +1,15 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
-import Button from '@/components/Button';
-import Card from '@/components/Card';
-import CopyField from '@/components/CopyField';
+import Button from '@/components/ui/Button';
+import Card from '@/components/ui/Card';
+import CopyField from '@/components/ui/CopyField';
 import EditWithAI, { type AiPanel } from '@/components/EditWithAI';
-import Field from '@/components/Field';
-import PageHeader from '@/components/PageHeader';
-import Pill from '@/components/Pill';
-import Tabs from '@/components/Tabs';
+import Field, { TextareaField } from '@/components/ui/Field';
+import PageHeader from '@/components/ui/PageHeader';
+import Pill from '@/components/ui/Pill';
+import { RowAction } from '@/components/ui/primitives';
+import Tabs from '@/components/ui/Tabs';
 import AppLayout from '@/layouts/AppLayout';
 import { ago, number } from '@/lib/format';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
@@ -52,7 +53,7 @@ export default function Show(props: Props) {
     const path = `${base}/templates/${template.id}`;
     const [editing, setEditing] = useState(false);
     const [panel, setPanel] = useState<'versions' | 'ai'>(ai.connected ? 'versions' : 'ai');
-    usePollWhile(!editing, 1500, live);
+    usePollWhile(Boolean(ai.connected) && !editing, 1500, live);
     const approved = versions.find((version) => version.id === template.approved_version_id);
     const blocked = draft?.lint.some((issue) => issue.level === 'error');
     const approve = () => router.post(`${path}/approvals`, { version_id: draft?.id }, { preserveScroll: true });
@@ -70,7 +71,7 @@ export default function Show(props: Props) {
                             <Button onClick={approve} disabled={blocked}>
                                 Approve v{draft.number}
                             </Button>
-                            {blocked && <span className="text-[12px] text-ink-muted">Fix the errors to approve</span>}
+                            {blocked && <span className="text-xs text-ink-muted">Fix the errors to approve</span>}
                         </div>
                     )
                 }
@@ -87,7 +88,7 @@ export default function Show(props: Props) {
                 <div className="flex flex-col gap-3">
                     {draft && draft.lint.length > 0 && (
                         <Card title="Checks">
-                            <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[13.5px]">
+                            <ul className="m-0 flex list-none flex-col gap-2 p-0 text-ui">
                                 {draft.lint.map((issue) => (
                                     <li key={issue.message} className="flex items-start gap-2">
                                         <Pill tone={issue.level === 'error' ? 'bad' : 'warn'}>{issue.level}</Pill>
@@ -120,11 +121,11 @@ export default function Show(props: Props) {
                                             {version.id === template.approved_version_id && (
                                                 <Pill tone="ok">Approved</Pill>
                                             )}
-                                            <span className="ml-auto text-[12px] text-ink-muted">
+                                            <span className="ml-auto text-xs text-ink-muted">
                                                 {source(version)} · {ago(version.created_at)}
                                             </span>
                                         </div>
-                                        <span className="block text-[12.5px] text-ink-muted">
+                                        <span className="block text-ui text-ink-muted">
                                             {version.author?.name}
                                             {version.author && version.note && ' · '}
                                             {version.note}
@@ -203,7 +204,7 @@ function PreviewCard({ path, draft, preview, sample, missing, can_edit }: Props 
                 </div>
                 {sample === 'missing' &&
                     (missing.length > 0 ? (
-                        <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+                        <ul className="m-0 flex list-none flex-col gap-1 p-0 text-ui">
                             {missing.map((field) => (
                                 <li key={field.variable}>
                                     <b>{number(field.contacts)}</b> subscribed{' '}
@@ -213,16 +214,14 @@ function PreviewCard({ path, draft, preview, sample, missing, can_edit }: Props 
                             ))}
                         </ul>
                     ) : (
-                        <p className="m-0 text-[13px] text-ink-muted">
-                            Every subscribed contact has every field it uses.
-                        </p>
+                        <p className="m-0 text-ui text-ink-muted">Every subscribed contact has every field it uses.</p>
                     ))}
                 {preview && 'error' in preview && <p className="m-0 text-bad">{preview.error}</p>}
                 {preview && 'html' in preview && (
                     <>
                         <p className="m-0 font-semibold">{preview.subject}</p>
                         {tab === 'Text' ? (
-                            <pre className="m-0 max-h-[460px] overflow-auto rounded-lg border border-line bg-surface p-3 font-mono text-[12.5px] whitespace-pre-wrap">
+                            <pre className="m-0 max-h-[460px] overflow-auto rounded-lg border border-line bg-surface p-3 font-mono text-ui whitespace-pre-wrap">
                                 {preview.text ?? 'No plain-text version. Add one in the editor, or ask Claude to.'}
                             </pre>
                         ) : (
@@ -252,7 +251,6 @@ function Editor({
     const form = useForm({ subject: draft.subject, html: draft.html, text: draft.text ?? '', note: '' });
     useEffect(() => onDirtyChange(form.isDirty), [form.isDirty, onDirtyChange]);
     const submit = () => form.put(path, { preserveScroll: true, onSuccess: () => form.setData('note', '') });
-    const area = 'w-full rounded-lg border border-line bg-surface p-2.5 font-mono text-[12.5px] text-ink';
 
     return (
         <Card
@@ -270,32 +268,28 @@ function Editor({
                     onChange={(event) => form.setData('subject', event.target.value)}
                     error={form.errors.subject}
                 />
-                <label className="flex flex-col gap-1.5">
-                    <span className="text-[12.5px] font-semibold text-ink-muted">HTML</span>
-                    <textarea
-                        rows={14}
-                        className={area}
-                        value={form.data.html}
-                        onChange={(event) => form.setData('html', event.target.value)}
-                    />
-                    {form.errors.html && <span className="text-[12.5px] text-bad">{form.errors.html}</span>}
-                </label>
-                <label className="flex flex-col gap-1.5">
-                    <span className="text-[12.5px] font-semibold text-ink-muted">Plain text (optional)</span>
-                    <textarea
-                        rows={5}
-                        className={area}
-                        value={form.data.text}
-                        onChange={(event) => form.setData('text', event.target.value)}
-                    />
-                </label>
+                <TextareaField
+                    label="HTML"
+                    mono
+                    rows={14}
+                    value={form.data.html}
+                    onChange={(event) => form.setData('html', event.target.value)}
+                    error={form.errors.html}
+                />
+                <TextareaField
+                    label="Plain text (optional)"
+                    mono
+                    rows={5}
+                    value={form.data.text}
+                    onChange={(event) => form.setData('text', event.target.value)}
+                />
                 <Field
                     label="What changed (optional)"
                     value={form.data.note}
                     onChange={(event) => form.setData('note', event.target.value)}
                     hint="Shown next to the version."
                 />
-                <p className="m-0 text-[12.5px] text-ink-muted">
+                <p className="m-0 text-ui text-ink-muted">
                     Use {'{{ first_name }}'}, {'{{ email }}'}, any contact attribute, and {'{{ unsubscribe_url }}'}.
                     Missing values render empty; add a fallback with {'{{ first_name | default("there") }}'}.
                 </p>
@@ -314,29 +308,27 @@ function Images({ assets, can_edit }: { assets: Asset[]; can_edit: boolean }) {
             <div className="flex flex-col gap-2.5">
                 {assets.map((asset) => (
                     <div key={asset.id} className="flex flex-col gap-1">
-                        <span className="flex items-center gap-2 text-[12.5px]">
+                        <span className="flex items-center gap-2 text-ui">
                             <b className="min-w-0 truncate font-semibold">{asset.filename}</b>
                             {can_edit && (
-                                <button
-                                    type="button"
-                                    className="ml-auto cursor-pointer text-[12px] text-ink-muted hover:text-bad"
+                                <RowAction
+                                    label="Delete"
+                                    className="ml-auto text-xs"
                                     onClick={() =>
                                         router.delete(`${base}/template-assets/${asset.id}`, { preserveScroll: true })
                                     }
-                                >
-                                    Delete
-                                </button>
+                                />
                             )}
                         </span>
                         <CopyField value={asset.url} />
                     </div>
                 ))}
-                {assets.length === 0 && <p className="m-0 text-[13px] text-ink-muted">No images yet.</p>}
+                {assets.length === 0 && <p className="m-0 text-ui text-ink-muted">No images yet.</p>}
                 {can_edit && (
                     <input
                         type="file"
                         accept="image/png,image/jpeg,image/gif,image/webp"
-                        className="text-[12.5px]"
+                        className="text-ui"
                         onChange={(event) => upload(event.target.files?.[0])}
                     />
                 )}

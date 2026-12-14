@@ -1,10 +1,12 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 
-import Button from '@/components/Button';
-import Card from '@/components/Card';
+import Button from '@/components/ui/Button';
+import Card from '@/components/ui/Card';
 import EventPill from '@/components/EventPill';
-import PageHeader from '@/components/PageHeader';
-import Pill from '@/components/Pill';
+import KeyValueList from '@/components/ui/KeyValueList';
+import Notice from '@/components/ui/Notice';
+import PageHeader from '@/components/ui/PageHeader';
+import Pill from '@/components/ui/Pill';
 import AppLayout from '@/layouts/AppLayout';
 import { dateTime, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
@@ -28,7 +30,7 @@ interface Props {
 
 export default function Show({ campaign, list, version, recipients, events, failures, send_rate, can_manage }: Props) {
     const { base } = useWorkspace();
-    const { errors } = usePage<{ errors: Record<string, string> }>().props;
+    const { errors } = usePage().props;
     const path = `${base}/campaigns/${campaign.id}`;
     const unsent = campaign.status === 'draft' || campaign.status === 'scheduled';
     const live = ['scheduled', 'sending', 'paused'].includes(campaign.status);
@@ -62,7 +64,7 @@ export default function Show({ campaign, list, version, recipients, events, fail
                             </Button>
                         )}
                         {can_manage && campaign.status === 'draft' && (
-                            <Button onClick={() => router.post(`${path}/launches`, {}, { preserveScroll: true })}>
+                            <Button onClick={() => post('launches')}>
                                 {campaign.scheduled_at ? 'Schedule' : 'Launch'}
                             </Button>
                         )}
@@ -71,41 +73,48 @@ export default function Show({ campaign, list, version, recipients, events, fail
             />
 
             {campaign.status === 'paused' && campaign.pause_reason && (
-                <p className="mb-3 rounded-lg bg-warn-bg px-3.5 py-2.5 text-[13.5px] text-warn">
+                <Notice tone="warn" className="mb-3 text-ui text-warn">
                     {campaign.pause_reason}
-                </p>
+                </Notice>
             )}
 
             {campaign.status === 'sending' && campaign.hold_reason && (
-                <p className="mb-3 rounded-lg bg-warn-bg px-3.5 py-2.5 text-[13.5px] text-warn">
+                <Notice tone="warn" className="mb-3 text-ui text-warn">
                     {campaign.hold_reason}
-                </p>
+                </Notice>
             )}
 
             {errors.campaign && (
-                <p className="mb-3 rounded-lg bg-bad-bg px-3.5 py-2.5 text-[13.5px] text-bad">{errors.campaign}</p>
+                <Notice tone="bad" className="mb-3 text-ui">
+                    {errors.campaign}
+                </Notice>
             )}
 
             <div className="flex flex-col gap-3">
                 <Card title="Details">
-                    <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-[13.5px]">
-                        <dt className="text-ink-muted">List</dt>
-                        <dd className="m-0">{list.name}</dd>
-                        <dt className="text-ink-muted">From</dt>
-                        <dd className="m-0 font-mono text-[13px]">{campaign.from_address}</dd>
-                        <dt className="text-ink-muted">Email</dt>
-                        <dd className="m-0">
-                            v{version.number}: {campaign.subject_override ?? version.subject}
-                        </dd>
-                        <dt className="text-ink-muted">{campaign.started_at ? 'Started' : 'Starts'}</dt>
-                        <dd className="m-0">
-                            {campaign.started_at
-                                ? dateTime(campaign.started_at)
-                                : campaign.scheduled_at
-                                  ? dateTime(campaign.scheduled_at)
-                                  : 'When launched'}
-                        </dd>
-                    </dl>
+                    <KeyValueList
+                        labelWidth="84px"
+                        className="text-ui"
+                        items={[
+                            { label: 'List', value: list.name },
+                            {
+                                label: 'From',
+                                value: <span className="font-mono text-ui">{campaign.from_address}</span>,
+                            },
+                            {
+                                label: 'Email',
+                                value: `v${version.number}: ${campaign.subject_override ?? version.subject}`,
+                            },
+                            {
+                                label: campaign.started_at ? 'Started' : 'Starts',
+                                value: campaign.started_at
+                                    ? dateTime(campaign.started_at)
+                                    : campaign.scheduled_at
+                                      ? dateTime(campaign.scheduled_at)
+                                      : 'When launched',
+                            },
+                        ]}
+                    />
                 </Card>
 
                 {can_manage && live && <Throttle path={path} rate={campaign.rate} sendRate={send_rate} />}
@@ -168,8 +177,8 @@ export default function Show({ campaign, list, version, recipients, events, fail
                                 {failures.map((failure) => (
                                     <tr key={failure.email}>
                                         <td>{failure.email}</td>
-                                        <td className="text-[12.5px] text-ink-muted">{failure.last_error}</td>
-                                        <td className="text-right text-[12.5px] whitespace-nowrap text-ink-muted">
+                                        <td className="text-ui text-ink-muted">{failure.last_error}</td>
+                                        <td className="text-right text-ui whitespace-nowrap text-ink-muted">
                                             {dateTime(failure.updated_at)}
                                         </td>
                                     </tr>
@@ -199,7 +208,7 @@ function Throttle({ path, rate, sendRate }: { path: string; rate: number; sendRa
                 </Button>
             }
         >
-            <label className="flex flex-col gap-2 text-[13.5px]">
+            <label className="flex flex-col gap-2 text-ui">
                 <span>
                     <b className="tabular-nums">{form.data.rate}</b> emails a second
                     {sendRate !== null && (

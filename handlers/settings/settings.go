@@ -11,10 +11,11 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
+	"app/access"
 	"app/actions"
-	"app/aws/onboarding"
 	"app/billing"
 	"app/models"
+	"app/onboarding"
 )
 
 type member struct {
@@ -27,10 +28,7 @@ type member struct {
 }
 
 func Show(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	connection, err := models.ConnectionOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
@@ -108,13 +106,9 @@ type receivingUpdate struct {
 // receivingUpdateOf asks for the receiving permissions that roles made from an older template lack, once an inbox
 // needs them.
 func receivingUpdateOf(ctx context.Context, workspace *models.Workspace, connection *models.AwsConnection) (*receivingUpdate, error) {
-	setup, err := onboarding.OfServer(ctx)
-	if err != nil || setup == nil {
+	url, err := onboarding.UpdatePermissionsURL(ctx, connection)
+	if err != nil || url == nil {
 		return nil, err
-	}
-	url := setup.UpdatePermissionsURL(connection)
-	if url == "" {
-		return nil, nil
 	}
 	subDomain, err := model.Related[models.Identity](workspace, "identities").WhereEq("receiving", true).OrderBy("created_at").First(ctx)
 	if db.IsNotFound(err) {
@@ -123,5 +117,5 @@ func receivingUpdateOf(ctx context.Context, workspace *models.Workspace, connect
 		return nil, err
 	}
 
-	return &receivingUpdate{URL: url, Domain: subDomain.Name}, nil
+	return &receivingUpdate{URL: *url, Domain: subDomain.Name}, nil
 }

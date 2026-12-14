@@ -13,14 +13,17 @@ import (
 
 	"app/aws"
 	"app/aws/fake"
+	"app/aws/limiter"
 	"app/aws/real"
 	"app/dns"
+	"app/models"
 )
 
 type Services struct {
-	Sesame Sesame
-	DNS    dns.Resolver
-	Creem  Creem
+	Sesame         Sesame
+	DNS            dns.Resolver
+	Creem          Creem
+	SendMessageJob func(messageID uuid.UUID) any
 
 	aws    aws.Driver
 	awsErr error
@@ -46,14 +49,8 @@ type Sesame struct {
 	AdminWorkspace string
 }
 
-// New builds the services. throttle guards SES control-plane calls and credentials looks up how a connection signs
-// in; both come from the caller because they read models.
-func New(
-	env *config.Env,
-	app *laravel.App,
-	throttle func(ctx context.Context, target aws.Target) error,
-	credentials func(ctx context.Context, connection uuid.UUID) (aws.Credentials, error),
-) Services {
+// New builds the application's services from environment settings.
+func New(env *config.Env, app *laravel.App) Services {
 	s := Services{
 		Sesame: Sesame{
 			SaasEnabled:         env.Bool("SAAS_ENABLED", false),
@@ -75,22 +72,36 @@ func New(
 			APIKey:        env.String("CREEM_API_KEY", ""),
 			WebhookSecret: env.String("CREEM_WEBHOOK_SECRET", ""),
 			TestMode:      env.Bool("CREEM_TEST_MODE", false),
-			Products:      env.String("CREEM_PRODUCTS", ""),
+			Products:      parseProducts(env.String("CREEM_PRODUCTS", "")),
 		},
 	}
 
 	switch environment := app.Config().App.Env; {
 	case s.Sesame.AwsDriver != "fake":
-		driver, err := real.New(context.Background(), s.Sesame.AwsProfile, throttle, credentials)
+		driver, err := real.New(context.Background(), s.Sesame.AwsProfile, limiter.ControlPlane, models.CredentialsOf)
 		s.aws, s.awsErr = driver, err
 	case !s.Sesame.AllowFakeAws && environment != config.Local && environment != config.Testing:
 		s.awsErr = errors.New("AWS_DRIVER=fake only runs in the local and testing environments; set ALLOW_FAKE_AWS=true to use it anyway")
 	default:
-		driver := fake.New(s.Sesame.AwsRegion, throttle)
+		driver := fake.New(s.Sesame.AwsRegion, limiter.ControlPlane)
 		s.aws, s.DNS = driver, driver
 	}
 
 	return s
+}
+
+func parseProducts(raw string) map[string]string {
+	products := map[string]string{}
+	for entry := range strings.SplitSeq(raw, ",") {
+		if key, id, ok := strings.Cut(strings.TrimSpace(entry), "="); ok {
+			key, id = strings.TrimSpace(key), strings.TrimSpace(id)
+			if key != "" && id != "" {
+				products[key] = id
+			}
+		}
+	}
+
+	return products
 }
 
 // Creem is billing through Creem. It's off unless BILLING=creem, so a self-hosted install sends without any of it.
@@ -99,8 +110,8 @@ type Creem struct {
 	APIKey        string
 	WebhookSecret string
 	TestMode      bool
-	// Products holds each plan and interval's product, as "send_monthly=prod_…,send_yearly=prod_…,…".
-	Products string
+	// Products maps "<plan>_<interval>" to each Creem product ID, parsed from CREEM_PRODUCTS.
+	Products map[string]string
 }
 
 func (c Creem) BaseURL() string {
@@ -118,6 +129,11 @@ func (s *Services) AWS() (aws.Driver, error) {
 
 func From(ctx context.Context) *Services {
 	return laravel.ServicesOf[*Services](ctx)
+}
+
+// AllowsCredentialMode says whether a connection may use mode on this server.
+func (s Sesame) AllowsCredentialMode(mode models.CredentialMode, workloadAvailable bool) bool {
+	return mode.Allowed(workloadAvailable, s.SaasEnabled, s.AllowStaticKeys)
 }
 
 // TemplateBucketURL is the template bucket's address, or "" when templates aren't published.

@@ -1,6 +1,9 @@
 package iam
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestAssumedRoleSessionsBecomeTheirRole(t *testing.T) {
 	for caller, want := range map[string]string{
@@ -17,5 +20,12 @@ func TestAssumedRoleSessionsBecomeTheirRole(t *testing.T) {
 func TestThePolicyUsesTheCallersPartition(t *testing.T) {
 	if got := NewPolicy("aws-us-gov").Statement[1].Resource; got != "arn:aws-us-gov:sns:*:*:sesame-*" {
 		t.Errorf("resource = %q", got)
+	}
+}
+
+func TestTheEventQueuePolicyAllowsDeadLetterRedrive(t *testing.T) {
+	actions, ok := NewPolicy("aws").Statement[2].Action.([]string)
+	if !ok || !slices.Contains(actions, "sqs:StartMessageMoveTask") {
+		t.Errorf("queue actions = %v; want sqs:StartMessageMoveTask", actions)
 	}
 }

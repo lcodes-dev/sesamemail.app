@@ -19,7 +19,6 @@ type User struct {
 	Password        string        `json:"-"`
 	RememberToken   *string       `json:"-"`
 	PlatformRole    *PlatformRole `json:"platform_role"`
-	LastSeenAt      *time.Time    `json:"last_seen_at"`
 	CreatedAt       time.Time     `json:"created_at"`
 	UpdatedAt       time.Time     `json:"updated_at"`
 
@@ -49,6 +48,30 @@ func OperatePlatform() auth.Ability[User] {
 
 		return nil
 	}
+}
+
+func (u User) AuthIdentifier() string {
+	return u.ID.String()
+}
+
+func (u User) AuthPassword() string {
+	return u.Password
+}
+
+func (u User) AuthRememberToken() string {
+	if u.RememberToken == nil {
+		return ""
+	}
+
+	return *u.RememberToken
+}
+
+func (u User) HasVerifiedEmail() bool {
+	return u.EmailVerifiedAt != nil
+}
+
+func (u User) EmailForVerification() string {
+	return u.Email
 }
 
 func (u User) MailAddress() mail.Address {

@@ -1,42 +1,25 @@
 package identities
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"slices"
 	"strings"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
-	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"uuid"
-
+	"app/access"
 	"app/actions"
 	"app/models"
 )
 
 // AddSender is a domain, or an address at one: the @ tells them apart.
 type AddSender struct {
-	workspace *models.Workspace
-
 	Name   string `json:"name" transform:"lowercase"`
 	Region string `json:"region"`
-}
-
-func (f *AddSender) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.Name, rule.Required, rule.Max(254),
-			rule.Message(
-				rule.Regex(`(?i)\A(?:[a-z0-9.!#$%&'*+/=?^_`+"`"+`{|}~-]+@)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})\.?\z`),
-				"That’s not a domain or an email address.",
-			)),
-		rule.Field(&f.Region, rule.Required, models.ReadyRegion(f.workspace)),
-	)
 }
 
 type regionChoice struct {
@@ -44,30 +27,8 @@ type regionChoice struct {
 	Production bool   `json:"production"`
 }
 
-// address is one address the workspace uses: an address identity, a named sender at a domain, or an inbox.
-type address struct {
-	Address string `json:"address"`
-	// IdentityID is the identity it sends through: itself, or its domain.
-	IdentityID uuid.UUID             `json:"identity_id"`
-	Kind       models.IdentityKind   `json:"kind"`
-	Region     string                `json:"region"`
-	Status     models.IdentityStatus `json:"status"`
-	Imported   bool                  `json:"imported"`
-	Sent       *int64                `json:"sent"`
-	Inbox      *inboxLink            `json:"inbox"`
-}
-
-type inboxLink struct {
-	ID         uuid.UUID `json:"id"`
-	Name       string    `json:"name"`
-	ForwardsTo *string   `json:"forwards_to"`
-}
-
 func Index(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	props, err := addressesPage(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
@@ -78,11 +39,7 @@ func Index(r *web.Request) *web.Response {
 
 // Show opens a domain or address in a drawer over Addresses.
 func Show(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-	identity, err := model.Related[models.Identity](&workspace, "identities").FromRoute(r, "identity")
+	workspace, identity, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -113,182 +70,21 @@ func Show(r *web.Request) *web.Response {
 	return inertia.Render("identities/Index", props)
 }
 
-func addressesPage(r *web.Request, workspace *models.Workspace) (inertia.Props, error) {
-	identities, err := model.Related[models.Identity](workspace, "identities").
-		WithCount("senders").
-		OrderByDesc("created_at").
-		Get(r)
-	if err != nil {
-		return nil, err
-	}
-	active, err := workspace.Regions().
-		WhereEq("wiring_status", models.WiringReady).
-		OrderBy("region").
-		Get(r)
-	if err != nil {
-		return nil, err
-	}
-	regions := make([]regionChoice, len(active))
-	for i, region := range active {
-		regions[i] = regionChoice{region.Region, region.Status == models.RegionProduction}
-	}
-	sent, err := models.SentPerIdentityIn30Days(r, workspace.ID)
-	if err != nil {
-		return nil, err
-	}
-	addresses, err := addressesOf(r, workspace, identities, sent)
-	if err != nil {
-		return nil, err
-	}
-	receiving, err := receivingOf(r, identities)
-	if err != nil {
-		return nil, err
-	}
-	canManage, err := auth.Can(r, models.ManageSending(workspace))
-	if err != nil {
-		return nil, err
-	}
-	canManageAws, err := auth.Can(r, models.ManageAwsConnection(workspace))
-	if err != nil {
-		return nil, err
-	}
-	connection, err := models.ConnectionOf(r, workspace)
-	if err != nil {
-		return nil, err
-	}
-	var account *string
-	available := []string{}
-	if connection != nil {
-		connected, err := connection.SortedRegions(r)
-		if err != nil {
-			return nil, err
-		}
-		account, available = connection.AccountID, actions.RegionsNotConnected(r, connected)
-	}
-
-	return inertia.Props{
-		"identities":     slices.DeleteFunc(identities, func(identity models.Identity) bool { return identity.Receiving }),
-		"addresses":      addresses,
-		"receiving":      receiving,
-		"sent":           sent,
-		"regions":        regions,
-		"available":      available,
-		"account":        account,
-		"can_manage":     canManage,
-		"can_manage_aws": canManageAws,
-	}, nil
-}
-
-func addressesOf(ctx context.Context, workspace *models.Workspace, identities []models.Identity, sent map[uuid.UUID]int64) ([]address, error) {
-	domains := map[uuid.UUID]*models.Identity{}
-	addresses := []address{}
-	for i, identity := range identities {
-		switch {
-		case identity.Kind == models.DomainIdentity && !identity.Receiving:
-			domains[identity.ID] = &identities[i]
-		case identity.Kind == models.EmailIdentity:
-			addresses = append(addresses, address{
-				Address:    identity.Name,
-				IdentityID: identity.ID,
-				Kind:       models.EmailIdentity,
-				Region:     identity.Region,
-				Status:     identity.Status,
-				Imported:   identity.Imported,
-				Sent:       new(sent[identity.ID]),
-			})
-		}
-	}
-	senders, err := model.Query[models.Sender]().WhereEq("workspace_id", workspace.ID).Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, sender := range senders {
-		if domain, ok := domains[sender.IdentityID]; ok {
-			addresses = append(addresses, atDomain(domain, sender.LocalPart))
-		}
-	}
-	inboxes, err := model.Related[models.Inbox](workspace, "inboxes").OrderBy("name").Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, inbox := range inboxes {
-		domain, ok := domains[inbox.IdentityID]
-		if !ok {
-			continue
-		}
-		link := &inboxLink{ID: inbox.ID, Name: inbox.Name}
-		if inbox.Forwarded {
-			link.ForwardsTo = new(inbox.ReceivingAddress(domain))
-		}
-		at := inbox.Address(domain.Name)
-		if i := slices.IndexFunc(addresses, func(row address) bool { return row.Address == at }); i >= 0 {
-			addresses[i].Inbox = link
-		} else {
-			row := atDomain(domain, inbox.LocalPart)
-			row.Inbox = link
-			addresses = append(addresses, row)
-		}
-	}
-	slices.SortFunc(addresses, func(a, b address) int {
-		return cmp.Or(cmp.Compare(boolRank(a.Inbox == nil), boolRank(b.Inbox == nil)), cmp.Compare(a.Address, b.Address))
-	})
-
-	return addresses, nil
-}
-
-func atDomain(domain *models.Identity, localPart string) address {
-	return address{
-		Address:    localPart + "@" + domain.Name,
-		IdentityID: domain.ID,
-		Kind:       models.DomainIdentity,
-		Region:     domain.Region,
-		Status:     domain.Status,
-		Imported:   domain.Imported,
-	}
-}
-
-func boolRank(b bool) int {
-	if b {
-		return 1
-	}
-
-	return 0
-}
-
-// receivingOf is each domain that receives email, keyed by the domain's id.
-func receivingOf(ctx context.Context, identities []models.Identity) (map[uuid.UUID]models.Receiving, error) {
-	found := map[uuid.UUID]models.Receiving{}
-	for i := range identities {
-		subDomain := &identities[i]
-		if !subDomain.Receiving {
-			continue
-		}
-		at := slices.IndexFunc(identities, func(domain models.Identity) bool {
-			return !domain.Receiving && domain.Region == subDomain.Region && models.ReceivingFor(domain.Name) == subDomain.Name
-		})
-		if at < 0 {
-			continue
-		}
-		receiving, err := models.ReceivingOf(ctx, subDomain)
-		if err != nil {
-			return nil, err
-		}
-		found[identities[at].ID] = receiving
-	}
-
-	return found, nil
-}
-
 func Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageSending(&workspace)); err != nil {
 		return web.Fail(err)
 	}
-	form := AddSender{workspace: &workspace}
-	if err := r.ValidateInto(&form); err != nil {
+	var form AddSender
+	err := r.ValidateInto(&form,
+		rule.Field(&form.Name, rule.Required, rule.Max(254),
+			rule.Message(
+				rule.Regex(`(?i)\A(?:[a-z0-9.!#$%&'*+/=?^_`+"`"+`{|}~-]+@)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})\.?\z`),
+				"That’s not a domain or an email address.",
+			)),
+		rule.Field(&form.Region, rule.Required, models.ReadyRegion(&workspace)),
+	)
+	if err != nil {
 		return web.Fail(err)
 	}
 
@@ -305,16 +101,8 @@ func Store(r *web.Request) *web.Response {
 }
 
 func Destroy(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	workspace, identity, err := managedFromRoute(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-
-	identity, err := model.Related[models.Identity](&workspace, "identities").FromRoute(r, "identity")
-	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageSending(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 
@@ -326,5 +114,93 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", identity.Name+" was deleted.")
 
-	return web.RedirectRoute("identities.index", "workspace", workspace.Slug)
+	return web.RedirectRoute("identities.index", "workspace", &workspace)
+}
+
+func fromRoute(r *web.Request) (models.Workspace, models.Identity, error) {
+	workspace := access.Workspace(r)
+	identity, err := model.Related[models.Identity](&workspace, "identities").FromRoute(r, "identity")
+
+	return workspace, identity, err
+}
+
+func managedFromRoute(r *web.Request) (models.Workspace, models.Identity, error) {
+	workspace, identity, err := fromRoute(r)
+	if err != nil {
+		return workspace, identity, err
+	}
+
+	return workspace, identity, auth.Authorize(r, models.ManageSending(&workspace))
+}
+
+func addressesPage(ctx context.Context, workspace *models.Workspace) (inertia.Props, error) {
+	identities, err := model.Related[models.Identity](workspace, "identities").
+		WithCount("senders").
+		OrderByDesc("created_at").
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	active, err := workspace.Regions().
+		WhereEq("wiring_status", models.WiringReady).
+		OrderBy("region").
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	regions := make([]regionChoice, len(active))
+	for i, region := range active {
+		regions[i] = regionChoice{region.Region, region.Status == models.RegionProduction}
+	}
+	sent, err := models.SentPerIdentityIn30Days(ctx, workspace.ID)
+	if err != nil {
+		return nil, err
+	}
+	addresses, err := models.AddressesOf(ctx, workspace, identities, sent)
+	if err != nil {
+		return nil, err
+	}
+	receiving, err := models.ReceivingByDomain(ctx, identities)
+	if err != nil {
+		return nil, err
+	}
+	canManage, err := auth.Can(ctx, models.ManageSending(workspace))
+	if err != nil {
+		return nil, err
+	}
+	canManageAws, err := auth.Can(ctx, models.ManageAwsConnection(workspace))
+	if err != nil {
+		return nil, err
+	}
+	connection, err := models.ConnectionOf(ctx, workspace)
+	if err != nil {
+		return nil, err
+	}
+	var account *string
+	available := []string{}
+	if connection != nil {
+		connected, err := connection.SortedRegions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		account, available = connection.AccountID, actions.RegionsNotConnected(ctx, connected)
+	}
+	sending := make([]models.Identity, 0, len(identities))
+	for _, identity := range identities {
+		if !identity.Receiving {
+			sending = append(sending, identity)
+		}
+	}
+
+	return inertia.Props{
+		"identities":     sending,
+		"addresses":      addresses,
+		"receiving":      receiving,
+		"sent":           sent,
+		"regions":        regions,
+		"available":      available,
+		"account":        account,
+		"can_manage":     canManage,
+		"can_manage_aws": canManageAws,
+	}, nil
 }

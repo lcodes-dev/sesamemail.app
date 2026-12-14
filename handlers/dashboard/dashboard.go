@@ -3,6 +3,7 @@ package dashboard
 import (
 	"cmp"
 	"context"
+	"sync"
 	"time"
 
 	"go.laravel.com/auth"
@@ -11,6 +12,7 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
+	"app/access"
 	"app/billing"
 	"app/models"
 )
@@ -41,10 +43,7 @@ type unanswered struct {
 
 // Show is the workspace's overview. Each query is a lazy prop, so a partial reload runs only the ones it asks for.
 func Show(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	connection, err := models.ConnectionOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
@@ -66,12 +65,31 @@ func Show(r *web.Request) *web.Response {
 		paused = cmp.Or(workspace.StatusNote, new(""))
 	}
 
+	var (
+		regionsOnce   sync.Once
+		loadedRegions []models.ConnectionRegion
+		regionsErr    error
+	)
+	regions := func(ctx context.Context) ([]models.ConnectionRegion, error) {
+		regionsOnce.Do(func() {
+			if connection == nil {
+				return
+			}
+			loadedRegions, regionsErr = connection.SortedRegions(ctx)
+		})
+
+		return loadedRegions, regionsErr
+	}
+
 	return inertia.Render("Dashboard", inertia.Props{
 		"connection": connection,
-		"problems":   inertia.Lazy(func(ctx context.Context) ([]string, error) { return wiringProblems(ctx, connection) }),
+		"problems": inertia.Lazy(func(ctx context.Context) ([]string, error) {
+			loaded, err := regions(ctx)
+			return wiringProblems(loaded), err
+		}),
 		"regions": inertia.Lazy(func(ctx context.Context) ([]regionCard, error) {
-			regions, err := workspace.Regions().OrderBy("region").Get(ctx)
-			return cards(regions), err
+			loaded, err := regions(ctx)
+			return cards(loaded), err
 		}),
 		"identities": inertia.Lazy(model.Related[models.Identity](&workspace, "identities").OrderBy("created_at").Get),
 		"stats": inertia.Lazy(func(ctx context.Context) (models.Stats, error) {
@@ -110,13 +128,7 @@ func Show(r *web.Request) *web.Response {
 
 // oldestUnanswered are the three open conversations that have waited longest for a reply.
 func oldestUnanswered(ctx context.Context, workspace *models.Workspace) ([]unanswered, error) {
-	conversations, err := model.Related[models.Conversation](workspace, "conversations").
-		With("inbox").
-		WhereEq("status", models.ConversationOpen).
-		WhereEq("last_from_us", false).
-		OrderBy("last_message_at").
-		Limit(3).
-		Get(ctx)
+	conversations, err := models.OldestUnanswered(workspace).With("inbox").Limit(3).Get(ctx)
 	rows := make([]unanswered, len(conversations))
 	for i, c := range conversations {
 		rows[i] = unanswered{c.ID, c.InboxID, c.Inbox.Name, c.Inbox.Kind, c.Number, c.Subject, c.CustomerName, c.CustomerEmail, c.AssigneeID, c.LastMessageAt}
@@ -125,23 +137,20 @@ func oldestUnanswered(ctx context.Context, workspace *models.Workspace) ([]unans
 	return rows, err
 }
 
-func wiringProblems(ctx context.Context, connection *models.AwsConnection) ([]string, error) {
-	if connection == nil {
-		return []string{}, nil
-	}
-	failed, err := connection.Regions().
-		WhereEq("wiring_status", models.WiringFailed).
-		OrderBy("region").
-		Get(ctx)
-	problems := make([]string, len(failed))
-	for i, region := range failed {
-		problems[i] = region.Region + ": "
-		if region.WiringError != nil {
-			problems[i] += *region.WiringError
+func wiringProblems(regions []models.ConnectionRegion) []string {
+	problems := []string{}
+	for _, region := range regions {
+		if region.WiringStatus != models.WiringFailed {
+			continue
 		}
+		problem := region.Region + ": "
+		if region.WiringError != nil {
+			problem += *region.WiringError
+		}
+		problems = append(problems, problem)
 	}
 
-	return problems, err
+	return problems
 }
 
 func cards(regions []models.ConnectionRegion) []regionCard {

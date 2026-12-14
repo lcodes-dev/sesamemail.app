@@ -3,16 +3,15 @@ package templates
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
-	"go.laravel.com/storage"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/actions"
 	"app/mcp"
 	"app/models"
@@ -56,10 +55,7 @@ func (f *PreviewOptions) Rules() validation.Rules {
 }
 
 func Index(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	templates, err := models.TemplateListOf(r, workspace.ID)
 	if err != nil {
 		return web.Fail(err)
@@ -78,12 +74,7 @@ func Index(r *web.Request) *web.Response {
 }
 
 func Show(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	template, err := model.Related[models.Template](&workspace, "templates").FromRoute(r, "template")
+	workspace, template, err := templateFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -112,7 +103,7 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	assets, err := assetsOf(r, &workspace)
+	assets, err := actions.TemplateAssetsOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -130,11 +121,18 @@ func Show(r *web.Request) *web.Response {
 	})
 }
 
+type preview struct {
+	Subject *string `json:"subject,omitempty"`
+	HTML    *string `json:"html,omitempty"`
+	Text    *string `json:"text,omitempty"`
+	Error   string  `json:"error,omitempty"`
+}
+
 // previewedDraft is the template's draft rendered with the sample the editor picked, and, for the "missing" sample,
 // the fields some subscribed contacts have no value for.
 type previewedDraft struct {
 	version *models.TemplateVersion
-	preview map[string]any
+	preview *preview
 	missing []actions.MissingField
 }
 
@@ -158,36 +156,16 @@ func draftPreview(ctx context.Context, workspace *models.Workspace, template *mo
 		return draft, err
 	}
 	if rendered, err := actions.RenderVersion(&version, vars); err != nil {
-		draft.preview = map[string]any{"error": err.Error()}
+		draft.preview = &preview{Error: err.Error()}
 	} else {
-		draft.preview = map[string]any{"subject": rendered.Subject, "html": rendered.HTML, "text": rendered.Text}
+		draft.preview = &preview{Subject: &rendered.Subject, HTML: &rendered.HTML, Text: rendered.Text}
 	}
 
 	return draft, nil
 }
 
-func assetsOf(ctx context.Context, workspace *models.Workspace) ([]map[string]any, error) {
-	stored, err := model.Related[models.TemplateAsset](workspace, "template_assets").Latest("created_at").Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	assets := make([]map[string]any, 0, len(stored))
-	for _, asset := range stored {
-		url, err := storage.Use(models.TemplateAssetDisk).URL(ctx, asset.Path)
-		if err != nil {
-			return nil, err
-		}
-		assets = append(assets, map[string]any{"id": asset.ID, "filename": asset.Filename, "url": url, "bytes": asset.Bytes})
-	}
-
-	return assets, nil
-}
-
 func Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
@@ -196,15 +174,12 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	slug, err := actions.UniqueTemplateSlug(r, &workspace, form.Name)
+	template, _, err := actions.CreateTemplate(r, &workspace, actions.Author{User: models.CurrentUser(r)}, actions.NewTemplate{
+		Name:  form.Name,
+		Kind:  form.Kind,
+		Draft: actions.StarterDraft(form.Kind),
+	})
 	if err != nil {
-		return web.Fail(err)
-	}
-	template := models.Template{WorkspaceID: workspace.ID, Name: form.Name, Slug: slug, Kind: form.Kind}
-	if err := model.Create(r, &template); err != nil {
-		return web.Fail(err)
-	}
-	if _, err := actions.SaveVersion(r, &template, starter(form.Kind), actions.Author{User: auth.User[models.User](r)}); err != nil {
 		return web.Fail(err)
 	}
 
@@ -212,12 +187,7 @@ func Store(r *web.Request) *web.Response {
 }
 
 func Update(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	template, err := model.Related[models.Template](&workspace, "templates").FromRoute(r, "template")
+	workspace, template, err := templateFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -229,11 +199,8 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	draft := actions.Draft{Subject: form.Subject, HTML: form.HTML, Note: form.Note}
-	if form.Text != nil && strings.TrimSpace(*form.Text) != "" {
-		draft.Text = form.Text
-	}
-	version, err := actions.SaveVersion(r, &template, draft, actions.Author{User: auth.User[models.User](r)})
+	draft := actions.Draft{Subject: form.Subject, HTML: form.HTML, Text: form.Text, Note: form.Note}
+	version, err := actions.SaveVersion(r, &template, draft, actions.Author{User: models.CurrentUser(r)})
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -243,12 +210,7 @@ func Update(r *web.Request) *web.Response {
 }
 
 func Destroy(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	template, err := model.Related[models.Template](&workspace, "templates").FromRoute(r, "template")
+	workspace, template, err := templateFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -261,17 +223,12 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", template.Name+" deleted.")
 
-	return web.RedirectRoute("templates.index", "workspace", workspace.Slug)
+	return web.RedirectRoute("templates.index", "workspace", &workspace)
 }
 
-func starter(kind models.TemplateKind) actions.Draft {
-	footer := ""
-	if kind == models.TemplateMarketing {
-		footer = "\n<p><a href=\"{{ unsubscribe_url }}\">Unsubscribe</a></p>"
-	}
+func templateFromRoute(r *web.Request) (models.Workspace, models.Template, error) {
+	workspace := access.Workspace(r)
+	template, err := model.Related[models.Template](&workspace, "templates").FromRoute(r, "template")
 
-	return actions.Draft{
-		Subject: `Hello {{ first_name | default("there") }}`,
-		HTML:    "<p>Hi {{ first_name | default(\"there\") }},</p>\n<p>Write your email here.</p>" + footer + "\n",
-	}
+	return workspace, template, err
 }

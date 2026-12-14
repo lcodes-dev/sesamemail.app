@@ -83,6 +83,12 @@ type InboundReceipt struct {
 	ReceivedAt         time.Time `json:"received_at"`
 }
 
+// EventCount is how many events of one type exist in a campaign or workspace view.
+type EventCount struct {
+	EventType EventType `json:"event_type"`
+	Count     int64     `json:"count"`
+}
+
 // Metric is one count over the last 24 hours: its total, the total the day before, and an hourly series, oldest first.
 type Metric struct {
 	Total  int64   `json:"total"`

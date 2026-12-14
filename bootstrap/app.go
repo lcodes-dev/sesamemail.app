@@ -14,10 +14,8 @@ import (
 	"go.laravel.com/middleware"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
+	"uuid"
 
-	"app/audience"
-	"app/aws/limiter"
-	"app/aws/onboarding"
 	"app/commands"
 	"app/database/migrations"
 	"app/database/schema"
@@ -25,6 +23,7 @@ import (
 	"app/jobs"
 	"app/mails"
 	"app/models"
+	"app/onboarding"
 	"app/resources"
 	"app/routes"
 	"app/services"
@@ -53,12 +52,11 @@ func Options() laravel.Options {
 			API:       routes.API,
 			APIPrefix: "/v1",
 			Bare:      routes.Bare,
-			Channels:  routes.Channels,
 			Health:    "/up",
 		},
 		LogHandler: telemetry.start,
 		ViewFuncs:  telemetry.viewFuncs,
-		Errors:     web.Errors{Render: renderError, Report: reportError},
+		Errors:     web.Errors{Render: renderError, Report: telemetry.reportError},
 		Password:   rule.Password.Min(12),
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			m.Replace(middleware.HandleCORS{Paths: []string{"v1/*"}})
@@ -78,7 +76,7 @@ func Options() laravel.Options {
 
 		Commands:  commands.All,
 		Schedule:  commands.Schedule,
-		Jobs:      []any{jobs.SendMessage{}, audience.SendConfirmation{}, audience.ImportContacts{}},
+		Jobs:      jobs.All,
 		Workflows: workflows.All,
 		Ticks: []laravel.Tick{{
 			Name:  "ses.ingest",
@@ -98,7 +96,10 @@ func Options() laravel.Options {
 		}},
 
 		Services: laravel.BuildServices(func(env *config.Env, app *laravel.App) services.Services {
-			return services.New(env, app, limiter.ControlPlane, models.CredentialsOf)
+			s := services.New(env, app)
+			s.SendMessageJob = func(id uuid.UUID) any { return jobs.SendMessage{MessageID: id} }
+
+			return s
 		}),
 	}
 }

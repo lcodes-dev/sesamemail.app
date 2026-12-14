@@ -2,7 +2,6 @@ package suppressions
 
 import (
 	"context"
-	"strings"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
@@ -11,6 +10,8 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/access"
+	"app/aws"
 	"app/models"
 	"app/services"
 )
@@ -28,38 +29,26 @@ func (f *SuppressAddress) Rules() validation.Rules {
 }
 
 func Index(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-	tabs, err := workspace.AudienceTabs(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	account, err := accountLists(r, &workspace)
-	if err != nil {
-		return web.Fail(err)
-	}
-	canManage, err := auth.Can(r, models.ManageMarketing(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 
 	return inertia.Render("suppressions/Index", inertia.Props{
-		"tabs": tabs,
+		"tabs": inertia.Lazy(func(ctx context.Context) (models.AudienceTabs, error) {
+			return workspace.AudienceTabs(ctx)
+		}),
 		"suppressions": inertia.Scroll(func(ctx context.Context) (any, error) {
 			return models.SuppressionList(workspace.ID).Paginate[models.SuppressionListItem](ctx, r.Page(50))
 		}),
-		"account":    account,
-		"can_manage": canManage,
+		"account": inertia.Lazy(func(ctx context.Context) ([]accountList, error) {
+			return accountLists(ctx, &workspace)
+		}),
+		"can_manage": inertia.Lazy(func(ctx context.Context) (bool, error) {
+			return auth.Can(ctx, models.ManageMarketing(&workspace))
+		}),
 	})
 }
 
 func Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
@@ -68,23 +57,17 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	origin := models.Origin{CreatedBy: &models.CurrentUser(r).ID}
-	if form.Note != nil && strings.TrimSpace(*form.Note) != "" {
-		origin.Note = form.Note
-	}
+	origin := models.Origin{CreatedBy: &models.CurrentUser(r).ID, Note: form.Note}
 	if err := models.Suppress(r, workspace.ID, form.Email, models.Manual, "manual", origin); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", form.Email+" won't get email from this workspace.")
 
-	return web.RedirectRoute("suppressions.index", "workspace", workspace.Slug)
+	return web.RedirectRoute("suppressions.index", "workspace", &workspace)
 }
 
 func Destroy(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	suppression, err := model.Related[models.Suppression](&workspace, "suppressions").FromRoute(r, "suppression")
 	if err != nil {
 		return web.Fail(err)
@@ -98,32 +81,32 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	inertia.Flash(r, "toast", suppression.Email+" can get email again.")
 
-	return web.RedirectRoute("suppressions.index", "workspace", workspace.Slug)
+	return web.RedirectRoute("suppressions.index", "workspace", &workspace)
 }
 
 type accountList struct {
-	Region    string `json:"region"`
-	Addresses any    `json:"addresses"`
+	Region    string                   `json:"region"`
+	Addresses []aws.AccountSuppression `json:"addresses"`
 }
 
 // accountLists shows the AWS account's own SES list, which also blocks sends, including direct ones.
-func accountLists(r *web.Request, workspace *models.Workspace) ([]accountList, error) {
+func accountLists(ctx context.Context, workspace *models.Workspace) ([]accountList, error) {
 	lists := []accountList{}
-	connection, err := models.ConnectionOf(r, workspace)
+	connection, err := models.ConnectionOf(ctx, workspace)
 	if err != nil || connection == nil {
 		return lists, err
 	}
-	driver, err := services.From(r).AWS()
+	driver, err := services.From(ctx).AWS()
 	if err != nil {
 		return nil, err
 	}
-	regions, err := connection.SortedRegions(r)
+	regions, err := connection.SortedRegions(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	for _, region := range regions {
-		addresses, err := driver.AccountSuppressions(r, connection.Target(region.Region))
+		addresses, err := driver.AccountSuppressions(ctx, connection.Target(region.Region))
 		if err != nil {
 			return nil, err
 		}

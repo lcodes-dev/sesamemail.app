@@ -40,7 +40,7 @@ type SentEmail struct {
 func SentTo(ctx context.Context, workspaceID uuid.UUID, email string) ([]SentEmail, error) {
 	return db.Select[SentEmail](ctx, `
 		select email_events.ses_message_id,
-			coalesce(max(campaigns.name), max(email_events.payload->'mail'->'commonHeaders'->>'subject')) as subject,
+			coalesce(max(campaigns.name), max(email_events.client_ref)) as subject,
 			min(email_events.occurred_at) as sent_at,
 			jsonb_agg(distinct email_events.event_type) as events
 		from email_events
@@ -52,14 +52,8 @@ func SentTo(ctx context.Context, workspaceID uuid.UUID, email string) ([]SentEma
 		workspaceID, email)
 }
 
-// EventTypeCount is how many events of one type the workspace has, for the events page's filters.
-type EventTypeCount struct {
-	EventType string `json:"event_type"`
-	Count     int64  `json:"count"`
-}
-
 // EventTypeCountsOf counts the workspace's events by type, among those the filter keeps whatever their type.
-func EventTypeCountsOf(ctx context.Context, workspace *Workspace, filter EventFilter) ([]EventTypeCount, error) {
+func EventTypeCountsOf(ctx context.Context, workspace *Workspace, filter EventFilter) ([]EventCount, error) {
 	filter.EventType = ""
 
 	return model.Related[EmailEvent](workspace, "email_events").
@@ -68,7 +62,7 @@ func EventTypeCountsOf(ctx context.Context, workspace *Workspace, filter EventFi
 		SelectRaw("count(*) as count").
 		GroupBy("event_type").
 		OrderByRaw("count desc").
-		Get[EventTypeCount](ctx)
+		Get[EventCount](ctx)
 }
 
 // SentPerIdentityIn30Days counts what each of the workspace's identities sent in the last 30 days.

@@ -1,14 +1,14 @@
 import { Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
-import Button from '@/components/Button';
-import Card from '@/components/Card';
-import { Choice } from '@/components/Choice';
-import Drawer from '@/components/Drawer';
 import { type AiPanel, ConnectDrawer } from '@/components/EditWithAI';
-import Field from '@/components/Field';
-import PageHeader from '@/components/PageHeader';
-import Pill from '@/components/Pill';
+import Button from '@/components/ui/Button';
+import Card from '@/components/ui/Card';
+import { FormDrawer } from '@/components/ui/Drawer';
+import Field from '@/components/ui/Field';
+import PageHeader from '@/components/ui/PageHeader';
+import Pill from '@/components/ui/Pill';
+import RadioCards from '@/components/ui/RadioCards';
 import AppLayout from '@/layouts/AppLayout';
 import { useQuery, useWorkspace } from '@/lib/hooks';
 import type { TemplateKind } from '@/types';
@@ -59,7 +59,7 @@ export default function Index({ templates, can_edit, ai }: { templates: Row[]; c
                                     <Link href={`${base}/templates/${template.id}`} className="font-semibold">
                                         {template.name}
                                     </Link>
-                                    <span className="block font-mono text-[12px] text-ink-muted">{template.slug}</span>
+                                    <span className="block font-mono text-xs text-ink-muted">{template.slug}</span>
                                 </td>
                                 <td className="capitalize">{template.kind}</td>
                                 <td>
@@ -92,50 +92,39 @@ export default function Index({ templates, can_edit, ai }: { templates: Row[]; c
 function NewTemplate({ onClose }: { onClose: () => void }) {
     const { base } = useWorkspace();
     const form = useForm<{ name: string; kind: TemplateKind }>({ name: '', kind: 'marketing' });
-    const submit = () => form.post(`${base}/templates`);
 
     return (
-        <Drawer
+        <FormDrawer
             title="New template"
             onClose={onClose}
-            footer={
-                <>
-                    <Button variant="secondary" onClick={onClose}>
-                        Cancel
-                    </Button>
-                    <Button onClick={submit} disabled={form.processing}>
-                        Create template
-                    </Button>
-                </>
-            }
+            onSubmit={() => form.post(`${base}/templates`)}
+            submitLabel="Create template"
+            submitting={form.processing}
         >
-            <form
-                className="flex flex-col gap-3.5"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    submit();
-                }}
-            >
-                <Field
-                    label="Name"
-                    autoFocus
-                    value={form.data.name}
-                    onChange={(event) => form.setData('name', event.target.value)}
-                    error={form.errors.name}
-                />
-                <Choice
-                    selected={form.data.kind === 'marketing'}
-                    onSelect={() => form.setData('kind', 'marketing')}
-                    title="Marketing"
-                    detail="For campaigns to your lists. Needs an unsubscribe link."
-                />
-                <Choice
-                    selected={form.data.kind === 'transactional'}
-                    onSelect={() => form.setData('kind', 'transactional')}
-                    title="Transactional"
-                    detail="Receipts, sign-in codes and other mail your app sends through the API."
-                />
-            </form>
-        </Drawer>
+            <Field
+                label="Name"
+                autoFocus
+                value={form.data.name}
+                onChange={(event) => form.setData('name', event.target.value)}
+                error={form.errors.name}
+            />
+            <RadioCards
+                name="kind"
+                value={form.data.kind}
+                onChange={(kind) => form.setData('kind', kind)}
+                options={[
+                    {
+                        value: 'marketing',
+                        title: 'Marketing',
+                        description: 'For campaigns to your lists. Needs an unsubscribe link.',
+                    },
+                    {
+                        value: 'transactional',
+                        title: 'Transactional',
+                        description: 'Receipts, sign-in codes and other mail your app sends through the API.',
+                    },
+                ]}
+            />
+        </FormDrawer>
     );
 }

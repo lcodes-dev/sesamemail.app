@@ -29,6 +29,10 @@ type ApiKey struct {
 	Workspace *Workspace `json:"workspace,omitzero" model:"belongs_to"`
 }
 
+func (k ApiKey) AuthIdentifier() string    { return k.ID.String() }
+func (k ApiKey) AuthPassword() string      { return "" }
+func (k ApiKey) AuthRememberToken() string { return "" }
+
 // IssueApiKey creates a key and returns its plaintext with it. Only the hash is stored, so the plaintext is shown once.
 func IssueApiKey(ctx context.Context, workspace *Workspace, name string, user *User) (ApiKey, string, error) {
 	publicID := strings.ToLower(str.Random(12))

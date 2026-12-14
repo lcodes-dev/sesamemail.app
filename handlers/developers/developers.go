@@ -9,15 +9,19 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/mcp"
 	"app/models"
 )
 
+type directRegion struct {
+	Region           string  `json:"region"`
+	SMTPHost         string  `json:"smtp_host"`
+	ConfigurationSet *string `json:"configuration_set"`
+}
+
 func Show(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	user := models.CurrentUser(r)
 	keys, err := model.Related[models.ApiKey](&workspace, "api_keys").WhereNull("revoked_at").Latest("created_at").Get(r)
 	if err != nil {
@@ -55,17 +59,17 @@ func Show(r *web.Request) *web.Response {
 }
 
 // directSending lists the SMTP hosts and configuration sets for sending straight through SES.
-func directSending(ctx context.Context, workspace *models.Workspace) ([]map[string]any, error) {
-	regions := []map[string]any{}
+func directSending(ctx context.Context, workspace *models.Workspace) ([]directRegion, error) {
+	regions := []directRegion{}
 	active, err := workspace.Regions().
 		WhereEq("wiring_status", models.WiringReady).
 		OrderBy("region").
 		Get(ctx)
 	for _, region := range active {
-		regions = append(regions, map[string]any{
-			"region":            region.Region,
-			"smtp_host":         "email-smtp." + region.Region + ".amazonaws.com",
-			"configuration_set": region.ConfigSet,
+		regions = append(regions, directRegion{
+			Region:           region.Region,
+			SMTPHost:         "email-smtp." + region.Region + ".amazonaws.com",
+			ConfigurationSet: region.ConfigSet,
 		})
 	}
 

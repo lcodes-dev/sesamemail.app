@@ -23,9 +23,6 @@ const (
 	// lateAfter is how far past its slot a send may run before it takes a new one: after workers were down, the
 	// waiting sends go out at the region's rate instead of all at once.
 	lateAfter = 5 * time.Second
-	orphanAge = 10 * time.Minute
-	// queueBehindAfter is how long the oldest waiting job may wait before the queue counts as behind.
-	queueBehindAfter = time.Minute
 )
 
 // SendMessage sends one admitted message to SES, at most once.
@@ -50,9 +47,9 @@ func (j SendMessage) Failed(ctx context.Context, _ error) error {
 	}
 	switch message.State {
 	case models.Queued:
-		return finishMessage(ctx, &message, models.Rejected, "send_failed")
+		return finishMessage(ctx, &message, models.Rejected, "send_failed", "")
 	case models.Sending:
-		return finishMessage(ctx, &message, models.Uncertain, "send_failed")
+		return finishMessage(ctx, &message, models.Uncertain, "send_failed", "")
 	}
 
 	return nil
@@ -67,7 +64,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 		return nil
 	case !claimed:
 		// A run that crashed mid-send may have reached SES, so resending could deliver the email twice.
-		return finishMessage(ctx, message, models.Uncertain, "recovered_sending_attempt")
+		return finishMessage(ctx, message, models.Uncertain, "recovered_sending_attempt", "")
 	}
 
 	workspace, err := model.Find[models.Workspace](ctx, message.WorkspaceID)
@@ -79,7 +76,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 	}
 	payload, err := model.Find[models.TransientPayload](ctx, message.ID)
 	if db.IsNotFound(err) {
-		return finishMessage(ctx, message, models.Rejected, "payload_expired")
+		return finishMessage(ctx, message, models.Rejected, "payload_expired", "")
 	} else if err != nil {
 		return err
 	}
@@ -89,7 +86,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 		return err
 	}
 	if suppressed {
-		return finishMessage(ctx, message, models.Rejected, "suppressed")
+		return finishMessage(ctx, message, models.Rejected, "suppressed", "")
 	}
 
 	region, err := model.Find[models.ConnectionRegion](ctx, message.ConnectionRegionID)
@@ -125,10 +122,7 @@ func (j SendMessage) Handle(ctx context.Context) error {
 func recordOutcome(ctx context.Context, message *models.Message, region *models.ConnectionRegion, outcome aws.SendOutcome) error {
 	switch outcome.Kind {
 	case aws.Accepted:
-		if err := model.Update(ctx, message, db.Values{"ses_message_id": outcome.MessageID}); err != nil {
-			return err
-		}
-		return finishMessage(ctx, message, models.Accepted, "")
+		return finishMessage(ctx, message, models.Accepted, "", outcome.MessageID)
 	case aws.Throttled:
 		return retryThrottled(ctx, message, region)
 	case aws.Blocked:
@@ -139,22 +133,22 @@ func recordOutcome(ctx context.Context, message *models.Message, region *models.
 		}
 		return requeue(ctx, message, blockedWait)
 	case aws.Rejected:
-		return finishMessage(ctx, message, models.Rejected, "ses_rejected:"+outcome.Code)
+		return finishMessage(ctx, message, models.Rejected, "ses_rejected:"+outcome.Code, "")
 	}
 
 	// SES may have the email, so sending again could deliver it twice.
-	return finishMessage(ctx, message, models.Uncertain, "transport_ambiguous")
+	return finishMessage(ctx, message, models.Uncertain, "transport_ambiguous", "")
 }
 
 // retryThrottled gives a throttled send a later slot, backing off each time, until it has been throttled
 // send.max_throttle_retries times.
 func retryThrottled(ctx context.Context, message *models.Message, region *models.ConnectionRegion) error {
-	maxRetries, err := models.Policy[int32](ctx, "send.max_throttle_retries")
+	maxRetries, err := models.Policy[int32](ctx, models.PolicySendMaxThrottleRetries)
 	if err != nil {
 		return err
 	}
 	if message.ThrottleCount >= maxRetries {
-		return finishMessage(ctx, message, models.Rejected, "throttled")
+		return finishMessage(ctx, message, models.Rejected, "throttled", "")
 	}
 	throttles := message.ThrottleCount + 1
 	if err := model.Update(ctx, message, db.Values{"throttle_count": throttles}); err != nil {
@@ -212,8 +206,8 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	err = model.Update(ctx, &attempt, db.Values{
 		"finished_at":    date.Now(ctx),
 		"outcome":        recorded,
-		"ses_message_id": optional(outcome.MessageID),
-		"aws_error_code": optional(outcome.Code),
+		"ses_message_id": models.OptionalString(outcome.MessageID),
+		"aws_error_code": models.OptionalString(outcome.Code),
 	})
 
 	return outcome, err
@@ -267,99 +261,25 @@ func requeue(ctx context.Context, message *models.Message, delay time.Duration) 
 	return queue.Release(delay)
 }
 
-func finishMessage(ctx context.Context, message *models.Message, state models.MessageState, reason string) error {
+func finishMessage(ctx context.Context, message *models.Message, state models.MessageState, reason, sesMessageID string) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		err := model.Update(ctx, message, db.Values{
+		values := db.Values{
 			"state":        state,
-			"state_reason": optional(reason),
+			"state_reason": models.OptionalString(reason),
 			"terminal_at":  date.Now(ctx),
-		})
-		if err != nil {
+		}
+		if sesMessageID != "" {
+			values["ses_message_id"] = sesMessageID
+		}
+		if err := model.Update(ctx, message, values); err != nil {
 			return err
 		}
 		if _, err := model.Query[models.TransientPayload]().WhereEq("message_id", message.ID).Delete(ctx); err != nil {
 			return err
 		}
+
 		return models.FinishCampaignRecipient(ctx, message)
 	})
-}
-
-// RequeueOrphans dispatches again the messages whose job was lost between commit and push, counted from when the
-// job was dispatched or due, whichever is later. Only never-claimed ones:
-// a claimed message still has its job, and a second job would find it sending and give up on it as uncertain. While
-// the queue itself is behind, a message waiting long is only late, not lost, so nothing is dispatched.
-func RequeueOrphans(ctx context.Context) error {
-	if behind, err := sendQueueIsBehind(ctx); behind || err != nil {
-		return err
-	}
-	cutoff := date.Now(ctx).Add(-orphanAge)
-	orphans, err := model.Query[models.Message]().
-		WhereEq("state", models.Queued).
-		WhereNull("claimed_at").
-		Where("dispatched_at", "<", cutoff).
-		WhereGroup(func(q *model.Builder[models.Message]) *model.Builder[models.Message] {
-			return q.WhereNull("send_after").OrWhere("send_after", "<", cutoff)
-		}).
-		Get(ctx)
-	if err != nil {
-		return err
-	}
-
-	for i := range orphans {
-		err := db.Transaction(ctx, func(ctx context.Context) error {
-			if err := model.Update(ctx, &orphans[i], db.Values{"dispatched_at": date.Now(ctx), "send_after": date.Now(ctx)}); err != nil {
-				return err
-			}
-			_, err := queue.Dispatch(ctx, SendMessage{MessageID: orphans[i].ID})
-
-			return err
-		})
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func sendQueueIsBehind(ctx context.Context) (bool, error) {
-	jobs := queue.From(ctx)
-	sizes, counted, err := jobs.Sizes(ctx, jobs.DefaultConnection(), SendMessage{}.JobOptions().Queue)
-	if err != nil || !counted || sizes.Pending == 0 {
-		return false, err
-	}
-
-	return sizes.OldestPending.Before(date.Now(ctx).Add(-queueBehindAfter)), nil
-}
-
-// GiveUpStaleClaims marks uncertain a send claimed long ago and never finished: it may have reached SES, so it's
-// never resent.
-func GiveUpStaleClaims(ctx context.Context) error {
-	seconds, err := models.Policy[int](ctx, "send.stale_claim_seconds")
-	if err != nil {
-		return err
-	}
-	stale, err := model.Query[models.Message]().
-		WhereEq("state", models.Sending).
-		Where("claimed_at", "<", date.Now(ctx).Add(-time.Duration(seconds)*time.Second)).
-		Get(ctx)
-	if err != nil {
-		return err
-	}
-
-	for i := range stale {
-		if err := finishMessage(ctx, &stale[i], models.Uncertain, "recovered_stale_claim"); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func PruneExpiredPayloads(ctx context.Context) error {
-	_, err := model.Query[models.TransientPayload]().Where("expires_at", "<", date.Now(ctx)).Delete(ctx)
-
-	return err
 }
 
 func deref[T any](p *T) T {
@@ -369,12 +289,4 @@ func deref[T any](p *T) T {
 	}
 
 	return *p
-}
-
-func optional(s string) *string {
-	if s == "" {
-		return nil
-	}
-
-	return &s
 }

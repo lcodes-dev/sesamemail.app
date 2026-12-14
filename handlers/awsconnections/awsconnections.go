@@ -3,21 +3,20 @@ package awsconnections
 import (
 	"context"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"go.laravel.com/auth"
-	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
+	"go.laravel.com/str"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/actions"
 	"app/aws"
-	"app/aws/onboarding"
 	"app/models"
+	"app/onboarding"
 	"app/services"
 )
 
@@ -67,10 +66,7 @@ type regionView struct {
 }
 
 func Create(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {
 		return web.Fail(err)
 	}
@@ -113,14 +109,16 @@ func Create(r *web.Request) *web.Response {
 		}
 	}
 
+	sesame := services.From(r).Sesame
+
 	return inertia.Render("aws_connections/Create", inertia.Props{
 		"external_id":      externalID,
 		"stack":            quickCreate,
 		"workload_account": workloadAccount,
 		"methods": methods{
-			AssumeRole: models.AssumeRole.Allowed(r, workload != nil),
-			Static:     models.StaticKeys.Allowed(r, workload != nil),
-			Workload:   models.Workload.Allowed(r, workload != nil),
+			AssumeRole: sesame.AllowsCredentialMode(models.AssumeRole, workload != nil),
+			Static:     sesame.AllowsCredentialMode(models.StaticKeys, workload != nil),
+			Workload:   sesame.AllowsCredentialMode(models.Workload, workload != nil),
 		},
 		"problem":    problem,
 		"connection": existing,
@@ -129,10 +127,7 @@ func Create(r *web.Request) *web.Response {
 }
 
 func Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {
 		return web.Fail(err)
 	}
@@ -144,7 +139,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if !form.Method.Allowed(r, workload != nil) {
+	if !services.From(r).Sesame.AllowsCredentialMode(form.Method, workload != nil) {
 		return web.Invalid("method", "This connection method isn't available on this server.")
 	}
 
@@ -153,52 +148,21 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	externalID := externalIDFor(r, &workspace, existing)
-	connection, err := db.TransactionValue(r, func(ctx context.Context) (models.AwsConnection, error) {
-		return actions.SaveAwsConnection(ctx, &workspace, actions.AwsCredentials(form), externalID)
-	})
-	if err != nil {
+	if _, err := actions.SaveAndConnectAws(r, &workspace, models.CurrentUser(r), r.IP(), actions.AwsCredentials(form), externalID); err != nil {
 		return web.Fail(err)
 	}
-
-	_, err = models.Audit{
-		ActorType:   models.ActorUser,
-		ActorID:     &models.CurrentUser(r).ID,
-		Action:      "aws_connection.saved",
-		WorkspaceID: &workspace.ID,
-		TargetType:  "aws_connection",
-		TargetID:    connection.ID.String(),
-		IP:          r.IP(),
-		Summary:     map[string]any{"credential_mode": form.Method},
-	}.Record(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-
 	forgetExternalID(r, &workspace)
-	regions, err := connection.RegionNames(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if err := actions.ConnectAws(r, &connection, regions); err != nil {
-		return web.Fail(err)
-	}
 
 	if form.Method == models.Workload {
-		return web.RedirectRoute("dashboard.show", "workspace", workspace.Slug)
+		return web.RedirectRoute("dashboard.show", "workspace", &workspace)
 	}
-	return web.RedirectRoute("aws-connections.create", "workspace", workspace.Slug)
+
+	return web.RedirectRoute("aws-connections.create", "workspace", &workspace)
 }
 
 func Show(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	_, connection, err := managedFromRoute(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-	connection, err := model.Related[models.AwsConnection](&workspace, "aws_connection").FromRoute(r, "aws_connection")
-	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 
@@ -226,6 +190,16 @@ func Show(r *web.Request) *web.Response {
 		"regions":    views,
 		"steps":      steps,
 	})
+}
+
+func managedFromRoute(r *web.Request) (models.Workspace, models.AwsConnection, error) {
+	workspace := access.Workspace(r)
+	connection, err := model.Related[models.AwsConnection](&workspace, "aws_connection").FromRoute(r, "aws_connection")
+	if err != nil {
+		return workspace, connection, err
+	}
+
+	return workspace, connection, auth.Authorize(r, models.ManageAwsConnection(&workspace))
 }
 
 // externalIDFor is shown before the role exists, so it's fixed in the session until the connection saves it. It
@@ -307,15 +281,6 @@ func connectionProblemFromLastError(connection *models.AwsConnection) *Problem {
 			Code:   new("AccessDenied · " + action),
 		}
 	default:
-		return &Problem{Title: "Sesame couldn’t connect", Detail: upperFirst(message) + "."}
+		return &Problem{Title: "Sesame couldn’t connect", Detail: str.UpperFirst(message) + "."}
 	}
-}
-
-func upperFirst(text string) string {
-	if text == "" {
-		return text
-	}
-	r, size := utf8.DecodeRuneInString(text)
-
-	return string(unicode.ToUpper(r)) + text[size:]
 }

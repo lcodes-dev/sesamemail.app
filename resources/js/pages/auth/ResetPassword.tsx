@@ -1,7 +1,7 @@
 import { Form, Link } from '@inertiajs/react';
 
-import Button, { ButtonLink } from '@/components/Button';
-import Field from '@/components/Field';
+import Button, { ButtonLink } from '@/components/ui/Button';
+import Field from '@/components/ui/Field';
 import AuthLayout from '@/layouts/AuthLayout';
 
 interface Props {

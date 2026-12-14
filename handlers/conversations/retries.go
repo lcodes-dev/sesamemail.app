@@ -3,8 +3,9 @@ package conversations
 import (
 	"errors"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 	"uuid"
 
@@ -19,16 +20,17 @@ type Retry struct {
 	MessageID uuid.UUID `json:"message_id"`
 }
 
+func (f *Retry) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.MessageID, rule.Required))
+}
+
 func (Retries) Store(r *web.Request) *web.Response {
-	workspace, conversation, err := fromRoute(r)
+	_, conversation, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.WorkConversations(&workspace)); err != nil {
-		return web.Fail(err)
-	}
-	var form Retry
-	if err := r.ValidateInto(&form); err != nil {
+	form, err := r.Validate[Retry]()
+	if err != nil {
 		return web.Fail(err)
 	}
 	reply, err := model.Related[models.ConversationMessage](&conversation, "messages").

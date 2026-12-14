@@ -1,8 +1,11 @@
 package models
 
 import (
+	"context"
 	"time"
 
+	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"uuid"
 )
 
@@ -44,3 +47,13 @@ const (
 	MemberSubscribed   MemberStatus = "subscribed"
 	MemberUnsubscribed MemberStatus = "unsubscribed"
 )
+
+// MemberStatusOf is the contact's status on the list, or empty when they aren't on it.
+func MemberStatusOf(ctx context.Context, list *ContactList, contactID uuid.UUID) (MemberStatus, error) {
+	listed, err := model.Related[ListedContact](list, "contacts").Find(ctx, contactID)
+	if db.IsNotFound(err) {
+		return "", nil
+	}
+
+	return listed.Join.Status, err
+}

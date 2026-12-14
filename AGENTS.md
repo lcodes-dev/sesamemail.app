@@ -5,14 +5,14 @@ This is a full-stack Laravel for Go application with an Inertia + React + TypeSc
 ## Project Layout
 
 - `bootstrap/app.go` — Application options (`bootstrap.Options()`), routes, middleware, database drivers, migrations, seeders, commands, schedule, listeners, jobs, and services.
-- `routes/` — Route definitions: `web.go` holds the guest, account and admin routes and calls one function per workspace area (`settings.go`, `sending.go`, `templates.go`, `mailboxes.go`, `marketing.go`); `api.go`, `bare.go` and `channels.go` hold the rest.
+- `routes/` — Route definitions: `web.go` holds the guest, account and admin routes and calls one function per workspace area (`settings.go`, `sending.go`, `templates.go`, `mailboxes.go`, `marketing.go`); `api.go` and `bare.go` hold the rest.
 - `handlers/` — One handler package per area of the app (`campaigns`, `identities`, `templates`, `accounts`, `public`, `subscriptions`…). The area's main resource is plain functions (`campaigns.Index`), and each sub-resource is a type with CRUD methods in its own file (`campaigns/launches.go` → `campaigns.Launches{}.Store`). Only `admin/`, `api/` and `oauth/` hold packages of their own.
-- `models/` — Database models (and `CurrentUser`).
+- `models/` — Database models (including `CurrentUser`, typed `PolicyKey` constants for `models.Policy`, and query/report helpers).
 - `actions/` — Multi-step domain operations shared by handlers, jobs and commands.
-- Domain and integration packages live at the root, one per concern: `access` (middleware and guards), `audience`, `aws` (the AWS driver with `fake`, `real`, `iam`, `limiter`, and `onboarding` for connecting accounts), `billing`, `dns`, `mcp`, `ses` (`ingest` for delivery events, `inbound` for received mail, `sending` for quotas and guardrails).
+- Domain and integration packages live at the root, one per concern: `access` (middleware and guards), `audience` (contacts, lists, consent, and unsubscribe/preference links), `aws` (the AWS driver with `fake`, `real`, `iam`, `limiter`), `billing`, `campaigns` (scheduled campaign feeder, warm-up caps, and campaign health), `dns`, `email` (MIME parsing and HTML-to-plain-text), `mcp`, `onboarding` (CloudFormation quick-create AWS account onboarding), `ses` (`ingest` for delivery events, `inbound` for received mail, `sending` for quotas and guardrails).
 - `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`.
 - `commands/` — Console commands and scheduled tasks.
-- `jobs/` — Queued jobs. Every job and workflow names itself (`JobName`, `WorkflowName`), so moving its package never strands queued work.
+- `jobs/` — Queued jobs (`jobs.All` registered in `bootstrap.Options()`). Every job and workflow names itself (`JobName`, `WorkflowName`), so moving its package never strands queued work.
 - `events/` & `listeners/` — Application events and listeners, once the app has any (add `Listeners` to `bootstrap.Options` then).
 - `database/` — Migrations, seeders, and factories.
 - `resources/js/pages/` — Inertia React page components.

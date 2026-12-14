@@ -1,17 +1,18 @@
-import { InfiniteScroll, Link, router, useForm } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
-import Button from '@/components/Button';
-import Card from '@/components/Card';
-import Drawer from '@/components/Drawer';
-import Field from '@/components/Field';
-import ImportContacts from '@/components/ImportContacts';
-import ListForm from '@/components/ListForm';
-import PageHeader from '@/components/PageHeader';
-import Pill from '@/components/Pill';
+import Button from '@/components/ui/Button';
+import Card from '@/components/ui/Card';
+import { FormDrawer } from '@/components/ui/Drawer';
+import Field, { CheckboxField } from '@/components/ui/Field';
+import ImportContacts from '@/components/marketing/ImportContacts';
+import ListForm from '@/components/marketing/ListForm';
+import LoadMore from '@/components/ui/LoadMore';
+import PageHeader from '@/components/ui/PageHeader';
+import Pill from '@/components/ui/Pill';
 import AppLayout from '@/layouts/AppLayout';
 import { dateTime, number } from '@/lib/format';
-import { usePollWhile, useWorkspace } from '@/lib/hooks';
+import { usePollWhile, useQuery, useWorkspace } from '@/lib/hooks';
 import type { Contact, ContactImport, ContactList, MemberCounts, MemberStatus, SenderOption } from '@/types';
 
 type Member = Contact & { join: { status: MemberStatus; subscribed_at: string | null; created_at: string } };
@@ -35,7 +36,7 @@ export default function Show({ list, members, counts, import: latest, senders, c
     const { base } = useWorkspace();
     const [drawer, setDrawer] = useState<'add' | 'import' | 'settings' | null>(null);
     const path = `${base}/contact-lists/${list.id}`;
-    const filter = new URLSearchParams(window.location.search).get('status');
+    const filter = useQuery().get('status');
 
     return (
         <AppLayout title={list.name} parent={{ label: 'Audience', href: `${base}/contact-lists` }}>
@@ -67,26 +68,14 @@ export default function Show({ list, members, counts, import: latest, senders, c
                                 href={path}
                                 data={status ? { status } : {}}
                                 preserveScroll
-                                className={`rounded-full px-2.5 py-1 text-[12.5px] font-semibold no-underline ${filter === status ? 'bg-ink text-page' : 'bg-fill text-ink'}`}
+                                className={`rounded-full px-2.5 py-1 text-ui font-semibold no-underline ${filter === status ? 'bg-ink text-page' : 'bg-fill text-ink'}`}
                             >
                                 {status ? statusLabels[status] : 'Everyone'}
                                 {status && counts && ` ${number(counts[status])}`}
                             </Link>
                         ))}
                     </div>
-                    <InfiniteScroll
-                        data="members"
-                        manual
-                        next={({ loading, fetch, hasMore }) =>
-                            hasMore && (
-                                <div className="border-t border-line p-3 text-center">
-                                    <Button variant="secondary" onClick={fetch} disabled={loading}>
-                                        {loading ? 'Loading…' : 'Load more'}
-                                    </Button>
-                                </div>
-                            )
-                        }
-                    >
+                    <LoadMore data="members">
                         <table className="data-table">
                             <thead>
                                 <tr>
@@ -134,12 +123,12 @@ export default function Show({ list, members, counts, import: latest, senders, c
                                 ))}
                             </tbody>
                         </table>
-                    </InfiniteScroll>
+                    </LoadMore>
                     {members.data.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">Nobody here yet.</p>}
                 </Card>
 
                 <Card title="Confirmation">
-                    <p className="m-0 text-[13.5px] text-ink-muted">
+                    <p className="m-0 text-ui text-ink-muted">
                         {list.double_opt_in
                             ? `New contacts get a confirmation email from ${list.from_address} and join once they click the link.`
                             : 'New contacts join straight away.'}
@@ -164,62 +153,38 @@ export default function Show({ list, members, counts, import: latest, senders, c
 
 function AddContact({ path, list, onClose }: { path: string; list: ContactList; onClose: () => void }) {
     const form = useForm({ email: '', name: '', attested: false });
-    const submit = () => form.post(`${path}/contacts`, { onSuccess: onClose });
 
     return (
-        <Drawer
+        <FormDrawer
             title="Add a contact"
             onClose={onClose}
-            footer={
-                <>
-                    <Button variant="secondary" onClick={onClose}>
-                        Cancel
-                    </Button>
-                    <Button onClick={submit} disabled={form.processing}>
-                        Add contact
-                    </Button>
-                </>
-            }
+            onSubmit={() => form.post(`${path}/contacts`, { onSuccess: onClose })}
+            submitLabel="Add contact"
+            submitting={form.processing}
         >
-            <form
-                className="flex flex-col gap-3.5"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    submit();
-                }}
-            >
-                <Field
-                    label="Email"
-                    type="email"
-                    autoFocus
-                    value={form.data.email}
-                    onChange={(event) => form.setData('email', event.target.value)}
-                    error={form.errors.email}
+            <Field
+                label="Email"
+                type="email"
+                autoFocus
+                value={form.data.email}
+                onChange={(event) => form.setData('email', event.target.value)}
+                error={form.errors.email}
+            />
+            <Field
+                label="Name"
+                value={form.data.name}
+                onChange={(event) => form.setData('name', event.target.value)}
+                error={form.errors.name}
+            />
+            {list.double_opt_in && (
+                <CheckboxField
+                    label="They already agreed to hear from you"
+                    description="Skips the confirmation email. Sesame records that you vouched for it."
+                    checked={form.data.attested}
+                    onChange={(event) => form.setData('attested', event.target.checked)}
                 />
-                <Field
-                    label="Name"
-                    value={form.data.name}
-                    onChange={(event) => form.setData('name', event.target.value)}
-                    error={form.errors.name}
-                />
-                {list.double_opt_in && (
-                    <label className="flex items-start gap-2.5 text-[13.5px]">
-                        <input
-                            type="checkbox"
-                            className="mt-1"
-                            checked={form.data.attested}
-                            onChange={(event) => form.setData('attested', event.target.checked)}
-                        />
-                        <span>
-                            <b className="block font-semibold">They already agreed to hear from you</b>
-                            <span className="text-[12.5px] text-ink-muted">
-                                Skips the confirmation email. Sesame records that you vouched for it.
-                            </span>
-                        </span>
-                    </label>
-                )}
-            </form>
-        </Drawer>
+            )}
+        </FormDrawer>
     );
 }
 
@@ -234,7 +199,7 @@ function ImportProgress({ latest }: { latest: ContactImport }) {
 
     return (
         <Card title={`Import of ${latest.filename}`} actions={<Pill status={latest.status}>{latest.status}</Pill>}>
-            <p className="m-0 text-[13.5px] text-ink-muted">
+            <p className="m-0 text-ui text-ink-muted">
                 {latest.error ??
                     `${number(latest.imported)} new, ${number(latest.updated)} already here` +
                         (latest.total ? ` of ${number(latest.total)} rows` : '') +

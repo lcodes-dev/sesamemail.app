@@ -5,11 +5,10 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
-	"go.laravel.com/model"
-	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/actions"
 	"app/models"
 	"app/services"
@@ -19,24 +18,15 @@ import (
 // AWS grants production access.
 type Regions struct{}
 
-type EnableRegion struct {
-	Region string `json:"region"`
-}
-
-func (f *EnableRegion) Rules() validation.Rules {
-	return validation.For(f, rule.Field(&f.Region, rule.Required))
-}
-
 func (Regions) Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {
 		return web.Fail(err)
 	}
-	form, err := r.Validate[EnableRegion]()
-	if err != nil {
+	var form struct {
+		Region string `json:"region"`
+	}
+	if err := r.ValidateInto(&form, rule.Field(&form.Region, rule.Required)); err != nil {
 		return web.Fail(err)
 	}
 

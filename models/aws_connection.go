@@ -2,8 +2,6 @@ package models
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
@@ -14,12 +12,10 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
-	"go.laravel.com/workflow"
 	"uuid"
 
 	"app/aws"
 	"app/aws/iam"
-	"app/services"
 )
 
 type AwsConnection struct {
@@ -43,7 +39,8 @@ type AwsConnection struct {
 	CreatedAt          time.Time                `json:"created_at"`
 	UpdatedAt          time.Time                `json:"updated_at"`
 
-	Workspace *Workspace `json:"workspace,omitzero" model:"belongs_to"`
+	Workspace         *Workspace         `json:"workspace,omitzero" model:"belongs_to"`
+	ConnectionRegions []ConnectionRegion `json:"connection_regions,omitzero" model:"has_many,scope=Active"`
 }
 
 type CredentialMode string
@@ -63,17 +60,15 @@ const (
 	ConnectionFailed   ConnectionStatus = "failed"
 )
 
-// Allowed says whether a connection may use this mode, given whether the server has a workload identity.
-func (m CredentialMode) Allowed(ctx context.Context, workloadAvailable bool) bool {
-	sesame := services.From(ctx).Sesame
-
+// Allowed says whether a connection may use this mode, given the server's capabilities and settings.
+func (m CredentialMode) Allowed(workloadAvailable, saasEnabled, allowStaticKeys bool) bool {
 	switch m {
 	case AssumeRole:
 		return workloadAvailable
 	case Workload:
-		return workloadAvailable && !sesame.SaasEnabled
+		return workloadAvailable && !saasEnabled
 	case StaticKeys:
-		return sesame.AllowStaticKeys
+		return allowStaticKeys
 	}
 
 	return false
@@ -84,9 +79,7 @@ func NewExternalID() string {
 }
 
 func ExternalIDDigest(externalID string) string {
-	sum := sha256.Sum256([]byte(externalID))
-
-	return hex.EncodeToString(sum[:])
+	return HashToken(externalID)
 }
 
 // ConnectionByExternalID is the connection the external ID was given to, or nil when none has it.
@@ -127,23 +120,10 @@ func ConnectionOf(ctx context.Context, workspace *Workspace) (*AwsConnection, er
 	return &connection, err
 }
 
-// ErrSuperseded stops a workflow run once newer credentials are saved: a later run owns the connection now.
-var ErrSuperseded = errors.New("superseded by newer credentials")
-
-// CurrentConnection is the connection, as long as its credentials are still the version a run started with.
-func CurrentConnection(ctx context.Context, id uuid.UUID, credentialVersion int32) (AwsConnection, error) {
-	connection, err := model.Find[AwsConnection](ctx, id)
-	if err == nil && connection.CredentialVersion != credentialVersion {
-		err = workflow.Fatal(ErrSuperseded)
-	}
-
-	return connection, err
-}
-
 // Regions are the regions in use; ones left behind by an account change or a discovery are archived, so past
 // messages keep their region.
 func (c *AwsConnection) Regions() *model.Builder[ConnectionRegion] {
-	return model.Query[ConnectionRegion]().WhereEq("aws_connection_id", c.ID).WhereNull("archived_at")
+	return model.Query[ConnectionRegion]().WhereEq("aws_connection_id", c.ID).Scope(ActiveRegions)
 }
 
 func (c *AwsConnection) RegionNames(ctx context.Context) ([]string, error) {

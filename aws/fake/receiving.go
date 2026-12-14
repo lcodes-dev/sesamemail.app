@@ -1,0 +1,166 @@
+package fake
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"go.laravel.com/str"
+
+	"app/aws"
+)
+
+// ReceiveEmail stands in for someone emailing recipient: SES receives it when a receipt rule covers the
+// recipient's domain, as the real one would once its MX points at SES. Headers like X-Fake-Spam: yes pick the
+// verdicts.
+func (f *AWS) ReceiveEmail(region, recipient, raw string) bool {
+	_, domain, _ := strings.Cut(strings.ToLower(recipient), "@")
+	rule, ok := f.ruleFor(region, domain)
+	if !ok {
+		return false
+	}
+
+	objectKey := rule.Prefix + str.UUID7()
+	f.mu.Lock()
+	f.objects[key{rule.Bucket, objectKey}] = []byte(raw)
+	f.mu.Unlock()
+	verdict := func(header string) map[string]any {
+		if strings.Contains(raw, header) {
+			return map[string]any{"status": "FAIL"}
+		}
+		return map[string]any{"status": "PASS"}
+	}
+	f.Deliver(region, inbound, map[string]any{
+		"notificationType": "Received",
+		"receipt": map[string]any{
+			"recipients":   []string{recipient},
+			"spamVerdict":  verdict("X-Fake-Spam:"),
+			"virusVerdict": verdict("X-Fake-Virus:"),
+			"spfVerdict":   verdict("X-Fake-Spf-Fail:"),
+			"dkimVerdict":  verdict("X-Fake-Dkim-Fail:"),
+			"dmarcVerdict": verdict("X-Fake-Dmarc-Fail:"),
+			"action":       map[string]any{"type": "S3", "topicArn": rule.TopicARN, "bucketName": rule.Bucket, "objectKey": objectKey},
+		},
+		"mail": map[string]any{"messageId": str.UUID7(), "destination": []string{recipient}},
+	})
+
+	return true
+}
+
+func (f *AWS) ruleFor(region, domain string) (aws.ReceiptRule, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	set, ok := f.activeRuleSets[region]
+	if !ok {
+		return aws.ReceiptRule{}, false
+	}
+	for _, rule := range f.receiptRules[key{region, set}] {
+		if slices.Contains(rule.Recipients, domain) {
+			return rule, true
+		}
+	}
+
+	return aws.ReceiptRule{}, false
+}
+
+// ReceiptRule is the rule of that name in the region's active rule set.
+func (f *AWS) ReceiptRule(region, name string) (aws.ReceiptRule, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	for _, rule := range f.receiptRules[key{region, f.activeRuleSets[region]}] {
+		if rule.Name == name {
+			return rule, true
+		}
+	}
+
+	return aws.ReceiptRule{}, false
+}
+
+// WithActiveRuleSet stands in for an account that already received email with a rule set of its own.
+func (f *AWS) WithActiveRuleSet(region, name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.activeRuleSets[region] = name
+}
+
+func (f *AWS) CreateInboundBucket(ctx context.Context, target aws.Target, _, _ string) error {
+	return f.call(ctx, "s3:CreateBucket", target)
+}
+
+func (f *AWS) AllowSesPublish(ctx context.Context, target aws.Target, _, _ string) error {
+	return f.call(ctx, "sns:SetTopicAttributes", target)
+}
+
+func (f *AWS) ActiveRuleSet(ctx context.Context, target aws.Target) (string, error) {
+	if err := f.call(ctx, "ses:DescribeActiveReceiptRuleSet", target); err != nil {
+		return "", err
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.activeRuleSets[target.Region], nil
+}
+
+func (f *AWS) ActivateRuleSet(ctx context.Context, target aws.Target, name string) error {
+	if err := f.call(ctx, "ses:SetActiveReceiptRuleSet", target); err != nil {
+		return err
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.activeRuleSets[target.Region] = name
+
+	return nil
+}
+
+func (f *AWS) PutReceiptRule(ctx context.Context, target aws.Target, ruleSet string, rule aws.ReceiptRule) error {
+	if err := f.call(ctx, "ses:CreateReceiptRule", target); err != nil {
+		return err
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	set := key{target.Region, ruleSet}
+	f.receiptRules[set] = append(slices.DeleteFunc(f.receiptRules[set], func(existing aws.ReceiptRule) bool {
+		return existing.Name == rule.Name
+	}), rule)
+
+	return nil
+}
+
+func (f *AWS) DeleteReceiptRule(ctx context.Context, target aws.Target, ruleSet, name string) error {
+	if err := f.call(ctx, "ses:DeleteReceiptRule", target); err != nil {
+		return err
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	set := key{target.Region, ruleSet}
+	f.receiptRules[set] = slices.DeleteFunc(f.receiptRules[set], func(rule aws.ReceiptRule) bool { return rule.Name == name })
+
+	return nil
+}
+
+func (f *AWS) InboundObject(ctx context.Context, target aws.Target, bucket, objectKey string) ([]byte, error) {
+	if err := f.call(ctx, "s3:GetObject", target); err != nil {
+		return nil, err
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	object, ok := f.objects[key{bucket, objectKey}]
+	if !ok {
+		return nil, fmt.Errorf("NoSuchKey: %s", objectKey)
+	}
+
+	return object, nil
+}

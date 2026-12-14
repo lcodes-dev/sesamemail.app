@@ -1,6 +1,6 @@
 import { Form, Link } from '@inertiajs/react';
 
-import Button from '@/components/Button';
+import Button from '@/components/ui/Button';
 import AuthLayout from '@/layouts/AuthLayout';
 
 export default function VerifyEmail({ email }: { email: string }) {
@@ -21,7 +21,7 @@ export default function VerifyEmail({ email }: { email: string }) {
                     </Button>
                 )}
             </Form>
-            <p className="m-0 text-center text-[13px] text-ink-muted">
+            <p className="m-0 text-center text-ui text-ink-muted">
                 Wrong address?{' '}
                 <Link href="/logout" method="delete" as="button" className="cursor-pointer font-semibold text-accent">
                     Start again

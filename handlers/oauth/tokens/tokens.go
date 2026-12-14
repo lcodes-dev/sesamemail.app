@@ -2,6 +2,8 @@
 package tokens
 
 import (
+	"context"
+
 	"go.laravel.com/web"
 
 	"app/mcp/oauth"
@@ -55,15 +57,15 @@ func Store(r *web.Request) *web.Response {
 	}).WithHeader("Cache-Control", "no-store")
 }
 
-func exchange(r *web.Request, client *models.OauthClient, input TokenRequest) (access, refresh string, ok bool, err error) {
-	grant, ok, err := oauth.Redeem(r, input.Code)
+func exchange(ctx context.Context, client *models.OauthClient, input TokenRequest) (access, refresh string, ok bool, err error) {
+	grant, ok, err := oauth.Redeem(ctx, input.Code)
 	if err != nil || !ok {
 		return "", "", false, err
 	}
 	if grant.ClientID != client.ClientID || grant.RedirectURI != input.RedirectURI || !grant.Verifies(input.CodeVerifier) {
 		return "", "", false, nil
 	}
-	access, refresh, err = models.ConnectApp(r, grant.UserID, client, grant.WorkspaceID)
+	access, refresh, err = models.ConnectApp(ctx, grant.UserID, client, grant.WorkspaceID)
 
 	return access, refresh, err == nil, err
 }

@@ -2,6 +2,7 @@
 package access
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
+	"go.laravel.com/log"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
@@ -18,6 +20,25 @@ import (
 	"app/models"
 	"app/services"
 )
+
+type workspaceKey struct{}
+
+// Workspace returns the workspace resolved by Member middleware. Panics outside a workspace route.
+func Workspace(ctx context.Context) models.Workspace {
+	workspace, ok := WorkspaceOf(ctx)
+	if !ok {
+		panic("access.Workspace: context has no workspace; use behind access.Member middleware")
+	}
+
+	return workspace
+}
+
+// WorkspaceOf returns the workspace resolved by Member middleware, if present on ctx.
+func WorkspaceOf(ctx context.Context) (models.Workspace, bool) {
+	workspace, ok := ctx.Value(workspaceKey{}).(models.Workspace)
+
+	return workspace, ok
+}
 
 // SetupPending hides the setup page once anybody has an account.
 type SetupPending struct{}
@@ -68,7 +89,10 @@ func (Member) Handle(r *web.Request, next web.Next) *web.Response {
 		return web.Fail(err)
 	}
 
-	return next(r)
+	ctx := context.WithValue(r.Context(), workspaceKey{}, workspace)
+	ctx = log.With(ctx, "workspace", workspace.Slug)
+
+	return next(r.WithContext(ctx))
 }
 
 // Recording every request would add a write to each send; a minute is close enough for "last used".
@@ -145,10 +169,7 @@ func (Mailboxes) Handle(r *web.Request, next web.Next) *web.Response {
 }
 
 func requireFeature(r *web.Request, next web.Next, feature models.Feature) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := Workspace(r)
 	gate, err := billing.GateOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)

@@ -1,6 +1,8 @@
 package feature_test
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	"go.laravel.com/model"
@@ -13,7 +15,16 @@ import (
 func TestTheAPIIsDocumentedPublicly(t *testing.T) {
 	client := tests.New(t)
 
-	client.Get("/v1/openapi.json").AssertOK().AssertJSONPath("info.title", "Sesame API")
+	spec := client.Get("/v1/openapi.json").AssertOK().AssertJSONPath("info.title", "Sesame API").JSON[struct {
+		Paths map[string]map[string]any `json:"paths"`
+	}]()
+	if got := slices.Sorted(maps.Keys(spec.Paths)); !slices.Equal(got, []string{"/send"}) {
+		t.Errorf("openapi paths = %v, want [/send]", got)
+	}
+	if got := slices.Sorted(maps.Keys(spec.Paths["/send"])); !slices.Equal(got, []string{"post"}) {
+		t.Errorf("/send methods = %v, want [post]", got)
+	}
+
 	client.Get("/docs/api").AssertInertia("ApiDocs").AssertProp("spec.openapi", "3.1.0")
 }
 

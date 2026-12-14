@@ -64,11 +64,11 @@ func (i *Inbox) Address(domain string) string {
 	return i.LocalPart + "@" + domain
 }
 
-// ReceivingAddress is where SES receives the inbox's email.
 func (i *Inbox) ForSupport() bool {
 	return i.Kind == SupportInbox
 }
 
+// ReceivingAddress is where SES receives the inbox's email.
 func (i *Inbox) ReceivingAddress(domain *Identity) string {
 	return i.LocalPart + "@" + domain.InboundDomain()
 }
@@ -216,6 +216,14 @@ func UnreadIn(ctx context.Context, workspace *Workspace) (int, error) {
 		WhereEq("unread", true).
 		WhereNe("status", ConversationSpam).
 		Count(ctx)
+}
+
+// OldestUnanswered returns the workspace's open conversations that have waited longest for a reply.
+func OldestUnanswered(workspace *Workspace) *model.Builder[Conversation] {
+	return model.Related[Conversation](workspace, "conversations").
+		WhereEq("status", ConversationOpen).
+		WhereEq("last_from_us", false).
+		OrderBy("last_message_at")
 }
 
 // ManageInboxes covers creating and changing inboxes, for those who run the sending setup.

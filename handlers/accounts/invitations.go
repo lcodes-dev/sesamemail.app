@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"context"
 	"time"
 
 	"go.laravel.com/auth"
@@ -82,33 +83,38 @@ func (Invitations) Store(r *web.Request) *web.Response {
 	user := membership.User
 
 	if user.EmailVerifiedAt == nil {
-		err = finishAccount(r, user)
+		if err := acceptNewAccount(r, &membership, user); err != nil {
+			return web.Fail(err)
+		}
 	} else {
-		err = logIn(r, user)
-	}
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	if err := actions.AcceptInvitation(r, &membership, r.IP()); err != nil {
-		return web.Fail(err)
+		if err := logIn(r, user); err != nil {
+			return web.Fail(err)
+		}
+		if err := actions.AcceptInvitation(r, &membership, r.IP()); err != nil {
+			return web.Fail(err)
+		}
 	}
 
-	return web.RedirectRoute("dashboard.show", "workspace", membership.Workspace.Slug)
+	return web.RedirectRoute("dashboard.show", "workspace", membership.Workspace)
 }
 
-func finishAccount(r *web.Request, user *models.User) error {
+func acceptNewAccount(r *web.Request, membership *models.Membership, user *models.User) error {
 	form, err := r.Validate[NewAccount]()
 	if err != nil {
 		return err
 	}
-
 	password, err := hash.Make(r, form.Password)
 	if err != nil {
 		return err
 	}
+	ip := r.IP()
+	err = db.Transaction(r, func(ctx context.Context) error {
+		if err := model.Update(ctx, user, db.Values{"name": form.Name, "password": password, "email_verified_at": date.Now(ctx)}); err != nil {
+			return err
+		}
 
-	err = model.Update(r, user, db.Values{"name": form.Name, "password": password, "email_verified_at": date.Now(r)})
+		return actions.AcceptInvitation(ctx, membership, ip)
+	})
 	if err != nil {
 		return err
 	}
@@ -122,5 +128,5 @@ func logIn(r *web.Request, user *models.User) error {
 		return err
 	}
 
-	return actions.AttemptLogin(r, user.Email, form.Password, false)
+	return attemptLogin(r, user.Email, form.Password, false)
 }

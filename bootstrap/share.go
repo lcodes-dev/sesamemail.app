@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/billing"
 	"app/models"
 	"app/services"
@@ -41,7 +42,6 @@ func share(r *web.Request) (inertia.Props, error) {
 
 	props := inertia.Props{
 		"name":         config.From(r).App.Name,
-		"status":       r.Session().Get("status"),
 		"saas_enabled": services.From(r).Sesame.SaasEnabled,
 		"user":         nil,
 		"workspace":    nil,
@@ -65,12 +65,16 @@ func share(r *web.Request) (inertia.Props, error) {
 }
 
 func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sharedWorkspace, error) {
-	workspace, err := model.Query[models.Workspace]().WhereEq("slug", slug).First(ctx)
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
+	workspace, ok := access.WorkspaceOf(ctx)
+	if !ok {
+		var err error
+		workspace, err = model.Query[models.Workspace]().WhereEq("slug", slug).First(ctx)
+		if db.IsNotFound(err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	role, err := models.RoleOf(ctx, workspace.ID, user.ID)
 	if err != nil || role == "" {

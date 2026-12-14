@@ -84,10 +84,14 @@ func InvitedByToken(ctx context.Context, token string) (Membership, error) {
 		First(ctx)
 }
 
-func HashToken(token string) string {
-	sum := sha256.Sum256([]byte(token))
+func HashBytes(data []byte) string {
+	sum := sha256.Sum256(data)
 
 	return hex.EncodeToString(sum[:])
+}
+
+func HashToken(token string) string {
+	return HashBytes([]byte(token))
 }
 
 // ManageSending covers senders and API keys: the day-to-day sending setup.

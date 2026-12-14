@@ -24,7 +24,7 @@ func ControlPlane(ctx context.Context, target aws.Target) error {
 // Acquire takes one call's turn under the limit, waiting up to wait for it. A call that would wait longer gets a
 // ThrottledError, which a workflow step turns into a retry a little later.
 func Acquire(ctx context.Context, scope, region string, wait time.Duration) error {
-	perSecond, err := models.Policy[float64](ctx, "aws.control_plane_rps")
+	perSecond, err := models.Policy[float64](ctx, models.PolicyAWSControlPlaneRPS)
 	if err != nil {
 		return err
 	}

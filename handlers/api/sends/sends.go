@@ -1,10 +1,8 @@
 package sends
 
 import (
-	"context"
 	"net/http"
 
-	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -71,7 +69,7 @@ func Store(r *web.Request) *web.Response {
 	case form.Subject != nil || form.HTML != nil || form.Text != nil:
 		return web.Fail(invalid("Send a template or a subject and body, not both."))
 	default:
-		rendered, err := render(r, &workspace, *form.Template, form.Data)
+		rendered, err := actions.RenderApprovedTemplate(r, &workspace, *form.Template, form.Data)
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -107,31 +105,4 @@ func Store(r *web.Request) *web.Response {
 
 func invalid(message string) error {
 	return &actions.SendError{Status: http.StatusUnprocessableEntity, Code: "validation", Message: message}
-}
-
-// render always uses the approved version, so an unreviewed draft never reaches anyone.
-func render(ctx context.Context, workspace *models.Workspace, slug string, data map[string]any) (actions.Rendered, error) {
-	template, err := model.Related[models.Template](workspace, "templates").WhereEq("slug", slug).First(ctx)
-	if db.IsNotFound(err) {
-		return actions.Rendered{}, invalid("There's no template called " + slug + ".")
-	} else if err != nil {
-		return actions.Rendered{}, err
-	}
-	if template.ApprovedVersionID == nil {
-		return actions.Rendered{}, invalid("The template " + slug + " has no approved version.")
-	}
-	version, err := model.Find[models.TemplateVersion](ctx, *template.ApprovedVersionID)
-	if err != nil {
-		return actions.Rendered{}, err
-	}
-	if data == nil {
-		data = map[string]any{}
-	}
-
-	rendered, err := actions.RenderVersion(&version, data)
-	if err != nil {
-		return rendered, invalid("The template " + slug + " didn't render. " + err.Error())
-	}
-
-	return rendered, nil
 }

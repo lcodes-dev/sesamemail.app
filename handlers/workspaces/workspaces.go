@@ -46,10 +46,11 @@ func Store(r *web.Request) *web.Response {
 		WorkspaceID: &workspace.ID,
 		TargetType:  "workspace",
 		TargetID:    workspace.ID.String(),
+		IP:          r.IP(),
 	}
 	if _, err := audit.Record(r); err != nil {
 		return web.Fail(err)
 	}
 
-	return web.RedirectRoute("aws-connections.create", "workspace", workspace.Slug)
+	return web.RedirectRoute("aws-connections.create", "workspace", &workspace)
 }

@@ -1,34 +1,27 @@
-import { Link, router, useForm, usePage } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
-import Button, { ButtonLink, buttonClass } from '@/components/Button';
-import Card from '@/components/Card';
-import Dialog from '@/components/Dialog';
-import EnableRegion from '@/components/EnableRegion';
-import Drawer from '@/components/Drawer';
-import Field from '@/components/Field';
-import Menu from '@/components/Menu';
-import PageHeader from '@/components/PageHeader';
-import PlanPicker from '@/components/PlanPicker';
-import Pill from '@/components/Pill';
-import ProgressBar from '@/components/ProgressBar';
-import RadioCards from '@/components/RadioCards';
-import RegionStatus from '@/components/RegionStatus';
-import RequestProductionAccess, { type Draft } from '@/components/RequestProductionAccess';
+import BillingCard from '@/components/billing/BillingCard';
+import Button, { ButtonLink } from '@/components/ui/Button';
+import Card from '@/components/ui/Card';
+import { FormDrawer } from '@/components/ui/Drawer';
+import EnableRegion from '@/components/aws/EnableRegion';
+import Field from '@/components/ui/Field';
+import KeyValueList from '@/components/ui/KeyValueList';
+import Menu from '@/components/ui/Menu';
+import { UpdatePermissionsNotice } from '@/components/ui/Notice';
+import PageHeader from '@/components/ui/PageHeader';
+import Pill from '@/components/ui/Pill';
+import ProgressBar from '@/components/ui/ProgressBar';
+import RadioCards from '@/components/ui/RadioCards';
+import RegionStatus from '@/components/aws/RegionStatus';
+import RequestProductionAccess, { type Draft } from '@/components/aws/RequestProductionAccess';
 import AppLayout from '@/layouts/AppLayout';
-import { TRIAL_DAYS, addOns, includes, per, planNames, planWith, price, subscriptionPills } from '@/lib/billing';
-import { checked, day, number } from '@/lib/format';
+import { connectionPills, credentialModes } from '@/lib/aws';
+import { checked, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import { type InvitableRole, invitableRoles, roleNames } from '@/lib/roles';
-import type {
-    AwsConnection,
-    Billing,
-    BillingInterval,
-    ConnectionRegion,
-    Plan,
-    SharedProps,
-    WorkspaceRole,
-} from '@/types';
+import type { AwsConnection, Billing, ConnectionRegion, WorkspaceRole } from '@/types';
 
 interface Member {
     id: string;
@@ -51,19 +44,6 @@ interface Props {
     can_manage_team: boolean;
 }
 
-const access = {
-    assume_role: 'IAM role',
-    static: 'Access keys',
-    workload: 'This server’s credentials',
-};
-
-const connectionPills = {
-    pending: { status: 'checking', label: 'Checking' },
-    ready: { status: 'active', label: 'Connected' },
-    degraded: { status: 'pending', label: 'Degraded' },
-    failed: { status: 'failed', label: 'Failed' },
-} as const;
-
 export default function Show({
     connection,
     regions,
@@ -75,15 +55,14 @@ export default function Show({
     can_manage_team,
     receiving_update,
 }: Props) {
-    const { workspace } = usePage<SharedProps>().props;
-    const { base } = useWorkspace();
+    const { base, name } = useWorkspace();
     const [inviting, setInviting] = useState(false);
     const [enabling, setEnabling] = useState(false);
     const [requesting, setRequesting] = useState<string | null>(null);
 
     return (
         <AppLayout title="Settings">
-            <PageHeader title="Settings" description={`${workspace?.name} workspace · your own AWS account`} />
+            <PageHeader title="Settings" description={`${name} workspace · your own AWS account`} />
 
             <div className="flex flex-col gap-3">
                 <div className="grid gap-3 lg:grid-cols-2">
@@ -122,24 +101,24 @@ export default function Show({
                         }
                         flush
                     >
-                        <table className="w-full min-w-[640px] border-collapse text-[13px]">
+                        <table className="data-table min-w-[640px] text-ui">
                             <thead>
-                                <tr className="bg-subtle text-left text-xs text-ink-muted">
-                                    <th className="px-3.5 py-2 font-medium">Region</th>
-                                    <th className="px-3.5 py-2 font-medium">Access</th>
-                                    <th className="px-3.5 py-2 font-medium">Sent today</th>
-                                    <th className="px-3.5 py-2 text-right font-medium">Max rate</th>
+                                <tr className="bg-subtle">
+                                    <th>Region</th>
+                                    <th>Access</th>
+                                    <th>Sent today</th>
+                                    <th className="text-right!">Max rate</th>
                                     <th aria-label="Actions" />
                                 </tr>
                             </thead>
                             <tbody>
                                 {regions.map((region) => (
-                                    <tr key={region.id} className="border-t border-divider">
-                                        <td className="px-3.5 py-2.5 font-mono text-xs">{region.region}</td>
-                                        <td className="px-3.5 py-2.5">
+                                    <tr key={region.id}>
+                                        <td className="font-mono text-xs">{region.region}</td>
+                                        <td>
                                             <RegionStatus status={region.status} />
                                         </td>
-                                        <td className="w-[34%] px-3.5 py-2.5">
+                                        <td className="w-[34%]">
                                             <span className="font-mono text-xs tabular-nums">
                                                 {number(region.sent_24h)} / {number(region.max_24h)}
                                             </span>
@@ -147,10 +126,8 @@ export default function Show({
                                                 percent={region.max_24h ? (region.sent_24h / region.max_24h) * 100 : 0}
                                             />
                                         </td>
-                                        <td className="px-3.5 py-2.5 text-right font-mono text-xs">
-                                            {number(region.max_rate)}/s
-                                        </td>
-                                        <td className="px-3.5 py-2.5 text-right">
+                                        <td className="text-right font-mono text-xs">{number(region.max_rate)}/s</td>
+                                        <td className="text-right">
                                             {region.status === 'sandbox' && can_manage_aws && (
                                                 <Button
                                                     variant="secondary"
@@ -221,249 +198,50 @@ function AwsCard({
 
     return (
         <Card title="AWS connection" actions={<Pill status={pill.status}>{pill.label}</Pill>} flush>
-            <dl className="m-0 text-[13.5px]">
-                <Row label="Account">
-                    <span className="font-mono text-[13px]">{connection.account_id ?? '—'}</span>
-                </Row>
-                <Row label="Access">
-                    {access[connection.credential_mode]}
-                    {role && ` ${role}`}
-                </Row>
-                <Row label="Checked">
-                    {connection.last_verified_at ? checked(connection.last_verified_at) : 'Not yet'}
-                </Row>
-            </dl>
+            <KeyValueList
+                divided
+                className="text-ui"
+                items={[
+                    {
+                        label: 'Account',
+                        value: <span className="font-mono text-ui">{connection.account_id ?? '—'}</span>,
+                    },
+                    {
+                        label: 'Access',
+                        value: `${credentialModes[connection.credential_mode]}${role ? ` ${role}` : ''}`,
+                    },
+                    {
+                        label: 'Checked',
+                        value: connection.last_verified_at ? checked(connection.last_verified_at) : 'Not yet',
+                    },
+                ]}
+            />
             {connection.last_error && <p className="m-0 px-3.5 pb-2 text-xs text-bad">{connection.last_error}</p>}
             {receivingUpdate && (
-                <div className="mx-3.5 mb-3.5 rounded-[10px] border border-warn/30 bg-warn-bg px-3.5 py-3 text-[13px]">
-                    <b className="block">Update the Sesame stack to receive email</b>
-                    <p className="mt-1 mb-2.5 text-ink-muted">
+                <UpdatePermissionsNotice
+                    url={receivingUpdate.url}
+                    title="Update the Sesame stack to receive email"
+                    actionLabel="Update the Sesame stack in AWS ↗"
+                    variant="primary"
+                    size="sm"
+                    stacked
+                    className="mx-3.5 mb-3.5 border border-warn/30"
+                >
+                    <span className="mt-1 block text-ink-muted">
                         For inboxes, Sesame needs to receive email for {receivingUpdate.domain} in your AWS account.
                         Updating the stack adds SES receiving and S3 storage. Sending keeps working meanwhile.
-                    </p>
-                    <a
-                        href={receivingUpdate.url}
-                        target="_blank"
-                        rel="noopener"
-                        className={buttonClass('primary', 'sm')}
-                    >
-                        Update the Sesame stack in AWS ↗
-                    </a>
-                </div>
+                    </span>
+                </UpdatePermissionsNotice>
             )}
             {canManage && (
                 <Link
                     href={`${base}/settings/aws`}
-                    className="block border-t border-divider px-3.5 py-3 text-[13px] font-semibold text-accent"
+                    className="block border-t border-divider px-3.5 py-3 text-ui font-semibold text-accent"
                 >
                     Change connection
                 </Link>
             )}
         </Card>
-    );
-}
-
-function BillingCard({ billing }: { billing: Billing }) {
-    const [choosing, setChoosing] = useState(false);
-    const { subscription, trial } = billing;
-    const pill = subscription && !billing.subscribed && subscriptionPills[subscription.status];
-
-    return (
-        <Card
-            title="Billing"
-            actions={
-                pill ? (
-                    <Pill tone={pill.tone}>{pill.label}</Pill>
-                ) : (
-                    <span className="text-xs text-ink-muted">Owners only</span>
-                )
-            }
-            flush
-            footer={
-                <span className="mr-auto text-[12.5px] text-ink-muted">
-                    AWS bills sending directly to your AWS account.
-                </span>
-            }
-        >
-            {billing.subscribed && subscription ? (
-                <Subscribed subscription={subscription} />
-            ) : (
-                <div className="grid gap-2 p-3.5">
-                    <div className="flex flex-wrap items-baseline gap-2 font-display text-lg leading-tight font-bold">
-                        {trial && !trial.ended ? 'Free trial' : 'No plan'}
-                        {trial && !trial.ended && (
-                            <span className="font-sans text-[13px] font-medium text-ink-muted">
-                                {trial.days_left === 0 ? 'ends today' : `${trial.days_left} days left`} · ends{' '}
-                                {day(trial.ends_at)}
-                            </span>
-                        )}
-                    </div>
-                    {trial && !trial.ended && (
-                        <ProgressBar percent={((TRIAL_DAYS - trial.days_left) / TRIAL_DAYS) * 100} />
-                    )}
-                    <p className="m-0 text-[12.5px] text-ink-muted">
-                        {trial && !trial.ended
-                            ? 'Everything is unlocked. Choose a plan from $5/month to keep sending after the trial.'
-                            : 'Sending is paused until you choose a plan. Nothing is lost.'}
-                    </p>
-                    <Button className="justify-self-start" onClick={() => setChoosing(true)}>
-                        Choose a plan
-                    </Button>
-                </div>
-            )}
-            {choosing && <PlanPicker billing={billing} onClose={() => setChoosing(false)} />}
-        </Card>
-    );
-}
-
-type Change = { plan: Plan; interval: BillingInterval; title: string; lead: string; action: string };
-
-function Subscribed({ subscription }: { subscription: NonNullable<Billing['subscription']> }) {
-    const { base } = useWorkspace();
-    const [change, setChange] = useState<Change | null>(null);
-    const [processing, setProcessing] = useState(false);
-    const { plan, interval } = subscription;
-    const has = includes(plan);
-    const ending = subscription.status === 'scheduled_cancel' || subscription.status === 'canceled';
-    const other: BillingInterval = interval === 'monthly' ? 'yearly' : 'monthly';
-    const send = (path: string, data = {}) =>
-        router.post(`${base}/${path}`, data, {
-            onStart: () => setProcessing(true),
-            onFinish: () => setProcessing(false),
-        });
-    const apply = () =>
-        router.put(
-            `${base}/subscription`,
-            { plan: change!.plan, interval: change!.interval },
-            {
-                onStart: () => setProcessing(true),
-                onFinish: () => setProcessing(false),
-                onSuccess: () => setChange(null),
-            },
-        );
-
-    const toggle = (key: keyof typeof addOns): Change => {
-        const next = planWith(
-            key === 'inbox' ? !has.inbox : has.inbox,
-            key === 'marketing' ? !has.marketing : has.marketing,
-        );
-        const adding = !has[key];
-
-        return {
-            plan: next,
-            interval,
-            title: `${adding ? 'Add' : 'Remove'} ${addOns[key].name}?`,
-            lead: adding
-                ? `Your plan becomes ${planNames[next]} at $${price(next, interval)}${per(interval)}. You’re charged the difference for the rest of this period now.`
-                : `Your plan becomes ${planNames[next]} at $${price(next, interval)}${per(interval)} from the next charge.`,
-            action: adding ? `Add ${addOns[key].name}` : `Remove ${addOns[key].name}`,
-        };
-    };
-
-    return (
-        <>
-            <div className="flex flex-wrap items-baseline gap-2 p-3.5 font-display text-lg leading-tight font-bold">
-                {planNames[plan]}
-                <span className="font-sans text-[13px] font-medium text-ink-muted">
-                    ${price(plan, interval)}
-                    {per(interval)}
-                    {subscription.current_period_end &&
-                        ` · ${ending ? 'ends' : 'next charge'} ${day(subscription.current_period_end)}`}
-                </span>
-            </div>
-            {subscription.past_due_since && (
-                <p className="m-0 px-3.5 pb-3 text-xs text-bad">
-                    A payment failed. Sending stops a week after it unless the card is updated.
-                </p>
-            )}
-            {(['inbox', 'marketing'] as const).map((key) => (
-                <div key={key} className="flex items-center gap-2.5 border-t border-line px-3.5 py-2">
-                    <div className="grid gap-px">
-                        <b className="flex items-center gap-2 text-[13.5px] font-semibold">
-                            {addOns[key].name}
-                            <Pill tone={has[key] ? 'ok' : 'neutral'}>{has[key] ? 'On' : 'Off'}</Pill>
-                        </b>
-                        <small className="text-xs text-ink-muted">
-                            {has[key] ? `+$${addOns[key].price}/month` : addOns[key].description}
-                        </small>
-                    </div>
-                    {has[key] ? (
-                        <button
-                            type="button"
-                            className="ml-auto cursor-pointer border-0 bg-transparent p-0 text-[12.5px] font-semibold text-ink-muted"
-                            onClick={() => setChange(toggle(key))}
-                        >
-                            Remove {addOns[key].name}
-                        </button>
-                    ) : (
-                        <Button variant="secondary" className="ml-auto" onClick={() => setChange(toggle(key))}>
-                            Add {addOns[key].name} (+${addOns[key].price})
-                        </Button>
-                    )}
-                </div>
-            ))}
-            <div className="flex flex-wrap items-center gap-2 border-t border-line px-3.5 py-2.5 text-[13px]">
-                <button
-                    type="button"
-                    className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-info"
-                    onClick={() =>
-                        setChange({
-                            plan,
-                            interval: other,
-                            title: `Switch to ${other} billing?`,
-                            lead:
-                                other === 'yearly'
-                                    ? `You pay $${price(plan, 'yearly')} a year from now, less what’s left of this month.`
-                                    : `You pay $${price(plan, 'monthly')} a month from the next charge.`,
-                            action: `Switch to ${other}`,
-                        })
-                    }
-                >
-                    Switch to {other}
-                </button>
-                <span className="text-ink-muted">
-                    ${price(plan, other)}
-                    {per(other)}
-                    {other === 'yearly' && ', 2 months free'}
-                </span>
-                {subscription.creem_customer_id && (
-                    <button
-                        type="button"
-                        className="ml-auto cursor-pointer border-0 bg-transparent p-0 font-semibold text-info"
-                        onClick={() => send('billing-portals')}
-                        disabled={processing}
-                    >
-                        Manage billing ↗
-                    </button>
-                )}
-            </div>
-            {change && (
-                <Dialog
-                    title={change.title}
-                    lead={change.lead}
-                    onClose={() => setChange(null)}
-                    footer={
-                        <>
-                            <Button variant="secondary" onClick={() => setChange(null)}>
-                                Cancel
-                            </Button>
-                            <Button onClick={apply} disabled={processing}>
-                                {change.action}
-                            </Button>
-                        </>
-                    }
-                />
-            )}
-        </>
-    );
-}
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-    return (
-        <div className="grid grid-cols-[140px_1fr] items-center gap-3 border-b border-divider px-3.5 py-2.5 last:border-b-0">
-            <dt className="text-ink-muted">{label}</dt>
-            <dd className="m-0 min-w-0 break-all">{children}</dd>
-        </div>
     );
 }
 
@@ -476,7 +254,7 @@ function TeamRow({ member, canManage }: { member: Member; canManage: boolean }) 
     return (
         <li className="flex items-center gap-3 border-b border-divider px-3.5 py-2.5 last:border-b-0">
             <span className="min-w-0 flex-1">
-                <b className="block truncate text-[13.5px]">{invited ? member.email : member.name}</b>
+                <b className="block truncate text-ui">{invited ? member.email : member.name}</b>
                 {invited ? (
                     <span className="text-xs text-ink-muted">Invitation sent</span>
                 ) : (
@@ -507,27 +285,19 @@ function TeamRow({ member, canManage }: { member: Member; canManage: boolean }) 
 }
 
 function InviteTeammate({ onClose }: { onClose: () => void }) {
-    const { workspace } = usePage<SharedProps>().props;
-    const { base } = useWorkspace();
+    const { base, name } = useWorkspace();
     const form = useForm<{ email: string; role: InvitableRole }>({ email: '', role: 'developer' });
     const submit = () => form.post(`${base}/memberships`, { onSuccess: onClose, preserveScroll: true });
 
     return (
-        <Drawer
+        <FormDrawer
             title="Invite teammate"
-            description={`They’ll get an email with a link to join ${workspace?.name}.`}
+            description={`They’ll get an email with a link to join ${name}.`}
             onClose={onClose}
-            footer={
-                <div className="flex w-full items-center gap-2">
-                    <span className="flex-1 text-xs text-ink-muted">You can change roles later.</span>
-                    <Button variant="secondary" onClick={onClose}>
-                        Cancel
-                    </Button>
-                    <Button onClick={submit} disabled={form.processing}>
-                        Send invite
-                    </Button>
-                </div>
-            }
+            onSubmit={submit}
+            submitLabel="Send invite"
+            submitting={form.processing}
+            note={<span className="text-xs">You can change roles later.</span>}
         >
             <Field
                 label="Email address"
@@ -540,7 +310,7 @@ function InviteTeammate({ onClose }: { onClose: () => void }) {
                 hint="The link expires after 7 days."
             />
             <div className="flex flex-col gap-1.5">
-                <span className="text-[12.5px] font-semibold">Role</span>
+                <span className="text-ui font-semibold">Role</span>
                 <RadioCards
                     name="role"
                     options={[...invitableRoles]}
@@ -549,6 +319,6 @@ function InviteTeammate({ onClose }: { onClose: () => void }) {
                 />
                 {form.errors.role && <span className="text-xs text-bad">{form.errors.role}</span>}
             </div>
-        </Drawer>
+        </FormDrawer>
     );
 }

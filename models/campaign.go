@@ -41,13 +41,17 @@ type Campaign struct {
 	// person resumed it anyway, so it doesn't stop again for the same emails.
 	HealthStop *string `json:"health_stop"`
 	// SkipUnengaged leaves out contacts who got several campaigns and opened or clicked none in months.
-	SkipUnengaged bool       `json:"skip_unengaged" db:",default"`
+	SkipUnengaged *bool      `json:"skip_unengaged" db:",default"`
 	CreatedBy     *uuid.UUID `json:"created_by"`
 	CreatedAt     time.Time  `json:"created_at"`
 	UpdatedAt     time.Time  `json:"updated_at"`
 
 	Workspace  *Workspace          `json:"workspace,omitzero" model:"belongs_to"`
 	Recipients []CampaignRecipient `json:"recipients,omitzero" model:"has_many"`
+}
+
+func (c *Campaign) SkipsUnengaged() bool {
+	return c.SkipUnengaged == nil || *c.SkipUnengaged
 }
 
 type CampaignStatus string
@@ -143,18 +147,28 @@ var recipientStatusFor = map[MessageState]RecipientStatus{
 	Uncertain: RecipientUncertain,
 }
 
+var counterColumn = map[RecipientStatus]string{
+	RecipientSent:      "sent",
+	RecipientFailed:    "failed",
+	RecipientUncertain: "uncertain",
+}
+
 // FinishCampaignRecipient settles the recipient a campaign email was for, once the email has.
 func FinishCampaignRecipient(ctx context.Context, message *Message) error {
 	status, settled := recipientStatusFor[message.State]
 	if message.CampaignRecipientID == nil || !settled {
 		return nil
 	}
-	recipient, err := model.Find[CampaignRecipient](ctx, *message.CampaignRecipientID)
+	recipient, err := model.Query[CampaignRecipient]().
+		WhereEq("id", *message.CampaignRecipientID).
+		LockForUpdate().
+		First(ctx)
 	if db.IsNotFound(err) {
 		return nil
 	} else if err != nil {
 		return err
 	}
+	previous := recipient.Status
 	values := db.Values{"status": status, "ses_message_id": message.SesMessageID, "message_id": message.ID}
 	if status == RecipientSent {
 		values["sent_at"] = date.Now(ctx)
@@ -163,6 +177,24 @@ func FinishCampaignRecipient(ctx context.Context, message *Message) error {
 		values["last_error"] = *message.StateReason
 	}
 	if err := model.Update(ctx, &recipient, values); err != nil {
+		return err
+	}
+	if previous != status {
+		col := counterColumn[status]
+		updates := db.Values{col: db.Raw(col + " + 1")}
+		if prevCol, ok := counterColumn[previous]; ok {
+			updates[prevCol] = db.Raw("greatest(" + prevCol + " - 1, 0)")
+		}
+		if _, err := model.Query[Campaign]().WhereEq("id", recipient.CampaignID).Update(ctx, updates); err != nil {
+			return err
+		}
+	}
+
+	stillPending, err := model.Query[CampaignRecipient]().
+		WhereEq("campaign_id", recipient.CampaignID).
+		WhereIn("status", []RecipientStatus{RecipientQueued, RecipientSending}).
+		Exists(ctx)
+	if err != nil || stillPending {
 		return err
 	}
 

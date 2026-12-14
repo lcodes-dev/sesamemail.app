@@ -1,8 +1,8 @@
 import { Link } from '@inertiajs/react';
 
-import Card from '@/components/Card';
+import Card from '@/components/ui/Card';
 import { Counted, type Need, NeedRow } from '@/components/Needs';
-import PageHeader from '@/components/PageHeader';
+import PageHeader from '@/components/ui/PageHeader';
 import { Limit, Stat, type Stats, countChange, percent, rate, rateChange, ratios } from '@/components/Stats';
 import AdminLayout from '@/layouts/AdminLayout';
 import { number } from '@/lib/format';
@@ -113,7 +113,7 @@ function WorkspaceRow({ workspace }: { workspace: WorkspaceTraffic }) {
                     {workspace.name}
                 </Link>
             </td>
-            <td className="font-mono text-[12.5px] max-md:hidden">{workspace.home_region}</td>
+            <td className="font-mono text-ui max-md:hidden">{workspace.home_region}</td>
             <td className="text-right tabular-nums">{number(workspace.sent)}</td>
             <td className="text-right tabular-nums max-sm:hidden">{percent(workspace.bounced, workspace.sent, 2)}</td>
             <td className={`text-right tabular-nums ${overComplaints(workspace) ? 'text-bad' : ''}`}>

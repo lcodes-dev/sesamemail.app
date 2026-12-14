@@ -1,15 +1,22 @@
 import { Link } from '@inertiajs/react';
 
-import { buttonClass } from '@/components/Button';
-import Icon, { type IconName } from '@/components/Icon';
+import Button, { buttonClass } from '@/components/ui/Button';
+import { Counted } from '@/components/ui/primitives';
+import Icon, { type IconName } from '@/components/ui/Icon';
+
+export { Counted };
 
 export type Tone = 'bad' | 'warn' | 'info' | 'ok';
+
+export type NeedAction =
+    | { label: string; href: string; method?: 'delete' | 'post'; primary?: boolean }
+    | { label: string; onClick: () => void; primary?: boolean };
 
 export interface Need {
     tone: Tone;
     title: string;
     detail: string;
-    action?: { label: string; href: string; method?: 'delete' | 'post'; primary?: boolean };
+    action?: NeedAction;
     icon?: IconName;
 }
 
@@ -38,7 +45,7 @@ export function NeedRow({ need, buttons = false }: { need: Need; buttons?: boole
                 <small className="block text-xs text-ink-muted">{need.detail}</small>
             </span>
             {need.action && (
-                <span className="ml-auto rounded-full bg-fill px-2.5 py-[3px] text-[12.5px] font-semibold whitespace-nowrap group-hover:bg-ink group-hover:text-page">
+                <span className="ml-auto rounded-full bg-fill px-2.5 py-[3px] text-ui font-semibold whitespace-nowrap group-hover:bg-ink group-hover:text-page">
                     {need.action.label} →
                 </span>
             )}
@@ -46,7 +53,23 @@ export function NeedRow({ need, buttons = false }: { need: Need; buttons?: boole
     );
     const row = 'group flex min-h-11 items-center gap-2.5 border-b border-line px-3.5 py-2 text-ink last:border-b-0';
 
-    return need.action ? (
+    if (!need.action) {
+        return <div className={row}>{body}</div>;
+    }
+
+    if ('onClick' in need.action) {
+        return (
+            <button
+                type="button"
+                onClick={need.action.onClick}
+                className={`${row} w-full cursor-pointer border-0 bg-transparent text-left hover:bg-fill`}
+            >
+                {body}
+            </button>
+        );
+    }
+
+    return (
         <Link
             href={need.action.href}
             method={need.action.method}
@@ -55,21 +78,6 @@ export function NeedRow({ need, buttons = false }: { need: Need; buttons?: boole
         >
             {body}
         </Link>
-    ) : (
-        <div className={row}>{body}</div>
-    );
-}
-
-export function Counted({ count, children }: { count: number; children: string }) {
-    return (
-        <>
-            {children}
-            {count > 0 && (
-                <span className="rounded-full bg-[#2e2025] px-[7px] text-[11px] leading-[18px] font-semibold text-[#ffd760]">
-                    {count}
-                </span>
-            )}
-        </>
     );
 }
 
@@ -81,6 +89,8 @@ const tints: Record<Tone, string> = {
 };
 
 function NeedWithButton({ need }: { need: Need }) {
+    const variant = need.action?.primary ? 'primary' : 'secondary';
+
     return (
         <div className="flex items-center gap-3 border-b border-line px-3.5 py-3 last:border-b-0">
             <span
@@ -90,20 +100,25 @@ function NeedWithButton({ need }: { need: Need }) {
                 <Icon name={need.icon ?? (need.tone === 'bad' ? 'spam' : 'clock')} className="size-4" />
             </span>
             <span className="min-w-0 flex-1">
-                <b className="block text-[13.5px] font-semibold">{need.title}</b>
-                <small className="block text-[12.5px] text-ink-muted">{need.detail}</small>
+                <b className="block text-ui font-semibold">{need.title}</b>
+                <small className="block text-ui text-ink-muted">{need.detail}</small>
             </span>
-            {need.action && (
-                <Link
-                    href={need.action.href}
-                    method={need.action.method}
-                    as={need.action.method ? 'button' : 'a'}
-                    preserveScroll
-                    className={`${buttonClass(need.action.primary ? 'primary' : 'secondary', 'sm')} flex-none`}
-                >
-                    {need.action.label}
-                </Link>
-            )}
+            {need.action &&
+                ('onClick' in need.action ? (
+                    <Button variant={variant} size="sm" className="flex-none" onClick={need.action.onClick}>
+                        {need.action.label}
+                    </Button>
+                ) : (
+                    <Link
+                        href={need.action.href}
+                        method={need.action.method}
+                        as={need.action.method ? 'button' : 'a'}
+                        preserveScroll
+                        className={`${buttonClass(variant, 'sm')} flex-none`}
+                    >
+                        {need.action.label}
+                    </Link>
+                ))}
         </div>
     );
 }

@@ -1,8 +1,10 @@
 package templates
 
 import (
+	"net/http"
 	"time"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/urls"
@@ -16,17 +18,15 @@ type PreviewShares struct{}
 
 // Store makes a read-only link to the draft that works for a week, for people without a Sesame account.
 func (PreviewShares) Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
+	workspace, template, err := templateFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-
-	template, err := model.Related[models.Template](&workspace, "templates").FromRoute(r, "template")
-	if err != nil {
+	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	if template.DraftVersionID == nil {
-		return web.Abort(404)
+		return web.Abort(http.StatusNotFound)
 	}
 
 	url, err := urls.TemporarySignedRoute(r, "preview-shares.show", 7*24*time.Hour, "template_version", template.DraftVersionID.String())

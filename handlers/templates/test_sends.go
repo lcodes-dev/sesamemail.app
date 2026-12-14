@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"context"
 	"errors"
 
 	"go.laravel.com/auth"
@@ -17,12 +18,7 @@ type TestSends struct{}
 
 // Store sends the draft to the member, as the typical contact, through the same pipeline as every other send.
 func (TestSends) Store(r *web.Request) *web.Response {
-	workspace, err := model.FromRoute[models.Workspace](r, "workspace")
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	template, err := model.Related[models.Template](&workspace, "templates").FromRoute(r, "template")
+	workspace, template, err := templateFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -43,9 +39,9 @@ func (TestSends) Store(r *web.Request) *web.Response {
 }
 
 // send returns why the test wasn't sent, or "" once it was.
-func send(r *web.Request, workspace *models.Workspace, template *models.Template, user *models.User) (string, error) {
+func send(ctx context.Context, workspace *models.Workspace, template *models.Template, user *models.User) (string, error) {
 	identity, err := model.Related[models.Identity](workspace, "identities").
-		WhereEq("status", models.IdentityVerified).Oldest("created_at").First(r)
+		WhereEq("status", models.IdentityVerified).Oldest("created_at").First(ctx)
 	if db.IsNotFound(err) {
 		return "verify a sender first.", nil
 	} else if err != nil {
@@ -54,11 +50,11 @@ func send(r *web.Request, workspace *models.Workspace, template *models.Template
 	if template.DraftVersionID == nil {
 		return "the template has no version yet.", nil
 	}
-	draft, err := actions.CurrentDraft(r, template)
+	draft, err := actions.CurrentDraft(ctx, template)
 	if err != nil {
 		return "", err
 	}
-	vars, err := actions.SampleVars(r, workspace)
+	vars, err := actions.SampleVars(ctx, workspace)
 	if err != nil {
 		return "", err
 	}
@@ -81,7 +77,7 @@ func send(r *web.Request, workspace *models.Workspace, template *models.Template
 		},
 		Region: identity.Region,
 	}
-	if _, _, err := actions.Admit(r, workspace, actions.TestSend, outgoing, ""); err != nil {
+	if _, _, err := actions.Admit(ctx, workspace, actions.TestSend, outgoing, ""); err != nil {
 		if refused, ok := errors.AsType[*actions.SendError](err); ok {
 			return refused.Message, nil
 		}
