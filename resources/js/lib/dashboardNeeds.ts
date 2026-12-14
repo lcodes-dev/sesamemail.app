@@ -67,7 +67,7 @@ export function needsOf(workspace: SharedWorkspace & { base: string }, props: Da
             tone: 'bad',
             title: 'Billing needs attention',
             detail: billing.can_send
-                ? 'A payment failed. Sending stops a week later unless it goes through.'
+                ? 'A payment failed. Update the card in Creem before Creem cancels the plan.'
                 : billing.trial?.ended
                   ? 'The trial ended. Sending is paused until the owner chooses a plan.'
                   : 'Sending is stopped until this workspace has an active subscription.',

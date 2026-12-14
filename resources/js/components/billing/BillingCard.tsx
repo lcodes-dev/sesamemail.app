@@ -11,7 +11,6 @@ import {
     TRIAL_DAYS,
     type AddOn,
     addOns,
-    graceEnds,
     includes,
     per,
     planNames,
@@ -160,32 +159,20 @@ function NoPlan({ billing }: { billing: Billing }) {
     const [choosing, setChoosing] = useState(false);
     const portal = usePortal();
     const { subscription } = billing;
-    const late = subscription?.status === 'past_due' || subscription?.status === 'unpaid';
     const pill = subscription && subscriptionPills[subscription.status];
 
     return (
         <>
             <Heading
-                title={late && subscription ? planNames[subscription.plan] : 'No plan'}
-                pill={pill && <Pill tone={pill.tone}>{late ? 'Sending paused' : pill.label}</Pill>}
-                action={
-                    late ? (
-                        <Button onClick={portal.open} disabled={portal.opening}>
-                            Update card in Creem
-                            <Icon name="external" className="size-3.5" />
-                        </Button>
-                    ) : (
-                        <ChooseButton onClick={() => setChoosing(true)} />
-                    )
-                }
+                title="No plan"
+                pill={pill && <Pill tone={pill.tone}>{pill.label}</Pill>}
+                action={<ChooseButton onClick={() => setChoosing(true)} />}
             >
-                {late && subscription
-                    ? `A payment failed on ${day(subscription.past_due_since ?? '')} and still hasn’t gone through, so sending and campaigns are paused. Nothing is deleted.`
-                    : subscription
-                      ? `${planNames[subscription.plan]} ended${subscription.current_period_end ? ` ${day(subscription.current_period_end)}` : ''}. Sending and campaigns are paused; addresses, templates, contacts and conversations are kept.`
-                      : billing.trial
-                        ? `Your trial ended ${day(billing.trial.ends_at)}. Sending and campaigns are paused; addresses, templates, contacts and conversations are kept.`
-                        : 'Choose a plan to send from this workspace.'}
+                {subscription
+                    ? `${planNames[subscription.plan]} ended${subscription.current_period_end ? ` ${day(subscription.current_period_end)}` : ''}. Sending and campaigns are paused; addresses, templates, contacts and conversations are kept.`
+                    : billing.trial
+                      ? `Your trial ended ${day(billing.trial.ends_at)}. Sending and campaigns are paused; addresses, templates, contacts and conversations are kept.`
+                      : 'Choose a plan to send from this workspace.'}
             </Heading>
             <Products notInPlan />
             {subscription && (
@@ -197,7 +184,7 @@ function NoPlan({ billing }: { billing: Billing }) {
                                 {planNames[subscription.plan]} · {subscription.interval}
                             </>,
                         ],
-                        ['Next charge', late ? 'Retrying' : 'None'],
+                        ['Next charge', 'None'],
                         [
                             'Invoices',
                             subscription.creem_customer_id ? (
@@ -263,7 +250,7 @@ function Subscribed({ subscription }: { subscription: Subscription }) {
     const [change, setChange] = useState<Change | null>(null);
     const { plan, interval, status } = subscription;
     const has = includes(plan);
-    const late = status === 'past_due';
+    const late = status === 'past_due' || status === 'unpaid';
     const ending = status === 'scheduled_cancel' || status === 'canceled';
     const frozen = late || ending;
     const other: BillingInterval = interval === 'monthly' ? 'yearly' : 'monthly';
@@ -296,10 +283,10 @@ function Subscribed({ subscription }: { subscription: Subscription }) {
             >
                 {ending ? (
                     `Your plan ends ${end ?? 'at the end of this period'}. After that sending and campaigns pause; nothing is deleted. You can undo the cancellation in Creem.`
-                ) : late && subscription.past_due_since ? (
+                ) : late ? (
                     <>
-                        <b className="font-semibold text-ink">{amount}</b> · past due since{' '}
-                        {day(subscription.past_due_since)}
+                        <b className="font-semibold text-ink">{amount}</b> · payment failed
+                        {subscription.past_due_since && ` ${day(subscription.past_due_since)}`}
                     </>
                 ) : (
                     <>
@@ -309,12 +296,12 @@ function Subscribed({ subscription }: { subscription: Subscription }) {
                 )}
             </Heading>
 
-            {late && subscription.past_due_since && (
+            {late && (
                 <div className="mx-3.5 mb-3.5 flex flex-wrap items-center gap-3 rounded-control border border-warn-seed bg-warn-bg px-3.5 py-2.5 text-ui">
                     <Icon name="info" className="size-4 flex-none text-warn" />
                     <span className="min-w-0 flex-1">
-                        Your last payment didn’t go through on {day(subscription.past_due_since)}. Sending keeps working
-                        until {day(graceEnds(subscription.past_due_since))}, then pauses unless the card is updated.
+                        Your last payment didn’t go through. Everything keeps working for now; update the card in Creem
+                        before Creem gives up retrying and cancels the plan.
                     </span>
                     {subscription.creem_customer_id && (
                         <Button onClick={portal.open} disabled={portal.opening}>

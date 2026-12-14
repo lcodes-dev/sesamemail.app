@@ -6,7 +6,7 @@ import { usePortal } from '@/components/billing/parts';
 import Button, { ButtonLink } from '@/components/ui/Button';
 import Icon, { type IconName } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
-import { TRIAL_DAYS, daysUntil, graceEnds, per, planNames, price, weekday } from '@/lib/billing';
+import { TRIAL_DAYS, per, planNames, price, weekday } from '@/lib/billing';
 import { day } from '@/lib/format';
 import { usePollWhile, useQuery, useWorkspace } from '@/lib/hooks';
 import type { Billing, SubscriptionStatus } from '@/types';
@@ -24,7 +24,7 @@ export function BillingStatus({ billing, canManage }: Props) {
     if (checkout && canManage) {
         return <CheckoutDone billing={billing} />;
     }
-    if (subscription?.status === 'past_due' && billing.subscribed && subscription.past_due_since) {
+    if ((subscription?.status === 'past_due' || subscription?.status === 'unpaid') && billing.subscribed) {
         return <PaymentFailed billing={billing} canManage={canManage} />;
     }
     if (subscription && !billing.subscribed) {
@@ -194,9 +194,7 @@ function PaymentFailed({ billing, canManage }: Props) {
     const { base } = useWorkspace();
     const portal = usePortal();
     const subscription = billing.subscription!;
-    const failed = day(subscription.past_due_since!);
-    const stops = graceEnds(subscription.past_due_since!);
-    const left = daysUntil(stops);
+    const failed = subscription.past_due_since ? ` on ${day(subscription.past_due_since)}` : '';
 
     return (
         <section className="overflow-hidden rounded-card border border-warn-seed bg-surface shadow-[0_2px_0_var(--color-warn-seed)]">
@@ -205,21 +203,18 @@ function PaymentFailed({ billing, canManage }: Props) {
                     <Icon name="card" className="size-4" />
                 </span>
                 <div className="min-w-0 flex-1">
-                    <h2 className="m-0 text-[14.5px]">Payment failed · sending stops {day(stops)}</h2>
+                    <h2 className="m-0 text-[14.5px]">Payment failed · update your card</h2>
                     <small className="text-xs text-ink-muted">
                         {planNames[subscription.plan]} · ${price(subscription.plan, subscription.interval)}
-                        {per(subscription.interval)} · past due since {failed}
+                        {per(subscription.interval)}
                     </small>
                 </div>
-                <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-warn">
-                    {left === 0 ? 'Last day' : `${left} day${left === 1 ? '' : 's'} to fix`}
-                </span>
             </header>
             <div className="px-3.5 pt-3 text-ui">
-                <b className="font-semibold">Your last payment didn’t go through on {failed}.</b>
+                <b className="font-semibold">Your last payment didn’t go through{failed}.</b>
                 <p className="mt-1 mb-0 text-ink-soft">
-                    Sending keeps working until <b className="font-semibold text-ink">{day(stops)}</b>. After that,
-                    sending and campaigns pause until the card goes through. Nothing is deleted.
+                    Everything keeps working for now. Update the card in Creem before Creem gives up retrying and
+                    cancels the plan.
                 </p>
             </div>
             <footer className="flex flex-wrap items-center gap-2 p-3.5">
@@ -233,7 +228,8 @@ function PaymentFailed({ billing, canManage }: Props) {
                             Billing settings
                         </ButtonLink>
                         <Button onClick={portal.open} disabled={portal.opening}>
-                            Update card
+                            Update card in Creem
+                            <Icon name="external" className="size-3.5" />
                         </Button>
                     </>
                 ) : (
@@ -255,19 +251,15 @@ function SendingPaused({ billing, canManage }: Props) {
     const [choosing, setChoosing] = useState(false);
     const portal = usePortal();
     const subscription = billing.subscription!;
-    const late = subscription.status === 'past_due' || subscription.status === 'unpaid';
     const ended = subscription.status === 'canceled' || subscription.status === 'expired';
-    const since = late && subscription.past_due_since ? graceEnds(subscription.past_due_since) : null;
     const rows: [string, string][] = [
-        ['Sending and campaigns', since ? `Paused since ${day(since)}` : 'Paused'],
+        ['Sending and campaigns', 'Paused'],
         ['API sends', 'Rejected'],
-        ['Inbox', late ? 'Receiving · replies can’t be sent' : 'Read-only, not receiving'],
+        ['Inbox', 'Read-only, not receiving'],
     ];
-    const lead = late
-        ? `Your payment from ${day(subscription.past_due_since ?? '')} still hasn’t gone through.`
-        : ended
-          ? `${planNames[subscription.plan]} ended${subscription.current_period_end ? ` on ${day(subscription.current_period_end)}` : ''}.`
-          : (pausedLeads[subscription.status] ?? '');
+    const lead = ended
+        ? `${planNames[subscription.plan]} ended${subscription.current_period_end ? ` on ${day(subscription.current_period_end)}` : ''}.`
+        : (pausedLeads[subscription.status] ?? '');
 
     return (
         <section className="overflow-hidden rounded-card border border-bad-seed bg-surface shadow-[0_2px_0_var(--color-bad-seed)]">
@@ -275,11 +267,7 @@ function SendingPaused({ billing, canManage }: Props) {
                 <IconChip name="pause" tone="bad" />
                 <div className="min-w-0 flex-1">
                     <h2 className="m-0 text-[14.5px] text-bad-seed-ink">
-                        {late
-                            ? 'Sending paused · payment overdue'
-                            : ended
-                              ? 'Sending paused · no plan'
-                              : 'Sending paused'}
+                        {ended ? 'Sending paused · no plan' : 'Sending paused'}
                     </h2>
                     <small className="text-xs text-ink-muted">{lead}</small>
                 </div>
@@ -306,7 +294,7 @@ function SendingPaused({ billing, canManage }: Props) {
                         </Button>
                     ) : (
                         <Button className="ml-auto" onClick={portal.open} disabled={portal.opening}>
-                            {late ? 'Update card in Creem' : 'Manage in Creem'}
+                            Manage in Creem
                             <Icon name="external" className="size-3.5" />
                         </Button>
                     )

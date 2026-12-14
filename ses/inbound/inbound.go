@@ -97,13 +97,8 @@ func receivesMail(ctx context.Context, workspaceID uuid.UUID) (bool, error) {
 		return false, err
 	}
 	gate, err := billing.GateOf(ctx, &workspace)
-	if err != nil || gate.Has(models.Mailboxes) {
-		return err == nil, err
-	}
-	// A late payment pauses replies, not the mail customers send in: it would be lost.
-	subscription, err := models.SubscriptionOf(ctx, workspace.ID)
 
-	return err == nil && subscription != nil && subscription.Status.IsLate() && subscription.Plan.Includes(models.Mailboxes), err
+	return gate.Has(models.Mailboxes), err
 }
 
 // openedConversation is a conversation a received email opened, which may get the inbox's automatic reply.

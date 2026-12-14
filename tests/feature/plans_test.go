@@ -135,9 +135,9 @@ func TestInboxesStopReceivingWithoutTheInboxAddOn(t *testing.T) {
 	}
 }
 
-func TestInboxesKeepReceivingWhileAPaymentIsOverdue(t *testing.T) {
+func TestALatePaymentKeepsInboxesReceivingAndReplying(t *testing.T) {
 	client := planned(t)
-	_, workspace := onPlan(client, models.PlanEngage)
+	owner, workspace := onPlan(client, models.PlanEngage)
 	longAgo := client.Now().Add(-30 * 24 * time.Hour)
 	must(model.Query[models.BillingSubscription]().WhereEq("workspace_id", workspace.ID).
 		Update(client.Context(), db.Values{"status": models.SubscriptionUnpaid, "past_due_since": longAgo}))
@@ -150,5 +150,9 @@ func TestInboxesKeepReceivingWhileAPaymentIsOverdue(t *testing.T) {
 
 	if got := conversations(client); len(got) != 1 {
 		t.Errorf("conversations = %d, want the email filed", len(got))
+	}
+	client.ActingAs(&owner).PostJSON("/w/"+workspace.Slug+"/saved-replies", map[string]string{"name": "Thanks", "body": "Thanks!"})
+	if count := must(model.Query[models.SavedReply]().Count(client.Context())); count != 1 {
+		t.Error("an overdue payment stopped the team writing replies")
 	}
 }

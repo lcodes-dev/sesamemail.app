@@ -184,7 +184,7 @@ func TestSubscriptionEventsMoveTheWorkspaceBetweenStates(t *testing.T) {
 	}
 }
 
-func TestAFailedPaymentLeavesAWeekOfGrace(t *testing.T) {
+func TestALatePaymentKeepsEverythingWorking(t *testing.T) {
 	client := billed(t)
 	owner, workspace := afterTrial(client, models.Owner)
 	deliver(client, subscriptionEvent("evt_1", "subscription.active", &workspace, "active"))
@@ -201,9 +201,14 @@ func TestAFailedPaymentLeavesAWeekOfGrace(t *testing.T) {
 		})
 
 	deliver(client, subscriptionEvent("evt_3", "subscription.update", &workspace, "unpaid")).AssertOK()
-	client.Travel(8 * 24 * time.Hour)
+	client.Travel(30 * 24 * time.Hour)
+	if !canSend(client, &workspace) {
+		t.Error("an unpaid subscription stopped sending before Creem canceled it")
+	}
+
+	deliver(client, subscriptionEvent("evt_4", "subscription.expired", &workspace, "expired")).AssertOK()
 	if canSend(client, &workspace) {
-		t.Error("an unpaid subscription still sends after the grace period")
+		t.Error("an expired subscription still sends")
 	}
 }
 

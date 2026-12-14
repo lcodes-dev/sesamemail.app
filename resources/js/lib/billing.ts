@@ -60,18 +60,6 @@ export const sendIncludes = [
     'MCP',
 ];
 
-const GRACE_DAYS = 7;
-
-/** When sending stops if a failed payment isn't fixed. */
-export function graceEnds(pastDueSince: string) {
-    return new Date(new Date(pastDueSince).getTime() + GRACE_DAYS * 24 * 60 * 60 * 1000).toISOString();
-}
-
-/** Whole days from now until the date, at least 0. */
-export function daysUntil(value: string) {
-    return Math.max(0, Math.ceil((new Date(value).getTime() - Date.now()) / (24 * 60 * 60 * 1000)));
-}
-
 const weekdayFormat = new Intl.DateTimeFormat('en', { weekday: 'long' });
 
 export const weekday = (value: string) => weekdayFormat.format(new Date(value));

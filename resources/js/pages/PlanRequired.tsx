@@ -53,8 +53,7 @@ export default function PlanRequired({ feature, billing, can_manage_billing }: P
     const addOn = addOns[key];
     const other = key === 'inbox' ? addOns.marketing : addOns.inbox;
     const subscription = billing?.subscribed ? billing.subscription : null;
-    const late =
-        !subscription && (billing?.subscription?.status === 'past_due' || billing?.subscription?.status === 'unpaid');
+    const late = subscription?.status === 'past_due' || subscription?.status === 'unpaid';
     const next =
         subscription &&
         planWith(
@@ -150,7 +149,7 @@ export default function PlanRequired({ feature, billing, can_manage_billing }: P
                                 </div>
                                 <p className="mt-3 mb-0 max-w-[420px] text-xs text-ink-muted">
                                     {late ? (
-                                        'A payment is overdue, so plan changes wait until it goes through.'
+                                        'A payment failed. Update the card in Creem first; plan changes wait until the payment goes through.'
                                     ) : subscription && next ? (
                                         <>
                                             Your plan becomes{' '}

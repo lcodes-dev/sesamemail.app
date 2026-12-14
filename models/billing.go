@@ -12,9 +12,6 @@ import (
 	"uuid"
 )
 
-// BillingGrace is how long a workspace keeps sending after a payment fails.
-const BillingGrace = 7 * 24 * time.Hour
-
 // BillingSubscription is a workspace's Creem subscription, kept in step by Creem's webhooks.
 type BillingSubscription struct {
 	ID          uuid.UUID `json:"id"`
@@ -150,10 +147,9 @@ func (s *BillingSubscription) KeepsUntilPeriodEnd(ctx context.Context, plan Plan
 func (s *BillingSubscription) AllowsSending(ctx context.Context) bool {
 	now := date.Now(ctx)
 	switch s.Status {
-	case SubscriptionActive, SubscriptionTrialing, SubscriptionScheduledCancel:
+	// A late payment changes nothing until Creem gives up retrying and cancels the plan.
+	case SubscriptionActive, SubscriptionTrialing, SubscriptionScheduledCancel, SubscriptionPastDue, SubscriptionUnpaid:
 		return true
-	case SubscriptionPastDue, SubscriptionUnpaid:
-		return s.PastDueSince != nil && now.Before(s.PastDueSince.Add(BillingGrace))
 	case SubscriptionCanceled:
 		return s.CurrentPeriodEnd != nil && now.Before(*s.CurrentPeriodEnd)
 	}
