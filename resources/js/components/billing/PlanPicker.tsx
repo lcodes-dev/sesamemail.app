@@ -32,37 +32,9 @@ export default function PlanPicker({ billing, onClose }: { billing: Billing; onC
     return (
         <Dialog
             title="Choose a plan"
-            lead={
-                trial
-                    ? `Your trial ends ${day(trial.ends_at)}; you won’t be charged before then.`
-                    : 'Billed by Creem. AWS bills your sending directly.'
-            }
+            lead={trial && `Your trial ends ${day(trial.ends_at)}; you won’t be charged before then.`}
             onClose={onClose}
             wide
-            footer={
-                <>
-                    <span className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                        {plan === 'engage' && (
-                            <span className="rounded-full bg-ink px-2 py-0.5 text-xs font-bold text-honey">Engage</span>
-                        )}
-                        <span>
-                            <strong className="font-display text-lg font-extrabold">${price(plan, interval)}</strong>
-                            {per(interval)}
-                        </span>
-                        {plan === 'engage' && (
-                            <>
-                                <s className="text-ui text-ink-muted">${separately}</s>
-                                <span className="text-ui font-semibold text-ok">
-                                    you save ${separately - price(plan, interval)}
-                                </span>
-                            </>
-                        )}
-                    </span>
-                    <Button onClick={checkout} disabled={processing}>
-                        Continue to checkout
-                    </Button>
-                </>
-            }
         >
             <div className="flex items-center gap-2.5">
                 <Tabs options={{ monthly: 'Monthly', yearly: 'Yearly' }} value={interval} onChange={setInterval} />
@@ -96,12 +68,10 @@ export default function PlanPicker({ billing, onClose }: { billing: Billing; onC
                     type="button"
                     aria-pressed={chosen[key]}
                     onClick={() => setChosen({ ...chosen, [key]: !chosen[key] })}
-                    className="flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-left text-ink aria-pressed:bg-page"
+                    className="group flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-left text-ink hover:border-field aria-pressed:border-field aria-pressed:bg-page"
                 >
-                    <span
-                        className={`grid size-[18px] flex-none place-items-center rounded-[5px] border-[1.5px] ${chosen[key] ? 'border-ink bg-ink text-page' : 'border-ink-muted'}`}
-                    >
-                        {chosen[key] && <Icon name="check" className="size-3" />}
+                    <span className="grid size-[18px] flex-none place-items-center rounded-[5px] border-[1.5px] border-ink-muted/50 text-transparent group-aria-pressed:border-ink group-aria-pressed:bg-ink group-aria-pressed:text-page dark:group-aria-pressed:border-primary dark:group-aria-pressed:bg-primary dark:group-aria-pressed:text-primary-ink">
+                        <Icon name="check" className="size-3" />
                     </span>
                     <span>
                         <b className="font-semibold">+ {addOns[key].name}</b>
@@ -113,6 +83,31 @@ export default function PlanPicker({ billing, onClose }: { billing: Billing; onC
                     </span>
                 </button>
             ))}
+
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-2 border-t border-line pt-3">
+                {plan === 'engage' && (
+                    <span className="rounded-full bg-panel px-2.5 py-0.5 text-xs font-bold text-honey">Engage</span>
+                )}
+                <span className="text-sm">
+                    <strong className="font-display text-lg font-extrabold tracking-[-0.03em]">
+                        ${price(plan, interval)}
+                    </strong>
+                    {per(interval)}
+                    {plan === 'engage' && (
+                        <>
+                            <s className="ml-1.5 text-ui text-ink-muted">${separately}</s>
+                            <span className="text-ink-muted"> · </span>
+                            <span className="text-ui font-semibold text-ok">
+                                you save ${separately - price(plan, interval)}
+                            </span>
+                        </>
+                    )}
+                </span>
+                <Button onClick={checkout} disabled={processing} className="ml-auto">
+                    Continue to checkout
+                </Button>
+            </div>
+            <p className="mt-1 mb-0 text-xs text-ink-muted">Billed by Creem · AWS bills your sending directly</p>
         </Dialog>
     );
 }
