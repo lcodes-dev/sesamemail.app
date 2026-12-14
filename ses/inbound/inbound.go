@@ -15,6 +15,7 @@ import (
 
 	"app/actions"
 	"app/aws"
+	"app/billing"
 	"app/email"
 	"app/models"
 	"app/services"
@@ -46,6 +47,12 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 	receipt, dropReason := parseReceipt(region, message)
 	if dropReason != "" {
 		return models.CountDrop(ctx, dropReason)
+	}
+	if inPlan, err := receivesMail(ctx, region.WorkspaceID); err != nil || !inPlan {
+		if err != nil {
+			return err
+		}
+		return models.CountDrop(ctx, "inbound_not_in_plan")
 	}
 	driver, err := services.From(ctx).AWS()
 	if err != nil {
@@ -80,6 +87,18 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 	}
 
 	return nil
+}
+
+// receivesMail is false once the workspace's plan no longer has the Inbox add-on: its inboxes stop receiving until
+// Inbox is added back.
+func receivesMail(ctx context.Context, workspaceID uuid.UUID) (bool, error) {
+	workspace, err := model.Find[models.Workspace](ctx, workspaceID)
+	if err != nil {
+		return false, err
+	}
+	gate, err := billing.GateOf(ctx, &workspace)
+
+	return gate.Has(models.Mailboxes), err
 }
 
 // openedConversation is a conversation a received email opened, which may get the inbox's automatic reply.

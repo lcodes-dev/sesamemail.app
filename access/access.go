@@ -161,10 +161,22 @@ func (Marketing) Handle(r *web.Request, next web.Next) *web.Response {
 	return requireFeature(r, next, models.Marketing)
 }
 
-// Mailboxes keeps inboxes to plans with the Inbox add-on.
+// Mailboxes keeps inboxes to plans with the Inbox add-on. A workspace that had inboxes can still read them: they turn
+// read-only until Inbox is added back.
 type Mailboxes struct{}
 
 func (Mailboxes) Handle(r *web.Request, next web.Next) *web.Response {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		workspace := Workspace(r)
+		kept, err := model.Query[models.Inbox]().WhereEq("workspace_id", workspace.ID).Exists(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if kept {
+			return next(r)
+		}
+	}
+
 	return requireFeature(r, next, models.Mailboxes)
 }
 

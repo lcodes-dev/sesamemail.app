@@ -100,3 +100,36 @@ func TestInboxesNeedTheInboxAddOn(t *testing.T) {
 	owner, workspace = onPlan(client, models.PlanSendInbox)
 	client.ActingAs(&owner).Get("/w/" + workspace.Slug + "/inboxes").AssertInertia("inboxes/Index")
 }
+
+func TestRemovingInboxLeavesItsInboxesReadOnly(t *testing.T) {
+	client := planned(t)
+	owner, workspace := onPlan(client, models.PlanSend)
+	inbox := models.Inbox{WorkspaceID: workspace.ID, IdentityID: tests.VerifiedDomain(client, &workspace, "acme.io").ID, Name: "Support", LocalPart: "support", Kind: models.SupportInbox}
+	check(model.Create(client.Context(), &inbox))
+	as := client.ActingAs(&owner)
+
+	as.Get("/w/"+workspace.Slug+"/inboxes").
+		AssertInertia("inboxes/Index").
+		AssertProp("workspace.locked", []any{"marketing", "mailboxes"})
+	as.PostJSON("/w/"+workspace.Slug+"/saved-replies", map[string]string{"title": "Thanks", "body": "Thanks!"}).
+		AssertInertia("PlanRequired").
+		AssertProp("feature", "mailboxes")
+}
+
+func TestInboxesStopReceivingWithoutTheInboxAddOn(t *testing.T) {
+	client := planned(t)
+	_, workspace := onPlan(client, models.PlanSend)
+	receivingInbox(client, &workspace)
+
+	if !tests.FakeAWS(client).ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", "")) {
+		t.Fatal("SES didn't receive the email")
+	}
+	check(client.Tick("ses.inbound"))
+
+	if got := conversations(client); len(got) != 0 {
+		t.Errorf("conversations = %d, want none", len(got))
+	}
+	if drops(client, "inbound_not_in_plan") != 1 {
+		t.Error("the email wasn't counted as dropped for the plan")
+	}
+}
