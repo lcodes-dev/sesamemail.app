@@ -5,7 +5,7 @@ import { CardLinks, RegionsCard, type SendingNow, SendingNowCard } from '@/compo
 import { EventDot } from '@/components/EventPill';
 import { NeedRow } from '@/components/Needs';
 import { Limit, Stat, type Stats, countChange, percent, rate, rateChange, ratios } from '@/components/Stats';
-import { TrialBox, TrialEnded } from '@/components/billing/BillingBanner';
+import { BillingStatus } from '@/components/billing/BillingBanner';
 import { conversationHref } from '@/components/inboxes/ConversationPane';
 import Button, { ButtonLink } from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
@@ -132,13 +132,9 @@ export default function Dashboard(props: Props) {
                 </Stat>
             </div>
 
-            {billing?.trial?.ended && <TrialEnded billing={billing} canManage={can_manage_billing} />}
-
             <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
                 <div className="flex flex-col gap-3">
-                    {billing?.trial && !billing.trial.ended && (
-                        <TrialBox billing={billing} canManage={can_manage_billing} />
-                    )}
+                    {billing && <BillingStatus billing={billing} canManage={can_manage_billing} />}
 
                     <Card title={<Counted count={count}>Needs you</Counted>} flush>
                         {needs.map((need) => (
