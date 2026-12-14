@@ -7,6 +7,7 @@ import LoadMore from '@/components/ui/LoadMore';
 import PageHeader from '@/components/ui/PageHeader';
 import BulkBar from '@/components/inboxes/BulkBar';
 import { ListHeader, NothingHere, Row } from '@/components/inboxes/ConversationList';
+import { ReadOnlyNotice, useInboxReadOnly } from '@/components/inboxes/ReadOnly';
 import ConversationPane, { type Member, type Pane, isShortcut } from '@/components/inboxes/ConversationPane';
 import CreateInboxDrawer from '@/components/inboxes/CreateInboxDrawer';
 import CustomerPanel from '@/components/inboxes/CustomerPanel';
@@ -80,6 +81,7 @@ function Workspace({
     const selected = selection.scope === scope ? selection.ids : emptySet;
     const rows = conversations.data;
     const at = rows.findIndex((row) => row.id === open?.conversation.id);
+    const readOnly = useInboxReadOnly();
 
     const setSelected = (ids: Set<string>) => setSelection({ scope, ids });
     const clearSelected = () => setSelection({ scope, ids: emptySet });
@@ -171,6 +173,7 @@ function Workspace({
                     filter={filter}
                     href={href}
                 />
+                {readOnly && <ReadOnlyNotice compact />}
 
                 <div className="min-h-0 flex-1 overflow-auto">
                     <LoadMore data="conversations" size="sm" bordered={false}>

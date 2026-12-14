@@ -9,6 +9,7 @@ import Menu from '@/components/ui/Menu';
 import Pill from '@/components/ui/Pill';
 import PriorityBars from '@/components/inboxes/PriorityBars';
 import MessageCard, { type Delivery, deliveryLabels } from '@/components/inboxes/MessageCard';
+import { ReadOnlyNotice, useInboxReadOnly } from '@/components/inboxes/ReadOnly';
 import ReplyComposer, { type ComposerHandle } from '@/components/inboxes/ReplyComposer';
 import { checked, day, when } from '@/lib/format';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
@@ -97,6 +98,7 @@ export default function ConversationPane({
     const { base } = useWorkspace();
     const path = `${base}/conversations/${conversation.id}`;
     const composer = useRef<ComposerHandle>(null);
+    const readOnly = useInboxReadOnly();
     const [expanded, setExpanded] = useState(false);
     const support = inbox.kind === 'support';
     const customer = conversation.customer_name ?? conversation.customer_email;
@@ -298,7 +300,11 @@ export default function ConversationPane({
             </div>
 
             <div className="bg-page px-6 pb-4">
-                <ReplyComposer ref={composer} pane={pane} members={members} path={path} />
+                {readOnly ? (
+                    <ReadOnlyNotice />
+                ) : (
+                    <ReplyComposer ref={composer} pane={pane} members={members} path={path} />
+                )}
             </div>
         </div>
     );
