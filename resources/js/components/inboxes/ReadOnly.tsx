@@ -7,8 +7,8 @@ export function useInboxReadOnly() {
     return useWorkspace().locked.includes('mailboxes');
 }
 
-/** Inbox left the plan: conversations stay readable, but nothing can be answered or changed. */
-export function ReadOnlyNotice({ compact = false }: { compact?: boolean }) {
+/** Inbox left the plan: conversations stay readable, but nothing can be answered or changed, and new email waits. */
+export function ReadOnlyNotice({ compact = false, held = 0 }: { compact?: boolean; held?: number }) {
     const { base, role } = useWorkspace();
 
     return (
@@ -19,7 +19,16 @@ export function ReadOnlyNotice({ compact = false }: { compact?: boolean }) {
             <Icon name="lock" className="mt-0.5 size-4 flex-none text-warn" />
             <span className="min-w-0 flex-1">
                 <b className="font-semibold">Read-only.</b> Inbox isn’t in this workspace’s plan, so replies and changes
-                are paused. Conversations are kept.
+                are paused. Conversations are kept, and new email is kept too.
+                {held > 0 && (
+                    <>
+                        {' '}
+                        <b className="font-semibold">
+                            {held === 1 ? '1 email has' : `${held} emails have`} arrived since.
+                        </b>{' '}
+                        Add Inbox to read {held === 1 ? 'it' : 'them'}.
+                    </>
+                )}
             </span>
             {role === 'owner' && (
                 <Link href={`${base}/settings`} className="shrink-0 font-semibold text-accent">

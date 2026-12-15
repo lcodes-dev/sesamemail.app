@@ -26,6 +26,7 @@ interface Props {
     members: Member[];
     open: Pane | null;
     domains: { id: string; name: string }[];
+    held_emails: number;
     update_permissions_url: string | null;
     can_manage: boolean;
 }
@@ -67,6 +68,7 @@ function Workspace({
     members,
     open,
     can_manage,
+    held_emails,
     onCreate,
 }: Props & { onCreate: () => void }) {
     const { base } = useWorkspace();
@@ -173,7 +175,7 @@ function Workspace({
                     filter={filter}
                     href={href}
                 />
-                {readOnly && <ReadOnlyNotice compact />}
+                {readOnly && <ReadOnlyNotice compact held={held_emails} />}
 
                 <div className="min-h-0 flex-1 overflow-auto">
                     <LoadMore data="conversations" size="sm" bordered={false}>

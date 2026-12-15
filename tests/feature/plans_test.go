@@ -117,21 +117,42 @@ func TestRemovingInboxLeavesItsInboxesReadOnly(t *testing.T) {
 		AssertProp("feature", "mailboxes")
 }
 
-func TestInboxesStopReceivingWithoutTheInboxAddOn(t *testing.T) {
+func TestMailIsHeldWithoutTheInboxAddOnAndFiledOnceInboxIsBack(t *testing.T) {
 	client := planned(t)
-	_, workspace := onPlan(client, models.PlanSend)
-	receivingInbox(client, &workspace)
+	owner, workspace := onPlan(client, models.PlanSend)
+	inbox := receivingInbox(client, &workspace)
+	check(model.Update(client.Context(), &inbox, db.Values{"auto_reply": true, "auto_reply_text": "Thanks."}))
+	fake := tests.FakeAWS(client)
 
-	if !tests.FakeAWS(client).ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", "")) {
+	if !fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", "")) {
 		t.Fatal("SES didn't receive the email")
 	}
 	check(client.Tick("ses.inbound"))
 
 	if got := conversations(client); len(got) != 0 {
-		t.Errorf("conversations = %d, want none", len(got))
+		t.Errorf("conversations = %d, want the email out of sight", len(got))
 	}
-	if drops(client, "inbound_not_in_plan") != 1 {
-		t.Error("the email wasn't counted as dropped for the plan")
+	if sent := fake.Sent(); len(sent) != 0 {
+		t.Errorf("sent = %+v, want no automatic reply while Inbox is off", sent)
+	}
+	client.ActingAs(&owner).Get("/w/"+workspace.Slug+"/inboxes").
+		AssertInertia("inboxes/Index").
+		AssertProp("held_emails", 1)
+
+	client.Travel(time.Hour)
+	must(model.Query[models.BillingSubscription]().WhereEq("workspace_id", workspace.ID).
+		Update(client.Context(), db.Values{"plan": models.PlanSendInbox}))
+	check(client.Tick("ses.inbound"))
+
+	got := conversations(client)
+	if len(got) != 1 || got[0].Subject != "Help" || got[0].LastMessageAt.After(client.Now().Add(-30*time.Minute)) {
+		t.Fatalf("conversations = %+v, want the held email filed as it arrived", got)
+	}
+	if sent := fake.Sent(); len(sent) != 0 {
+		t.Errorf("sent = %+v, want no late automatic reply", sent)
+	}
+	if held := must(model.Query[models.HeldEmail]().Count(client.Context())); held != 0 {
+		t.Errorf("held = %d, want none left", held)
 	}
 }
 

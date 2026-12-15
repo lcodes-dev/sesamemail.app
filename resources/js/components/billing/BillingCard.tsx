@@ -169,9 +169,9 @@ function NoPlan({ billing }: { billing: Billing }) {
                 action={<ChooseButton onClick={() => setChoosing(true)} />}
             >
                 {subscription
-                    ? `${planNames[subscription.plan]} ended${subscription.current_period_end ? ` ${day(subscription.current_period_end)}` : ''}. Sending and campaigns are paused; addresses, templates, contacts and conversations are kept.`
+                    ? `${planNames[subscription.plan]} ended${subscription.current_period_end ? ` ${day(subscription.current_period_end)}` : ''}. Sending and campaigns are paused; addresses, templates, contacts and conversations are kept, and new inbox email waits for a plan.`
                     : billing.trial
-                      ? `Your trial ended ${day(billing.trial.ends_at)}. Sending and campaigns are paused; addresses, templates, contacts and conversations are kept.`
+                      ? `Your trial ended ${day(billing.trial.ends_at)}. Sending and campaigns are paused; addresses, templates, contacts and conversations are kept, and new inbox email waits for a plan.`
                       : 'Choose a plan to send from this workspace.'}
             </Heading>
             <Products notInPlan />
@@ -525,9 +525,9 @@ function ConfirmChange({
                   ['clock', `Inbox keeps working until ${end ?? 'the end of this period'}.`],
                   [
                       'inbox',
-                      'After that, your shared inboxes stop receiving email and stay read-only until you add Inbox back.',
+                      'After that, your shared inboxes are read-only. New email is still kept and shows up when you add Inbox back.',
                   ],
-                  ['refresh', 'Conversations are kept the whole time.'],
+                  ['refresh', 'Nothing is lost: conversations are kept the whole time.'],
                   ['card', 'No refund for the current period.'],
               ]
             : change.kind === 'remove' && change.addOn === 'marketing'

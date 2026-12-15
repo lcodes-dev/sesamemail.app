@@ -154,6 +154,20 @@ type ConversationMessage struct {
 	Author       *User         `json:"author,omitzero" model:"belongs_to,foreign_key=author_id"`
 }
 
+// HeldEmail is mail that arrived while the workspace's plan had no Inbox. It's kept, raw, out of sight, and filed
+// into its inboxes once Inbox is back in the plan.
+type HeldEmail struct {
+	ID                 uuid.UUID         `json:"id"`
+	WorkspaceID        uuid.UUID         `json:"workspace_id"`
+	ConnectionRegionID uuid.UUID         `json:"connection_region_id"`
+	ObjectKey          string            `json:"-"`
+	Recipients         db.JSON[[]string] `json:"-"`
+	Verdicts           db.JSON[Verdicts] `json:"-"`
+	Raw                []byte            `json:"-"`
+	CreatedAt          time.Time         `json:"created_at"`
+	UpdatedAt          time.Time         `json:"updated_at"`
+}
+
 type MessageKind string
 
 const (

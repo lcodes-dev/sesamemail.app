@@ -22,8 +22,12 @@ import (
 	"app/ses"
 )
 
-// Poll is the ses.inbound tick: it reads received email from every active region wired for receiving.
+// Poll is the ses.inbound tick: it files mail held for workspaces that have Inbox again, and reads received email
+// from every active region wired for receiving.
 func Poll(ctx context.Context) error {
+	if err := ReleaseHeld(ctx); err != nil {
+		slog.ErrorContext(ctx, "held mail wasn't filed", "error", err)
+	}
 	regions, err := model.Query[models.ConnectionRegion]().
 		Scope(models.ActiveRegions).
 		WhereEq("receiving_status", models.WiringReady).
@@ -42,17 +46,12 @@ func Poll(ctx context.Context) error {
 	})
 }
 
-// Receive stores one received email, in one transaction: a duplicate SNS delivery is a no-op.
+// Receive stores one received email, in one transaction: a duplicate SNS delivery is a no-op. Mail for a workspace
+// whose plan has no Inbox is held, unseen, until Inbox is back.
 func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.QueueMessage) error {
 	receipt, dropReason := parseReceipt(region, message)
 	if dropReason != "" {
 		return models.CountDrop(ctx, dropReason)
-	}
-	if inPlan, err := receivesMail(ctx, region.WorkspaceID); err != nil || !inPlan {
-		if err != nil {
-			return err
-		}
-		return models.CountDrop(ctx, "inbound_not_in_plan")
 	}
 	driver, err := services.From(ctx).AWS()
 	if err != nil {
@@ -66,11 +65,18 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 	if !ok {
 		return models.CountDrop(ctx, "inbound_malformed")
 	}
+	inPlan, err := receivesMail(ctx, region.WorkspaceID)
+	if err != nil {
+		return err
+	}
 
 	var opened []openedConversation
 	err = db.Transaction(ctx, func(ctx context.Context) (err error) {
 		if first, err := models.FirstReceipt(ctx, receipt.snsMessageID, region.ID); err != nil || !first {
 			return err
+		}
+		if !inPlan {
+			return hold(ctx, region, receipt, raw)
 		}
 		opened, err = deliverToInboxes(ctx, region, receipt, parsed)
 
@@ -89,8 +95,8 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 	return nil
 }
 
-// receivesMail is false once the workspace's plan no longer has the Inbox add-on: its inboxes stop receiving until
-// Inbox is added back.
+// receivesMail is false once the workspace's plan no longer has the Inbox add-on: its mail is held until Inbox is
+// added back.
 func receivesMail(ctx context.Context, workspaceID uuid.UUID) (bool, error) {
 	workspace, err := model.Find[models.Workspace](ctx, workspaceID)
 	if err != nil {
@@ -99,6 +105,96 @@ func receivesMail(ctx context.Context, workspaceID uuid.UUID) (bool, error) {
 	gate, err := billing.GateOf(ctx, &workspace)
 
 	return gate.Has(models.Mailboxes), err
+}
+
+// hold keeps the email for later, raw, when it's addressed to one of the workspace's inboxes.
+func hold(ctx context.Context, region *models.ConnectionRegion, receipt inboundReceipt, raw []byte) error {
+	addressed := false
+	for _, recipient := range receipt.recipients {
+		inbox, _, err := inboxForRecipient(ctx, region.WorkspaceID, strings.ToLower(recipient))
+		if err != nil {
+			return err
+		}
+		addressed = addressed || inbox != nil
+	}
+	if !addressed {
+		return models.CountDrop(ctx, "inbound_unknown_address")
+	}
+
+	return model.Create(ctx, &models.HeldEmail{
+		WorkspaceID:        region.WorkspaceID,
+		ConnectionRegionID: region.ID,
+		ObjectKey:          receipt.key,
+		Recipients:         db.NewJSON(receipt.recipients),
+		Verdicts:           db.NewJSON(receipt.verdicts),
+		Raw:                raw,
+	})
+}
+
+// ReleaseHeld files the mail held for each workspace that has Inbox again, as it would have been on arrival but
+// without automatic replies: the customer wrote a while ago.
+func ReleaseHeld(ctx context.Context) error {
+	workspaceIDs, err := model.Query[models.HeldEmail]().Distinct().Pluck[uuid.UUID](ctx, "workspace_id")
+	if err != nil {
+		return err
+	}
+	for _, workspaceID := range workspaceIDs {
+		inPlan, err := receivesMail(ctx, workspaceID)
+		if err != nil {
+			return err
+		}
+		if !inPlan {
+			continue
+		}
+		held, err := model.Query[models.HeldEmail]().WhereEq("workspace_id", workspaceID).OrderBy("created_at").Get(ctx)
+		if err != nil {
+			return err
+		}
+		for _, email := range held {
+			if err := release(ctx, &email); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func release(ctx context.Context, held *models.HeldEmail) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Delete(ctx, held); err != nil {
+			return err
+		}
+		parsed, ok := email.Parse(held.Raw)
+		if !ok {
+			return models.CountDrop(ctx, "inbound_malformed")
+		}
+		region, err := model.Find[models.ConnectionRegion](ctx, held.ConnectionRegionID)
+		if err != nil {
+			return err
+		}
+		receipt := inboundReceipt{recipients: held.Recipients.V, key: held.ObjectKey, verdicts: held.Verdicts.V}
+		if _, err := deliverToInboxes(ctx, &region, receipt, parsed); err != nil {
+			return err
+		}
+
+		return backdate(ctx, held)
+	})
+}
+
+// backdate gives what release filed the time the email arrived, not the time Inbox came back.
+func backdate(ctx context.Context, held *models.HeldEmail) error {
+	filed := db.Table("conversation_messages").
+		Select("conversation_id").WhereEq("workspace_id", held.WorkspaceID).WhereEq("raw_key", held.ObjectKey)
+	if _, err := db.Table("conversations").WhereIn("id", filed).
+		Update(ctx, db.Values{"last_message_at": held.CreatedAt}); err != nil {
+		return err
+	}
+	_, err := db.Table("conversation_messages").
+		WhereEq("workspace_id", held.WorkspaceID).WhereEq("raw_key", held.ObjectKey).
+		Update(ctx, db.Values{"created_at": held.CreatedAt})
+
+	return err
 }
 
 // openedConversation is a conversation a received email opened, which may get the inbox's automatic reply.

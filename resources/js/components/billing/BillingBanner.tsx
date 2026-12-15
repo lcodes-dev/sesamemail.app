@@ -157,15 +157,15 @@ export function TrialEnded({ billing, canManage }: Props) {
                 </div>
             </header>
             <div className="grid gap-2 p-3.5 sm:grid-cols-2">
-                <Column
-                    title="Paused"
-                    icon="pause"
-                    items={['Sending through the API', 'Campaigns', 'Inbox replies and new mail']}
-                />
+                <Column title="Paused" icon="pause" items={['Sending through the API', 'Campaigns', 'Inbox replies']} />
                 <Column
                     title="Kept, nothing deleted"
                     icon="check"
-                    items={['Addresses and templates', 'Contacts and campaigns', 'Conversations']}
+                    items={[
+                        'Addresses and templates',
+                        'Contacts and campaigns',
+                        'Conversations, and new email waiting for you',
+                    ]}
                 />
             </div>
             {canManage && <PlansFooter onChoose={() => setChoosing(true)} />}
@@ -255,7 +255,7 @@ function SendingPaused({ billing, canManage }: Props) {
     const rows: [string, string][] = [
         ['Sending and campaigns', 'Paused'],
         ['API sends', 'Rejected'],
-        ['Inbox', 'Read-only, not receiving'],
+        ['Inbox', 'Read-only, new email kept'],
     ];
     const lead = ended
         ? `${planNames[subscription.plan]} ended${subscription.current_period_end ? ` on ${day(subscription.current_period_end)}` : ''}.`

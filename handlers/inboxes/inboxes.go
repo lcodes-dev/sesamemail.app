@@ -171,6 +171,9 @@ func Index(r *web.Request) *web.Response {
 
 			return actions.OpenConversationPane(ctx, &workspace, *filters.Conversation)
 		}),
+		"held_emails": inertia.Lazy(func(ctx context.Context) (int, error) {
+			return model.Query[models.HeldEmail]().WhereEq("workspace_id", workspace.ID).Count(ctx)
+		}),
 		"domains": inertia.Lazy(func(ctx context.Context) ([]models.DomainChoice, error) {
 			return models.VerifiedDomainsOf(ctx, &workspace)
 		}),
