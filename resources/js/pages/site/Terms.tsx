@@ -1,5 +1,3 @@
-import { Link } from '@inertiajs/react';
-
 import SiteLayout from '@/layouts/SiteLayout';
 
 export default function Terms() {
@@ -23,7 +21,7 @@ export default function Terms() {
                         </li>
                         <li>
                             <span className="pip" />
-                            Follow the Acceptable Use Policy and keep your account secure. You can cancel anytime.
+                            Send only email people expect from you and keep your account secure. You can cancel anytime.
                         </li>
                         <li>
                             <span className="pip" />
@@ -67,9 +65,9 @@ export default function Terms() {
                     <li id="s-use">
                         <h2>Acceptable use</h2>
                         <p>
-                            You must follow our <Link href="/acceptable-use">Acceptable Use Policy</Link>. In short:
-                            send only email people expect from you, and don’t use Sesame Mail for anything unlawful or
-                            harmful.
+                            No spam: email only people who agreed to hear from you, and honour every unsubscribe. Follow
+                            Amazon SES’s policies and the law, and don’t use Sesame Mail for anything harmful. We may
+                            suspend accounts that break this.
                         </p>
                     </li>
                     <li id="s-content">

@@ -54,7 +54,6 @@ func TestGuestsSeeThePublicSite(t *testing.T) {
 	pages := map[string]string{
 		"/send": "site/Send", "/inbox": "site/Inbox", "/marketing": "site/Marketing", "/pricing": "site/Pricing",
 		"/aws": "site/Aws", "/developers": "site/Developers", "/terms": "site/Terms", "/privacy": "site/Privacy",
-		"/acceptable-use": "site/AcceptableUse",
 	}
 	for path, component := range pages {
 		client.Get(path).AssertOK().AssertInertia(component).AssertProp("newsletter", false)
@@ -73,7 +72,7 @@ func TestSelfHostedSesameHasNoPublicSite(t *testing.T) {
 	client := tests.New(t)
 
 	client.Get("/").AssertRedirect("/login")
-	for _, path := range []string{"/send", "/pricing", "/terms", "/privacy", "/acceptable-use"} {
+	for _, path := range []string{"/send", "/pricing", "/terms", "/privacy"} {
 		client.Get(path).AssertNotFound()
 	}
 	client.Post("/newsletter-subscriptions", url.Values{"email": {"ana@example.com"}}).AssertNotFound()

@@ -36,10 +36,6 @@ func siteRoutes(route *routing.Router) {
 	))
 	route.Inertia("/terms", "site/Terms").WithHead(site.Head("Terms of service · Sesame Mail", "The terms for using Sesame Mail."))
 	route.Inertia("/privacy", "site/Privacy").WithHead(site.Head("Privacy policy · Sesame Mail", "What personal data Sesame Mail keeps, why, and for how long."))
-	route.Inertia("/acceptable-use", "site/AcceptableUse").WithHead(site.Head(
-		"Acceptable use policy · Sesame Mail",
-		"What you may and may not send with Sesame Mail.",
-	))
 
 	route.Post("/newsletter-subscriptions", site.NewsletterSubscriptions{}.Store).
 		Middleware(middleware.Throttle{Limit: rate.PerHour(10), Bucket: "newsletter-subscriptions"})

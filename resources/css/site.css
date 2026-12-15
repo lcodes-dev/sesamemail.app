@@ -8440,121 +8440,6 @@ html .site #ps-hero {
 }
 
 /* Acceptable use */
-.site.pg-aup {
-    background: var(--page);
-    color: var(--ink);
-    font-family: var(--body);
-    -webkit-font-smoothing: antialiased;
-}
-.site.pg-aup .legal {
-    width: 680px;
-    margin: 0 auto;
-    padding: 72px 0 112px;
-}
-.site.pg-aup .legal-kicker {
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--muted);
-    letter-spacing: 0.02em;
-}
-.site.pg-aup .legal h1 {
-    font-family: var(--disp);
-    font-weight: 800;
-    font-size: 52px;
-    line-height: 1.02;
-    letter-spacing: -0.045em;
-    margin-top: 12px;
-}
-.site.pg-aup .legal-date {
-    font-size: 14px;
-    color: var(--muted);
-    margin-top: 16px;
-}
-.site.pg-aup .legal-summary {
-    margin-top: 32px;
-    background: var(--surf);
-    border: 1px solid var(--line);
-    box-shadow: 0 2px 0 var(--line);
-    border-radius: 14px;
-    padding: 22px 24px;
-    font-size: 16.5px;
-    line-height: 1.6;
-}
-.site.pg-aup .legal-summary b {
-    font-weight: 700;
-}
-.site.pg-aup .legal-sec {
-    padding-top: 40px;
-    margin-top: 40px;
-    border-top: 1px solid var(--line);
-}
-.site.pg-aup .legal-sec:first-of-type {
-    border-top: 0;
-    margin-top: 8px;
-}
-.site.pg-aup .legal-sec h2 {
-    display: flex;
-    align-items: baseline;
-    gap: 12px;
-    font-family: var(--disp);
-    font-weight: 800;
-    font-size: 25px;
-    line-height: 1.2;
-    letter-spacing: -0.03em;
-}
-.site.pg-aup .legal-sec h2 .n {
-    font-family: var(--mono);
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--deep);
-    letter-spacing: 0;
-    min-width: 22px;
-}
-.site.pg-aup .legal-sec p,
-.site.pg-aup .legal-sec li {
-    font-size: 16.5px;
-    line-height: 1.65;
-    color: #4a3a3e;
-}
-.site.pg-aup .legal-sec p {
-    margin-top: 12px;
-}
-.site.pg-aup .legal-sec ul {
-    margin-top: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-.site.pg-aup .legal-sec li {
-    position: relative;
-    padding-left: 22px;
-}
-.site.pg-aup .legal-sec li::before {
-    content: '';
-    position: absolute;
-    left: 3px;
-    top: 9px;
-    width: 7px;
-    height: 9.5px;
-    border-radius: 50% / 62% 62% 38% 38%;
-    background: var(--deep);
-    rotate: -24deg;
-}
-.site.pg-aup .legal-sec a,
-.site.pg-aup .legal-summary a {
-    color: var(--ink);
-    text-decoration: underline;
-    text-decoration-color: var(--deep);
-    text-underline-offset: 3px;
-    font-weight: 600;
-}
-.site.pg-aup .ph {
-    font-family: var(--mono);
-    font-size: 14.5px;
-    background: var(--fill);
-    border-radius: 4px;
-    padding: 1px 6px;
-}
 
 /* Chrome the designs imply: the Product menu, the phone menu, the newsletter's field and states. */
 .site {
@@ -9152,8 +9037,7 @@ html .site #ps-hero {
 }
 @media (max-width: 760px) {
     .site.pg-terms #legal,
-    .site.pg-privacy .legal,
-    .site.pg-aup .legal {
+    .site.pg-privacy .legal {
         width: auto;
         margin: 0 20px;
     }

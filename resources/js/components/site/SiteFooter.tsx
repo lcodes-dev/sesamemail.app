@@ -53,9 +53,6 @@ export default function SiteFooter() {
                             <li>
                                 <Link href="/privacy">Privacy</Link>
                             </li>
-                            <li>
-                                <Link href="/acceptable-use">Acceptable use</Link>
-                            </li>
                         </ul>
                     </div>
                 </div>
