@@ -9038,7 +9038,7 @@ html .site #ps-hero {
     }
     .site .pstep {
         display: grid;
-        grid-template-columns: 64px 1fr;
+        grid-template-columns: 64px minmax(0, 1fr);
         column-gap: 18px;
     }
     .site .pstep > .pnum {
@@ -9106,4 +9106,136 @@ html .site #ps-hero {
     padding: 0;
     font: inherit;
     cursor: pointer;
+}
+
+/* Page rules that set fixed widths win over the shared ones above, so these narrow them again. */
+@media (max-width: 1180px) {
+    .site.pg-marketing .wrap {
+        width: auto;
+        margin: 0 32px;
+    }
+}
+@media (max-width: 1040px) {
+    .site.pg-marketing .wrap {
+        margin: 0 24px;
+    }
+    .site.pg-pricing .pcard.wide {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0;
+        padding: 10px;
+    }
+    .site.pg-pricing .pcard.wide .pc-art {
+        width: auto;
+    }
+    .site.pg-pricing .pcard.wide .pc-body {
+        padding: 0 14px 18px;
+    }
+    .site.pg-developers .dv-send {
+        height: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+    }
+    .site.pg-developers .dv-send :is(.code, .dv-res) {
+        position: relative;
+        left: auto;
+        right: auto;
+        top: auto;
+        width: auto;
+        max-width: 100%;
+        rotate: 0deg;
+    }
+    .site.pg-developers .dv-send .blob {
+        display: none;
+    }
+}
+@media (max-width: 760px) {
+    .site.pg-terms #legal,
+    .site.pg-privacy .legal,
+    .site.pg-aup .legal {
+        width: auto;
+        margin: 0 20px;
+    }
+}
+@media (max-width: 640px) {
+    .site.pg-marketing .wrap {
+        margin: 0 20px;
+    }
+    .site .pstep .demo > * {
+        max-width: 100%;
+    }
+    .site.pg-developers .hero-c .ps-h1 {
+        font-size: 44px;
+    }
+    .site.pg-developers .ps-h1 em {
+        white-space: normal;
+    }
+}
+.site .nl-input,
+.site.pg-marketing .nl-input {
+    min-width: 0;
+}
+.site .nl-input input {
+    min-width: 0;
+}
+@media (max-width: 1040px) {
+    .site.pg-marketing .nav,
+    .site.pg-marketing .head-actions .login {
+        display: none;
+    }
+    .site.pg-marketing .nl-box {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 18px;
+    }
+    .site.pg-marketing .nl-form {
+        width: auto;
+    }
+    .site.pg-developers .dv-chat {
+        width: auto;
+        max-width: calc(100% - 24px);
+    }
+    .site.pg-developers .mcp-step > div {
+        min-width: 0;
+    }
+}
+@media (max-width: 640px) {
+    .site.pg-marketing h1.hero-title em {
+        white-space: normal;
+    }
+    .site.pg-marketing .cta-seed i {
+        right: 40px;
+    }
+    .site .nl-row .btn {
+        padding: 0 16px;
+    }
+}
+@media (max-width: 1040px) {
+    .site.pg-marketing .nl-note {
+        white-space: normal;
+    }
+}
+@media (max-width: 1040px) {
+    /* The app's own phone header would take the sidebar's place in the scaled-down desktop shot. */
+    .site .shot-scale #app > div > header {
+        display: none;
+    }
+}
+@media (max-width: 1040px) {
+    .site[class][class] :is(h1.hero-title, .ps-h1) {
+        font-size: 60px;
+    }
+    .site[class][class] h2.sec-title {
+        font-size: 42px;
+    }
+}
+@media (max-width: 640px) {
+    .site[class][class] :is(h1.hero-title, .ps-h1) {
+        font-size: 44px;
+        line-height: 1;
+    }
+    .site[class][class] h2.sec-title {
+        font-size: 34px;
+    }
 }
