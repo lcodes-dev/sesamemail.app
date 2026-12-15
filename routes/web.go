@@ -58,13 +58,13 @@ func Web(route *routing.Router, cfg *config.Config) {
 	})
 
 	route.Get("/docs/api", developers.APIDocs{}.Show)
-	route.Get("/", site.Home).Name("landing")
+	route.Get("/", site.Home).Name("home")
 	route.Middleware(access.Saas{}).Group(siteRoutes)
 	route.Get("/invitations/{token}", accounts.Invitations{}.Show).Name("invitations.show")
 	route.Post("/invitations/{token}", accounts.Invitations{}.Store)
 
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
-		route.Get("/overview", dashboard.Home{}.Show).Name("home")
+		route.Get("/overview", dashboard.Home{}.Show).Name("overview")
 		route.Delete("/logout", accounts.Sessions{}.Destroy)
 		route.Put("/account/email-preferences", accounts.EmailPreferences{}.Update)
 		route.Get("/oauth/authorize", authorizations.Create).Name("oauth.authorize")

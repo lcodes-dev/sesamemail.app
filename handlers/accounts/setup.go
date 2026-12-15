@@ -58,5 +58,5 @@ func (Setup) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.RedirectRoute("home")
+	return web.RedirectRoute("overview")
 }

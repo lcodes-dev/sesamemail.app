@@ -51,7 +51,7 @@ func (Sessions) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return auth.RedirectIntendedRoute("home")
+	return auth.RedirectIntendedRoute("overview")
 }
 
 func (Sessions) Destroy(r *web.Request) *web.Response {
