@@ -356,7 +356,11 @@ function AccountCard({ account }: { account: Account }) {
                                 checked={subscribed}
                                 label="Product news and tips"
                                 onChange={(on) =>
-                                    router.put('/account/email-preferences', { product_news: on }, { preserveScroll: true })
+                                    router.put(
+                                        '/account/email-preferences',
+                                        { product_news: on },
+                                        { preserveScroll: true },
+                                    )
                                 }
                             />
                         </div>
