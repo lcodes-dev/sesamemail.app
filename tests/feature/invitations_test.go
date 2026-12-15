@@ -55,7 +55,7 @@ func TestNewPeopleFinishTheirAccountWhenAccepting(t *testing.T) {
 
 	client.Post(link, url.Values{"name": {"New Person"}, "password": {"too short"}}).AssertInvalid("password")
 	client.Post(link, url.Values{"name": {"New Person"}, "password": {"correct horse battery"}}).
-		AssertRedirect("/w/" + workspace.Slug)
+		AssertRedirect("/w/" + workspace.Slug + "/overview")
 
 	user := must(model.Query[models.User]().WhereEq("email", "new.person@example.com").First(client.Context()))
 	if user.Name != "New Person" || user.EmailVerifiedAt == nil {
@@ -78,7 +78,7 @@ func TestExistingUsersAcceptWithTheirPassword(t *testing.T) {
 	client.PostJSON(link, map[string]any{"password": "wrong"}).AssertInvalid("email")
 
 	client.Post(link, url.Values{"password": {"password"}}).
-		AssertRedirect("/w/" + workspace.Slug).
+		AssertRedirect("/w/" + workspace.Slug + "/overview").
 		AssertAuthenticatedAs(&user)
 }
 

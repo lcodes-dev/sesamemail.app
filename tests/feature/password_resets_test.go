@@ -32,9 +32,9 @@ func TestUsersResetAForgottenPassword(t *testing.T) {
 		"email":                 {user.Email},
 		"password":              {"a new password"},
 		"password_confirmation": {"a new password"},
-	}).AssertRedirect("/").AssertAuthenticatedAs(&user)
+	}).AssertRedirect("/overview").AssertAuthenticatedAs(&user)
 
-	client.NewBrowser().PostJSON("/login", map[string]any{"email": user.Email, "password": "a new password"}).AssertRedirect("/")
+	client.NewBrowser().PostJSON("/login", map[string]any{"email": user.Email, "password": "a new password"}).AssertRedirect("/overview")
 }
 
 func TestUnknownEmailsGetTheSameAnswer(t *testing.T) {
@@ -56,7 +56,7 @@ func TestTheResetLinkCommandPrintsALinkThatWorksOnce(t *testing.T) {
 	client.Get(link).AssertOK().AssertProp("expired", false).AssertProp("email", user.Email)
 
 	form := url.Values{"password": {"a new password"}, "password_confirmation": {"a new password"}}
-	client.Post(link, form).AssertRedirect("/").AssertAuthenticatedAs(&user)
+	client.Post(link, form).AssertRedirect("/overview").AssertAuthenticatedAs(&user)
 	client.NewBrowser().Post(link, form).AssertForbidden()
 }
 

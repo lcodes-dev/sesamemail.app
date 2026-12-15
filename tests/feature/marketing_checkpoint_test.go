@@ -98,7 +98,7 @@ func TestACampaignToAConfirmedListCompletesAndItsFalloutIsReflected(t *testing.T
 	if sent := tests.FakeAWS(client).Sent(); sent[len(sent)-1].To[0] != "fay@example.com" {
 		t.Errorf("last = %v", sent[len(sent)-1].To)
 	}
-	if sending := client.ActingAs(&owner).Get("/w/" + workspace.Slug).Prop[[]any]("sending"); len(sending) != 0 {
+	if sending := client.ActingAs(&owner).Get("/w/" + workspace.Slug + "/overview").Prop[[]any]("sending"); len(sending) != 0 {
 		t.Errorf("sending = %v", sending)
 	}
 }

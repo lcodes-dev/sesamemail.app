@@ -33,7 +33,7 @@ export default function AppLayout({ title, parent, bleed, children }: Props) {
             switcher={[
                 ...workspaces
                     .filter((other) => other.slug !== workspace.slug)
-                    .map((other) => ({ label: other.name, href: `/w/${other.slug}` })),
+                    .map((other) => ({ label: other.name, href: `/w/${other.slug}/overview` })),
                 ...(saas_enabled && user?.platform_role ? [{ label: 'Platform admin', href: '/admin' }] : []),
             ]}
             workspace={{ base, name: workspace.name, me: user?.id ?? '' }}
@@ -100,7 +100,7 @@ function workspaceNav(workspace: SharedWorkspace, base: string): NavItem[] {
     const noMarketing = workspace.locked.includes('marketing');
 
     return [
-        { label: 'Overview', href: base, section: 'overview' },
+        { label: 'Overview', href: `${base}/overview`, section: 'overview' },
         {
             label: 'Addresses',
             href: `${base}/identities`,

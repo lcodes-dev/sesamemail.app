@@ -130,7 +130,7 @@ export default function Create({ external_id, workload_account, methods, stack, 
                     Next, on your Overview, you choose a plan and add a domain to send from.
                 </p>
                 <div className="mt-3 flex justify-end">
-                    <ButtonLink href={base}>Continue →</ButtonLink>
+                    <ButtonLink href={`${base}/overview`}>Continue →</ButtonLink>
                 </div>
             </AuthLayout>
         );
@@ -327,7 +327,7 @@ export default function Create({ external_id, workload_account, methods, stack, 
                 </p>
 
                 <div className="flex items-center justify-between gap-2">
-                    <ButtonLink href={base} variant="secondary">
+                    <ButtonLink href={`${base}/overview`} variant="secondary">
                         Skip for now
                     </ButtonLink>
                 </div>

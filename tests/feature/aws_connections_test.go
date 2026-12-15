@@ -208,7 +208,7 @@ func TestManagedSendingGoesStraightToOverview(t *testing.T) {
 	user, workspace := tests.Member(client, models.Owner)
 
 	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections", map[string]any{"method": "workload"}).
-		AssertRedirect("/w/" + workspace.Slug)
+		AssertRedirect("/w/" + workspace.Slug + "/overview")
 
 	if connection := connectionOf(client, &workspace); connection.CredentialMode != models.Workload {
 		t.Errorf("credential mode = %s", connection.CredentialMode)

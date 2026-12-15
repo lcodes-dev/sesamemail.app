@@ -70,7 +70,7 @@ export default function SiteHeader() {
                 </nav>
                 <div className="head-actions">
                     {user ? (
-                        <Link className="btn honey sm" href="/">
+                        <Link className="btn honey sm" href="/overview">
                             Open Sesame
                         </Link>
                     ) : (

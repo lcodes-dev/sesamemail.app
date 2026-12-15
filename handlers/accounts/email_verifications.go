@@ -21,7 +21,7 @@ type EmailVerifications struct{}
 func (EmailVerifications) Create(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 	if user.EmailVerifiedAt != nil {
-		return auth.RedirectIntended("/")
+		return auth.RedirectIntendedRoute("home")
 	}
 
 	return inertia.Render("auth/VerifyEmail", inertia.Props{"email": user.Email})
@@ -30,7 +30,7 @@ func (EmailVerifications) Create(r *web.Request) *web.Response {
 func (EmailVerifications) Store(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 	if user.EmailVerifiedAt != nil {
-		return auth.RedirectIntended("/")
+		return auth.RedirectIntendedRoute("home")
 	}
 
 	if err := sendVerification(r, user); err != nil {
@@ -55,7 +55,7 @@ func (EmailVerifications) Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return auth.RedirectIntended("/")
+	return auth.RedirectIntendedRoute("home")
 }
 
 // sendVerification emails the user a link that confirms their address.

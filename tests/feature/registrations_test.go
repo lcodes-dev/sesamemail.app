@@ -39,7 +39,7 @@ func TestPeopleSignUpAndConfirmTheirEmail(t *testing.T) {
 
 	as := client.ActingAs(&user)
 	as.Get("/verify-email").AssertOK().AssertInertia("auth/VerifyEmail")
-	as.Get(link.RequestURI()).AssertRedirect("/")
+	as.Get(link.RequestURI()).AssertRedirect("/overview")
 
 	if must(model.Find[models.User](ctx, user.ID)).EmailVerifiedAt == nil {
 		t.Error("the email isn't verified")
@@ -86,7 +86,7 @@ func TestPeopleCreateAWorkspaceAndGoOnToConnectAWS(t *testing.T) {
 	user := client.Create(factories.User)
 	as := client.ActingAs(&user)
 
-	as.Get("/").AssertOK().AssertInertia("NoWorkspace")
+	as.Get("/overview").AssertOK().AssertInertia("NoWorkspace")
 	as.Get("/workspaces/create").AssertOK().AssertProp("regions", []string{"eu-west-1", "us-east-1"})
 
 	form := url.Values{"name": {"Acme"}, "home_region": {"us-east-1"}}

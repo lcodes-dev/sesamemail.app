@@ -13,7 +13,7 @@ func TestMembersSeeTheirWorkspaceAndRole(t *testing.T) {
 	membership := client.Create(factories.Membership.State(factories.WithRole(models.Developer)))
 	workspace := membership.Workspace
 
-	client.ActingAs(membership.User).Get("/w/"+workspace.Slug).
+	client.ActingAs(membership.User).Get("/w/"+workspace.Slug+"/overview").
 		AssertOK().
 		AssertProp("workspace.slug", workspace.Slug).
 		AssertProp("workspace.role", "developer").
@@ -25,11 +25,11 @@ func TestOtherPeopleCannotFindTheWorkspace(t *testing.T) {
 	workspace := client.Create(factories.Workspace)
 	stranger := client.Create(factories.User)
 
-	client.ActingAs(&stranger).Get("/w/" + workspace.Slug).AssertNotFound()
+	client.ActingAs(&stranger).Get("/w/" + workspace.Slug + "/overview").AssertNotFound()
 }
 
 func TestInvitedPeopleAreNotMembersYet(t *testing.T) {
 	client := tests.New(t)
 	membership := client.Create(factories.Membership.State(factories.Invited))
-	client.ActingAs(membership.User).Get("/w/" + membership.Workspace.Slug).AssertNotFound()
+	client.ActingAs(membership.User).Get("/w/" + membership.Workspace.Slug + "/overview").AssertNotFound()
 }

@@ -64,9 +64,9 @@ export default function Show({ connection, regions, steps }: Props) {
                     ← Back
                 </ButtonLink>
                 {done ? (
-                    <ButtonLink href={base}>Continue to Overview</ButtonLink>
+                    <ButtonLink href={`${base}/overview`}>Continue to Overview</ButtonLink>
                 ) : (
-                    <ButtonLink href={base} variant="secondary">
+                    <ButtonLink href={`${base}/overview`} variant="secondary">
                         {failed ? 'Skip for now' : 'Continue in the background'}
                     </ButtonLink>
                 )}

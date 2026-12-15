@@ -58,12 +58,13 @@ func Web(route *routing.Router, cfg *config.Config) {
 	})
 
 	route.Get("/docs/api", developers.APIDocs{}.Show)
-	route.Get("/", site.Home).Name("home")
+	route.Get("/", site.Home).Name("landing")
 	route.Middleware(access.Saas{}).Group(siteRoutes)
 	route.Get("/invitations/{token}", accounts.Invitations{}.Show).Name("invitations.show")
 	route.Post("/invitations/{token}", accounts.Invitations{}.Store)
 
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
+		route.Get("/overview", dashboard.Home{}.Show).Name("home")
 		route.Delete("/logout", accounts.Sessions{}.Destroy)
 		route.Put("/account/email-preferences", accounts.EmailPreferences{}.Update)
 		route.Get("/oauth/authorize", authorizations.Create).Name("oauth.authorize")
@@ -80,7 +81,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		})
 
 		route.Prefix("/w/{workspace}").Middleware(access.Member{}).Group(func(route *routing.Router) {
-			route.Get("/", dashboard.Show).Name("dashboard.show")
+			route.Get("/overview", dashboard.Show).Name("dashboard.show")
 			route.Singleton("sending-pause", routing.Singleton{Destroy: workspaces.SendingPause{}.Destroy})
 			route.Singleton("command-menu", routing.Singleton{Show: commandmenu.Show})
 

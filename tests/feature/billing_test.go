@@ -108,7 +108,7 @@ func TestBillingOffShowsNothingAndNeverBlocks(t *testing.T) {
 		t.Error("billing off blocked sending")
 	}
 	as.Get("/w/"+workspace.Slug+"/settings").AssertOK().AssertProp("billing", nil)
-	as.Get("/w/"+workspace.Slug).AssertOK().AssertProp("billing", nil)
+	as.Get("/w/"+workspace.Slug+"/overview").AssertOK().AssertProp("billing", nil)
 	client.PostBody("/webhooks/creem", "application/json", []byte("{}")).AssertNotFound()
 	as.PostJSON("/w/"+workspace.Slug+"/checkouts", map[string]string{"plan": "send", "interval": "monthly"}).AssertNotFound()
 }
@@ -193,7 +193,7 @@ func TestALatePaymentKeepsEverythingWorking(t *testing.T) {
 	if !canSend(client, &workspace) {
 		t.Error("a late payment stops sending at once")
 	}
-	client.ActingAs(&owner).Get("/w/"+workspace.Slug).
+	client.ActingAs(&owner).Get("/w/"+workspace.Slug+"/overview").
 		AssertOK().
 		AssertProp("billing.can_send", true).
 		AssertInertiaMatches(func(props *webtest.JSON) {
@@ -270,7 +270,7 @@ func TestOwnersCheckOutThePlanTheyPick(t *testing.T) {
 		metadata, _ := data["metadata"].(map[string]any)
 		return req.HasHeader("x-api-key", "creem_test_key") &&
 			data["product_id"] == "prod_engage_y" &&
-			strings.HasSuffix(data["success_url"].(string), "/w/"+workspace.Slug+"?checkout=done") &&
+			strings.HasSuffix(data["success_url"].(string), "/w/"+workspace.Slug+"/overview?checkout=done") &&
 			metadata["workspace_id"] == workspace.ID.String() &&
 			data["trial_period_days"] == nil
 	})
@@ -353,19 +353,19 @@ func TestANewWorkspaceSendsThroughItsSevenDayTrial(t *testing.T) {
 	if !canSend(client, &workspace) {
 		t.Error("a new workspace can't send")
 	}
-	as.Get("/w/"+workspace.Slug).
+	as.Get("/w/"+workspace.Slug+"/overview").
 		AssertProp("billing.trial.days_left", 7).
 		AssertProp("billing.trial.ended", false).
 		AssertProp("can_manage_billing", true)
 
 	client.Travel(5 * 24 * time.Hour)
-	as.Get("/w/"+workspace.Slug).AssertProp("billing.trial.days_left", 2)
+	as.Get("/w/"+workspace.Slug+"/overview").AssertProp("billing.trial.days_left", 2)
 
 	client.Travel(49 * time.Hour)
 	if canSend(client, &workspace) {
 		t.Error("the workspace still sends after its trial")
 	}
-	as.Get("/w/"+workspace.Slug).
+	as.Get("/w/"+workspace.Slug+"/overview").
 		AssertProp("billing.trial.ended", true).
 		AssertProp("billing.can_send", false)
 }
@@ -387,7 +387,7 @@ func TestSubscribingEndsTheTrialBox(t *testing.T) {
 	owner, workspace := tests.Member(client, models.Owner)
 	subscribed(client, &workspace, models.PlanEngage)
 
-	client.ActingAs(&owner).Get("/w/"+workspace.Slug).
+	client.ActingAs(&owner).Get("/w/"+workspace.Slug+"/overview").
 		AssertProp("billing.subscribed", true).
 		AssertProp("billing.trial", nil)
 }
@@ -397,7 +397,7 @@ func TestOtherRolesOnlySeeTheTrial(t *testing.T) {
 	developer, workspace := tests.Member(client, models.Developer)
 	owner := tests.MemberOf(client, &workspace, models.Owner)
 
-	client.ActingAs(&developer).Get("/w/"+workspace.Slug).
+	client.ActingAs(&developer).Get("/w/"+workspace.Slug+"/overview").
 		AssertProp("can_manage_billing", false).
 		AssertProp("billing.trial.ended", false).
 		AssertProp("billing.owner", owner.Name)

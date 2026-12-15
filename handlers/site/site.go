@@ -12,12 +12,13 @@ import (
 	"app/services"
 )
 
-// Home is the landing page for guests. Signed-in people, and everyone on self-hosted Sesame, get the app instead.
+// Home is the landing page, for everyone. Self-hosted Sesame has no public site, so there it opens the app.
 func Home(r *web.Request) *web.Response {
-	if models.CurrentUser(r) != nil {
-		return dashboard.Home{}.Show(r)
-	}
 	if !services.From(r).Sesame.SaasEnabled {
+		if models.CurrentUser(r) != nil {
+			return dashboard.Home{}.Show(r)
+		}
+
 		return web.RedirectRoute("login")
 	}
 	head.Merge(r, Head(

@@ -61,11 +61,12 @@ func TestGuestsSeeThePublicSite(t *testing.T) {
 	}
 }
 
-func TestSignedInPeopleKeepTheirHome(t *testing.T) {
+func TestSignedInPeopleSeeTheSiteAndFindTheAppAtOverview(t *testing.T) {
 	client := saasClient(t)
 	user := client.Create(factories.User)
 
-	client.ActingAs(&user).Get("/").AssertOK().AssertInertia("NoWorkspace")
+	client.ActingAs(&user).Get("/").AssertOK().AssertInertia("site/Home")
+	client.ActingAs(&user).Get("/overview").AssertOK().AssertInertia("NoWorkspace")
 }
 
 func TestSelfHostedSesameHasNoPublicSite(t *testing.T) {
@@ -159,7 +160,7 @@ func TestConfirmingTheEmailJoinsTheNewsletter(t *testing.T) {
 		t.Errorf("joined before confirming: %q", status)
 	}
 	link := must(url.Parse(emails.Queued[mails.VerifyEmail]()[0].Mailable.URL))
-	client.ActingAs(&user).Get(link.RequestURI()).AssertRedirect("/")
+	client.ActingAs(&user).Get(link.RequestURI()).AssertRedirect("/overview")
 
 	if status := newsStatus(client, &list, "ada@example.com"); status != models.MemberSubscribed {
 		t.Errorf("status = %q", status)

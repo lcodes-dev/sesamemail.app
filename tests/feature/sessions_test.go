@@ -14,7 +14,7 @@ func TestUsersLogInWithTheirPassword(t *testing.T) {
 	user := client.Create(factories.User)
 
 	client.Post("/login", url.Values{"email": {strings.ToUpper(user.Email)}, "password": {"password"}}).
-		AssertRedirect("/").
+		AssertRedirect("/overview").
 		AssertAuthenticatedAs(&user)
 }
 
@@ -40,7 +40,7 @@ func TestFailedLoginsAreThrottledPerAccount(t *testing.T) {
 		AssertTooManyRequests().
 		AssertGuest()
 
-	client.PostJSON("/login", map[string]any{"email": other.Email, "password": "password"}).AssertRedirect("/")
+	client.PostJSON("/login", map[string]any{"email": other.Email, "password": "password"}).AssertRedirect("/overview")
 }
 
 func TestTheLoginPageLeadsToSetupOnAFreshInstall(t *testing.T) {

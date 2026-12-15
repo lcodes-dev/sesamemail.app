@@ -38,7 +38,7 @@ func TestSetupIsGoneOnceSomeoneHasAnAccount(t *testing.T) {
 func TestSetupCreatesTheOwnerAndTheirWorkspace(t *testing.T) {
 	client := tests.New(t)
 
-	client.Post("/setup", setupForm()).AssertRedirect("/")
+	client.Post("/setup", setupForm()).AssertRedirect("/overview")
 
 	ctx := client.Context()
 	user := must(model.Query[models.User]().WhereEq("email", "ada@example.com").First(ctx))
@@ -56,7 +56,7 @@ func TestSetupCreatesTheOwnerAndTheirWorkspace(t *testing.T) {
 
 	client.AssertDatabaseHas("audit_logs", map[string]any{"action": "setup.completed", "workspace_id": workspace.ID})
 
-	client.ActingAs(&user).Get("/").AssertRedirect("/w/acme")
+	client.ActingAs(&user).Get("/").AssertRedirect("/w/acme/overview")
 }
 
 func TestTheWorkspaceIsNamedAfterTheOwnerWhenLeftBlank(t *testing.T) {
@@ -64,7 +64,7 @@ func TestTheWorkspaceIsNamedAfterTheOwnerWhenLeftBlank(t *testing.T) {
 	form := setupForm()
 	form.Set("workspace", "")
 
-	client.Post("/setup", form).AssertRedirect("/")
+	client.Post("/setup", form).AssertRedirect("/overview")
 
 	client.AssertDatabaseHas("workspaces", map[string]any{"slug": "ada-lovelace"})
 }
@@ -81,12 +81,12 @@ func TestSetupRequiresAConfirmedPassword(t *testing.T) {
 func TestWithSaasSetupCreatesOnlyThePlatformOwner(t *testing.T) {
 	client := tests.New(t, laraveltest.Env(map[string]string{"SAAS_ENABLED": "true"}))
 
-	client.Post("/setup", setupForm()).AssertRedirect("/")
+	client.Post("/setup", setupForm()).AssertRedirect("/overview")
 
 	user := must(model.Query[models.User]().WhereEq("email", "ada@example.com").First(client.Context()))
 	client.AssertDatabaseEmpty("workspaces")
 
-	client.ActingAs(&user).Get("/").AssertRedirect("/admin")
+	client.ActingAs(&user).Get("/overview").AssertRedirect("/admin")
 	client.ActingAs(&user).Get("/admin").AssertOK().AssertInertia("admin/Overview")
 }
 

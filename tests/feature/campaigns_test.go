@@ -494,7 +494,7 @@ func TestCampaignManagersPauseResumeAndCancelCampaigns(t *testing.T) {
 	if paused := reloadCampaign(client, &campaign); paused.Status != models.CampaignPaused || paused.PausedBy == nil || *paused.PausedBy != s.owner.ID {
 		t.Errorf("paused = %s %v", paused.Status, paused.PausedBy)
 	}
-	client.ActingAs(&developer).Get("/w/"+s.workspace.Slug).
+	client.ActingAs(&developer).Get("/w/"+s.workspace.Slug+"/overview").
 		AssertProp("sending.0.status", "paused").
 		AssertProp("sending.0.remaining", 2)
 	check(campaigns.Feed(client.Context()))

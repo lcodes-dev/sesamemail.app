@@ -16,7 +16,7 @@ func TestGuestsCannotOpenAWorkspace(t *testing.T) {
 	client := tests.New(t)
 	workspace := client.Create(factories.Workspace)
 
-	client.GetJSON("/w/" + workspace.Slug).AssertUnauthorized()
+	client.GetJSON("/w/" + workspace.Slug + "/overview").AssertUnauthorized()
 }
 
 func TestUsersWithoutAWorkspaceAreToldSo(t *testing.T) {
@@ -35,7 +35,7 @@ func TestHomeOpensTheFirstWorkspaceByName(t *testing.T) {
 	}
 	acme := must(model.Query[models.Workspace]().WhereEq("name", "Acme").First(client.Context()))
 
-	client.ActingAs(&user).Get("/").AssertRedirect("/w/" + acme.Slug)
+	client.ActingAs(&user).Get("/overview").AssertRedirect("/w/" + acme.Slug + "/overview")
 }
 
 func TestConnectedWorkspacesSeeACardPerRegion(t *testing.T) {
@@ -43,7 +43,7 @@ func TestConnectedWorkspacesSeeACardPerRegion(t *testing.T) {
 	user, workspace := tests.Member(client, models.Owner)
 	tests.SendingRegion(client, &workspace, "eu-west-1")
 
-	client.ActingAs(&user).Get("/w/"+workspace.Slug).
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/overview").
 		AssertInertia("Dashboard").
 		AssertProp("connection.status", "ready").
 		AssertProp("first_run", true).
@@ -70,7 +70,7 @@ func TestFailedWiringIsReportedOnTheDashboard(t *testing.T) {
 		WiringError:     new("access denied — add sns:CreateTopic to the IAM policy"),
 	}))
 
-	client.ActingAs(&user).Get("/w/"+workspace.Slug).
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/overview").
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("regions", 1).Etc() }).
 		AssertProp("regions.0.status", "failed").
 		AssertProp("problems", []string{"eu-west-1: access denied — add sns:CreateTopic to the IAM policy"})
@@ -81,7 +81,7 @@ func TestTheDashboardListsSendersSoUnverifiedOnesNeedAttention(t *testing.T) {
 	user, workspace, region := sendingMember(client, models.Owner)
 	tests.Identity(client, &region, models.EmailIdentity, "hello@acme.io")
 
-	client.ActingAs(&user).Get("/w/"+workspace.Slug).
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/overview").
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("identities", 1).Etc() }).
 		AssertProp("workspace.unverified_senders", 1).
 		AssertProp("identities.0.name", "hello@acme.io").
@@ -99,7 +99,7 @@ func TestTheDashboardCountsTheLastDaysEvents(t *testing.T) {
 	}
 	check(client.Tick("ses.ingest"))
 
-	client.ActingAs(&user).Get("/w/"+workspace.Slug).
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/overview").
 		AssertProp("first_run", false).
 		AssertProp("stats.sent.total", 2).
 		AssertProp("stats.sent.before", 0).
@@ -121,7 +121,7 @@ func TestTheOverviewSumsUpEachInbox(t *testing.T) {
 		check(model.Update(client.Context(), &conversation, values))
 	}
 
-	client.ActingAs(&user).Get("/w/"+workspace.Slug).
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/overview").
 		AssertProp("inboxes.0.open", 2).
 		AssertProp("inboxes.0.unassigned", 2).
 		AssertProp("inboxes.0.urgent", 1).

@@ -109,7 +109,7 @@ function WorkspaceRow({ workspace }: { workspace: WorkspaceTraffic }) {
     return (
         <tr>
             <td>
-                <Link href={`/w/${workspace.slug}`} className="font-semibold">
+                <Link href={`/w/${workspace.slug}/overview`} className="font-semibold">
                     {workspace.name}
                 </Link>
             </td>

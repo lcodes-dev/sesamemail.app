@@ -22,7 +22,7 @@ export default function AdminLayout({ title, parent, children }: Props) {
             parent={parent}
             nav={nav}
             card={{ initials: 'P', name: 'Platform', context: 'Admin console' }}
-            switcher={workspaces.map((workspace) => ({ label: workspace.name, href: `/w/${workspace.slug}` }))}
+            switcher={workspaces.map((workspace) => ({ label: workspace.name, href: `/w/${workspace.slug}/overview` }))}
         >
             {children}
         </Shell>

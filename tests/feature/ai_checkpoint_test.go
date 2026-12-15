@@ -51,7 +51,7 @@ func TestAnAIDraftedTemplateReachesInboxesOnlyAfterAPersonApprovesIt(t *testing.
 		AssertProp("draft.source", "mcp").
 		AssertProp("versions.0.token.oauth_client.name", "Claude").
 		AssertProp("ai.connected", "Claude")
-	as.Get("/w/"+workspace.Slug).
+	as.Get("/w/"+workspace.Slug+"/overview").
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("ai_drafts", 1).Etc() }).
 		AssertProp("ai_drafts.0.app", "Claude")
 	as.PostJSON(templatePath(&workspace, &template)+"/approvals", map[string]any{"version_id": template.DraftVersionID}).AssertRedirectContains(templatePath(&workspace, &template))
