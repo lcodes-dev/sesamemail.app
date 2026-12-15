@@ -1,17 +1,28 @@
 import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 
+import CtaSection from '@/components/site/CtaSection';
 import HeroIcon from '@/components/site/HeroIcon';
 import SiteLayout from '@/layouts/SiteLayout';
+import { addOnPrice, engageSavings, planWith, price } from '@/lib/billing';
+import type { BillingInterval, Plan } from '@/types';
 
 export default function Pricing() {
     const [yearly, setYearly] = useState(false);
     const [inbox, setInbox] = useState(true);
     const [marketing, setMarketing] = useState(false);
-    // A year costs ten months.
-    const price = (monthly: number) => `$${yearly ? monthly * 10 : monthly}`;
+    const interval: BillingInterval = yearly ? 'yearly' : 'monthly';
+    const money = (amount: number) => `$${amount}`;
     const per = yearly ? '/ year' : '/ month';
-    const other = (monthly: number) => (yearly ? `or $${monthly} a month` : `or $${monthly * 10} a year`);
+    const other = (plan: Plan) =>
+        yearly ? `or $${price(plan, 'monthly')} a month` : `or $${price(plan, 'yearly')} a year`;
+    const selectedPlan = planWith(inbox, marketing);
+    const saving = engageSavings(interval);
+    const separately = price('engage', interval) + saving;
+    const customTotal =
+        price('send', interval) +
+        (inbox ? addOnPrice('inbox', interval) : 0) +
+        (marketing ? addOnPrice('marketing', interval) : 0);
 
     return (
         <SiteLayout page="pricing">
@@ -109,10 +120,10 @@ export default function Pricing() {
                             </div>
                             <div className="plan-for">Transactional email for your app.</div>
                             <div className="plan-price">
-                                <b>{price(5)}</b>
+                                <b>{money(price('send', interval))}</b>
                                 <span>{per}</span>
                             </div>
-                            <div className="plan-yr">{other(5)}</div>
+                            <div className="plan-yr">{other('send')}</div>
                             <ul className="inc">
                                 <li>Domains and addresses, with DNS setup and verification</li>
                                 <li>Templates, events log and suppressions</li>
@@ -145,7 +156,7 @@ export default function Pricing() {
                                         Inbox<small>Shared support inbox on your domain</small>
                                     </span>
                                     <span className="amt">
-                                        +{price(10)} {per}
+                                        +{money(addOnPrice('inbox', interval))} {per}
                                     </span>
                                 </button>
                                 <button
@@ -174,7 +185,7 @@ export default function Pricing() {
                                         Marketing<small>Campaigns, contacts and lists API</small>
                                     </span>
                                     <span className="amt">
-                                        +{price(20)} {per}
+                                        +{money(addOnPrice('marketing', interval))} {per}
                                     </span>
                                 </button>
                             </div>
@@ -183,9 +194,15 @@ export default function Pricing() {
                                     {['Send', inbox && 'Inbox', marketing && 'Marketing'].filter(Boolean).join(' + ')}
                                 </span>
                                 <b>
-                                    {price(5 + (inbox ? 10 : 0) + (marketing ? 20 : 0))} {per}
+                                    {money(customTotal)} {per}
                                 </b>
                             </div>
+                            {selectedPlan === 'engage' && (
+                                <p className="plan-nudge">
+                                    <a href="#plan-engage">Engage</a> has all three for{' '}
+                                    {money(price('engage', interval))} {per} — saves {money(saving)}.
+                                </p>
+                            )}
                             <Link href="/register" className="btn honey">
                                 Start free trial
                             </Link>
@@ -195,7 +212,7 @@ export default function Pricing() {
                                 <span>
                                     Saves
                                     <br />
-                                    {price(5)}
+                                    {money(saving)}
                                     <small>{yearly ? 'a year' : 'a month'}</small>
                                 </span>
                             </span>
@@ -204,10 +221,10 @@ export default function Pricing() {
                             </div>
                             <div className="plan-for">The bundle: Send, Inbox and Marketing together.</div>
                             <div className="plan-price">
-                                <b>{price(30)}</b>
+                                <b>{money(price('engage', interval))}</b>
                                 <span>{per}</span>
                             </div>
-                            <div className="plan-yr">{other(30)}</div>
+                            <div className="plan-yr">{other('engage')}</div>
                             <ul className="inc">
                                 <li>Everything in Send</li>
                                 <li>Shared inbox with assign, status and saved replies</li>
@@ -231,7 +248,7 @@ export default function Pricing() {
                                         </svg>
                                     </span>
                                     <span>Send</span>
-                                    <span className="amt">{price(5)}</span>
+                                    <span className="amt">{money(price('send', interval))}</span>
                                 </div>
                                 <div className="addon pick">
                                     <span className="tile" style={{ '--c': 'var(--surf)' } as React.CSSProperties}>
@@ -248,7 +265,7 @@ export default function Pricing() {
                                         </svg>
                                     </span>
                                     <span>Inbox</span>
-                                    <span className="amt">{price(10)}</span>
+                                    <span className="amt">{money(addOnPrice('inbox', interval))}</span>
                                 </div>
                                 <div className="addon pick">
                                     <span className="tile" style={{ '--c': 'var(--surf)' } as React.CSSProperties}>
@@ -265,15 +282,15 @@ export default function Pricing() {
                                         </svg>
                                     </span>
                                     <span>Marketing</span>
-                                    <span className="amt">{price(20)}</span>
+                                    <span className="amt">{money(addOnPrice('marketing', interval))}</span>
                                 </div>
                             </div>
                             <div className="plan-total">
                                 <span>
-                                    Bought separately <s>{price(35)}</s>
+                                    Bought separately <s>{money(separately)}</s>
                                 </span>
                                 <b>
-                                    {price(30)} {per}
+                                    {money(price('engage', interval))} {per}
                                 </b>
                             </div>
                             <Link href="/register" className="btn ink">
@@ -344,7 +361,8 @@ export default function Pricing() {
                         </div>
                     </article>
                     <p className="selfhost">
-                        Prefer to run it yourself? Sesame can also be self-hosted. <a href="/docs/api">Read the docs</a>
+                        Prefer to run it yourself? Sesame can also be self-hosted.{' '}
+                        <Link href="/docs/api">Read the docs</Link>
                     </p>
                 </div>
             </section>
@@ -412,7 +430,8 @@ export default function Pricing() {
                                     Sesame Mail · Send plan<span className="tag">Paid to Sesame</span>
                                 </div>
                                 <div className="bill-amt">
-                                    $5<small>per month</small>
+                                    {money(price('send', interval))}
+                                    <small>{yearly ? 'per year' : 'per month'}</small>
                                 </div>
                                 <div className="bill-note">Flat plan fee, billed by Creem.</div>
                             </div>
@@ -498,83 +517,11 @@ export default function Pricing() {
                         </div>
                     </div>
                     <p className="faq-more">
-                        Anything else? The <a href="/docs/api">docs</a> go into detail.
+                        Anything else? The <Link href="/docs/api">docs</Link> go into detail.
                     </p>
                 </div>
             </section>
-            <section id="ps-cta" className="ps-sec">
-                <div className="wrap">
-                    <div className="cta-stage" id="cta-seed-stage">
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-blue)',
-                                    width: '140px',
-                                    height: '186px',
-                                    left: '120px',
-                                    top: '40px',
-                                    rotate: '-24deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-rose)',
-                                    width: '90px',
-                                    height: '120px',
-                                    left: '190px',
-                                    bottom: '30px',
-                                    rotate: '18deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-teal)',
-                                    width: '160px',
-                                    height: '212px',
-                                    right: '110px',
-                                    bottom: '20px',
-                                    rotate: '22deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-lilac)',
-                                    width: '70px',
-                                    height: '94px',
-                                    right: '200px',
-                                    top: '50px',
-                                    rotate: '-18deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span className="cta-seed">
-                            <i />
-                        </span>
-                        <div className="cta-in">
-                            <h2>Bring your AWS. We'll bring the rest.</h2>
-                            <p>Everything unlocked for 7 days. No card needed to start.</p>
-                            <div className="ps-ctas">
-                                <Link href="/register" className="btn ink lg">
-                                    Start free trial <HeroIcon name="arrow-right" variant="mini" />
-                                </Link>{' '}
-                                <a className="btn ghost lg" href="/docs/api">
-                                    Read the docs
-                                </a>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
+            <CtaSection secondaryHref="/docs/api" secondaryLabel="Read the docs" />
         </SiteLayout>
     );
 }

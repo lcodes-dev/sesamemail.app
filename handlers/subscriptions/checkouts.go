@@ -43,6 +43,13 @@ func (Checkouts) Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	subscription, err := models.SubscriptionOf(r, workspace.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if subscription != nil && subscription.AllowsSending(r) {
+		return web.Invalid("plan", "This workspace already has a subscription. Change plans below or manage it in the billing portal.")
+	}
 
 	overview, err := urls.Route(r, "dashboard.show", "workspace", &workspace)
 	if err != nil {

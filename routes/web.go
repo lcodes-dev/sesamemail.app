@@ -30,7 +30,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/setup", accounts.Setup{}.Store)
 	})
 
-	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
+	route.Middleware(access.Guest{}).Group(func(route *routing.Router) {
 		route.Get("/login", accounts.Sessions{}.Create).Name("login")
 		route.Post("/login", accounts.Sessions{}.Store)
 		route.Get("/forgot-password", accounts.PasswordResets{}.Create)

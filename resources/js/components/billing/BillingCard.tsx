@@ -1,23 +1,27 @@
 import { router } from '@inertiajs/react';
 import { useState } from 'react';
 
-import { UnfinishedCheckout } from '@/components/billing/BillingBanner';
 import PlanPicker from '@/components/billing/PlanPicker';
-import { EngageBadge, ProductChip, usePortal } from '@/components/billing/parts';
+import { EngageBadge, ProductChip, TrialProgress, UnfinishedCheckout, usePortal } from '@/components/billing/parts';
 import Button from '@/components/ui/Button';
 import Dialog from '@/components/ui/Dialog';
 import Icon, { type IconName } from '@/components/ui/Icon';
 import Pill from '@/components/ui/Pill';
 import {
-    TRIAL_DAYS,
     type AddOn,
+    addOnPrice,
     addOns,
+    daysLeftLabel,
+    engageSavings,
     includes,
+    isEnding,
+    isLate,
     per,
     planNames,
     planWith,
     price,
     subscriptionPills,
+    upgradeDelta,
 } from '@/lib/billing';
 import { day } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
@@ -28,26 +32,30 @@ type Subscription = NonNullable<Billing['subscription']>;
 const yearlyCost = (plan: Plan, interval: BillingInterval) => price(plan, interval) * (interval === 'yearly' ? 1 : 12);
 
 export default function BillingCard({ billing }: { billing: Billing }) {
+    const [choosing, setChoosing] = useState(false);
     const { subscription, trial } = billing;
 
     return (
-        <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
-            <header className="flex items-center gap-3 border-b border-line px-3.5 py-2.5">
-                <h2 className="m-0 flex-1 text-[14.5px]">Billing</h2>
-                <span className="text-xs text-ink-muted">Owners only</span>
-            </header>
-            {billing.unfinished_checkout && <UnfinishedCheckout billing={billing} />}
-            {billing.subscribed && subscription ? (
-                <Subscribed subscription={subscription} />
-            ) : trial && !trial.ended ? (
-                <OnTrial billing={billing} />
-            ) : (
-                <NoPlan billing={billing} />
-            )}
-            <footer className="border-t border-line bg-subtle px-3.5 py-2.5 text-ui text-ink-muted">
-                AWS bills sending directly to your AWS account.
-            </footer>
-        </section>
+        <>
+            <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
+                <header className="flex items-center gap-3 border-b border-line px-3.5 py-2.5">
+                    <h2 className="m-0 flex-1 text-[14.5px]">Billing</h2>
+                    <span className="text-xs text-ink-muted">Owners only</span>
+                </header>
+                {billing.subscribed && subscription ? (
+                    <Subscribed subscription={subscription} />
+                ) : trial && !trial.ended ? (
+                    <OnTrial trial={trial} onChoose={() => setChoosing(true)} />
+                ) : (
+                    <NoPlan billing={billing} onChoose={() => setChoosing(true)} />
+                )}
+                <footer className="border-t border-line bg-subtle px-3.5 py-2.5 text-ui text-ink-muted">
+                    AWS bills sending directly to your AWS account.
+                </footer>
+            </section>
+            {billing.unfinished_checkout && <UnfinishedCheckout onChoose={() => setChoosing(true)} />}
+            {choosing && <PlanPicker billing={billing} onClose={() => setChoosing(false)} />}
+        </>
     );
 }
 
@@ -129,36 +137,36 @@ function Facts({ items }: { items: [string, React.ReactNode][] }) {
     );
 }
 
-function OnTrial({ billing }: { billing: Billing }) {
-    const [choosing, setChoosing] = useState(false);
-    const trial = billing.trial!;
-
+function OnTrial({ trial, onChoose }: { trial: NonNullable<Billing['trial']>; onChoose: () => void }) {
     return (
         <>
             <Heading
                 title="Free trial"
-                pill={<Pill tone="warn">{trial.days_left === 0 ? 'Ends today' : `${trial.days_left} days left`}</Pill>}
-                action={<ChooseButton onClick={() => setChoosing(true)} />}
+                pill={<Pill tone="warn">{daysLeftLabel(trial.days_left, true)}</Pill>}
+                action={<ChooseButton onClick={onChoose} />}
             >
                 Everything is unlocked until {day(trial.ends_at)}. Without a plan, sending and campaigns pause then;
                 nothing is deleted.
             </Heading>
-            <div className="flex gap-1 px-3.5 pb-3.5" aria-hidden="true">
-                {Array.from({ length: TRIAL_DAYS }, (_, index) => (
-                    <span
-                        key={index}
-                        className={`h-1.5 flex-1 rounded-full ${index < TRIAL_DAYS - trial.days_left ? 'bg-primary' : 'bg-fill'}`}
-                    />
-                ))}
-            </div>
+            <TrialProgress daysLeft={trial.days_left} />
             <Products />
-            {choosing && <PlanPicker billing={billing} onClose={() => setChoosing(false)} />}
         </>
     );
 }
 
-function NoPlan({ billing }: { billing: Billing }) {
-    const [choosing, setChoosing] = useState(false);
+function noPlanLead(billing: Billing) {
+    const { subscription, trial } = billing;
+    if (subscription) {
+        const ended = subscription.current_period_end ? ` ${day(subscription.current_period_end)}` : '';
+        return `${planNames[subscription.plan]} ended${ended}. Sending and campaigns are paused; addresses, templates, contacts and conversations are kept, and new inbox email waits for a plan.`;
+    }
+    if (trial) {
+        return `Your trial ended ${day(trial.ends_at)}. Sending and campaigns are paused; addresses, templates, contacts and conversations are kept, and new inbox email waits for a plan.`;
+    }
+    return 'Choose a plan to send from this workspace.';
+}
+
+function NoPlan({ billing, onChoose }: { billing: Billing; onChoose: () => void }) {
     const portal = usePortal();
     const { subscription } = billing;
     const pill = subscription && subscriptionPills[subscription.status];
@@ -168,13 +176,9 @@ function NoPlan({ billing }: { billing: Billing }) {
             <Heading
                 title="No plan"
                 pill={pill && <Pill tone={pill.tone}>{pill.label}</Pill>}
-                action={<ChooseButton onClick={() => setChoosing(true)} />}
+                action={<ChooseButton onClick={onChoose} />}
             >
-                {subscription
-                    ? `${planNames[subscription.plan]} ended${subscription.current_period_end ? ` ${day(subscription.current_period_end)}` : ''}. Sending and campaigns are paused; addresses, templates, contacts and conversations are kept, and new inbox email waits for a plan.`
-                    : billing.trial
-                      ? `Your trial ended ${day(billing.trial.ends_at)}. Sending and campaigns are paused; addresses, templates, contacts and conversations are kept, and new inbox email waits for a plan.`
-                      : 'Choose a plan to send from this workspace.'}
+                {noPlanLead(billing)}
             </Heading>
             <Products notInPlan />
             {subscription && (
@@ -198,7 +202,6 @@ function NoPlan({ billing }: { billing: Billing }) {
                     ]}
                 />
             )}
-            {choosing && <PlanPicker billing={billing} onClose={() => setChoosing(false)} />}
         </>
     );
 }
@@ -247,19 +250,58 @@ interface Change {
     addOn?: AddOn;
 }
 
+function subscribedLead(subscription: Subscription, amount: string, end: string | null): React.ReactNode {
+    if (isEnding(subscription.status)) {
+        return `Your plan ends ${end ?? 'at the end of this period'}. After that sending and campaigns pause; nothing is deleted. You can undo the cancellation in Creem.`;
+    }
+    if (isLate(subscription.status)) {
+        return (
+            <>
+                <b className="font-semibold text-ink">{amount}</b> · payment failed
+                {subscription.past_due_since && ` ${day(subscription.past_due_since)}`}
+            </>
+        );
+    }
+    return (
+        <>
+            <b className="font-semibold text-ink">{amount}</b>
+            {end && ` · next charge ${end}`}
+        </>
+    );
+}
+
+function nextChargeText(subscription: Subscription, end: string | null): React.ReactNode {
+    const { plan, interval, status } = subscription;
+    if (isEnding(status)) {
+        return (
+            <>
+                None<span className="text-ink-muted"> · ends {end}</span>
+            </>
+        );
+    }
+    if (isLate(status)) {
+        return (
+            <>
+                Retrying<span className="text-ink-muted"> · ${price(plan, interval)} due</span>
+            </>
+        );
+    }
+    return end ? `${end} · $${price(plan, interval)}` : '—';
+}
+
 function Subscribed({ subscription }: { subscription: Subscription }) {
     const portal = usePortal();
     const [change, setChange] = useState<Change | null>(null);
     const { plan, interval, status } = subscription;
     const has = includes(plan);
-    const late = status === 'past_due' || status === 'unpaid';
-    const ending = status === 'scheduled_cancel' || status === 'canceled';
+    const late = isLate(status);
+    const ending = isEnding(status);
     const frozen = late || ending;
     const other: BillingInterval = interval === 'monthly' ? 'yearly' : 'monthly';
-    const end = subscription.current_period_end && day(subscription.current_period_end);
+    const end = subscription.current_period_end ? day(subscription.current_period_end) : null;
     const pill = subscriptionPills[status];
     const amount = `$${price(plan, interval)}${per(interval)}`;
-    const times = interval === 'yearly' ? 10 : 1;
+    const separately = price('engage', interval) + engageSavings(interval);
 
     const toggle = (key: AddOn): Change => ({
         plan: planWith(key === 'inbox' ? !has.inbox : has.inbox, key === 'marketing' ? !has.marketing : has.marketing),
@@ -283,19 +325,7 @@ function Subscribed({ subscription }: { subscription: Subscription }) {
                     ) : undefined
                 }
             >
-                {ending ? (
-                    `Your plan ends ${end ?? 'at the end of this period'}. After that sending and campaigns pause; nothing is deleted. You can undo the cancellation in Creem.`
-                ) : late ? (
-                    <>
-                        <b className="font-semibold text-ink">{amount}</b> · payment failed
-                        {subscription.past_due_since && ` ${day(subscription.past_due_since)}`}
-                    </>
-                ) : (
-                    <>
-                        <b className="font-semibold text-ink">{amount}</b>
-                        {end && ` · next charge ${end}`}
-                    </>
-                )}
+                {subscribedLead(subscription, amount, end)}
             </Heading>
 
             {late && (
@@ -327,51 +357,56 @@ function Subscribed({ subscription }: { subscription: Subscription }) {
             >
                 {tag('Included')}
             </Row>
-            {(['inbox', 'marketing'] as const).map((key) => (
-                <Row
-                    key={key}
-                    product={key}
-                    name={addOns[key].name}
-                    addOn
-                    description={addOns[key].description}
-                    price={has[key] && plan !== 'engage' ? `+$${addOns[key].price * times}${per(interval)}` : undefined}
-                    muted={!has[key]}
-                >
-                    {has[key] ? (
-                        <>
-                            {!ending && (
-                                <button
-                                    type="button"
-                                    disabled={frozen}
-                                    onClick={() => setChange(toggle(key))}
-                                    className="cursor-pointer border-0 bg-transparent p-0 text-ui font-semibold text-ink-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                    Remove
-                                </button>
-                            )}
-                            <Pill tone="ok">{plan === 'engage' ? 'In Engage' : 'On'}</Pill>
-                        </>
-                    ) : (
-                        <>
-                            {tag('Off')}
-                            {!ending && (
-                                <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    disabled={frozen}
-                                    onClick={() => setChange(toggle(key))}
-                                >
-                                    Add {addOns[key].name}
-                                    <span className="font-normal text-ink-muted">
-                                        +${addOns[key].price * times}
-                                        {per(interval)}
-                                    </span>
-                                </Button>
-                            )}
-                        </>
-                    )}
-                </Row>
-            ))}
+            {(['inbox', 'marketing'] as const).map((key) => {
+                const nextChange = toggle(key);
+                return (
+                    <Row
+                        key={key}
+                        product={key}
+                        name={addOns[key].name}
+                        addOn
+                        description={addOns[key].description}
+                        price={
+                            has[key] && plan !== 'engage' ? `+$${addOnPrice(key, interval)}${per(interval)}` : undefined
+                        }
+                        muted={!has[key]}
+                    >
+                        {has[key] ? (
+                            <>
+                                {!ending && (
+                                    <button
+                                        type="button"
+                                        disabled={frozen}
+                                        onClick={() => setChange(nextChange)}
+                                        className="cursor-pointer border-0 bg-transparent p-0 text-ui font-semibold text-ink-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        Remove
+                                    </button>
+                                )}
+                                <Pill tone="ok">{plan === 'engage' ? 'In Engage' : 'On'}</Pill>
+                            </>
+                        ) : (
+                            <>
+                                {tag('Off')}
+                                {!ending && (
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        disabled={frozen}
+                                        onClick={() => setChange(nextChange)}
+                                    >
+                                        Add {addOns[key].name}
+                                        <span className="font-normal text-ink-muted">
+                                            +${upgradeDelta(plan, nextChange.plan, interval)}
+                                            {per(interval)}
+                                        </span>
+                                    </Button>
+                                )}
+                            </>
+                        )}
+                    </Row>
+                );
+            })}
             {missing && !ending && (
                 <div
                     className={`mx-3.5 mb-3 flex flex-wrap items-center gap-2.5 rounded-control border border-dashed border-primary/60 px-3 py-2 text-ui ${frozen ? 'opacity-50' : ''}`}
@@ -385,7 +420,7 @@ function Subscribed({ subscription }: { subscription: Subscription }) {
                             ${price('engage', interval)}
                             {per(interval)}
                         </b>{' '}
-                        instead of ${price('send', interval) + (addOns.inbox.price + addOns.marketing.price) * times}.
+                        instead of ${separately}.
                     </span>
                     {plan === 'send' && (
                         <button
@@ -426,22 +461,7 @@ function Subscribed({ subscription }: { subscription: Subscription }) {
                             )}
                         </>,
                     ],
-                    [
-                        'Next charge',
-                        ending ? (
-                            <>
-                                None<span className="text-ink-muted"> · ends {end}</span>
-                            </>
-                        ) : late ? (
-                            <>
-                                Retrying<span className="text-ink-muted"> · ${price(plan, interval)} due</span>
-                            </>
-                        ) : end ? (
-                            `${end} · $${price(plan, interval)}`
-                        ) : (
-                            '—'
-                        ),
-                    ],
+                    ['Next charge', nextChargeText(subscription, end)],
                     [
                         'Payments',
                         subscription.creem_customer_id ? (
@@ -472,6 +492,52 @@ function PortalLink({ portal, children }: { portal: ReturnType<typeof usePortal>
     );
 }
 
+function describeChange(
+    change: Change,
+    end: string | null,
+): { title: string; action: string; notes: [IconName, string][] } {
+    const until = end ?? 'the end of this period';
+
+    if (change.kind === 'interval') {
+        return {
+            title: `Switch to ${change.interval} billing?`,
+            action: `Switch to ${change.interval}`,
+            notes: change.interval === 'monthly' ? [['clock', `You stay on yearly billing until ${until}.`]] : [],
+        };
+    }
+
+    const name = change.addOn ? addOns[change.addOn].name : planNames[change.plan];
+
+    if (change.kind === 'remove') {
+        const notes: [IconName, string][] =
+            change.addOn === 'inbox'
+                ? [
+                      ['clock', `Inbox keeps working until ${until}.`],
+                      [
+                          'inbox',
+                          'After that, your shared inboxes are read-only. New email is still kept and shows up when you add Inbox back.',
+                      ],
+                      ['refresh', 'Nothing is lost: conversations are kept the whole time.'],
+                      ['card', 'No refund for the current period.'],
+                  ]
+                : change.addOn === 'marketing'
+                  ? [
+                        ['clock', `Marketing keeps working until ${until}.`],
+                        ['campaigns', 'After that, lists and campaigns lock until you add Marketing back.'],
+                        ['refresh', 'Contacts and campaigns are kept the whole time.'],
+                        ['card', 'No refund for the current period.'],
+                    ]
+                  : [];
+        return { title: `Remove ${name}?`, action: `Remove ${name}`, notes };
+    }
+
+    return {
+        title: change.addOn ? `Add ${name}?` : `Switch to ${name}?`,
+        action: change.addOn ? `Add ${name}` : `Switch to ${name}`,
+        notes: [],
+    };
+}
+
 function ConfirmChange({
     subscription,
     change,
@@ -488,7 +554,10 @@ function ConfirmChange({
     // As the server decides: a plan that costs more over a year is charged now, anything else waits for the next charge.
     const dearer = yearlyCost(change.plan, change.interval) > yearlyCost(plan, interval);
     const when = dearer ? 'From today' : end ? `From ${end}` : 'From the next charge';
-    const name = change.addOn ? addOns[change.addOn].name : planNames[change.plan];
+    const lead = dearer
+        ? 'You’re charged the difference for the rest of this period now.'
+        : `Your plan changes from the next charge${end ? ` on ${end}` : ''}.`;
+    const { title, action, notes } = describeChange(change, end);
 
     const apply = () =>
         router.put(
@@ -500,48 +569,6 @@ function ConfirmChange({
                 onSuccess: onClose,
             },
         );
-
-    const title =
-        change.kind === 'interval'
-            ? `Switch to ${change.interval} billing?`
-            : change.kind === 'remove'
-              ? `Remove ${name}?`
-              : change.addOn
-                ? `Add ${name}?`
-                : `Switch to ${name}?`;
-    const lead = dearer
-        ? 'You’re charged the difference for the rest of this period now.'
-        : `Your plan changes from the next charge${end ? ` on ${end}` : ''}.`;
-    const action =
-        change.kind === 'interval'
-            ? `Switch to ${change.interval}`
-            : change.kind === 'remove'
-              ? `Remove ${name}`
-              : change.addOn
-                ? `Add ${name}`
-                : `Switch to ${name}`;
-
-    const notes: [IconName, React.ReactNode][] =
-        change.kind === 'remove' && change.addOn === 'inbox'
-            ? [
-                  ['clock', `Inbox keeps working until ${end ?? 'the end of this period'}.`],
-                  [
-                      'inbox',
-                      'After that, your shared inboxes are read-only. New email is still kept and shows up when you add Inbox back.',
-                  ],
-                  ['refresh', 'Nothing is lost: conversations are kept the whole time.'],
-                  ['card', 'No refund for the current period.'],
-              ]
-            : change.kind === 'remove' && change.addOn === 'marketing'
-              ? [
-                    ['clock', `Marketing keeps working until ${end ?? 'the end of this period'}.`],
-                    ['campaigns', 'After that, lists and campaigns lock until you add Marketing back.'],
-                    ['refresh', 'Contacts and campaigns are kept the whole time.'],
-                    ['card', 'No refund for the current period.'],
-                ]
-              : change.kind === 'interval' && change.interval === 'monthly'
-                ? [['clock', `You stay on yearly billing until ${end ?? 'the end of this period'}.`]]
-                : [];
 
     return (
         <Dialog

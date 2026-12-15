@@ -35,10 +35,12 @@ const emptySet = new Set<string>();
 
 export default function Index(props: Props) {
     const { inboxes, domains, update_permissions_url, can_manage } = props;
+    const readOnly = useInboxReadOnly();
+    const canManage = can_manage && !readOnly;
     const query = useQuery();
-    const [creating, setCreating] = useState(can_manage && query.get('add') !== null);
-    const create = () => setCreating(true);
-    const drawer = creating && (
+    const [creating, setCreating] = useState(canManage && query.get('add') !== null);
+    const create = () => canManage && setCreating(true);
+    const drawer = creating && canManage && (
         <CreateInboxDrawer domains={domains} updateUrl={update_permissions_url} onClose={() => setCreating(false)} />
     );
 
@@ -46,7 +48,7 @@ export default function Index(props: Props) {
         return (
             <AppLayout title="Inbox">
                 <PageHeader title="Inbox" description="Email people send you, in one place" />
-                <Empty domains={domains} updateUrl={update_permissions_url} canManage={can_manage} onCreate={create} />
+                <Empty domains={domains} updateUrl={update_permissions_url} canManage={canManage} onCreate={create} />
                 {drawer}
             </AppLayout>
         );
@@ -54,7 +56,7 @@ export default function Index(props: Props) {
 
     return (
         <AppLayout title={props.open ? props.open.conversation.subject : 'Inbox'} bleed>
-            <Workspace {...props} onCreate={create} />
+            <Workspace {...props} can_manage={canManage} onCreate={create} />
             {drawer}
         </AppLayout>
     );
@@ -80,15 +82,18 @@ function Workspace({
     const [selection, setSelection] = useState<{ scope: string; ids: Set<string> }>({ scope, ids: emptySet });
     const [searching, setSearching] = useState(query.get('q') !== null);
     const [opened, setOpened] = useState<Set<string>>(new Set());
-    const selected = selection.scope === scope ? selection.ids : emptySet;
+    const readOnly = useInboxReadOnly();
+    const selected = !readOnly && selection.scope === scope ? selection.ids : emptySet;
     const rows = conversations.data;
     const at = rows.findIndex((row) => row.id === open?.conversation.id);
-    const readOnly = useInboxReadOnly();
 
     const setSelected = (ids: Set<string>) => setSelection({ scope, ids });
     const clearSelected = () => setSelection({ scope, ids: emptySet });
 
     const toggle = (id: string) => {
+        if (readOnly) {
+            return;
+        }
         const next = new Set(selected);
         if (!next.delete(id)) {
             next.add(id);
@@ -139,7 +144,7 @@ function Workspace({
         } else if (event.key === '/') {
             event.preventDefault();
             setSearching(true);
-        } else if (event.key === 'x' && open) {
+        } else if (event.key === 'x' && open && !readOnly) {
             toggle(open.conversation.id);
         } else if ((event.key === 'j' || event.key === 'Enter') && !open) {
             event.preventDefault();
@@ -189,7 +194,7 @@ function Workspace({
                                 read={opened.has(conversation.id)}
                                 selecting={selected.size > 0}
                                 selected={selected.has(conversation.id)}
-                                onToggle={() => toggle(conversation.id)}
+                                onToggle={readOnly ? undefined : () => toggle(conversation.id)}
                                 onOpen={() => setOpened((ids) => new Set(ids).add(conversation.id))}
                                 href={href({ conversation: conversation.id })}
                             />
@@ -207,7 +212,7 @@ function Workspace({
                     )}
                 </div>
 
-                {selected.size > 0 ? (
+                {!readOnly && selected.size > 0 ? (
                     <BulkBar
                         ids={[...selected]}
                         all={rows.length}
@@ -227,8 +232,13 @@ function Workspace({
                     <footer className="flex items-center gap-1.5 border-t border-line px-3.5 py-2 text-xs text-ink-muted">
                         <Kbd>j</Kbd>
                         <Kbd>k</Kbd> move <span className="w-1.5" />
-                        <Kbd>↵</Kbd> open <span className="w-1.5" />
-                        <Kbd>x</Kbd> select
+                        <Kbd>↵</Kbd> open
+                        {!readOnly && (
+                            <>
+                                <span className="w-1.5" />
+                                <Kbd>x</Kbd> select
+                            </>
+                        )}
                         <span className="ml-auto">
                             {inbox?.kind === 'shared'
                                 ? `${number(counts.all)} in inbox`

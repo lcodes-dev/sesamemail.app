@@ -51,8 +51,10 @@ func (EmailVerifications) Show(r *web.Request) *web.Response {
 	case err != nil:
 		return web.Fail(err)
 	}
-	if err := audience.FollowConsent(r, user, newsConsent(r, models.ConsentForm, "sign_up")); err != nil {
-		return web.Fail(err)
+	if user.MarketingConsentAt != nil {
+		if err := audience.FollowConsent(r, user, newsConsent(r, models.ConsentForm, "sign_up")); err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	return auth.RedirectIntendedRoute("overview")

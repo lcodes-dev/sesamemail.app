@@ -66,7 +66,7 @@ export default function SiteHeader() {
                     <Link href="/developers" className={url.startsWith('/developers') ? 'on' : ''}>
                         Developers
                     </Link>
-                    <a href="/docs/api">Docs</a>
+                    <Link href="/docs/api">Docs</Link>
                 </nav>
                 <div className="head-actions">
                     {user ? (
@@ -103,7 +103,7 @@ export default function SiteHeader() {
                     ))}
                     <Link href="/pricing">Pricing</Link>
                     <Link href="/developers">Developers</Link>
-                    <a href="/docs/api">Docs</a>
+                    <Link href="/docs/api">Docs</Link>
                     {!user && <Link href="/login">Log in</Link>}
                 </nav>
             )}

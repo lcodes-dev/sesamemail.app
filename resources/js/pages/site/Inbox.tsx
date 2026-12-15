@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 
+import CtaSection from '@/components/site/CtaSection';
 import HeroIcon from '@/components/site/HeroIcon';
 import SiteLayout from '@/layouts/SiteLayout';
 
@@ -114,13 +115,10 @@ export default function Inbox() {
                             </div>
                             <div className="shot-view" inert aria-hidden="true">
                                 <div className="shot-scale">
-                                    <div data-pf-body="" className="antialiased">
-                                        <div id="app">
+                                    <div className="antialiased">
+                                        <div className="shot-app">
                                             <div className="ib-shell">
-                                                <aside
-                                                    className="flex-col gap-0.5 border-r border-side-line bg-side px-2.5 py-3 text-ink md:sticky md:top-0 md:flex md:h-screen md:overflow-auto hidden"
-                                                    style={{}}
-                                                >
+                                                <aside className="flex-col gap-0.5 border-r border-side-line bg-side px-2.5 py-3 text-ink md:sticky md:top-0 md:flex md:h-screen md:overflow-auto hidden">
                                                     <div className="flex items-center px-2 pt-0.5 pb-2.5">
                                                         <div className="flex items-center gap-2 font-display text-xl font-extrabold tracking-[-0.04em]">
                                                             <span className="seed relative mr-0.5 h-[21px] w-[15px] -rotate-[24deg] bg-primary">
@@ -128,12 +126,6 @@ export default function Inbox() {
                                                             </span>
                                                             sesame
                                                         </div>
-                                                        <button
-                                                            type="button"
-                                                            aria-label="Close menu"
-                                                            className="grid size-[38px] flex-none cursor-pointer place-items-center rounded-[10px] border border-side-line bg-surface text-ink md:hidden ml-auto"
-                                                            style={{ display: 'none !important' }}
-                                                        />
                                                     </div>
                                                     <div className="relative mb-2">
                                                         <button
@@ -426,7 +418,7 @@ export default function Inbox() {
                                                         </button>
                                                     </div>
                                                 </aside>
-                                                <main
+                                                <div
                                                     id="inbox"
                                                     style={
                                                         { '--section': 'var(--section-inbox)' } as React.CSSProperties
@@ -837,7 +829,7 @@ export default function Inbox() {
                                                             </p>
                                                         </div>
                                                     </aside>
-                                                </main>
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
@@ -1388,79 +1380,10 @@ export default function Inbox() {
                     </div>
                 </div>
             </section>
-            <section id="ps-cta" className="ps-sec">
-                <div className="wrap">
-                    <div className="cta-stage" id="cta-seed-stage">
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-blue)',
-                                    width: '140px',
-                                    height: '186px',
-                                    left: '120px',
-                                    top: '40px',
-                                    rotate: '-24deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-rose)',
-                                    width: '90px',
-                                    height: '120px',
-                                    left: '190px',
-                                    bottom: '30px',
-                                    rotate: '18deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-teal)',
-                                    width: '160px',
-                                    height: '212px',
-                                    right: '110px',
-                                    bottom: '20px',
-                                    rotate: '22deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-lilac)',
-                                    width: '70px',
-                                    height: '94px',
-                                    right: '200px',
-                                    top: '50px',
-                                    rotate: '-18deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span className="cta-seed">
-                            <i />
-                        </span>
-                        <div className="cta-in">
-                            <h2>Your support inbox, on your own domain.</h2>
-                            <p>Try Inbox with everything unlocked for 7 days. No card needed to start.</p>
-                            <div className="ps-ctas">
-                                <Link href="/register" className="btn ink lg">
-                                    Start free trial <HeroIcon name="arrow-right" variant="mini" />
-                                </Link>{' '}
-                                <Link href="/pricing" className="btn ghost lg">
-                                    See pricing
-                                </Link>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
+            <CtaSection
+                title="Your support inbox, on your own domain."
+                description="Try Inbox with everything unlocked for 7 days. No card needed to start."
+            />
         </SiteLayout>
     );
 }

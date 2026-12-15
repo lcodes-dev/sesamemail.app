@@ -40,7 +40,7 @@ export default function SiteFooter() {
                                 <Link href="/developers">Developers</Link>
                             </li>
                             <li>
-                                <a href="/docs/api">Docs</a>
+                                <Link href="/docs/api">Docs</Link>
                             </li>
                         </ul>
                     </div>

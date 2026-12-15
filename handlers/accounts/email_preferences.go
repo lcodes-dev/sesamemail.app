@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"context"
 	"time"
 
 	"go.laravel.com/date"
@@ -35,10 +36,14 @@ func (EmailPreferences) Update(r *web.Request) *web.Response {
 	if form.ProductNews {
 		consentAt, kind = new(date.Now(r)), models.ConsentForm
 	}
-	if err := model.Update(r, user, db.Values{"marketing_consent_at": consentAt}); err != nil {
-		return web.Fail(err)
-	}
-	if err := audience.FollowConsent(r, user, newsConsent(r, kind, "settings")); err != nil {
+	err = db.Transaction(r, func(ctx context.Context) error {
+		if err := model.Update(ctx, user, db.Values{"marketing_consent_at": consentAt}); err != nil {
+			return err
+		}
+
+		return audience.FollowConsent(ctx, user, newsConsent(r, kind, "settings"))
+	})
+	if err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", "Email preferences saved")
@@ -51,7 +56,7 @@ func newsConsent(r *web.Request, kind models.ConsentKind, source string) audienc
 	return audience.Consent{
 		Kind:      kind,
 		IP:        new(r.IP()),
-		UserAgent: new(r.Header.Get("User-Agent")),
+		UserAgent: models.OptionalString(r.Header.Get("User-Agent")),
 		Detail:    map[string]any{"source": source},
 	}
 }

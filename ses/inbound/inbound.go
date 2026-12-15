@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -78,7 +79,7 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 		if !inPlan {
 			return hold(ctx, region, receipt, raw)
 		}
-		opened, err = deliverToInboxes(ctx, region, receipt, parsed)
+		opened, err = deliverToInboxes(ctx, region, receipt, parsed, date.Now(ctx))
 
 		return err
 	})
@@ -131,6 +132,8 @@ func hold(ctx context.Context, region *models.ConnectionRegion, receipt inboundR
 	})
 }
 
+const releaseLimit = 100
+
 // ReleaseHeld files the mail held for each workspace that has Inbox again, as it would have been on arrival but
 // without automatic replies: the customer wrote a while ago.
 func ReleaseHeld(ctx context.Context) error {
@@ -141,28 +144,50 @@ func ReleaseHeld(ctx context.Context) error {
 	for _, workspaceID := range workspaceIDs {
 		inPlan, err := receivesMail(ctx, workspaceID)
 		if err != nil {
-			return err
+			slog.ErrorContext(ctx, "couldn't check held mail plan", "workspace", workspaceID, "error", err)
+			continue
 		}
 		if !inPlan {
 			continue
 		}
-		held, err := model.Query[models.HeldEmail]().WhereEq("workspace_id", workspaceID).OrderBy("created_at").Get(ctx)
-		if err != nil {
-			return err
-		}
-		for _, email := range held {
-			if err := release(ctx, &email); err != nil {
-				return err
-			}
+		if err := releaseWorkspace(ctx, workspaceID); err != nil {
+			slog.ErrorContext(ctx, "held mail wasn't filed", "workspace", workspaceID, "error", err)
+			continue
 		}
 	}
 
 	return nil
 }
 
-func release(ctx context.Context, held *models.HeldEmail) error {
-	return db.Transaction(ctx, func(ctx context.Context) error {
-		if err := model.Delete(ctx, held); err != nil {
+func releaseWorkspace(ctx context.Context, workspaceID uuid.UUID) error {
+	for range releaseLimit {
+		claimed, err := releaseNext(ctx, workspaceID)
+		if err != nil || !claimed {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func releaseNext(ctx context.Context, workspaceID uuid.UUID) (bool, error) {
+	var claimed bool
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		held, err := model.Query[models.HeldEmail]().
+			WhereEq("workspace_id", workspaceID).
+			OrderBy("created_at").
+			OrderBy("id").
+			LockForUpdate().
+			SkipLocked().
+			First(ctx)
+		if db.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		claimed = true
+		if err := model.Delete(ctx, &held); err != nil {
 			return err
 		}
 		parsed, ok := email.Parse(held.Raw)
@@ -174,27 +199,12 @@ func release(ctx context.Context, held *models.HeldEmail) error {
 			return err
 		}
 		receipt := inboundReceipt{recipients: held.Recipients.V, key: held.ObjectKey, verdicts: held.Verdicts.V}
-		if _, err := deliverToInboxes(ctx, &region, receipt, parsed); err != nil {
-			return err
-		}
+		_, err = deliverToInboxes(ctx, &region, receipt, parsed, held.CreatedAt)
 
-		return backdate(ctx, held)
-	})
-}
-
-// backdate gives what release filed the time the email arrived, not the time Inbox came back.
-func backdate(ctx context.Context, held *models.HeldEmail) error {
-	filed := db.Table("conversation_messages").
-		Select("conversation_id").WhereEq("workspace_id", held.WorkspaceID).WhereEq("raw_key", held.ObjectKey)
-	if _, err := db.Table("conversations").WhereIn("id", filed).
-		Update(ctx, db.Values{"last_message_at": held.CreatedAt}); err != nil {
 		return err
-	}
-	_, err := db.Table("conversation_messages").
-		WhereEq("workspace_id", held.WorkspaceID).WhereEq("raw_key", held.ObjectKey).
-		Update(ctx, db.Values{"created_at": held.CreatedAt})
+	})
 
-	return err
+	return claimed, err
 }
 
 // openedConversation is a conversation a received email opened, which may get the inbox's automatic reply.
@@ -205,7 +215,7 @@ type openedConversation struct {
 
 // deliverToInboxes files the email in each inbox it was addressed to. A forward confirmation is kept on its inbox
 // instead of opening a conversation.
-func deliverToInboxes(ctx context.Context, region *models.ConnectionRegion, receipt inboundReceipt, parsed *email.Parsed) ([]openedConversation, error) {
+func deliverToInboxes(ctx context.Context, region *models.ConnectionRegion, receipt inboundReceipt, parsed *email.Parsed, receivedAt time.Time) ([]openedConversation, error) {
 	var opened []openedConversation
 	delivered := false
 	for _, recipient := range receipt.recipients {
@@ -217,8 +227,10 @@ func deliverToInboxes(ctx context.Context, region *models.ConnectionRegion, rece
 			continue
 		}
 		delivered = true
-		if err := model.Update(ctx, inbox, db.Values{"last_email_at": date.Now(ctx)}); err != nil {
-			return nil, err
+		if inbox.LastEmailAt == nil || receivedAt.After(*inbox.LastEmailAt) {
+			if err := model.Update(ctx, inbox, db.Values{"last_email_at": receivedAt}); err != nil {
+				return nil, err
+			}
 		}
 		confirmed, err := confirmsForward(ctx, inbox, parsed, receipt.verdicts)
 		if err != nil {
@@ -227,7 +239,7 @@ func deliverToInboxes(ctx context.Context, region *models.ConnectionRegion, rece
 		if confirmed {
 			continue
 		}
-		conversation, err := storeInboundMessage(ctx, inbox, token, parsed, receipt.verdicts, receipt.key)
+		conversation, err := storeInboundMessage(ctx, inbox, token, parsed, receipt.verdicts, receipt.key, receivedAt)
 		if err != nil {
 			return nil, err
 		}
@@ -329,7 +341,7 @@ func confirmsForward(ctx context.Context, inbox *models.Inbox, parsed *email.Par
 }
 
 // storeInboundMessage files the email, and returns the conversation when it opened a new one that isn't spam.
-func storeInboundMessage(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, parsed *email.Parsed, verdicts models.Verdicts, rawKey string) (*models.Conversation, error) {
+func storeInboundMessage(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, parsed *email.Parsed, verdicts models.Verdicts, rawKey string, receivedAt time.Time) (*models.Conversation, error) {
 	fromEmail, _ := parsed.From()
 	conversation, err := conversationForReply(ctx, inbox, token, fromEmail, append(parsed.IDs("In-Reply-To"), parsed.IDs("References")...))
 	if err != nil {
@@ -337,15 +349,15 @@ func storeInboundMessage(ctx context.Context, inbox *models.Inbox, token models.
 	}
 	created := conversation == nil
 	if created {
-		conversation, err = openConversation(ctx, inbox, token, parsed, verdicts)
+		conversation, err = openConversation(ctx, inbox, token, parsed, verdicts, receivedAt)
 	} else {
-		err = reopenConversation(ctx, conversation, parsed)
+		err = reopenConversation(ctx, conversation, parsed, receivedAt)
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	stored := inboundMessageOf(conversation, parsed, verdicts, rawKey)
+	stored := inboundMessageOf(conversation, parsed, verdicts, rawKey, receivedAt)
 	if err := model.Create(ctx, &stored); err != nil {
 		return nil, err
 	}
@@ -357,22 +369,26 @@ func storeInboundMessage(ctx context.Context, inbox *models.Inbox, token models.
 }
 
 // reopenConversation puts a reply to an existing conversation back in the open list, unless it was marked spam.
-func reopenConversation(ctx context.Context, conversation *models.Conversation, parsed *email.Parsed) error {
+func reopenConversation(ctx context.Context, conversation *models.Conversation, parsed *email.Parsed, receivedAt time.Time) error {
 	status := models.ConversationOpen
 	if conversation.Status == models.ConversationSpam {
 		status = models.ConversationSpam
 	}
 
-	return model.Update(ctx, conversation, db.Values{
-		"status":          status,
-		"preview":         models.PreviewOf(parsed.Text),
-		"last_from_us":    false,
-		"unread":          true,
-		"last_message_at": date.Now(ctx),
-	})
+	values := db.Values{
+		"status":       status,
+		"preview":      models.PreviewOf(parsed.Text),
+		"last_from_us": false,
+		"unread":       true,
+	}
+	if receivedAt.After(conversation.LastMessageAt) {
+		values["last_message_at"] = receivedAt
+	}
+
+	return model.Update(ctx, conversation, values)
 }
 
-func inboundMessageOf(conversation *models.Conversation, parsed *email.Parsed, verdicts models.Verdicts, rawKey string) models.ConversationMessage {
+func inboundMessageOf(conversation *models.Conversation, parsed *email.Parsed, verdicts models.Verdicts, rawKey string, receivedAt time.Time) models.ConversationMessage {
 	fromEmail, fromName := parsed.From()
 	stored := models.ConversationMessage{
 		ConversationID: conversation.ID,
@@ -387,6 +403,7 @@ func inboundMessageOf(conversation *models.Conversation, parsed *email.Parsed, v
 		Verdicts:       db.NewJSON(verdicts),
 		Attachments:    db.NewJSON(attachmentsOf(parsed.Attachments)),
 		RawKey:         &rawKey,
+		CreatedAt:      receivedAt,
 	}
 	if parsed.HTML != "" {
 		stored.HTML = new(truncate(Sanitize(parsed.HTML)))
@@ -417,7 +434,7 @@ func attachmentsOf(parts []email.Part) []models.Attachment {
 	return attachments
 }
 
-func openConversation(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, parsed *email.Parsed, verdicts models.Verdicts) (*models.Conversation, error) {
+func openConversation(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, parsed *email.Parsed, verdicts models.Verdicts, receivedAt time.Time) (*models.Conversation, error) {
 	fromEmail, fromName := parsed.From()
 	number, err := models.NextConversationNumber(ctx, inbox.WorkspaceID)
 	if err != nil {
@@ -439,7 +456,8 @@ func openConversation(ctx context.Context, inbox *models.Inbox, token models.Rep
 		CustomerName:  fromName,
 		Preview:       models.PreviewOf(parsed.Text),
 		Unread:        true,
-		LastMessageAt: date.Now(ctx),
+		LastMessageAt: receivedAt,
+		CreatedAt:     receivedAt,
 	}
 	if conversation.Subject == "" {
 		conversation.Subject = "(no subject)"

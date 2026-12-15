@@ -119,9 +119,12 @@ func SummaryOf(ctx context.Context, workspace *models.Workspace) (*Summary, erro
 	if len(owners) > 0 {
 		owner = owners[0].Name
 	}
-	unfinished, err := unfinishedCheckout(ctx, workspace, subscription)
-	if err != nil {
-		return nil, err
+	unfinished := false
+	if workspace.PendingCheckoutID != nil {
+		unfinished, err = unfinishedCheckout(ctx, workspace, subscription)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return &Summary{
@@ -135,14 +138,13 @@ func SummaryOf(ctx context.Context, workspace *models.Workspace) (*Summary, erro
 }
 
 // unfinishedCheckout asks Creem about the checkout the owner last started, only while one is pending and briefly
-// cached. It's forgotten once a subscription arrives after it, or after a week.
+// cached. It's forgotten once a subscription arrives or after a week.
 func unfinishedCheckout(ctx context.Context, workspace *models.Workspace, subscription *models.BillingSubscription) (bool, error) {
-	if workspace.PendingCheckoutID == nil || workspace.PendingCheckoutAt == nil {
+	if workspace.PendingCheckoutID == nil || *workspace.PendingCheckoutID == "" || workspace.PendingCheckoutAt == nil {
 		return false, nil
 	}
 	started := *workspace.PendingCheckoutAt
-	subscribedSince := subscription != nil && subscription.AllowsSending(ctx) && !subscription.CreatedAt.Before(started)
-	if subscribedSince || date.Now(ctx).Sub(started) > 7*24*time.Hour {
+	if (subscription != nil && subscription.AllowsSending(ctx)) || date.Now(ctx).Sub(started) > 7*24*time.Hour {
 		return false, ForgetCheckout(ctx, workspace)
 	}
 
@@ -201,9 +203,15 @@ func Checkout(
 		return "", err
 	}
 
-	return response.URL, model.Update(ctx, workspace, db.Values{
-		"pending_checkout_id": response.ID, "pending_checkout_at": date.Now(ctx),
-	})
+	if response.ID != "" {
+		if err := model.Update(ctx, workspace, db.Values{
+			"pending_checkout_id": response.ID, "pending_checkout_at": date.Now(ctx),
+		}); err != nil {
+			return "", err
+		}
+	}
+
+	return response.URL, nil
 }
 
 // trialDaysLeft is the free time Creem gives a checkout made during the trial, so its first charge lands when the
@@ -240,14 +248,28 @@ func ChangePlan(ctx context.Context, subscription *models.BillingSubscription, p
 		return err
 	}
 
-	previousPlan, previousPlanUntil := subscription.KeepsUntilPeriodEnd(ctx, plan)
+	// Lock workspaces before billing_subscriptions to match webhook handling.
+	return db.TransactionWithAttempts(ctx, 3, func(ctx context.Context) error {
+		if _, err := model.Query[models.Workspace]().WhereEq("id", subscription.WorkspaceID).LockForUpdate().First(ctx); err != nil {
+			return err
+		}
+		fresh, err := model.Query[models.BillingSubscription]().WhereEq("id", subscription.ID).LockForUpdate().First(ctx)
+		if err != nil {
+			return err
+		}
+		previousPlan, previousPlanUntil := fresh.KeepsUntilPeriodEnd(ctx, plan)
+		if err := model.Update(ctx, &fresh, db.Values{
+			"plan":                plan,
+			"interval":            interval,
+			"product_id":          product,
+			"previous_plan":       previousPlan,
+			"previous_plan_until": previousPlanUntil,
+		}); err != nil {
+			return err
+		}
+		*subscription = fresh
 
-	return model.Update(ctx, subscription, db.Values{
-		"plan":                plan,
-		"interval":            interval,
-		"product_id":          product,
-		"previous_plan":       previousPlan,
-		"previous_plan_until": previousPlanUntil,
+		return nil
 	})
 }
 
@@ -377,7 +399,7 @@ func Handle(ctx context.Context, body []byte) error {
 		return err
 	}
 
-	return db.Transaction(ctx, func(ctx context.Context) error {
+	return db.TransactionWithAttempts(ctx, 3, func(ctx context.Context) error {
 		inserted, err := db.Table("billing_events").InsertOrIgnore(ctx,
 			db.Values{"id": e.ID, "event_type": e.EventType, "received_at": date.Now(ctx)})
 		if err != nil || inserted == 0 {
@@ -393,14 +415,18 @@ func Handle(ctx context.Context, body []byte) error {
 			if err := json.Unmarshal(e.Object, &checkout); err != nil {
 				return err
 			}
-			if checkout.Subscription.Metadata.WorkspaceID == "" {
-				checkout.Subscription.Metadata = checkout.Metadata
+			workspaceMeta := checkout.Subscription.Metadata.WorkspaceID
+			if _, err := uuid.Parse(workspaceMeta); err != nil {
+				workspaceMeta = checkout.Metadata.WorkspaceID
 			}
-			if _, err := db.Table("workspaces").WhereEq("id", checkout.Subscription.Metadata.WorkspaceID).
-				Update(ctx, db.Values{"pending_checkout_id": nil, "pending_checkout_at": nil}); err != nil {
+			workspace, err := lockWorkspaceForEvent(ctx, workspaceMeta, checkout.Subscription.ID)
+			if err != nil || workspace == nil {
 				return err
 			}
-			return syncSubscriptionFromCreem(ctx, checkout.Subscription, e.occurredAt(ctx))
+			if err := ForgetCheckout(ctx, workspace); err != nil {
+				return err
+			}
+			return syncSubscriptionFromCreem(ctx, workspace.ID, checkout.Subscription, e.occurredAt(ctx))
 		case e.EventType == "dispute.created":
 			var dispute struct {
 				Subscription ref `json:"subscription"`
@@ -408,23 +434,84 @@ func Handle(ctx context.Context, body []byte) error {
 			if err := json.Unmarshal(e.Object, &dispute); err != nil {
 				return err
 			}
-			_, err := model.Query[models.BillingSubscription]().WhereEq("creem_subscription_id", string(dispute.Subscription)).
-				Update(ctx, db.Values{"status": models.SubscriptionDisputed})
-			return err
+			return markDisputed(ctx, string(dispute.Subscription), e.occurredAt(ctx))
 		case strings.HasPrefix(e.EventType, "subscription."):
 			var s subscription
 			if err := json.Unmarshal(e.Object, &s); err != nil {
 				return err
 			}
-			return syncSubscriptionFromCreem(ctx, s, e.occurredAt(ctx))
+			workspace, err := lockWorkspaceForEvent(ctx, s.Metadata.WorkspaceID, s.ID)
+			if err != nil || workspace == nil {
+				return err
+			}
+			return syncSubscriptionFromCreem(ctx, workspace.ID, s, e.occurredAt(ctx))
 		}
 
 		return nil
 	})
 }
 
+// lockWorkspaceForEvent resolves the event's workspace and locks it before any write to billing_subscriptions.
+func lockWorkspaceForEvent(ctx context.Context, workspaceMeta, creemSubID string) (*models.Workspace, error) {
+	workspaceID, err := uuid.Parse(workspaceMeta)
+	if err != nil {
+		if creemSubID == "" {
+			return nil, nil
+		}
+		sub, lookupErr := model.Query[models.BillingSubscription]().WhereEq("creem_subscription_id", creemSubID).First(ctx)
+		if db.IsNotFound(lookupErr) {
+			return nil, nil
+		}
+		if lookupErr != nil {
+			return nil, lookupErr
+		}
+		workspaceID = sub.WorkspaceID
+	}
+
+	workspace, err := model.Query[models.Workspace]().WhereEq("id", workspaceID).LockForUpdate().First(ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return &workspace, nil
+}
+
+func markDisputed(ctx context.Context, creemSubID string, occurredAt time.Time) error {
+	if creemSubID == "" {
+		return nil
+	}
+	workspace, err := lockWorkspaceForEvent(ctx, "", creemSubID)
+	if err != nil || workspace == nil {
+		return err
+	}
+	current, err := model.Query[models.BillingSubscription]().
+		WhereEq("workspace_id", workspace.ID).
+		LockForUpdate().
+		First(ctx)
+	if db.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if current.CreemSubscriptionID == nil || *current.CreemSubscriptionID != creemSubID {
+		return nil
+	}
+	if current.LastEventAt != nil && occurredAt.Before(*current.LastEventAt) {
+		return nil
+	}
+
+	return model.Update(ctx, &current, db.Values{
+		"status":        models.SubscriptionDisputed,
+		"last_event_at": &occurredAt,
+	})
+}
+
 // syncSubscriptionFromCreem brings the workspace's subscription row in line with a Creem subscription, unless a newer event already did.
-func syncSubscriptionFromCreem(ctx context.Context, s subscription, occurredAt time.Time) error {
+func syncSubscriptionFromCreem(ctx context.Context, workspaceID uuid.UUID, s subscription, occurredAt time.Time) error {
 	if s.ID == "" || !slices.Contains(statuses, s.Status) {
 		return nil
 	}
@@ -432,20 +519,12 @@ func syncSubscriptionFromCreem(ctx context.Context, s subscription, occurredAt t
 	if !known {
 		return nil
 	}
-	current, err := model.Query[models.BillingSubscription]().WhereEq("creem_subscription_id", s.ID).First(ctx)
+	current, err := model.Query[models.BillingSubscription]().
+		WhereEq("workspace_id", workspaceID).
+		LockForUpdate().
+		First(ctx)
 	if db.IsNotFound(err) {
-		workspaceID, parseErr := uuid.Parse(s.Metadata.WorkspaceID)
-		if parseErr != nil {
-			return nil
-		}
-		current, err = model.Query[models.BillingSubscription]().WhereEq("workspace_id", workspaceID).First(ctx)
-		if db.IsNotFound(err) {
-			exists, lookupErr := model.Query[models.Workspace]().WhereEq("id", workspaceID).Exists(ctx)
-			if lookupErr != nil || !exists {
-				return lookupErr
-			}
-			current, err = models.BillingSubscription{WorkspaceID: workspaceID}, nil
-		}
+		current, err = models.BillingSubscription{WorkspaceID: workspaceID}, nil
 	}
 	if err != nil {
 		return err

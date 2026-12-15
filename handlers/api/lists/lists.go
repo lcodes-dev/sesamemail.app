@@ -3,6 +3,7 @@ package lists
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"go.laravel.com/db"
@@ -21,13 +22,20 @@ type CreateList struct {
 	Description *string `json:"description"`
 	DoubleOptIn bool    `json:"double_opt_in"`
 	FromAddress *string `json:"from_address" transform:"lowercase"`
+
+	workspace *models.Workspace
 }
 
 func (f *CreateList) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
 		rule.Field(&f.Description, rule.Max(1000)),
-		rule.Field(&f.FromAddress, rule.Email, rule.Max(254)),
+		rule.Field(&f.FromAddress,
+			rule.When(f.DoubleOptIn, rule.Required.Message("Pick who sends the confirmation email.")),
+			rule.Email,
+			rule.Max(254),
+			models.VerifiedSender(f.workspace),
+		),
 	)
 }
 
@@ -36,13 +44,26 @@ type EditList struct {
 	Description validation.Sometimes[*string] `json:"description"`
 	DoubleOptIn validation.Sometimes[bool]    `json:"double_opt_in"`
 	FromAddress validation.Sometimes[*string] `json:"from_address" transform:"lowercase"`
+
+	workspace *models.Workspace
+	list      *models.ContactList
 }
 
 func (f *EditList) Rules() validation.Rules {
+	doubleOptIn := f.list != nil && f.list.DoubleOptIn
+	if value, sent := f.DoubleOptIn.Get(); sent {
+		doubleOptIn = value
+	}
+
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
 		rule.Field(&f.Description, rule.Max(1000)),
-		rule.Field(&f.FromAddress, rule.Email, rule.Max(254)),
+		rule.Field(&f.FromAddress,
+			rule.When(doubleOptIn, rule.Required.Message("Pick who sends the confirmation email.")),
+			rule.Email,
+			rule.Max(254),
+			models.VerifiedSender(f.workspace),
+		),
 	)
 }
 
@@ -83,12 +104,12 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	form, err := r.Validate[CreateList]()
-	if err != nil {
+	form := CreateList{workspace: &workspace}
+	if err := r.ValidateInto(&form); err != nil {
 		return web.Fail(err)
 	}
-	if err := actions.CheckListSender(r, &workspace, form.DoubleOptIn, form.FromAddress); err != nil {
-		return web.Fail(err)
+	if form.FromAddress != nil {
+		form.FromAddress = new(strings.ToLower(*form.FromAddress))
 	}
 
 	list := models.ContactList{
@@ -119,8 +140,8 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	form, err := r.Validate[EditList]()
-	if err != nil {
+	form := EditList{workspace: &workspace, list: &list}
+	if err := r.ValidateInto(&form); err != nil {
 		return web.Fail(err)
 	}
 
@@ -129,10 +150,14 @@ func Update(r *web.Request) *web.Response {
 		doubleOptIn = value
 	}
 	if value, sent := form.FromAddress.Get(); sent {
+		if value != nil {
+			value = new(strings.ToLower(*value))
+			form.FromAddress.Value = value
+		}
 		from = value
 	}
-	if err := actions.CheckListSender(r, &workspace, doubleOptIn, from); err != nil {
-		return web.Fail(err)
+	if doubleOptIn && from == nil {
+		return web.Fail(actions.Invalid("from_address", "Pick who sends the confirmation email."))
 	}
 
 	err = model.Update(r, &list, db.Values{

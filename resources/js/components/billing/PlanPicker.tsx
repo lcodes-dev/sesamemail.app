@@ -5,7 +5,17 @@ import { EngageBadge, ProductChip } from '@/components/billing/parts';
 import Button from '@/components/ui/Button';
 import Dialog from '@/components/ui/Dialog';
 import Icon from '@/components/ui/Icon';
-import { type AddOn, addOns, per, planNames, planWith, price, sendIncludes } from '@/lib/billing';
+import {
+    type AddOn,
+    addOnPrice,
+    addOns,
+    engageSavings,
+    per,
+    planNames,
+    planWith,
+    price,
+    sendIncludes,
+} from '@/lib/billing';
 import { day } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import type { Billing, BillingInterval } from '@/types';
@@ -25,9 +35,8 @@ export default function PlanPicker({ billing, onClose, preselect, lead }: Props)
     const [processing, setProcessing] = useState(false);
     const plan = planWith(chosen.inbox, chosen.marketing);
     const engage = plan === 'engage';
-    const times = interval === 'yearly' ? 10 : 1;
-    const separately = price('send', interval) + (addOns.inbox.price + addOns.marketing.price) * times;
-    const saving = separately - price('engage', interval);
+    const saving = engageSavings(interval);
+    const separately = price('engage', interval) + saving;
     const trial = billing.trial && !billing.trial.ended ? billing.trial : null;
 
     const checkout = () =>
@@ -41,8 +50,63 @@ export default function PlanPicker({ billing, onClose, preselect, lead }: Props)
         <Dialog
             title="Choose a plan"
             lead={lead ?? (trial && `Your trial ends ${day(trial.ends_at)}; you won’t be charged before then.`)}
-            onClose={processing ? () => {} : onClose}
+            onClose={onClose}
             wide
+            dismissible={!processing}
+            closeButton={!processing}
+            footer={
+                <div className="w-full">
+                    <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+                        <div>
+                            <small className="block text-xs text-ink-muted">Total</small>
+                            <span className="text-sm text-ink-muted">
+                                <strong className="font-display text-2xl font-extrabold tracking-[-0.03em] text-ink">
+                                    ${price(plan, interval)}
+                                </strong>
+                                {per(interval)}
+                                {engage && (
+                                    <>
+                                        <s className="ml-1.5 text-ui">${separately}</s>
+                                        <span className="ml-1.5 rounded-full bg-ok-bg px-1.5 py-px text-xs font-bold text-ok">
+                                            Save ${saving}
+                                        </span>
+                                    </>
+                                )}
+                            </span>
+                            <small className="block text-xs text-ink-muted">
+                                {planNames[plan]} · billed {interval}
+                                {trial ? `, from when your trial ends on ${day(trial.ends_at)}` : ', from today'}
+                            </small>
+                        </div>
+                        <div className="ml-auto grid justify-items-end gap-1">
+                            <Button onClick={checkout} disabled={processing}>
+                                {processing ? (
+                                    <>
+                                        <span className="size-3.5 animate-spin rounded-full border-2 border-current border-r-transparent" />
+                                        Opening Creem checkout…
+                                    </>
+                                ) : (
+                                    <>
+                                        Continue to checkout
+                                        <Icon name="arrow" className="size-4" />
+                                    </>
+                                )}
+                            </Button>
+                            {processing && (
+                                <small className="text-right text-xs text-ink-muted">
+                                    The secure payment page opens on creem.io.
+                                    <br />
+                                    You’ll come back to Sesame after paying.
+                                </small>
+                            )}
+                        </div>
+                    </div>
+                    <p className="mt-3 mb-0 flex items-center gap-1.5 border-t border-line pt-2.5 text-xs text-ink-muted">
+                        <Icon name="lock" className="size-3.5" />
+                        Billed by Creem · AWS bills your sending directly
+                    </p>
+                </div>
+            }
         >
             <fieldset disabled={processing} className={`m-0 grid gap-3 border-0 p-0 ${processing ? 'opacity-60' : ''}`}>
                 <span className="flex justify-self-start rounded-lg bg-fill p-0.5">
@@ -105,7 +169,7 @@ export default function PlanPicker({ billing, onClose, preselect, lead }: Props)
                             {engage ? (
                                 <span className="text-xs font-semibold text-ink-muted">Included in Engage</span>
                             ) : (
-                                <Amount value={addOns[key].price * times} interval={interval} plus />
+                                <Amount value={addOnPrice(key, interval)} interval={interval} plus />
                             )}
                         </button>
                     ))}
@@ -147,58 +211,6 @@ export default function PlanPicker({ billing, onClose, preselect, lead }: Props)
                     </span>
                 </button>
             </fieldset>
-
-            <div className="-mx-4 -mb-4 mt-1 border-t border-line bg-subtle px-4 pt-3 pb-3">
-                <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-                    <div>
-                        <small className="block text-xs text-ink-muted">Total</small>
-                        <span className="text-sm text-ink-muted">
-                            <strong className="font-display text-2xl font-extrabold tracking-[-0.03em] text-ink">
-                                ${price(plan, interval)}
-                            </strong>
-                            {per(interval)}
-                            {engage && (
-                                <>
-                                    <s className="ml-1.5 text-ui">${separately}</s>
-                                    <span className="ml-1.5 rounded-full bg-ok-bg px-1.5 py-px text-xs font-bold text-ok">
-                                        Save ${saving}
-                                    </span>
-                                </>
-                            )}
-                        </span>
-                        <small className="block text-xs text-ink-muted">
-                            {planNames[plan]} · billed {interval}
-                            {trial ? `, from when your trial ends on ${day(trial.ends_at)}` : ', from today'}
-                        </small>
-                    </div>
-                    <div className="ml-auto grid justify-items-end gap-1">
-                        <Button onClick={checkout} disabled={processing}>
-                            {processing ? (
-                                <>
-                                    <span className="size-3.5 animate-spin rounded-full border-2 border-current border-r-transparent" />
-                                    Opening Creem checkout…
-                                </>
-                            ) : (
-                                <>
-                                    Continue to checkout
-                                    <Icon name="arrow" className="size-4" />
-                                </>
-                            )}
-                        </Button>
-                        {processing && (
-                            <small className="text-right text-xs text-ink-muted">
-                                The secure payment page opens on creem.io.
-                                <br />
-                                You’ll come back to Sesame after paying.
-                            </small>
-                        )}
-                    </div>
-                </div>
-                <p className="mt-3 mb-0 flex items-center gap-1.5 border-t border-line pt-2.5 text-xs text-ink-muted">
-                    <Icon name="lock" className="size-3.5" />
-                    Billed by Creem · AWS bills your sending directly
-                </p>
-            </div>
         </Dialog>
     );
 }

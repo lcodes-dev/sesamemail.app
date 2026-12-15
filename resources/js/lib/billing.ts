@@ -17,8 +17,25 @@ export const addOns = {
     marketing: { name: 'Marketing', price: 20, description: 'Audience and campaigns' },
 };
 
+export type AddOn = keyof typeof addOns;
+
+export const addOnOf = { marketing: 'marketing', mailboxes: 'inbox' } as const;
+
 export function price(plan: Plan, interval: BillingInterval) {
     return interval === 'yearly' ? monthly[plan] * 10 : monthly[plan];
+}
+
+export function addOnPrice(key: AddOn, interval: BillingInterval) {
+    return interval === 'yearly' ? addOns[key].price * 10 : addOns[key].price;
+}
+
+export function upgradeDelta(current: Plan, next: Plan, interval: BillingInterval) {
+    return price(next, interval) - price(current, interval);
+}
+
+export function engageSavings(interval: BillingInterval) {
+    const separately = price('send', interval) + addOnPrice('inbox', interval) + addOnPrice('marketing', interval);
+    return separately - price('engage', interval);
 }
 
 export const per = (interval: BillingInterval) => (interval === 'yearly' ? '/year' : '/month');
@@ -35,6 +52,17 @@ export const includes = (plan: Plan) => ({
     marketing: plan === 'send_marketing' || plan === 'engage',
 });
 
+export const isLate = (status?: SubscriptionStatus | null) => status === 'past_due' || status === 'unpaid';
+
+export const isEnding = (status?: SubscriptionStatus | null) => status === 'scheduled_cancel' || status === 'canceled';
+
+export function daysLeftLabel(daysLeft: number, capitalize = false) {
+    if (daysLeft === 0) {
+        return capitalize ? 'Ends today' : 'ends today';
+    }
+    return `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
+}
+
 export const subscriptionPills: Record<SubscriptionStatus, { tone: Tone; label: string }> = {
     active: { tone: 'ok', label: 'Active' },
     trialing: { tone: 'ok', label: 'Trial' },
@@ -46,10 +74,6 @@ export const subscriptionPills: Record<SubscriptionStatus, { tone: Tone; label: 
     expired: { tone: 'neutral', label: 'Expired' },
     disputed: { tone: 'bad', label: 'Disputed' },
 };
-
-export type AddOn = keyof typeof addOns;
-
-export const addOnOf = { marketing: 'marketing', mailboxes: 'inbox' } as const;
 
 export const sendIncludes = [
     'Addresses and domains',

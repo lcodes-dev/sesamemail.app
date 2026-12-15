@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 
 import { CopyButton } from '@/components/site/CopyButton';
+import CtaSection from '@/components/site/CtaSection';
 import HeroIcon from '@/components/site/HeroIcon';
 import SiteLayout from '@/layouts/SiteLayout';
 
@@ -24,9 +25,9 @@ export default function Developers() {
                         <Link href="/register" className="btn honey lg">
                             Start free trial <HeroIcon name="arrow-right" variant="mini" />
                         </Link>{' '}
-                        <a className="btn ghost lg" href="/docs/api">
+                        <Link className="btn ghost lg" href="/docs/api">
                             Read the API docs
-                        </a>
+                        </Link>
                     </div>
                     <div className="hero-note">
                         <HeroIcon name="check-circle" variant="mini" />
@@ -662,7 +663,7 @@ export default function Developers() {
             </section>
             <section id="dv-docs" className="ps-sec">
                 <div className="wrap">
-                    <a className="docs-card" id="docs-card" href="/docs/api">
+                    <Link className="docs-card" id="docs-card" href="/docs/api">
                         <div className="pc-art" style={{ '--c': 'var(--p-blue)' } as React.CSSProperties}>
                             <span className="soft" />
                             <span className="soft two" />
@@ -703,86 +704,14 @@ export default function Developers() {
                                 <HeroIcon name="arrow-right" variant="mini" />
                             </span>
                         </div>
-                    </a>
+                    </Link>
                     <p className="built">
                         <span className="pip" />
                         Built on <b>Laravel for Go</b>. Self-hosting is also possible.
                     </p>
                 </div>
             </section>
-            <section id="ps-cta" className="ps-sec">
-                <div className="wrap">
-                    <div className="cta-stage" id="cta-seed-stage">
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-blue)',
-                                    width: '140px',
-                                    height: '186px',
-                                    left: '120px',
-                                    top: '40px',
-                                    rotate: '-24deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-rose)',
-                                    width: '90px',
-                                    height: '120px',
-                                    left: '190px',
-                                    bottom: '30px',
-                                    rotate: '18deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-teal)',
-                                    width: '160px',
-                                    height: '212px',
-                                    right: '110px',
-                                    bottom: '20px',
-                                    rotate: '22deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-lilac)',
-                                    width: '70px',
-                                    height: '94px',
-                                    right: '200px',
-                                    top: '50px',
-                                    rotate: '-18deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span className="cta-seed">
-                            <i />
-                        </span>
-                        <div className="cta-in">
-                            <h2>Your first 202 is minutes away.</h2>
-                            <p>Everything unlocked for 7 days. No card needed to start.</p>
-                            <div className="ps-ctas">
-                                <Link href="/register" className="btn ink lg">
-                                    Start free trial <HeroIcon name="arrow-right" variant="mini" />
-                                </Link>{' '}
-                                <Link href="/pricing" className="btn ghost lg">
-                                    See pricing
-                                </Link>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
+            <CtaSection title="Your first 202 is minutes away." />
         </SiteLayout>
     );
 }

@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/mailtest"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
+	"go.laravel.com/str"
 
 	"app/audience"
 	"app/database/factories"
@@ -66,6 +67,8 @@ func TestSignedInPeopleSeeTheSiteAndFindTheAppAtOverview(t *testing.T) {
 
 	client.ActingAs(&user).Get("/").AssertOK().AssertInertia("site/Home")
 	client.ActingAs(&user).Get("/overview").AssertOK().AssertInertia("NoWorkspace")
+	client.ActingAs(&user).Get("/login").AssertRedirect("/overview")
+	client.ActingAs(&user).Get("/register").AssertRedirect("/overview")
 }
 
 func TestSelfHostedSesameHasNoPublicSite(t *testing.T) {
@@ -139,10 +142,13 @@ func TestTheNewsletterListCanBeRenamed(t *testing.T) {
 
 func TestProductNewsIsOptionalAtSignUp(t *testing.T) {
 	client := saasClient(t)
+	email := "ada-" + str.UUID7() + "@example.com"
+	form := signUpForm()
+	form.Set("email", email)
 
-	client.Post("/register", signUpForm()).AssertRedirect("/verify-email")
+	client.Post("/register", form).AssertRedirect("/verify-email")
 
-	if must(model.Query[models.User]().WhereEq("email", "ada@example.com").First(client.Context())).MarketingConsentAt != nil {
+	if must(model.Query[models.User]().WhereEq("email", email).First(client.Context())).MarketingConsentAt != nil {
 		t.Error("ada has consent she didn't give")
 	}
 }
@@ -150,22 +156,47 @@ func TestProductNewsIsOptionalAtSignUp(t *testing.T) {
 func TestConfirmingTheEmailJoinsTheNewsletter(t *testing.T) {
 	client, list := newsletterClient(t, true)
 	emails := mailtest.New(client)
+	email := "ada-" + str.UUID7() + "@example.com"
 	form := signUpForm()
+	form.Set("email", email)
 	form.Set("marketing_consent", "1")
 	client.Post("/register", form).AssertRedirect("/verify-email")
 
-	user := must(model.Query[models.User]().WhereEq("email", "ada@example.com").First(client.Context()))
+	user := must(model.Query[models.User]().WhereEq("email", email).First(client.Context()))
 	if user.MarketingConsentAt == nil {
 		t.Error("the consent isn't recorded")
 	}
-	if status := newsStatus(client, &list, "ada@example.com"); status != "" {
+	if status := newsStatus(client, &list, email); status != "" {
 		t.Errorf("joined before confirming: %q", status)
 	}
 	link := must(url.Parse(emails.Queued[mails.VerifyEmail]()[0].Mailable.URL))
 	client.ActingAs(&user).Get(link.RequestURI()).AssertRedirect("/overview")
 
-	if status := newsStatus(client, &list, "ada@example.com"); status != models.MemberSubscribed {
+	if status := newsStatus(client, &list, email); status != models.MemberSubscribed {
 		t.Errorf("status = %q", status)
+	}
+}
+
+func TestConfirmingAnEmailWithoutConsentKeepsExistingNewsletterSubscription(t *testing.T) {
+	client, list := newsletterClient(t, false)
+	emails := mailtest.New(client)
+	email := "subscriber-" + str.UUID7() + "@example.com"
+
+	client.From("/").Post("/newsletter-subscriptions", url.Values{"email": {email}}).AssertRedirect("/")
+	if status := newsStatus(client, &list, email); status != models.MemberSubscribed {
+		t.Fatalf("status before signup = %q, want subscribed", status)
+	}
+
+	form := signUpForm()
+	form.Set("email", email)
+	client.Post("/register", form).AssertRedirect("/verify-email")
+
+	user := must(model.Query[models.User]().WhereEq("email", email).First(client.Context()))
+	link := must(url.Parse(emails.Queued[mails.VerifyEmail]()[0].Mailable.URL))
+	client.ActingAs(&user).Get(link.RequestURI()).AssertRedirect("/overview")
+
+	if status := newsStatus(client, &list, email); status != models.MemberSubscribed {
+		t.Errorf("status after verifying without marketing consent = %q, want subscribed", status)
 	}
 }
 

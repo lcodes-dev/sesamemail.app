@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -50,13 +51,13 @@ func deliver(client *laraveltest.Client, event map[string]any) *webtest.Response
 
 func subscriptionEvent(id, kind string, workspace *models.Workspace, status string) map[string]any {
 	return map[string]any{
-		"id":        id,
+		"id":        workspace.ID.String() + "-" + id,
 		"eventType": kind,
 		"object": map[string]any{
-			"id":                        "sub_1",
+			"id":                        "sub_" + workspace.ID.String(),
 			"status":                    status,
 			"product":                   map[string]any{"id": "prod_send"},
-			"customer":                  map[string]any{"id": "cus_1"},
+			"customer":                  map[string]any{"id": "cus_" + workspace.ID.String()},
 			"current_period_start_date": "2026-12-01T00:00:00Z",
 			"current_period_end_date":   "2099-01-01T00:00:00Z",
 			"metadata":                  map[string]any{"workspace_id": workspace.ID.String()},
@@ -73,7 +74,7 @@ func afterTrial(client *laraveltest.Client, role models.Role) (models.User, mode
 }
 
 func subscribed(client *laraveltest.Client, workspace *models.Workspace, plan models.Plan) {
-	customer, subscription, now := "cus_1", "sub_1", client.Now()
+	customer, subscription, now := "cus_"+workspace.ID.String(), "sub_"+workspace.ID.String(), client.Now()
 	check(model.Create(client.Context(), &models.BillingSubscription{
 		WorkspaceID:         workspace.ID,
 		Plan:                plan,
@@ -136,7 +137,7 @@ func TestACompletedCheckoutLetsTheWorkspaceSend(t *testing.T) {
 
 	subscription := subscriptionEvent("evt_0", "subscription.active", &workspace, "active")["object"]
 	deliver(client, map[string]any{
-		"id":        "evt_1",
+		"id":        workspace.ID.String() + "-evt_1",
 		"eventType": "checkout.completed",
 		"object": map[string]any{
 			"id": "ch_1", "subscription": subscription, "metadata": map[string]any{"workspace_id": workspace.ID.String()},
@@ -144,7 +145,7 @@ func TestACompletedCheckoutLetsTheWorkspaceSend(t *testing.T) {
 	}).AssertOK()
 
 	row := must(models.SubscriptionOf(client.Context(), workspace.ID))
-	if row.Status != models.SubscriptionActive || row.Plan != models.PlanSend || row.Interval != models.Monthly || *row.CreemCustomerID != "cus_1" {
+	if row.Status != models.SubscriptionActive || row.Plan != models.PlanSend || row.Interval != models.Monthly || *row.CreemCustomerID != "cus_"+workspace.ID.String() {
 		t.Errorf("subscription = %s %s %s %v", row.Status, row.Plan, row.Interval, row.CreemCustomerID)
 	}
 	if !canSend(client, &workspace) {
@@ -176,8 +177,8 @@ func TestSubscriptionEventsMoveTheWorkspaceBetweenStates(t *testing.T) {
 	}
 
 	deliver(client, map[string]any{
-		"id": "evt_dispute", "eventType": "dispute.created",
-		"object": map[string]any{"subscription": map[string]any{"id": "sub_1"}},
+		"id": workspace.ID.String() + "-evt_dispute", "eventType": "dispute.created",
+		"object": map[string]any{"subscription": map[string]any{"id": "sub_" + workspace.ID.String()}},
 	}).AssertOK()
 	if status := subscriptionStatus(client, &workspace); status != models.SubscriptionDisputed {
 		t.Errorf("status = %s", status)
@@ -295,9 +296,9 @@ func TestACheckoutDuringTheTrialIsFirstChargedWhenTheTrialEnds(t *testing.T) {
 
 func TestAddingAnAddOnChargesNowAndRemovingOneWaits(t *testing.T) {
 	client := billed(t)
-	creem := httpclienttest.New(client).
-		Respond("api.creem.io/v1/subscriptions/sub_1/upgrade", httpclienttest.JSON(map[string]string{"id": "sub_1"}))
 	owner, workspace := afterTrial(client, models.Owner)
+	creem := httpclienttest.New(client).
+		Respond("api.creem.io/v1/subscriptions/sub_"+workspace.ID.String()+"/upgrade", httpclienttest.JSON(map[string]string{"id": "sub_" + workspace.ID.String()}))
 	subscribed(client, &workspace, models.PlanSend)
 	as := client.ActingAs(&owner).WithoutRedirects()
 	upgraded := func(product, behavior string) func(*httpclienttest.Request) bool {
@@ -508,4 +509,113 @@ func TestPlanChangesWaitForALatePayment(t *testing.T) {
 		PutJSON("/w/"+workspace.Slug+"/subscription", map[string]string{"plan": "send_inbox", "interval": "monthly"}).
 		AssertInvalid("plan")
 	creem.AssertNothingSent()
+}
+
+func TestOwnersWithASubscriptionCannotStartAnotherCheckout(t *testing.T) {
+	client := billed(t)
+	creem := httpclienttest.New(client)
+	owner, workspace := afterTrial(client, models.Owner)
+	subscribed(client, &workspace, models.PlanSend)
+
+	client.ActingAs(&owner).
+		PostJSON("/w/"+workspace.Slug+"/checkouts", map[string]string{"plan": "engage", "interval": "monthly"}).
+		AssertInvalid("plan")
+	creem.AssertNothingSent()
+}
+
+func TestCheckoutCompletedWithMissingOrMalformedWorkspaceIDDoesNotFail(t *testing.T) {
+	client := billed(t)
+	_, workspace := afterTrial(client, models.Owner)
+
+	for i, badID := range []string{"", "not-a-uuid"} {
+		deliver(client, map[string]any{
+			"id":        workspace.ID.String() + "-evt_bad_" + string(rune('a'+i)),
+			"eventType": "checkout.completed",
+			"object": map[string]any{
+				"id":       "ch_bad",
+				"metadata": map[string]any{"workspace_id": badID},
+			},
+		}).AssertOK()
+	}
+}
+
+func TestConcurrentAndOutOfOrderWebhooksPreserveNewestState(t *testing.T) {
+	client := billed(t)
+	_, workspace := afterTrial(client, models.Owner)
+	check(model.Update(client.Context(), &workspace, db.Values{
+		"pending_checkout_id": "ch_pending",
+		"pending_checkout_at": client.Now(),
+	}))
+
+	active := subscriptionEvent("evt_concurrent_active", "subscription.active", &workspace, "active")
+	active["created_at"] = client.Now().UnixMilli()
+	checkout := map[string]any{
+		"id":         workspace.ID.String() + "-evt_concurrent_checkout",
+		"eventType":  "checkout.completed",
+		"created_at": client.Now().UnixMilli(),
+		"object": map[string]any{
+			"id":           "ch_pending",
+			"subscription": active["object"],
+			"metadata":     map[string]any{"workspace_id": workspace.ID.String()},
+		},
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	for _, payload := range []map[string]any{checkout, active} {
+		wg.Go(func() {
+			errs <- billing.Handle(db.Concurrent(client.Context()), must(json.Marshal(payload)))
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		check(err)
+	}
+
+	updatedWorkspace := must(model.Find[models.Workspace](client.Context(), workspace.ID))
+	if updatedWorkspace.PendingCheckoutID != nil {
+		t.Errorf("pending_checkout_id = %v, want cleared", *updatedWorkspace.PendingCheckoutID)
+	}
+	if status := subscriptionStatus(client, &workspace); status != models.SubscriptionActive {
+		t.Fatalf("status = %s, want active", status)
+	}
+
+	// Out-of-order concurrent subscription updates keep the newest state.
+	newer := subscriptionEvent("evt_ooo_newer", "subscription.canceled", &workspace, "canceled")
+	newer["created_at"] = client.Now().Add(time.Minute).UnixMilli()
+	older := subscriptionEvent("evt_ooo_older", "subscription.paused", &workspace, "paused")
+	older["created_at"] = client.Now().Add(30 * time.Second).UnixMilli()
+
+	errs = make(chan error, 2)
+	for _, payload := range []map[string]any{newer, older} {
+		wg.Go(func() {
+			errs <- billing.Handle(db.Concurrent(client.Context()), must(json.Marshal(payload)))
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		check(err)
+	}
+	if status := subscriptionStatus(client, &workspace); status != models.SubscriptionCanceled {
+		t.Fatalf("status = %s, want canceled", status)
+	}
+
+	// A dispute updates last_event_at so a delayed older subscription.* event cannot overwrite disputed back to active.
+	dispute := map[string]any{
+		"id":         workspace.ID.String() + "-evt_dispute_late",
+		"eventType":  "dispute.created",
+		"created_at": client.Now().Add(2 * time.Minute).UnixMilli(),
+		"object":     map[string]any{"subscription": map[string]any{"id": "sub_" + workspace.ID.String()}},
+	}
+	deliver(client, dispute).AssertOK()
+
+	delayedActive := subscriptionEvent("evt_delayed_active", "subscription.active", &workspace, "active")
+	delayedActive["created_at"] = client.Now().Add(90 * time.Second).UnixMilli()
+	deliver(client, delayedActive).AssertOK()
+
+	if status := subscriptionStatus(client, &workspace); status != models.SubscriptionDisputed {
+		t.Errorf("status = %s, want disputed", status)
+	}
 }

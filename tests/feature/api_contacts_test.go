@@ -1,11 +1,15 @@
 package feature_test
 
 import (
+	"fmt"
 	"net/http"
+	"net/url"
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
+	"uuid"
 
 	"app/audience"
 	"app/models"
@@ -34,6 +38,7 @@ func TestTheAPIManagesLists(t *testing.T) {
 		AssertJSONPath("name", "Updates").
 		AssertJSONPath("double_opt_in", true)
 	api.PatchJSON(path, map[string]any{"from_address": nil}).AssertUnprocessable()
+	api.PatchJSON(path, map[string]any{"from_address": "nobody@elsewhere.io"}).AssertUnprocessable()
 	api.Get("/v1/lists").AssertOK().AssertJSONPath("data.0.name", "Updates")
 
 	api.Delete(path).AssertNoContent()
@@ -104,11 +109,23 @@ func TestTheAPIOnlyResubscribesWithAttestedConsent(t *testing.T) {
 		AssertOK().
 		AssertJSONPath("lists.0.status", "unsubscribed")
 
-	api.PutJSON(path, map[string]any{"lists": subscribe}).
+	consentBefore := must(model.Query[models.ConsentRecord]().Count(client.Context()))
+	api.PutJSON(path, map[string]any{
+		"name":       "Should Roll Back",
+		"attributes": map[string]any{"plan": "enterprise"},
+		"lists":      subscribe,
+	}).
 		AssertStatus(http.StatusConflict).
 		AssertJSONPath("error.code", "unsubscribed")
 	if status := statusOn(client, &list, "cy@example.com"); status != models.MemberUnsubscribed {
 		t.Errorf("status = %s", status)
+	}
+	contact := must(model.Query[models.Contact]().WhereEq("workspace_id", workspace.ID).WhereEq("email", "cy@example.com").First(client.Context()))
+	if contact.Name != nil || len(contact.Attributes.V) != 0 {
+		t.Errorf("contact changed on 409: name=%v attrs=%v", contact.Name, contact.Attributes.V)
+	}
+	if count := must(model.Query[models.ConsentRecord]().Count(client.Context())); count != consentBefore {
+		t.Errorf("consent records = %d, want %d", count, consentBefore)
 	}
 
 	api.PutJSON(path, map[string]any{"lists": subscribe, "consent": map[string]any{"attested": true}}).
@@ -175,4 +192,43 @@ func TestTheContactsAPINeedsMarketing(t *testing.T) {
 	client.WithToken(key).PutJSON("/v1/contacts/cy@example.com", map[string]any{}).
 		AssertStatus(http.StatusPaymentRequired).
 		AssertJSONPath("error.code", "plan_required")
+}
+
+func TestTheAPIListsContactsWithCursorPagination(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	now := client.Now()
+	rows := make([]db.Values, 105)
+	for i := range rows {
+		rows[i] = db.Values{
+			"id":           uuid.New(),
+			"workspace_id": workspace.ID,
+			"email":        fmt.Sprintf("contact-%03d@example.com", i),
+			"attributes":   "{}",
+			"status":       models.ContactActive,
+			"created_at":   now,
+			"updated_at":   now,
+		}
+	}
+	check(db.Table("contacts").Insert(client.Context(), rows...))
+	_, key := issued(client, &workspace, &user)
+	api := client.WithToken(key)
+
+	first := api.Get("/v1/contacts").
+		AssertOK().
+		AssertJSONCount("data", 100).
+		AssertJSONPath("data.0.email", "contact-000@example.com").
+		AssertJSONPathWhere("next_cursor", func(cursor string) bool { return cursor != "" }).
+		JSON[struct {
+		NextCursor *string `json:"next_cursor"`
+	}]()
+	if first.NextCursor == nil || *first.NextCursor == "" {
+		t.Fatalf("next_cursor = %v, want cursor string", first.NextCursor)
+	}
+
+	api.Get("/v1/contacts?cursor="+url.QueryEscape(*first.NextCursor)).
+		AssertOK().
+		AssertJSONCount("data", 5).
+		AssertJSONPath("data.0.email", "contact-100@example.com").
+		AssertJSONPath("next_cursor", nil)
 }

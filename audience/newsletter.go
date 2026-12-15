@@ -3,9 +3,12 @@ package audience
 import (
 	"context"
 	"strings"
+	"time"
 
+	"go.laravel.com/cache"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"uuid"
 
 	"app/models"
 	"app/services"
@@ -19,6 +22,7 @@ func PlatformWorkspace(ctx context.Context) (*models.Workspace, error) {
 			where memberships.workspace_id = workspaces.id and memberships.status = ? and users.platform_role = ?)`,
 			models.MembershipActive, models.PlatformOwner).
 		OrderBy("created_at").
+		OrderBy("id").
 		First(ctx)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -36,18 +40,57 @@ func Newsletter(ctx context.Context) (*models.ContactList, error) {
 		return nil, err
 	}
 	sesame := services.From(ctx).Sesame
-	list, err := model.Query[models.ContactList]().WhereEq("workspace_id", workspace.ID).WhereEq("name", sesame.NewsletterList).First(ctx)
-	if db.IsNotFound(err) {
-		list = models.ContactList{WorkspaceID: workspace.ID, Name: sesame.NewsletterList, DoubleOptIn: true, FromAddress: &sesame.NewsletterFrom}
-		err = model.Create(ctx, &list)
-	} else if err == nil && list.FromAddress == nil {
-		err = model.Update(ctx, &list, db.Values{"from_address": sesame.NewsletterFrom})
+	list, err := findNewsletterList(ctx, workspace.ID, sesame.NewsletterList)
+	if err == nil {
+		if list.FromAddress == nil {
+			if err := model.Update(ctx, &list, db.Values{"from_address": sesame.NewsletterFrom}); err != nil {
+				return nil, err
+			}
+		}
+		return &list, nil
 	}
+	if !db.IsNotFound(err) {
+		return nil, err
+	}
+
+	var resolved models.ContactList
+	err = cache.Lock("newsletter-list:"+workspace.ID.String(), 10*time.Second).
+		BlockRun(ctx, 5*time.Second, func(ctx context.Context) error {
+			list, err := findNewsletterList(ctx, workspace.ID, sesame.NewsletterList)
+			if err == nil {
+				if list.FromAddress == nil {
+					if err := model.Update(ctx, &list, db.Values{"from_address": sesame.NewsletterFrom}); err != nil {
+						return err
+					}
+				}
+				resolved = list
+				return nil
+			}
+			if !db.IsNotFound(err) {
+				return err
+			}
+			resolved = models.ContactList{
+				WorkspaceID: workspace.ID,
+				Name:        sesame.NewsletterList,
+				DoubleOptIn: true,
+				FromAddress: &sesame.NewsletterFrom,
+			}
+			return model.Create(ctx, &resolved)
+		})
 	if err != nil {
 		return nil, err
 	}
 
-	return &list, nil
+	return &resolved, nil
+}
+
+func findNewsletterList(ctx context.Context, workspaceID uuid.UUID, name string) (models.ContactList, error) {
+	return model.Query[models.ContactList]().
+		WhereEq("workspace_id", workspaceID).
+		WhereEq("name", name).
+		OrderBy("created_at").
+		OrderBy("id").
+		First(ctx)
 }
 
 // FollowConsent keeps the user on the newsletter list in step with their product-news consent. A user who agreed

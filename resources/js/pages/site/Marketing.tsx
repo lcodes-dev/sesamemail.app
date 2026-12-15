@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 
 import { CopyButton } from '@/components/site/CopyButton';
+import CtaSection from '@/components/site/CtaSection';
 import HeroIcon from '@/components/site/HeroIcon';
 import SiteLayout from '@/layouts/SiteLayout';
 
@@ -227,7 +228,7 @@ export default function Marketing() {
                                         <span className="ini">SM</span>Sofia Marchetti
                                     </div>
                                 </aside>
-                                <main className="a-main" id="a-main">
+                                <div className="a-main" id="a-main">
                                     <div className="a-head">
                                         <div>
                                             <h3>Campaigns</h3>
@@ -410,7 +411,7 @@ export default function Marketing() {
                                             </div>
                                         </div>
                                     </div>
-                                </main>
+                                </div>
                             </div>
                         </div>
                         <div
@@ -912,91 +913,28 @@ export default function Marketing() {
                     </div>
                 </div>
             </section>
-            <section id="final-cta" className="ps-sec">
-                <div className="wrap">
-                    <div className="cta-stage" id="cta-seed-stage">
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-rose)',
-                                    width: '140px',
-                                    height: '186px',
-                                    left: '120px',
-                                    top: '40px',
-                                    rotate: '-24deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-green)',
-                                    width: '90px',
-                                    height: '120px',
-                                    left: '190px',
-                                    bottom: '30px',
-                                    rotate: '18deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-lilac)',
-                                    width: '160px',
-                                    height: '212px',
-                                    right: '110px',
-                                    bottom: '20px',
-                                    rotate: '22deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-blue)',
-                                    width: '70px',
-                                    height: '94px',
-                                    right: '200px',
-                                    top: '50px',
-                                    rotate: '-18deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span className="cta-seed">
-                            <i />
-                        </span>
-                        <div className="cta-in">
-                            <h2>Your next campaign, from your own SES.</h2>
-                            <p>
-                                Everything unlocked for 7 days, Marketing included.
-                                <br />
-                                No card needed to start.
-                            </p>
-                            <div className="hero-ctas">
-                                <Link href="/register" className="btn ink lg">
-                                    Start free trial <HeroIcon name="arrow-right" variant="mini" />
-                                </Link>{' '}
-                                <Link href="/pricing" className="btn ghost lg">
-                                    See pricing
-                                </Link>
-                            </div>
-                            <div className="cta-prices">
-                                <span>
-                                    <b>Marketing</b> +$20/mo on Send
-                                </span>
-                                <span>
-                                    <b>Engage</b> $30/mo, all three
-                                </span>
-                            </div>
-                        </div>
-                    </div>
+            <CtaSection
+                id="final-cta"
+                title="Your next campaign, from your own SES."
+                description={
+                    <>
+                        Everything unlocked for 7 days, Marketing included.
+                        <br />
+                        No card needed to start.
+                    </>
+                }
+                blobColors={['var(--p-rose)', 'var(--p-green)', 'var(--p-lilac)', 'var(--p-blue)']}
+                ctasClassName="hero-ctas"
+            >
+                <div className="cta-prices">
+                    <span>
+                        <b>Marketing</b> +$20/mo on Send
+                    </span>
+                    <span>
+                        <b>Engage</b> $30/mo, all three
+                    </span>
                 </div>
-            </section>
+            </CtaSection>
         </SiteLayout>
     );
 }

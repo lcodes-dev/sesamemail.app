@@ -41,17 +41,23 @@ type workspaceLink struct {
 func share(r *web.Request) (inertia.Props, error) {
 	user := models.CurrentUser(r)
 
-	props := inertia.Props{
-		"name":         config.From(r).App.Name,
-		"saas_enabled": services.From(r).Sesame.SaasEnabled,
-		"newsletter": inertia.Lazy(func(ctx context.Context) (bool, error) {
+	saasEnabled := services.From(r).Sesame.SaasEnabled
+	var newsletter any = false
+	if saasEnabled {
+		newsletter = inertia.Lazy(func(ctx context.Context) (bool, error) {
 			workspace, err := audience.PlatformWorkspace(ctx)
 
 			return workspace != nil, err
-		}),
-		"user":       nil,
-		"workspace":  nil,
-		"workspaces": []workspaceLink{},
+		})
+	}
+
+	props := inertia.Props{
+		"name":         config.From(r).App.Name,
+		"saas_enabled": saasEnabled,
+		"newsletter":   newsletter,
+		"user":         nil,
+		"workspace":    nil,
+		"workspaces":   []workspaceLink{},
 	}
 	if user == nil {
 		return props, nil

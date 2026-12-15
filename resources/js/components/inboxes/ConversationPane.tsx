@@ -116,14 +116,18 @@ export default function ConversationPane({
             return;
         }
         const handled: Record<string, () => void> = {
-            e: () =>
-                conversation.status !== 'spam' &&
-                change({ status: conversation.status === 'closed' ? 'open' : 'closed' }),
-            u: () => router.put(path, { unread: true }),
-            r: () => composer.current?.focus('reply'),
-            n: () => composer.current?.focus('note'),
             k: () => onStep?.previous?.(),
             j: () => onStep?.next?.(),
+            ...(readOnly
+                ? {}
+                : {
+                      e: () =>
+                          conversation.status !== 'spam' &&
+                          change({ status: conversation.status === 'closed' ? 'open' : 'closed' }),
+                      u: () => router.put(path, { unread: true }),
+                      r: () => composer.current?.focus('reply'),
+                      n: () => composer.current?.focus('note'),
+                  }),
         };
         if (handled[event.key]) {
             event.preventDefault();
@@ -174,99 +178,110 @@ export default function ConversationPane({
                         ? `${pane.previous.length} earlier conversation${pane.previous.length === 1 ? '' : 's'}`
                         : 'first conversation'}
                 </p>
-                <div className="flex flex-wrap items-center gap-2">
-                    {conversation.status === 'spam' ? (
-                        <Button variant="secondary" size="sm" onClick={() => change({ status: 'open' })}>
-                            Not spam
-                        </Button>
-                    ) : support ? (
-                        <>
-                            <span className="flex h-8 items-center rounded-control border border-line bg-surface p-0.5">
-                                {statuses.map(({ status, label }) => (
-                                    <button
-                                        key={status}
-                                        type="button"
-                                        onClick={() => change({ status })}
-                                        className={`flex h-full cursor-pointer items-center gap-1.5 rounded-lg border-0 px-2.5 text-ui font-semibold ${
-                                            conversation.status === status
-                                                ? 'bg-primary/15 text-ink'
-                                                : 'bg-transparent text-ink-muted hover:text-ink'
-                                        }`}
-                                    >
-                                        {conversation.status === status && (
-                                            <span className="seed h-[7px] w-[5px] bg-primary" />
-                                        )}
-                                        {label}
-                                        {status === 'closed' && <Kbd>e</Kbd>}
-                                    </button>
-                                ))}
-                            </span>
-                            <SelectButton
-                                label="Priority"
-                                value={conversation.priority}
-                                onChange={(priority) => change({ priority })}
-                                options={priorities.map((priority) => ({
-                                    value: priority,
-                                    label: priorityLabel(priority),
-                                }))}
-                            >
-                                <PriorityBars priority={conversation.priority} />
-                                {priorityLabel(conversation.priority)}
-                            </SelectButton>
-                            <SelectButton
-                                label="Assignee"
-                                value={conversation.assignee_id ?? ''}
-                                onChange={(id) => change(id ? { assignee_id: id } : { unassign: true })}
-                                options={[
-                                    { value: '', label: 'Unassigned' },
-                                    ...members.map((member) => ({
-                                        value: member.id,
-                                        label: member.id === me ? `${member.name} (me)` : member.name,
-                                    })),
-                                ]}
-                            >
-                                <Avatar
-                                    name={conversation.assignee?.name ?? '?'}
-                                    size="size-5 text-[9px]"
-                                    empty={!conversation.assignee}
-                                />
-                                {conversation.assignee_id === me
-                                    ? 'Me'
-                                    : (conversation.assignee?.name.split(' ')[0] ?? 'Unassigned')}
-                            </SelectButton>
-                            <span className="ml-auto">
-                                <Menu
-                                    label="More"
-                                    items={[
-                                        { label: 'Mark unread', onSelect: () => router.put(path, { unread: true }) },
-                                        { label: 'Spam', onSelect: () => change({ status: 'spam' }), danger: true },
+                {!readOnly && (
+                    <div className="flex flex-wrap items-center gap-2">
+                        {conversation.status === 'spam' ? (
+                            <Button variant="secondary" size="sm" onClick={() => change({ status: 'open' })}>
+                                Not spam
+                            </Button>
+                        ) : support ? (
+                            <>
+                                <span className="flex h-8 items-center rounded-control border border-line bg-surface p-0.5">
+                                    {statuses.map(({ status, label }) => (
+                                        <button
+                                            key={status}
+                                            type="button"
+                                            onClick={() => change({ status })}
+                                            className={`flex h-full cursor-pointer items-center gap-1.5 rounded-lg border-0 px-2.5 text-ui font-semibold ${
+                                                conversation.status === status
+                                                    ? 'bg-primary/15 text-ink'
+                                                    : 'bg-transparent text-ink-muted hover:text-ink'
+                                            }`}
+                                        >
+                                            {conversation.status === status && (
+                                                <span className="seed h-[7px] w-[5px] bg-primary" />
+                                            )}
+                                            {label}
+                                            {status === 'closed' && <Kbd>e</Kbd>}
+                                        </button>
+                                    ))}
+                                </span>
+                                <SelectButton
+                                    label="Priority"
+                                    value={conversation.priority}
+                                    onChange={(priority) => change({ priority })}
+                                    options={priorities.map((priority) => ({
+                                        value: priority,
+                                        label: priorityLabel(priority),
+                                    }))}
+                                >
+                                    <PriorityBars priority={conversation.priority} />
+                                    {priorityLabel(conversation.priority)}
+                                </SelectButton>
+                                <SelectButton
+                                    label="Assignee"
+                                    value={conversation.assignee_id ?? ''}
+                                    onChange={(id) => change(id ? { assignee_id: id } : { unassign: true })}
+                                    options={[
+                                        { value: '', label: 'Unassigned' },
+                                        ...members.map((member) => ({
+                                            value: member.id,
+                                            label: member.id === me ? `${member.name} (me)` : member.name,
+                                        })),
                                     ]}
-                                />
-                            </span>
-                        </>
-                    ) : (
-                        <>
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => change({ status: conversation.status === 'closed' ? 'open' : 'closed' })}
-                            >
-                                <Icon name="archive" className="size-4" />
-                                {conversation.status === 'closed' ? 'Move to inbox' : 'Archive'}
-                                <Kbd>e</Kbd>
-                            </Button>
-                            <Button variant="secondary" size="sm" onClick={() => router.put(path, { unread: true })}>
-                                <Icon name="mail" className="size-4" />
-                                Mark unread
-                                <Kbd>u</Kbd>
-                            </Button>
-                            <Button variant="secondary" size="sm" onClick={() => change({ status: 'spam' })}>
-                                <Icon name="spam" className="size-4" />
-                                Spam
-                            </Button>
-                        </>
-                    )}
-                </div>
+                                >
+                                    <Avatar
+                                        name={conversation.assignee?.name ?? '?'}
+                                        size="size-5 text-[9px]"
+                                        empty={!conversation.assignee}
+                                    />
+                                    {conversation.assignee_id === me
+                                        ? 'Me'
+                                        : (conversation.assignee?.name.split(' ')[0] ?? 'Unassigned')}
+                                </SelectButton>
+                                <span className="ml-auto">
+                                    <Menu
+                                        label="More"
+                                        items={[
+                                            {
+                                                label: 'Mark unread',
+                                                onSelect: () => router.put(path, { unread: true }),
+                                            },
+                                            { label: 'Spam', onSelect: () => change({ status: 'spam' }), danger: true },
+                                        ]}
+                                    />
+                                </span>
+                            </>
+                        ) : (
+                            <>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() =>
+                                        change({ status: conversation.status === 'closed' ? 'open' : 'closed' })
+                                    }
+                                >
+                                    <Icon name="archive" className="size-4" />
+                                    {conversation.status === 'closed' ? 'Move to inbox' : 'Archive'}
+                                    <Kbd>e</Kbd>
+                                </Button>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => router.put(path, { unread: true })}
+                                >
+                                    <Icon name="mail" className="size-4" />
+                                    Mark unread
+                                    <Kbd>u</Kbd>
+                                </Button>
+                                <Button variant="secondary" size="sm" onClick={() => change({ status: 'spam' })}>
+                                    <Icon name="spam" className="size-4" />
+                                    Spam
+                                </Button>
+                            </>
+                        )}
+                    </div>
+                )}
             </header>
 
             <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-auto bg-page px-6 py-4">
@@ -299,13 +314,15 @@ export default function ConversationPane({
                 ))}
             </div>
 
-            <div className="bg-page px-6 pb-4">
-                {readOnly ? (
+            {readOnly ? (
+                <div className="bg-page px-6 pb-4 lg:hidden">
                     <ReadOnlyNotice />
-                ) : (
+                </div>
+            ) : (
+                <div className="bg-page px-6 pb-4">
                     <ReplyComposer ref={composer} pane={pane} members={members} path={path} />
-                )}
-            </div>
+                </div>
+            )}
         </div>
     );
 }

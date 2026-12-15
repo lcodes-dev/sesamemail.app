@@ -40,6 +40,17 @@ func WorkspaceOf(ctx context.Context) (models.Workspace, bool) {
 	return workspace, ok
 }
 
+// Guest sends already signed-in visitors to the app instead of login or sign-up pages.
+type Guest struct{}
+
+func (Guest) Handle(r *web.Request, next web.Next) *web.Response {
+	if auth.Check(r) {
+		return web.RedirectRoute("overview")
+	}
+
+	return next(r)
+}
+
 // SetupPending hides the setup page once anybody has an account.
 type SetupPending struct{}
 
@@ -166,8 +177,15 @@ func (Marketing) Handle(r *web.Request, next web.Next) *web.Response {
 type Mailboxes struct{}
 
 func (Mailboxes) Handle(r *web.Request, next web.Next) *web.Response {
+	workspace := Workspace(r)
+	gate, err := billing.GateOf(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if gate.Has(models.Mailboxes) {
+		return next(r)
+	}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		workspace := Workspace(r)
 		kept, err := model.Query[models.Inbox]().WhereEq("workspace_id", workspace.ID).Exists(r)
 		if err != nil {
 			return web.Fail(err)
@@ -177,7 +195,7 @@ func (Mailboxes) Handle(r *web.Request, next web.Next) *web.Response {
 		}
 	}
 
-	return requireFeature(r, next, models.Mailboxes)
+	return renderPlanRequired(r, &workspace, models.Mailboxes)
 }
 
 func requireFeature(r *web.Request, next web.Next, feature models.Feature) *web.Response {
@@ -190,11 +208,15 @@ func requireFeature(r *web.Request, next web.Next, feature models.Feature) *web.
 		return next(r)
 	}
 
-	summary, err := billing.SummaryOf(r, &workspace)
+	return renderPlanRequired(r, &workspace, feature)
+}
+
+func renderPlanRequired(r *web.Request, workspace *models.Workspace, feature models.Feature) *web.Response {
+	summary, err := billing.SummaryOf(r, workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
-	canManage, err := auth.Can(r, models.ManageBilling(&workspace))
+	canManage, err := auth.Can(r, models.ManageBilling(workspace))
 	if err != nil {
 		return web.Fail(err)
 	}

@@ -43,7 +43,7 @@ func (NewsletterSubscriptions) Store(r *web.Request) *web.Response {
 	consent := audience.Consent{
 		Kind:      models.ConsentForm,
 		IP:        new(r.IP()),
-		UserAgent: new(r.Header.Get("User-Agent")),
+		UserAgent: models.OptionalString(r.Header.Get("User-Agent")),
 		Detail:    map[string]any{"source": "website"},
 	}
 	if _, _, err := audience.Subscribe(r, list, audience.NewMember{Email: form.Email}, consent); err != nil {

@@ -160,7 +160,8 @@ export default function Dashboard(props: Props) {
 }
 
 function UnansweredCard({ conversations }: { conversations: Unanswered[] }) {
-    const { base } = useWorkspace();
+    const { base, locked } = useWorkspace();
+    const readOnly = locked.includes('mailboxes');
     const me = usePage().props.user?.id ?? '';
 
     return (
@@ -198,6 +199,8 @@ function UnansweredCard({ conversations }: { conversations: Unanswered[] }) {
                                 <Button
                                     variant="secondary"
                                     size="sm"
+                                    disabled={readOnly}
+                                    title={readOnly ? 'Inbox is read-only without the Inbox add-on' : undefined}
                                     onClick={() => router.put(path, { assignee_id: me }, { preserveScroll: true })}
                                 >
                                     Assign to me
@@ -209,6 +212,8 @@ function UnansweredCard({ conversations }: { conversations: Unanswered[] }) {
                             <Button
                                 variant="secondary"
                                 size="sm"
+                                disabled={readOnly}
+                                title={readOnly ? 'Inbox is read-only without the Inbox add-on' : undefined}
                                 onClick={() => router.put(path, { status: 'closed' }, { preserveScroll: true })}
                             >
                                 {support ? 'Close' : 'Archive'}

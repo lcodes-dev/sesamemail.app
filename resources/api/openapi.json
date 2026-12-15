@@ -125,7 +125,7 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/ListRequest"
+                                "$ref": "#/components/schemas/ListPatchRequest"
                             },
                             "example": {
                                 "name": "Product news",
@@ -215,7 +215,7 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/ListRequest"
+                                "$ref": "#/components/schemas/ListPatchRequest"
                             },
                             "example": {
                                 "name": "Monthly digest"
@@ -636,6 +636,28 @@
                     }
                 }
             },
+            "ListPatchRequest": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "description": {
+                        "type": ["string", "null"],
+                        "maxLength": 1000
+                    },
+                    "double_opt_in": {
+                        "type": "boolean",
+                        "description": "New subscribers confirm by email before they get campaigns."
+                    },
+                    "from_address": {
+                        "type": ["string", "null"],
+                        "format": "email",
+                        "description": "Who sends the confirmation email. A verified sender; required for double opt-in."
+                    }
+                }
+            },
             "List": {
                 "type": "object",
                 "properties": {
@@ -688,6 +710,7 @@
                     },
                     "lists": {
                         "type": "object",
+                        "maxProperties": 100,
                         "additionalProperties": {
                             "type": "string",
                             "enum": ["subscribed", "unsubscribed"]
@@ -702,13 +725,16 @@
                                 "type": "boolean"
                             },
                             "ip": {
-                                "type": "string"
+                                "type": "string",
+                                "maxLength": 64
                             },
                             "user_agent": {
-                                "type": "string"
+                                "type": "string",
+                                "maxLength": 1000
                             },
                             "source": {
-                                "type": "string"
+                                "type": "string",
+                                "maxLength": 255
                             }
                         }
                     }

@@ -8,7 +8,19 @@ import Icon, { type IconName } from '@/components/ui/Icon';
 import PageHeader from '@/components/ui/PageHeader';
 import { Avatar } from '@/components/ui/primitives';
 import AppLayout from '@/layouts/AppLayout';
-import { addOnOf, addOns, includes, per, planNames, planWith, price } from '@/lib/billing';
+import {
+    addOnOf,
+    addOnPrice,
+    addOns,
+    includes,
+    isEnding,
+    isLate,
+    per,
+    planNames,
+    planWith,
+    price,
+    upgradeDelta,
+} from '@/lib/billing';
 import { useWorkspace } from '@/lib/hooks';
 import type { Billing, Feature } from '@/types';
 
@@ -53,7 +65,9 @@ export default function PlanRequired({ feature, billing, can_manage_billing }: P
     const addOn = addOns[key];
     const other = key === 'inbox' ? addOns.marketing : addOns.inbox;
     const subscription = billing?.subscribed ? billing.subscription : null;
-    const late = subscription?.status === 'past_due' || subscription?.status === 'unpaid';
+    const late = isLate(subscription?.status);
+    const ending = isEnding(subscription?.status);
+    const frozen = late || ending;
     const next =
         subscription &&
         planWith(
@@ -61,11 +75,14 @@ export default function PlanRequired({ feature, billing, can_manage_billing }: P
             key === 'marketing' || includes(subscription.plan).marketing,
         );
     const interval = subscription?.interval ?? 'monthly';
-    const times = interval === 'yearly' ? 10 : 1;
+    const delta = subscription && next ? upgradeDelta(subscription.plan, next, interval) : addOnPrice(key, interval);
     const title = feature === 'mailboxes' ? 'Inbox' : url.includes('/audience') ? 'Audience' : 'Campaigns';
     const pitch = pitches[feature];
 
     const add = () => {
+        if (frozen) {
+            return;
+        }
         if (!subscription || !next) {
             setChoosing(true);
             return;
@@ -119,7 +136,7 @@ export default function PlanRequired({ feature, billing, can_manage_billing }: P
                             <>
                                 <p className="m-0 text-ui text-ink-muted">
                                     <strong className="mr-1.5 font-display text-2xl font-extrabold tracking-[-0.02em] text-ink">
-                                        +${addOn.price * times}
+                                        +${delta}
                                         {per(interval)}
                                     </strong>
                                     {subscription
@@ -132,12 +149,17 @@ export default function PlanRequired({ feature, billing, can_manage_billing }: P
                                             Update card in Creem
                                             <Icon name="external" className="size-3.5" />
                                         </Button>
+                                    ) : ending ? (
+                                        <Button onClick={portal.open} disabled={portal.opening}>
+                                            Manage in Creem
+                                            <Icon name="external" className="size-3.5" />
+                                        </Button>
                                     ) : (
                                         <Button onClick={add} disabled={processing}>
                                             Add {addOn.name}
                                         </Button>
                                     )}
-                                    {!late && (
+                                    {!frozen && (
                                         <button
                                             type="button"
                                             onClick={() => setChoosing(true)}
@@ -150,6 +172,8 @@ export default function PlanRequired({ feature, billing, can_manage_billing }: P
                                 <p className="mt-3 mb-0 max-w-[420px] text-xs text-ink-muted">
                                     {late ? (
                                         'A payment failed. Update the card in Creem first; plan changes wait until the payment goes through.'
+                                    ) : ending ? (
+                                        'Your plan is scheduled to end. Undo the cancellation in Creem before adding an add-on.'
                                     ) : subscription && next ? (
                                         <>
                                             Your plan becomes{' '}
@@ -163,7 +187,7 @@ export default function PlanRequired({ feature, billing, can_manage_billing }: P
                                         `You choose the base plan and add-ons at checkout. ${addOn.name} is ticked for you.`
                                     )}
                                 </p>
-                                {next && next !== 'engage' && (
+                                {next && next !== 'engage' && !frozen && (
                                     <p className="mt-1.5 mb-0 text-xs text-ink-muted">
                                         Want {other.name} too? <b className="font-semibold text-ink">Engage</b> has
                                         Inbox and Marketing for ${price('engage', interval)}
@@ -195,7 +219,7 @@ export default function PlanRequired({ feature, billing, can_manage_billing }: P
                 <PlanPicker
                     billing={billing}
                     preselect={key}
-                    lead={`${title} need${title === 'Inbox' ? 's' : ''} the ${addOn.name} add-on. We’ve added it for you.`}
+                    lead={`${title} need${title === 'Campaigns' ? '' : 's'} the ${addOn.name} add-on. We’ve added it for you.`}
                     onClose={() => setChoosing(false)}
                 />
             )}

@@ -2,8 +2,10 @@ package contacts
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,7 +18,6 @@ import (
 
 	"app/actions"
 	"app/audience"
-	"app/handlers/api/lists"
 	"app/models"
 )
 
@@ -102,7 +103,12 @@ func Index(r *web.Request) *web.Response {
 		shown[i] = present(contact)
 	}
 
-	return web.JSON(map[string]any{"data": shown, "next_cursor": page.NextCursor()})
+	var nextCursor *string
+	if next := page.NextCursor(); !next.IsZero() {
+		nextCursor = new(next.String())
+	}
+
+	return web.JSON(map[string]any{"data": shown, "next_cursor": nextCursor})
 }
 
 func Show(r *web.Request) *web.Response {
@@ -136,11 +142,18 @@ func Update(r *web.Request) *web.Response {
 	}
 
 	member := audience.NewMember{Email: email, Name: form.Name, Attributes: form.Attributes}
-	contact, created, err := audience.Upsert(r, workspace.ID, member)
+	var contact models.Contact
+	var created bool
+	err = db.Transaction(r, func(ctx context.Context) error {
+		var err error
+		contact, created, err = audience.Upsert(ctx, workspace.ID, member)
+		if err != nil {
+			return err
+		}
+
+		return apply(ctx, &contact, changes, form.Consent)
+	})
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := apply(r, &contact, changes, form.Consent); err != nil {
 		return web.Fail(err)
 	}
 
@@ -178,19 +191,42 @@ type listChange struct {
 }
 
 func listChanges(ctx context.Context, workspace *models.Workspace, wanted map[string]models.MemberStatus) ([]listChange, error) {
-	changes := make([]listChange, 0, len(wanted))
-	for id, status := range wanted {
+	if len(wanted) == 0 {
+		return nil, nil
+	}
+	keys := slices.Sorted(maps.Keys(wanted))
+	ids := make([]uuid.UUID, 0, len(keys))
+	for _, id := range keys {
 		field := "lists." + id
+		status := wanted[id]
 		if status != models.MemberSubscribed && status != models.MemberUnsubscribed {
 			return nil, actions.Invalid(field, "Set each list to subscribed or unsubscribed.")
 		}
-		list, err := lists.Find(ctx, workspace, id)
-		if db.IsNotFound(err) {
+		parsed, err := uuid.Parse(id)
+		if err != nil {
 			return nil, actions.Invalid(field, "There's no list "+id+" in this workspace.")
-		} else if err != nil {
-			return nil, err
 		}
-		changes = append(changes, listChange{list: list, status: status})
+		ids = append(ids, parsed)
+	}
+
+	found, err := model.Related[models.ContactList](workspace, "contact_lists").
+		WhereIn("id", ids).
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[uuid.UUID]models.ContactList, len(found))
+	for _, list := range found {
+		byID[list.ID] = list
+	}
+
+	changes := make([]listChange, 0, len(keys))
+	for i, id := range keys {
+		list, ok := byID[ids[i]]
+		if !ok {
+			return nil, actions.Invalid("lists."+id, "There's no list "+id+" in this workspace.")
+		}
+		changes = append(changes, listChange{list: list, status: wanted[id]})
 	}
 
 	return changes, nil
@@ -198,12 +234,31 @@ func listChanges(ctx context.Context, workspace *models.Workspace, wanted map[st
 
 // apply checks every change before making any, so a refused request changes nothing on the lists.
 func apply(ctx context.Context, contact *models.Contact, changes []listChange, proof ConsentProof) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	listIDs := make([]uuid.UUID, len(changes))
+	for i, change := range changes {
+		listIDs[i] = change.list.ID
+	}
+	rows, err := db.Table("list_members").
+		Select("list_id", "status").
+		WhereEq("contact_id", contact.ID).
+		WhereIn("list_id", listIDs).
+		Get[struct {
+		ListID uuid.UUID
+		Status models.MemberStatus
+	}](ctx)
+	if err != nil {
+		return err
+	}
+	statuses := make(map[uuid.UUID]models.MemberStatus, len(rows))
+	for _, row := range rows {
+		statuses[row.ListID] = row.Status
+	}
+
 	for _, change := range changes {
-		current, err := audience.MemberStatusOf(ctx, &change.list, contact.ID)
-		if err != nil {
-			return err
-		}
-		if change.status == models.MemberSubscribed && current == models.MemberUnsubscribed && !proof.Attested {
+		if change.status == models.MemberSubscribed && statuses[change.list.ID] == models.MemberUnsubscribed && !proof.Attested {
 			return &actions.SendError{
 				Status:  http.StatusConflict,
 				Code:    "unsubscribed",

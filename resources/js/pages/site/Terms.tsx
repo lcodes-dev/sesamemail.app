@@ -3,7 +3,7 @@ import SiteLayout from '@/layouts/SiteLayout';
 export default function Terms() {
     return (
         <SiteLayout page="terms">
-            <main id="legal">
+            <article id="legal">
                 <span className="legal-label">Legal</span>
                 <h1>Terms of Service</h1>
                 <p className="updated">Last updated: 15 December 2026</p>
@@ -110,7 +110,7 @@ export default function Terms() {
                         </p>
                     </li>
                 </ol>
-            </main>
+            </article>
         </SiteLayout>
     );
 }

@@ -222,7 +222,7 @@ export function Row({
     read: boolean;
     selecting: boolean;
     selected: boolean;
-    onToggle: () => void;
+    onToggle?: () => void;
     onOpen: () => void;
     href: string;
 }) {
@@ -237,17 +237,19 @@ export function Row({
         >
             {current && <span className="absolute inset-y-0 left-0 w-[3px] bg-primary" />}
             <span className="relative flex h-5 items-center justify-center">
-                <input
-                    type="checkbox"
-                    checked={selected}
-                    onChange={onToggle}
-                    aria-label={`Select ${conversation.subject}`}
-                    className={`size-4 cursor-pointer accent-primary ${selecting || selected ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}`}
-                />
+                {onToggle && (
+                    <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={onToggle}
+                        aria-label={`Select ${conversation.subject}`}
+                        className={`size-4 cursor-pointer accent-primary ${selecting || selected ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}`}
+                    />
+                )}
                 {unread && !selecting && (
                     <span
                         aria-label="Unread"
-                        className="pointer-events-none absolute size-2 rounded-full bg-primary group-hover:opacity-0"
+                        className={`pointer-events-none absolute size-2 rounded-full bg-primary ${onToggle ? 'group-hover:opacity-0' : ''}`}
                     />
                 )}
             </span>

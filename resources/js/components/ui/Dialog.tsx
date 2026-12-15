@@ -8,12 +8,23 @@ interface Props {
     onClose: () => void;
     footer?: React.ReactNode;
     wide?: boolean;
+    dismissible?: boolean;
+    closeButton?: boolean;
     children?: React.ReactNode;
 }
 
-export default function Dialog({ title, lead, onClose, footer, wide = false, children }: Props) {
+export default function Dialog({
+    title,
+    lead,
+    onClose,
+    footer,
+    wide = false,
+    dismissible = true,
+    closeButton = !footer,
+    children,
+}: Props) {
     const handleEscape = useEffectEvent((event: KeyboardEvent) => {
-        if (event.key === 'Escape') {
+        if (dismissible && event.key === 'Escape') {
             onClose();
         }
     });
@@ -26,7 +37,7 @@ export default function Dialog({ title, lead, onClose, footer, wide = false, chi
     return (
         <div
             className="fixed inset-0 z-50 grid place-items-center bg-[rgba(20,12,8,.4)] p-4"
-            onClick={onClose}
+            onClick={dismissible ? onClose : undefined}
             role="presentation"
         >
             <section
@@ -42,7 +53,7 @@ export default function Dialog({ title, lead, onClose, footer, wide = false, chi
                             <h2 className="m-0 font-display text-[17px] font-bold">{title}</h2>
                             {lead && <p className="mt-1 mb-0 text-ui text-ink-muted">{lead}</p>}
                         </div>
-                        {!footer && (
+                        {dismissible && closeButton && (
                             <button
                                 type="button"
                                 aria-label="Close"

@@ -3,7 +3,7 @@ import SiteLayout from '@/layouts/SiteLayout';
 export default function Privacy() {
     return (
         <SiteLayout page="privacy">
-            <main>
+            <div>
                 <section id="legal-head" className="legal">
                     <span className="legal-label">Legal</span>
                     <h1 className="legal-title">Privacy policy</h1>
@@ -192,7 +192,7 @@ export default function Privacy() {
                         </p>
                     </div>
                 </section>
-            </main>
+            </div>
         </SiteLayout>
     );
 }

@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 
+import CtaSection from '@/components/site/CtaSection';
 import HeroIcon from '@/components/site/HeroIcon';
 import SiteLayout from '@/layouts/SiteLayout';
 
@@ -23,9 +24,9 @@ export default function Aws() {
                         <Link href="/register" className="btn honey lg">
                             Start free trial <HeroIcon name="arrow-right" variant="mini" />
                         </Link>{' '}
-                        <a className="btn ghost lg" href="/docs/api">
+                        <Link className="btn ghost lg" href="/docs/api">
                             Read the docs
-                        </a>
+                        </Link>
                     </div>
                     <div className="flow-stage" id="hero-flow">
                         <span
@@ -663,79 +664,7 @@ export default function Aws() {
                     </div>
                 </div>
             </section>
-            <section id="ps-cta" className="ps-sec">
-                <div className="wrap">
-                    <div className="cta-stage" id="cta-seed-stage">
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-blue)',
-                                    width: '140px',
-                                    height: '186px',
-                                    left: '120px',
-                                    top: '40px',
-                                    rotate: '-24deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-rose)',
-                                    width: '90px',
-                                    height: '120px',
-                                    left: '190px',
-                                    bottom: '30px',
-                                    rotate: '18deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-teal)',
-                                    width: '160px',
-                                    height: '212px',
-                                    right: '110px',
-                                    bottom: '20px',
-                                    rotate: '22deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span
-                            className="blob"
-                            style={
-                                {
-                                    '--c': 'var(--p-lilac)',
-                                    width: '70px',
-                                    height: '94px',
-                                    right: '200px',
-                                    top: '50px',
-                                    rotate: '-18deg',
-                                } as React.CSSProperties
-                            }
-                        />{' '}
-                        <span className="cta-seed">
-                            <i />
-                        </span>
-                        <div className="cta-in">
-                            <h2>Bring your AWS. We'll bring the rest.</h2>
-                            <p>Everything unlocked for 7 days. No card needed to start.</p>
-                            <div className="ps-ctas">
-                                <Link href="/register" className="btn ink lg">
-                                    Start free trial <HeroIcon name="arrow-right" variant="mini" />
-                                </Link>{' '}
-                                <Link href="/pricing" className="btn ghost lg">
-                                    See pricing
-                                </Link>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
+            <CtaSection />
         </SiteLayout>
     );
 }

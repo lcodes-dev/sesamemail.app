@@ -3,16 +3,9 @@ export default function DashboardShot() {
     return (
         <div className="shot-view" inert aria-hidden="true">
             <div className="shot-scale">
-                <div id="app">
-                    <div className="min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)]" style={{}}>
-                        <header
-                            className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-side-line bg-side px-4 md:hidden"
-                            style={{ display: 'none !important' }}
-                        />
-                        <aside
-                            className="flex-col gap-0.5 border-r border-side-line bg-side px-2.5 py-3 text-ink md:sticky md:top-0 md:flex md:h-screen md:overflow-auto hidden"
-                            style={{}}
-                        >
+                <div className="shot-app">
+                    <div className="min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)]">
+                        <aside className="flex-col gap-0.5 border-r border-side-line bg-side px-2.5 py-3 text-ink md:sticky md:top-0 md:flex md:h-screen md:overflow-auto hidden">
                             <div className="flex items-center px-2 pt-0.5 pb-2.5">
                                 <div className="flex items-center gap-2 font-display text-xl font-extrabold tracking-[-0.04em]">
                                     <span className="seed relative mr-0.5 h-[21px] w-[15px] -rotate-[24deg] bg-primary">
@@ -20,12 +13,6 @@ export default function DashboardShot() {
                                     </span>
                                     sesame
                                 </div>
-                                <button
-                                    type="button"
-                                    aria-label="Close menu"
-                                    className="grid size-[38px] flex-none cursor-pointer place-items-center rounded-[10px] border border-side-line bg-surface text-ink md:hidden ml-auto"
-                                    style={{ display: 'none !important' }}
-                                />
                             </div>
                             <div className="relative mb-2">
                                 <button
@@ -277,7 +264,7 @@ export default function DashboardShot() {
                                 </button>
                             </div>
                         </aside>
-                        <main
+                        <div
                             className="w-full max-w-[1220px] px-[clamp(16px,3vw,36px)] pt-[18px] pb-[60px]"
                             style={{ '--section': 'var(--section-overview)' } as React.CSSProperties}
                         >
@@ -800,7 +787,7 @@ export default function DashboardShot() {
                                     </section>
                                 </div>
                             </div>
-                        </main>
+                        </div>
                     </div>
                 </div>
             </div>

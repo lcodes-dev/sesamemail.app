@@ -16,6 +16,8 @@ export default function SiteLayout({ page, children }: { page: string; children:
         return () => {
             if (mode) {
                 root.dataset.mode = mode;
+            } else {
+                delete root.dataset.mode;
             }
         };
     }, []);

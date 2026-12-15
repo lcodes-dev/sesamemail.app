@@ -2,11 +2,11 @@ import { Link, router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
 import PlanPicker from '@/components/billing/PlanPicker';
-import { usePortal } from '@/components/billing/parts';
+import { TrialProgress, UnfinishedCheckout, usePortal } from '@/components/billing/parts';
 import Button, { ButtonLink } from '@/components/ui/Button';
 import Icon, { type IconName } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
-import { TRIAL_DAYS, per, planNames, price, weekday } from '@/lib/billing';
+import { daysLeftLabel, isLate, per, planNames, price, weekday } from '@/lib/billing';
 import { day } from '@/lib/format';
 import { usePollWhile, useQuery, useWorkspace } from '@/lib/hooks';
 import type { Billing, SubscriptionStatus } from '@/types';
@@ -18,33 +18,42 @@ interface Props {
 
 /** The one billing card Overview shows, if any: the trial, a checkout just finished, or a payment problem. */
 export function BillingStatus({ billing, canManage }: Props) {
+    const [choosing, setChoosing] = useState(false);
     const checkout = useQuery().get('checkout') === 'done';
 
     return (
         <>
-            <StatusCard billing={billing} canManage={canManage} checkout={checkout} />
-            {canManage && !checkout && billing.unfinished_checkout && <UnfinishedCheckout billing={billing} />}
+            <StatusCard
+                billing={billing}
+                canManage={canManage}
+                checkout={checkout}
+                onChoose={() => setChoosing(true)}
+            />
+            {canManage && !checkout && billing.unfinished_checkout && (
+                <UnfinishedCheckout onChoose={() => setChoosing(true)} />
+            )}
+            {choosing && <PlanPicker billing={billing} onClose={() => setChoosing(false)} />}
         </>
     );
 }
 
-function StatusCard({ billing, canManage, checkout }: Props & { checkout: boolean }) {
+function StatusCard({ billing, canManage, checkout, onChoose }: Props & { checkout: boolean; onChoose: () => void }) {
     const { subscription, trial } = billing;
 
     if (checkout && canManage) {
         return <CheckoutDone billing={billing} />;
     }
-    if ((subscription?.status === 'past_due' || subscription?.status === 'unpaid') && billing.subscribed) {
+    if (isLate(subscription?.status) && billing.subscribed) {
         return <PaymentFailed billing={billing} canManage={canManage} />;
     }
     if (subscription && !billing.subscribed) {
-        return <SendingPaused billing={billing} canManage={canManage} />;
+        return <SendingPaused billing={billing} canManage={canManage} onChoose={onChoose} />;
     }
     if (trial?.ended) {
-        return <TrialEnded billing={billing} canManage={canManage} />;
+        return <TrialEnded billing={billing} canManage={canManage} onChoose={onChoose} />;
     }
     if (trial) {
-        return <TrialBox billing={billing} canManage={canManage} />;
+        return <TrialBox billing={billing} canManage={canManage} onChoose={onChoose} />;
     }
 
     return null;
@@ -73,10 +82,8 @@ function PlansFooter({ onChoose }: { onChoose: () => void }) {
     );
 }
 
-export function TrialBox({ billing, canManage }: Props) {
-    const [choosing, setChoosing] = useState(false);
+function TrialBox({ billing, canManage, onChoose }: Props & { onChoose: () => void }) {
     const trial = billing.trial!;
-    const used = TRIAL_DAYS - trial.days_left;
     const ends = day(trial.ends_at);
 
     return (
@@ -87,9 +94,7 @@ export function TrialBox({ billing, canManage }: Props) {
                     <h2 className="m-0 flex flex-wrap items-center gap-2 text-[14.5px]">
                         Free trial
                         <span className="rounded-full bg-warn-bg px-2 py-px text-xs font-semibold text-warn">
-                            {trial.days_left === 0
-                                ? 'ends today'
-                                : `${trial.days_left} day${trial.days_left === 1 ? '' : 's'} left`}
+                            {daysLeftLabel(trial.days_left)}
                         </span>
                     </h2>
                     <small className="text-xs text-ink-muted">
@@ -104,22 +109,7 @@ export function TrialBox({ billing, canManage }: Props) {
 
             {canManage ? (
                 <>
-                    <div className="px-3.5 pt-3">
-                        <div className="flex gap-1" aria-hidden="true">
-                            {Array.from({ length: TRIAL_DAYS }, (_, index) => (
-                                <span
-                                    key={index}
-                                    className={`h-1.5 flex-1 rounded-full ${index < used ? 'bg-primary' : 'bg-fill'}`}
-                                />
-                            ))}
-                        </div>
-                        <div className="mt-1.5 flex justify-between text-xs text-ink-muted">
-                            <span>
-                                {used} of {TRIAL_DAYS} days used
-                            </span>
-                            <span>{trial.days_left} to go</span>
-                        </div>
-                    </div>
+                    <TrialProgress daysLeft={trial.days_left} showCounts />
                     <p className="mx-3.5 my-3 flex gap-2.5 rounded-control bg-fill px-3 py-2.5 text-ui text-ink-soft">
                         <Icon name="pause" className="mt-0.5 size-4 flex-none text-ink-muted" />
                         <span>
@@ -127,7 +117,7 @@ export function TrialBox({ billing, canManage }: Props) {
                             {ends}. Nothing is deleted, and you can pick up where you left off.
                         </span>
                     </p>
-                    <PlansFooter onChoose={() => setChoosing(true)} />
+                    <PlansFooter onChoose={onChoose} />
                 </>
             ) : (
                 <p className="mt-3 mb-0 flex gap-2.5 border-t border-line bg-subtle px-3.5 py-2.5 text-ui text-ink-soft">
@@ -143,13 +133,11 @@ export function TrialBox({ billing, canManage }: Props) {
                     </span>
                 </p>
             )}
-            {choosing && <PlanPicker billing={billing} onClose={() => setChoosing(false)} />}
         </section>
     );
 }
 
-export function TrialEnded({ billing, canManage }: Props) {
-    const [choosing, setChoosing] = useState(false);
+function TrialEnded({ billing, canManage, onChoose }: Props & { onChoose: () => void }) {
     const ended = day(billing.trial!.ends_at);
 
     return (
@@ -178,8 +166,7 @@ export function TrialEnded({ billing, canManage }: Props) {
                     ]}
                 />
             </div>
-            {canManage && <PlansFooter onChoose={() => setChoosing(true)} />}
-            {choosing && <PlanPicker billing={billing} onClose={() => setChoosing(false)} />}
+            {canManage && <PlansFooter onChoose={onChoose} />}
         </section>
     );
 }
@@ -257,8 +244,7 @@ const pausedLeads: Partial<Record<SubscriptionStatus, string>> = {
     disputed: 'A payment on this plan is disputed in Creem.',
 };
 
-function SendingPaused({ billing, canManage }: Props) {
-    const [choosing, setChoosing] = useState(false);
+function SendingPaused({ billing, canManage, onChoose }: Props & { onChoose: () => void }) {
     const portal = usePortal();
     const subscription = billing.subscription!;
     const ended = subscription.status === 'canceled' || subscription.status === 'expired';
@@ -299,7 +285,7 @@ function SendingPaused({ billing, canManage }: Props) {
                 </span>
                 {canManage ? (
                     ended ? (
-                        <Button className="ml-auto" onClick={() => setChoosing(true)}>
+                        <Button className="ml-auto" onClick={onChoose}>
                             Choose a plan
                         </Button>
                     ) : (
@@ -312,44 +298,24 @@ function SendingPaused({ billing, canManage }: Props) {
                     <span className="ml-auto text-ui">Ask {billing.owner || 'the workspace owner'}.</span>
                 )}
             </footer>
-            {choosing && <PlanPicker billing={billing} onClose={() => setChoosing(false)} />}
         </section>
     );
 }
 
-/** A checkout the owner started and left without paying, until they dismiss it or a plan arrives. */
-export function UnfinishedCheckout({ billing }: { billing: Billing }) {
-    const { base } = useWorkspace();
-    const [choosing, setChoosing] = useState(false);
-    const dismiss = () => router.delete(`${base}/unfinished-checkout`, { preserveScroll: true });
+function checkoutHeadline(subscription: Billing['subscription'], waited: boolean) {
+    if (subscription) {
+        return `You’re on ${planNames[subscription.plan]} · $${price(subscription.plan, subscription.interval)}${per(subscription.interval)}`;
+    }
+    return waited ? 'Creem is still confirming your payment' : 'Confirming your payment with Creem…';
+}
 
-    return (
-        <>
-            <div
-                role="status"
-                className="fixed bottom-6 left-1/2 z-50 flex max-w-[calc(100vw-40px)] -translate-x-1/2 items-center gap-2.5 rounded-control border border-line bg-surface py-2 pr-2 pl-3 shadow-float"
-            >
-                <span className="grid size-6 flex-none place-items-center rounded-full bg-fill text-ink-muted">
-                    <Icon name="check" className="size-3.5" />
-                </span>
-                <span className="text-ui text-ink-muted">
-                    <b className="font-semibold text-ink">Checkout not finished.</b> You weren’t charged.
-                </span>
-                <Button variant="secondary" size="sm" className="ml-1.5" onClick={() => setChoosing(true)}>
-                    Choose a plan
-                </Button>
-                <button
-                    type="button"
-                    aria-label="Dismiss"
-                    onClick={dismiss}
-                    className="grid size-7 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-ink-muted hover:bg-fill"
-                >
-                    <Icon name="close" className="size-4" />
-                </button>
-            </div>
-            {choosing && <PlanPicker billing={billing} onClose={() => setChoosing(false)} />}
-        </>
-    );
+function checkoutNote(subscription: Billing['subscription']) {
+    if (!subscription) {
+        return 'Your plan shows up here as soon as Creem confirms it. You can keep working meanwhile.';
+    }
+    return subscription.status === 'trialing'
+        ? 'Your first charge comes when the trial ends. Creem emails the receipt.'
+        : 'Creem emails the receipt.';
 }
 
 /** Back from Creem's checkout: Creem's webhook may land a moment after the owner does. */
@@ -371,7 +337,7 @@ function CheckoutDone({ billing }: { billing: Billing }) {
         }
     }, [subscription?.plan]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const dismiss = () => router.get(base, {}, { replace: true, preserveScroll: true });
+    const dismiss = () => router.get(`${base}/overview`, {}, { replace: true, preserveScroll: true });
 
     return (
         <section className="flex items-center gap-3 rounded-card border border-line bg-surface px-3.5 py-3 shadow-card">
@@ -383,20 +349,8 @@ function CheckoutDone({ billing }: { billing: Billing }) {
                 </span>
             )}
             <div className="min-w-0 flex-1">
-                <b className="block text-ui font-semibold">
-                    {subscription
-                        ? `You’re on ${planNames[subscription.plan]} · $${price(subscription.plan, subscription.interval)}${per(subscription.interval)}`
-                        : waited
-                          ? 'Creem is still confirming your payment'
-                          : 'Confirming your payment with Creem…'}
-                </b>
-                <small className="text-xs text-ink-muted">
-                    {subscription
-                        ? subscription.status === 'trialing'
-                            ? 'Your first charge comes when the trial ends. Creem emails the receipt.'
-                            : 'Creem emails the receipt.'
-                        : 'Your plan shows up here as soon as Creem confirms it. You can keep working meanwhile.'}
-                </small>
+                <b className="block text-ui font-semibold">{checkoutHeadline(subscription, waited)}</b>
+                <small className="text-xs text-ink-muted">{checkoutNote(subscription)}</small>
             </div>
             <Link href={`${base}/settings`} className="text-ui font-semibold text-accent">
                 Billing settings
