@@ -249,7 +249,7 @@ function RevealKey({ apiKey, plaintext, onClose }: { apiKey: ApiKey; plaintext: 
                 labelWidth="110px"
                 items={[
                     { label: 'Name', value: <span className="font-semibold">{apiKey.name}</span> },
-                    { label: 'Access', value: 'Sending through POST /v1/send' },
+                    { label: 'Access', value: 'Sending, plus lists and contacts with the Marketing add-on' },
                     {
                         label: 'Created',
                         value: `${dateTime(apiKey.created_at)}${user ? ` by ${user.name}` : ''}`,

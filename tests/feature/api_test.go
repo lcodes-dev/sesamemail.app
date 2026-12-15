@@ -18,8 +18,9 @@ func TestTheAPIIsDocumentedPublicly(t *testing.T) {
 	spec := client.Get("/v1/openapi.json").AssertOK().AssertJSONPath("info.title", "Sesame API").JSON[struct {
 		Paths map[string]map[string]any `json:"paths"`
 	}]()
-	if got := slices.Sorted(maps.Keys(spec.Paths)); !slices.Equal(got, []string{"/send"}) {
-		t.Errorf("openapi paths = %v, want [/send]", got)
+	want := []string{"/contacts", "/contacts/{email}", "/lists", "/lists/{list}", "/send"}
+	if got := slices.Sorted(maps.Keys(spec.Paths)); !slices.Equal(got, want) {
+		t.Errorf("openapi paths = %v, want %v", got, want)
 	}
 	if got := slices.Sorted(maps.Keys(spec.Paths["/send"])); !slices.Equal(got, []string{"post"}) {
 		t.Errorf("/send methods = %v, want [post]", got)

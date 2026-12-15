@@ -3,7 +3,7 @@
     "info": {
         "title": "Sesame API",
         "version": "1",
-        "description": "Send email through your Sesame workspace. Authenticate with an API key from the Developers page as a bearer token. Every email you send shows on the Events page, with the key that sent it."
+        "description": "Send email and keep your contacts and lists in sync with your Sesame workspace. Authenticate with an API key from the Developers page as a bearer token. Every email you send shows on the Events page, with the key that sent it. Lists and contacts need the Marketing add-on."
     },
     "servers": [
         {
@@ -82,6 +82,409 @@
                         "$ref": "#/components/responses/Error"
                     },
                     "429": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/lists": {
+            "get": {
+                "summary": "List contact lists",
+                "description": "Every list in the workspace, by name, with how many contacts are subscribed, pending and unsubscribed.",
+                "responses": {
+                    "200": {
+                        "description": "The lists",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/List"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "402": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            },
+            "post": {
+                "summary": "Create a list",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ListRequest"
+                            },
+                            "example": {
+                                "name": "Product news",
+                                "double_opt_in": true,
+                                "from_address": "news@acme.io"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/List"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/lists/{list}": {
+            "get": {
+                "summary": "Get a list",
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "description": "The list's id.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The list",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/List"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            },
+            "patch": {
+                "summary": "Update a list",
+                "description": "Changes only the fields you send. A double opt-in list needs a from_address.",
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "description": "The list's id.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ListRequest"
+                            },
+                            "example": {
+                                "name": "Monthly digest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The updated list",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/List"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            },
+            "delete": {
+                "summary": "Delete a list",
+                "description": "Its contacts stay in the workspace. A list that campaigns were sent to can't be deleted (list_in_use).",
+                "parameters": [
+                    {
+                        "name": "list",
+                        "in": "path",
+                        "required": true,
+                        "description": "The list's id.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Deleted"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/contacts": {
+            "get": {
+                "summary": "List contacts",
+                "description": "Ordered by email, 100 per page. Pass next_cursor back as cursor for the next page.",
+                "parameters": [
+                    {
+                        "name": "list_id",
+                        "in": "query",
+                        "description": "Only contacts on this list, whatever their status there.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "description": "With list_id: only contacts with this status on the list.",
+                        "schema": {
+                            "type": "string",
+                            "enum": ["pending", "subscribed", "unsubscribed"]
+                        }
+                    },
+                    {
+                        "name": "cursor",
+                        "in": "query",
+                        "description": "The next_cursor of the previous page.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "A page of contacts",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/Contact"
+                                            }
+                                        },
+                                        "next_cursor": {
+                                            "type": ["string", "null"]
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/contacts/{email}": {
+            "get": {
+                "summary": "Get a contact",
+                "parameters": [
+                    {
+                        "name": "email",
+                        "in": "path",
+                        "required": true,
+                        "description": "The contact's email address, in any case.",
+                        "schema": {
+                            "type": "string",
+                            "format": "email"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The contact, with every list they are on",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Contact"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            },
+            "put": {
+                "summary": "Create or update a contact",
+                "description": "Call this whenever someone signs up or changes their preferences on your site. It creates the contact or updates it, so the same request can be sent again. Lists you leave out stay as they are. On a double opt-in list, subscribed makes the contact pending and sends the confirmation email unless consent.attested is true. Someone who unsubscribed can only be subscribed again with consent.attested: true; otherwise the request is refused with unsubscribed and changes nothing. Every change is kept as a consent record.",
+                "parameters": [
+                    {
+                        "name": "email",
+                        "in": "path",
+                        "required": true,
+                        "description": "The contact's email address, in any case.",
+                        "schema": {
+                            "type": "string",
+                            "format": "email"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ContactRequest"
+                            },
+                            "example": {
+                                "name": "Giulia Rossi",
+                                "attributes": {
+                                    "plan": "pro",
+                                    "old_field": null
+                                },
+                                "lists": {
+                                    "0b9e7c1e-5d2a-4f43-9a51-3f7d2b1c8e10": "subscribed",
+                                    "6f1d2a3b-7c8e-4d9f-8a0b-1c2d3e4f5a6b": "unsubscribed"
+                                },
+                                "consent": {
+                                    "attested": true,
+                                    "ip": "203.0.113.9",
+                                    "user_agent": "Mozilla/5.0",
+                                    "source": "account settings"
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Contact"
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "Updated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Contact"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            },
+            "delete": {
+                "summary": "Erase a contact",
+                "description": "Erases the contact, their place on every list and their consent records, for a right-to-erasure request. Suppressions stay, so an address that bounced or complained is still never mailed. Erasing someone who isn't there also answers 204.",
+                "parameters": [
+                    {
+                        "name": "email",
+                        "in": "path",
+                        "required": true,
+                        "description": "The contact's email address, in any case.",
+                        "schema": {
+                            "type": "string",
+                            "format": "email"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Erased"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "402": {
                         "$ref": "#/components/responses/Error"
                     }
                 }
@@ -193,7 +596,11 @@
                                     "quota",
                                     "suppression",
                                     "idempotency_conflict",
-                                    "billing_required"
+                                    "billing_required",
+                                    "plan_required",
+                                    "not_found",
+                                    "list_in_use",
+                                    "unsubscribed"
                                 ]
                             },
                             "message": {
@@ -203,6 +610,166 @@
                                 "type": "object"
                             }
                         }
+                    }
+                }
+            },
+            "ListRequest": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "description": {
+                        "type": ["string", "null"],
+                        "maxLength": 1000
+                    },
+                    "double_opt_in": {
+                        "type": "boolean",
+                        "description": "New subscribers confirm by email before they get campaigns."
+                    },
+                    "from_address": {
+                        "type": ["string", "null"],
+                        "format": "email",
+                        "description": "Who sends the confirmation email. A verified sender; required for double opt-in."
+                    }
+                }
+            },
+            "List": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": ["string", "null"]
+                    },
+                    "double_opt_in": {
+                        "type": "boolean"
+                    },
+                    "from_address": {
+                        "type": ["string", "null"]
+                    },
+                    "subscribed_count": {
+                        "type": "integer"
+                    },
+                    "pending_count": {
+                        "type": "integer"
+                    },
+                    "unsubscribed_count": {
+                        "type": "integer"
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "updated_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                }
+            },
+            "ContactRequest": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "maxLength": 255,
+                        "description": "Left as it is when blank."
+                    },
+                    "attributes": {
+                        "type": "object",
+                        "description": "Merged into the contact's attributes, for use in templates. A null value removes that attribute."
+                    },
+                    "lists": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "string",
+                            "enum": ["subscribed", "unsubscribed"]
+                        },
+                        "description": "List id to subscribed or unsubscribed. Up to 100 lists."
+                    },
+                    "consent": {
+                        "type": "object",
+                        "description": "How the contact agreed: attested (you vouch they opted in), ip, user_agent and source, kept with the consent record.",
+                        "properties": {
+                            "attested": {
+                                "type": "boolean"
+                            },
+                            "ip": {
+                                "type": "string"
+                            },
+                            "user_agent": {
+                                "type": "string"
+                            },
+                            "source": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "Contact": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "email": {
+                        "type": "string",
+                        "format": "email"
+                    },
+                    "name": {
+                        "type": ["string", "null"]
+                    },
+                    "attributes": {
+                        "type": "object"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["active", "bounced", "complained"],
+                        "description": "Bounced and complained contacts get no campaigns, whatever their lists say."
+                    },
+                    "lists": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                },
+                                "name": {
+                                    "type": "string"
+                                },
+                                "status": {
+                                    "type": "string",
+                                    "enum": ["pending", "subscribed", "unsubscribed"]
+                                },
+                                "subscribed_at": {
+                                    "type": ["string", "null"],
+                                    "format": "date-time"
+                                },
+                                "unsubscribed_at": {
+                                    "type": ["string", "null"],
+                                    "format": "date-time"
+                                }
+                            }
+                        }
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "updated_at": {
+                        "type": "string",
+                        "format": "date-time"
                     }
                 }
             }
