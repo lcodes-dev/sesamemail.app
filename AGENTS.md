@@ -20,6 +20,7 @@ This is a full-stack Laravel for Go application with an Inertia + React + TypeSc
 
 ## Commands
 
+- Run the app locally: `laravel dev` (runs `npm run dev`: starts Postgres, then the app on 8080, the queue worker, Vite, Reverb on 8081 and the scheduler; the Go processes restart on code changes)
 - Run tests: `go test ./...` (filter by name, e.g. `go test ./tests/feature -run Posts`)
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `go run . <command>` if the `laravel` CLI is not installed
 - Vet Go: `go vet ./...`

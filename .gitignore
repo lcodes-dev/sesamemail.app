@@ -15,6 +15,8 @@
 # Air rebuilds
 /storage/framework/air
 /storage/framework/air-queue
+/storage/framework/air-reverb
+/storage/framework/air-schedule
 
 /aws_ses_configurator
 
