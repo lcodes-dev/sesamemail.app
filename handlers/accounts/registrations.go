@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"go.laravel.com/auth"
+	"go.laravel.com/date"
 	"go.laravel.com/hash"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -19,6 +20,8 @@ type SignUp struct {
 	Name     string `json:"name"`
 	Email    string `json:"email" transform:"lowercase"`
 	Password string `json:"password"`
+	// MarketingConsent is the optional, unticked "product news and tips" box.
+	MarketingConsent bool `json:"marketing_consent"`
 }
 
 func (f *SignUp) Rules() validation.Rules {
@@ -44,6 +47,9 @@ func (Registrations) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	user := models.User{Name: form.Name, Email: form.Email, Password: password}
+	if form.MarketingConsent {
+		user.MarketingConsentAt = new(date.Now(r))
+	}
 	if err := model.Create(r, &user); err != nil {
 		return web.Fail(err)
 	}

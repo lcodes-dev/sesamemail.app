@@ -12,13 +12,14 @@ import Menu from '@/components/ui/Menu';
 import { UpdatePermissionsNotice } from '@/components/ui/Notice';
 import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
+import Switch from '@/components/ui/Switch';
 import ProgressBar from '@/components/ui/ProgressBar';
 import RadioCards from '@/components/ui/RadioCards';
 import RegionStatus from '@/components/aws/RegionStatus';
 import RequestProductionAccess, { type Draft } from '@/components/aws/RequestProductionAccess';
 import AppLayout from '@/layouts/AppLayout';
 import { connectionPills, credentialModes } from '@/lib/aws';
-import { checked, number } from '@/lib/format';
+import { checked, longDay, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import { type InvitableRole, invitableRoles, roleNames } from '@/lib/roles';
 import type { AwsConnection, Billing, ConnectionRegion, WorkspaceRole } from '@/types';
@@ -32,7 +33,14 @@ interface Member {
     you: boolean;
 }
 
+interface Account {
+    name: string;
+    email: string;
+    marketing_consent_at: string | null;
+}
+
 interface Props {
+    account: Account;
     connection: AwsConnection | null;
     receiving_update: { url: string; domain: string } | null;
     regions: ConnectionRegion[];
@@ -45,6 +53,7 @@ interface Props {
 }
 
 export default function Show({
+    account,
     connection,
     regions,
     available,
@@ -65,6 +74,7 @@ export default function Show({
             <PageHeader title="Settings" description={`${name} workspace · your own AWS account`} />
 
             <div className="flex flex-col gap-3">
+                <AccountCard account={account} />
                 <div className="grid gap-3 lg:grid-cols-2">
                     <AwsCard connection={connection} canManage={can_manage_aws} receivingUpdate={receiving_update} />
                     <Card
@@ -320,5 +330,51 @@ function InviteTeammate({ onClose }: { onClose: () => void }) {
                 {form.errors.role && <span className="text-xs text-bad">{form.errors.role}</span>}
             </div>
         </FormDrawer>
+    );
+}
+
+function AccountCard({ account }: { account: Account }) {
+    const subscribed = account.marketing_consent_at !== null;
+
+    return (
+        <Card title="Your account" actions={<span className="text-xs text-ink-muted">Only you see this</span>} flush>
+            <div className="grid md:grid-cols-2">
+                <KeyValueList
+                    divided
+                    items={[
+                        { label: 'Name', value: account.name },
+                        { label: 'Email', value: account.email },
+                    ]}
+                    className="border-divider max-md:border-b md:border-r"
+                />
+                <div className="flex flex-col gap-2.5 px-3.5 pt-3 pb-3.5">
+                    <h3 className="m-0 text-xs font-semibold text-ink-muted">Email preferences</h3>
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1">
+                        <b className="text-[13.5px] font-semibold">Product news and tips</b>
+                        <div className="row-span-3 mt-px">
+                            <Switch
+                                checked={subscribed}
+                                label="Product news and tips"
+                                onChange={(on) =>
+                                    router.put('/account/email-preferences', { product_news: on }, { preserveScroll: true })
+                                }
+                            />
+                        </div>
+                        <p className="m-0 text-ui text-ink-muted">
+                            Occasional emails about new features and tips for sending better email. You can turn this
+                            off anytime.
+                        </p>
+                        <span className="text-xs text-ink-muted">
+                            {subscribed
+                                ? `You agreed on ${longDay(account.marketing_consent_at!)}.`
+                                : "You won't get product news. Turn it back on anytime."}
+                        </span>
+                    </div>
+                    <p className="m-0 border-t border-divider pt-2.5 text-xs text-ink-muted">
+                        Account emails (sign-in, billing, security) are always sent.
+                    </p>
+                </div>
+            </div>
+        </Card>
     );
 }

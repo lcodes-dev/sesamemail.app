@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/urls"
 	"go.laravel.com/web"
 
+	"app/audience"
 	"app/mails"
 	"app/models"
 )
@@ -41,13 +42,16 @@ func (EmailVerifications) Store(r *web.Request) *web.Response {
 }
 
 func (EmailVerifications) Show(r *web.Request) *web.Response {
-	_, err := auth.VerifyEmail[models.User](r)
+	user, err := auth.VerifyEmail[models.User](r)
 	switch {
 	case errors.Is(err, urls.ErrExpired), errors.Is(err, urls.ErrInvalidSignature),
 		errors.Is(err, auth.ErrInvalidVerificationLink):
 		inertia.Flash(r, "toast", "That link has expired. We can send you a new one.")
 		return web.RedirectRoute("verification.notice")
 	case err != nil:
+		return web.Fail(err)
+	}
+	if err := audience.FollowConsent(r, user, newsConsent(r, models.ConsentForm, "sign_up")); err != nil {
 		return web.Fail(err)
 	}
 

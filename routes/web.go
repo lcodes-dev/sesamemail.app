@@ -20,6 +20,7 @@ import (
 	"app/handlers/developers"
 	"app/handlers/oauth/authorizations"
 	"app/handlers/public"
+	"app/handlers/site"
 	"app/handlers/workspaces"
 )
 
@@ -57,12 +58,14 @@ func Web(route *routing.Router, cfg *config.Config) {
 	})
 
 	route.Get("/docs/api", developers.APIDocs{}.Show)
+	route.Get("/", site.Home).Name("home")
+	route.Middleware(access.Saas{}).Group(siteRoutes)
 	route.Get("/invitations/{token}", accounts.Invitations{}.Show).Name("invitations.show")
 	route.Post("/invitations/{token}", accounts.Invitations{}.Store)
 
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
-		route.Get("/", dashboard.Home{}.Show).Name("home")
 		route.Delete("/logout", accounts.Sessions{}.Destroy)
+		route.Put("/account/email-preferences", accounts.EmailPreferences{}.Update)
 		route.Get("/oauth/authorize", authorizations.Create).Name("oauth.authorize")
 		route.Post("/oauth/authorize", authorizations.Store)
 

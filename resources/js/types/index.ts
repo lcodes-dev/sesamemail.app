@@ -25,6 +25,7 @@ export interface SharedProps {
     workspace: SharedWorkspace | null;
     workspaces: { slug: string; name: string }[];
     saas_enabled: boolean;
+    newsletter: boolean;
 }
 
 export interface Identity {

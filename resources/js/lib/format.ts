@@ -73,6 +73,13 @@ export function day(value: string) {
     return dayFormat.format(new Date(value));
 }
 
+const longDayFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+
+/** "15 December 2026". */
+export function longDay(value: string) {
+    return longDayFormat.format(new Date(value));
+}
+
 /** "Today, 09:12" or "Dec 5, 09:12". */
 export function checked(value: string) {
     const date = new Date(value);

@@ -19,8 +19,10 @@ type User struct {
 	Password        string        `json:"-"`
 	RememberToken   *string       `json:"-"`
 	PlatformRole    *PlatformRole `json:"platform_role"`
-	CreatedAt       time.Time     `json:"created_at"`
-	UpdatedAt       time.Time     `json:"updated_at"`
+	// MarketingConsentAt is when the user agreed to product news by email; nil means they haven't, or took it back.
+	MarketingConsentAt *time.Time `json:"marketing_consent_at"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 
 	PersonalAccessTokens []PersonalAccessToken `json:"personal_access_tokens,omitzero" model:"has_many"`
 }

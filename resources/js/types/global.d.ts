@@ -7,6 +7,7 @@ declare module '@inertiajs/core' {
             toast?: string;
             api_key?: string;
             share_url?: string;
+            newsletter?: { email: string; confirm: boolean };
         };
     }
 }

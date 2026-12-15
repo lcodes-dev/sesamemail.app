@@ -1,7 +1,7 @@
 import { Form, Link } from '@inertiajs/react';
 
 import Button from '@/components/ui/Button';
-import Field from '@/components/ui/Field';
+import Field, { CheckboxField } from '@/components/ui/Field';
 import AuthLayout from '@/layouts/AuthLayout';
 
 export default function Register() {
@@ -44,9 +44,33 @@ export default function Register() {
                             error={errors.password}
                             hint="At least 12 characters."
                         />
+                        <CheckboxField
+                            name="marketing_consent"
+                            value="1"
+                            label={
+                                <>
+                                    Send me product news and tips by email
+                                    <span className="mt-px block text-xs text-ink-muted">
+                                        Optional. Unsubscribe anytime.
+                                    </span>
+                                </>
+                            }
+                            className="pt-0.5"
+                        />
                         <Button type="submit" disabled={processing} className="mt-1 w-full">
                             Create account
                         </Button>
+                        <p className="-mt-1 mb-0 text-center text-xs text-ink-muted">
+                            By creating an account you agree to the{' '}
+                            <Link href="/terms" className="text-ink-muted underline underline-offset-2">
+                                Terms
+                            </Link>{' '}
+                            and{' '}
+                            <Link href="/privacy" className="text-ink-muted underline underline-offset-2">
+                                Privacy policy
+                            </Link>
+                            .
+                        </p>
                     </>
                 )}
             </Form>

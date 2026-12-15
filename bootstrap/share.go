@@ -43,6 +43,7 @@ func share(r *web.Request) (inertia.Props, error) {
 	props := inertia.Props{
 		"name":         config.From(r).App.Name,
 		"saas_enabled": services.From(r).Sesame.SaasEnabled,
+		"newsletter":   services.From(r).Sesame.NewsletterList != "",
 		"user":         nil,
 		"workspace":    nil,
 		"workspaces":   []workspaceLink{},

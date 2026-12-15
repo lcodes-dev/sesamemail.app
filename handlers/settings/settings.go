@@ -3,6 +3,7 @@ package settings
 
 import (
 	"context"
+	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
@@ -75,7 +76,10 @@ func Show(r *web.Request) *web.Response {
 		}
 	}
 
+	you := models.CurrentUser(r)
+
 	return inertia.Render("settings/Show", inertia.Props{
+		"account":          account{you.Name, you.Email, you.MarketingConsentAt},
 		"connection":       connection,
 		"regions":          regions,
 		"available":        actions.RegionsNotConnected(r, regions),
@@ -96,6 +100,13 @@ func teamOf(ctx context.Context, workspace *models.Workspace, you *models.User) 
 	}
 
 	return team, err
+}
+
+// account is the signed-in user's own details, shown above the workspace's settings.
+type account struct {
+	Name               string     `json:"name"`
+	Email              string     `json:"email"`
+	MarketingConsentAt *time.Time `json:"marketing_consent_at"`
 }
 
 type receivingUpdate struct {
