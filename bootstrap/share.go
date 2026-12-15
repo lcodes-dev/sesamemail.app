@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/access"
+	"app/audience"
 	"app/billing"
 	"app/models"
 	"app/services"
@@ -43,10 +44,14 @@ func share(r *web.Request) (inertia.Props, error) {
 	props := inertia.Props{
 		"name":         config.From(r).App.Name,
 		"saas_enabled": services.From(r).Sesame.SaasEnabled,
-		"newsletter":   services.From(r).Sesame.NewsletterList != "",
-		"user":         nil,
-		"workspace":    nil,
-		"workspaces":   []workspaceLink{},
+		"newsletter": inertia.Lazy(func(ctx context.Context) (bool, error) {
+			workspace, err := audience.PlatformWorkspace(ctx)
+
+			return workspace != nil, err
+		}),
+		"user":       nil,
+		"workspace":  nil,
+		"workspaces": []workspaceLink{},
 	}
 	if user == nil {
 		return props, nil

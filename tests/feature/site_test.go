@@ -4,11 +4,11 @@ import (
 	"net/url"
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/mailtest"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
-	"uuid"
 
 	"app/audience"
 	"app/database/factories"
@@ -18,17 +18,19 @@ import (
 	"app/tests"
 )
 
-var newsletterID = uuid.MustParse("0193f5a2-6c1e-7d3a-9b8e-2f4c5d6e7a81")
+// platformWorkspace is a workspace a platform owner belongs to, where Sesame keeps its own newsletter.
+func platformWorkspace(client *laraveltest.Client) models.Workspace {
+	owner, workspace := tests.Member(client, models.Owner)
+	check(model.Update(client.Context(), &owner, db.Values{"platform_role": models.PlatformOwner}))
 
-// newsletterClient is the hosted site with the platform's newsletter list configured and created.
+	return workspace
+}
+
+// newsletterClient is the hosted site with a platform workspace and its newsletter list.
 func newsletterClient(t *testing.T, doubleOptIn bool) (*laraveltest.Client, models.ContactList) {
-	client := tests.New(t, laraveltest.Env(map[string]string{
-		"SAAS_ENABLED":           "true",
-		"SES_REGIONS":            "eu-west-1,us-east-1",
-		"SESAME_NEWSLETTER_LIST": newsletterID.String(),
-	}))
-	_, workspace := tests.Member(client, models.Owner)
-	list := models.ContactList{ID: newsletterID, WorkspaceID: workspace.ID, Name: "Sesame news", DoubleOptIn: doubleOptIn, FromAddress: new("news@sesamemail.app")}
+	client := saasClient(t)
+	workspace := platformWorkspace(client)
+	list := models.ContactList{WorkspaceID: workspace.ID, Name: "Sesame Mail Newsletter", DoubleOptIn: doubleOptIn, FromAddress: new("news@sesamemail.app")}
 	check(model.Create(client.Context(), &list))
 
 	return client, list
@@ -96,10 +98,40 @@ func TestTheNewsletterFormNeedsAnEmail(t *testing.T) {
 	client.AssertDatabaseCount("contacts", 0)
 }
 
-func TestTheNewsletterFormIsOffWithoutAList(t *testing.T) {
+func TestTheNewsletterFormIsOffWithoutAPlatformWorkspace(t *testing.T) {
 	client := saasClient(t)
+	tests.Member(client, models.Owner)
 
+	client.Get("/").AssertProp("newsletter", false)
 	client.Post("/newsletter-subscriptions", url.Values{"email": {"ana@example.com"}}).AssertNotFound()
+	client.AssertDatabaseCount("contact_lists", 0)
+}
+
+func TestTheNewsletterListIsMadeOnceWhenFirstNeeded(t *testing.T) {
+	client := saasClient(t)
+	queuetest.New(client)
+	workspace := platformWorkspace(client)
+
+	client.Get("/").AssertProp("newsletter", true)
+	client.AssertDatabaseCount("contact_lists", 0)
+	client.From("/").Post("/newsletter-subscriptions", url.Values{"email": {"ana@example.com"}}).AssertRedirect("/")
+	client.From("/").Post("/newsletter-subscriptions", url.Values{"email": {"bo@example.com"}}).AssertRedirect("/")
+
+	client.AssertDatabaseCount("contact_lists", 1)
+	client.AssertDatabaseHas("contact_lists", map[string]any{"workspace_id": workspace.ID, "name": "Sesame Mail Newsletter", "double_opt_in": true})
+}
+
+func TestTheNewsletterListCanBeRenamed(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{
+		"SAAS_ENABLED": "true", "SES_REGIONS": "eu-west-1,us-east-1", "SESAME_NEWSLETTER_LIST": "Product news",
+	}))
+	queuetest.New(client)
+	platformWorkspace(client)
+
+	client.From("/").Post("/newsletter-subscriptions", url.Values{"email": {"ana@example.com"}}).AssertRedirect("/")
+
+	client.AssertDatabaseHas("contact_lists", map[string]any{"name": "Product news"})
+	client.AssertDatabaseMissing("contact_lists", map[string]any{"name": "Sesame Mail Newsletter"})
 }
 
 func TestProductNewsIsOptionalAtSignUp(t *testing.T) {

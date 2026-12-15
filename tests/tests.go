@@ -37,7 +37,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"OTEL_SDK_DISABLED":      "true",
 			"QUEUE_CONNECTION":       "sync",
 			"SEARCH_ENGINE":          "database",
-			"SESAME_NEWSLETTER_LIST": "",
+			"SESAME_NEWSLETTER_LIST": "Sesame Mail Newsletter",
 			"SESSION_DRIVER":         "memory",
 			"SMS_SENDER":             "log",
 			"WORKFLOW_STORE":         "memory",
