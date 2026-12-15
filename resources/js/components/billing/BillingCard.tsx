@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { useState } from 'react';
 
+import { UnfinishedCheckout } from '@/components/billing/BillingBanner';
 import PlanPicker from '@/components/billing/PlanPicker';
 import { EngageBadge, ProductChip, usePortal } from '@/components/billing/parts';
 import Button from '@/components/ui/Button';
@@ -35,6 +36,7 @@ export default function BillingCard({ billing }: { billing: Billing }) {
                 <h2 className="m-0 flex-1 text-[14.5px]">Billing</h2>
                 <span className="text-xs text-ink-muted">Owners only</span>
             </header>
+            {billing.unfinished_checkout && <UnfinishedCheckout billing={billing} />}
             {billing.subscribed && subscription ? (
                 <Subscribed subscription={subscription} />
             ) : trial && !trial.ended ? (

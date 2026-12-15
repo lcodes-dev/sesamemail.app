@@ -10,11 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
 
+	"go.laravel.com/cache"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/httpclient"
@@ -47,6 +49,8 @@ type Summary struct {
 	CanSend      bool                        `json:"can_send"`
 	// Owner is who teammates ask to choose or change the plan.
 	Owner string `json:"owner"`
+	// UnfinishedCheckout is a checkout the owner started and left without paying.
+	UnfinishedCheckout bool `json:"unfinished_checkout"`
 }
 
 // Trial is the workspace's free trial, until it first subscribes.
@@ -115,14 +119,51 @@ func SummaryOf(ctx context.Context, workspace *models.Workspace) (*Summary, erro
 	if len(owners) > 0 {
 		owner = owners[0].Name
 	}
+	unfinished, err := unfinishedCheckout(ctx, workspace, subscription)
+	if err != nil {
+		return nil, err
+	}
 
 	return &Summary{
-		Subscription: subscription,
-		Trial:        trial,
-		Subscribed:   subscribed,
-		CanSend:      subscribed || workspace.InTrial(ctx),
-		Owner:        owner,
+		Subscription:       subscription,
+		Trial:              trial,
+		Subscribed:         subscribed,
+		CanSend:            subscribed || workspace.InTrial(ctx),
+		Owner:              owner,
+		UnfinishedCheckout: unfinished,
 	}, nil
+}
+
+// unfinishedCheckout asks Creem about the checkout the owner last started, only while one is pending and briefly
+// cached. It's forgotten once a subscription arrives after it, or after a week.
+func unfinishedCheckout(ctx context.Context, workspace *models.Workspace, subscription *models.BillingSubscription) (bool, error) {
+	if workspace.PendingCheckoutID == nil || workspace.PendingCheckoutAt == nil {
+		return false, nil
+	}
+	started := *workspace.PendingCheckoutAt
+	subscribedSince := subscription != nil && subscription.AllowsSending(ctx) && !subscription.CreatedAt.Before(started)
+	if subscribedSince || date.Now(ctx).Sub(started) > 7*24*time.Hour {
+		return false, ForgetCheckout(ctx, workspace)
+	}
+
+	id := *workspace.PendingCheckoutID
+	status, err := cache.Remember(ctx, "creem-checkout:"+id, 2*time.Minute, func(ctx context.Context) (string, error) {
+		checkout, err := client(ctx).Query(url.Values{"checkout_id": {id}}).GetJSON[struct {
+			Status string `json:"status"`
+		}](ctx, "/v1/checkouts")
+		return checkout.Status, err
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "couldn't ask Creem about a checkout", "checkout", id, "error", err)
+		return false, nil
+	}
+
+	return status == "pending" || status == "expired", nil
+}
+
+// ForgetCheckout stops pointing out the workspace's unfinished checkout.
+func ForgetCheckout(ctx context.Context, workspace *models.Workspace) error {
+	return model.Update(ctx, workspace, db.Values{"pending_checkout_id": nil, "pending_checkout_at": nil})
 }
 
 func trialEnding(ctx context.Context, endsAt time.Time) *Trial {
@@ -153,10 +194,16 @@ func Checkout(
 		request["trial_period_days"] = days
 	}
 	response, err := client(ctx).JSON(request).PostJSON[struct {
+		ID  string `json:"id"`
 		URL string `json:"checkout_url"`
 	}](ctx, "/v1/checkouts")
+	if err != nil {
+		return "", err
+	}
 
-	return response.URL, err
+	return response.URL, model.Update(ctx, workspace, db.Values{
+		"pending_checkout_id": response.ID, "pending_checkout_at": date.Now(ctx),
+	})
 }
 
 // trialDaysLeft is the free time Creem gives a checkout made during the trial, so its first charge lands when the
@@ -348,6 +395,10 @@ func Handle(ctx context.Context, body []byte) error {
 			}
 			if checkout.Subscription.Metadata.WorkspaceID == "" {
 				checkout.Subscription.Metadata = checkout.Metadata
+			}
+			if _, err := db.Table("workspaces").WhereEq("id", checkout.Subscription.Metadata.WorkspaceID).
+				Update(ctx, db.Values{"pending_checkout_id": nil, "pending_checkout_at": nil}); err != nil {
+				return err
 			}
 			return syncSubscriptionFromCreem(ctx, checkout.Subscription, e.occurredAt(ctx))
 		case e.EventType == "dispute.created":

@@ -435,3 +435,77 @@ func TestOnlyTheOwnerSeesBilling(t *testing.T) {
 	as.Get("/w/"+workspace.Slug+"/settings").AssertOK().AssertProp("billing", nil)
 	as.PostJSON("/w/"+workspace.Slug+"/checkouts", map[string]string{"plan": "send", "interval": "monthly"}).AssertForbidden()
 }
+
+func abandonedCheckout(status string) func(client *laraveltest.Client) *httpclienttest.Fake {
+	return func(client *laraveltest.Client) *httpclienttest.Fake {
+		return httpclienttest.New(client).
+			Respond("api.creem.io/v1/checkouts?checkout_id=ch_1", httpclienttest.JSON(map[string]string{"id": "ch_1", "status": status})).
+			Respond("api.creem.io/v1/checkouts", httpclienttest.JSON(map[string]string{"id": "ch_1", "checkout_url": "https://checkout.creem.io/ch_1"}))
+	}
+}
+
+func checkoutLookups(creem *httpclienttest.Fake) int {
+	lookups := 0
+	for _, req := range creem.Sent() {
+		if req.Method == http.MethodGet {
+			lookups++
+		}
+	}
+
+	return lookups
+}
+
+func TestAnAbandonedCheckoutIsPointedOutUntilDismissed(t *testing.T) {
+	client := billed(t)
+	creem := abandonedCheckout("pending")(client)
+	owner, workspace := afterTrial(client, models.Owner)
+	as := client.ActingAs(&owner)
+
+	as.Get("/w/"+workspace.Slug+"/overview").AssertProp("billing.unfinished_checkout", false)
+	as.PostJSON("/w/"+workspace.Slug+"/checkouts", map[string]string{"plan": "send", "interval": "monthly"}).
+		AssertRedirect("https://checkout.creem.io/ch_1")
+
+	as.Get("/w/"+workspace.Slug+"/overview").AssertProp("billing.unfinished_checkout", true)
+	as.Get("/w/"+workspace.Slug+"/settings").AssertProp("billing.unfinished_checkout", true)
+	if lookups := checkoutLookups(creem); lookups != 1 {
+		t.Errorf("Creem was asked %d times, want once while the answer is cached", lookups)
+	}
+
+	as.WithoutRedirects().Delete("/w/" + workspace.Slug + "/unfinished-checkout").AssertStatus(http.StatusFound)
+	client.Travel(time.Hour)
+	as.Get("/w/"+workspace.Slug+"/overview").AssertProp("billing.unfinished_checkout", false)
+	if lookups := checkoutLookups(creem); lookups != 1 {
+		t.Errorf("Creem was asked %d times after the note was dismissed", lookups)
+	}
+}
+
+func TestAFinishedCheckoutIsNotPointedOut(t *testing.T) {
+	client := billed(t)
+	creem := abandonedCheckout("completed")(client)
+	owner, workspace := afterTrial(client, models.Owner)
+	as := client.ActingAs(&owner)
+	as.PostJSON("/w/"+workspace.Slug+"/checkouts", map[string]string{"plan": "send", "interval": "monthly"})
+
+	as.Get("/w/"+workspace.Slug+"/overview").AssertProp("billing.unfinished_checkout", false)
+
+	subscribed(client, &workspace, models.PlanSend)
+	client.Travel(time.Hour)
+	as.Get("/w/"+workspace.Slug+"/overview").AssertProp("billing.unfinished_checkout", false)
+	if lookups := checkoutLookups(creem); lookups != 1 {
+		t.Errorf("Creem was asked %d times, want no more once the subscription arrived", lookups)
+	}
+}
+
+func TestPlanChangesWaitForALatePayment(t *testing.T) {
+	client := billed(t)
+	creem := httpclienttest.New(client)
+	owner, workspace := afterTrial(client, models.Owner)
+	subscribed(client, &workspace, models.PlanSend)
+	must(model.Query[models.BillingSubscription]().WhereEq("workspace_id", workspace.ID).
+		Update(client.Context(), db.Values{"status": models.SubscriptionPastDue}))
+
+	client.ActingAs(&owner).
+		PutJSON("/w/"+workspace.Slug+"/subscription", map[string]string{"plan": "send_inbox", "interval": "monthly"}).
+		AssertInvalid("plan")
+	creem.AssertNothingSent()
+}

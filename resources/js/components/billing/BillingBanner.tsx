@@ -19,6 +19,16 @@ interface Props {
 /** The one billing card Overview shows, if any: the trial, a checkout just finished, or a payment problem. */
 export function BillingStatus({ billing, canManage }: Props) {
     const checkout = useQuery().get('checkout') === 'done';
+
+    return (
+        <>
+            <StatusCard billing={billing} canManage={canManage} checkout={checkout} />
+            {canManage && !checkout && billing.unfinished_checkout && <UnfinishedCheckout billing={billing} />}
+        </>
+    );
+}
+
+function StatusCard({ billing, canManage, checkout }: Props & { checkout: boolean }) {
     const { subscription, trial } = billing;
 
     if (checkout && canManage) {
@@ -304,6 +314,41 @@ function SendingPaused({ billing, canManage }: Props) {
             </footer>
             {choosing && <PlanPicker billing={billing} onClose={() => setChoosing(false)} />}
         </section>
+    );
+}
+
+/** A checkout the owner started and left without paying, until they dismiss it or a plan arrives. */
+export function UnfinishedCheckout({ billing }: { billing: Billing }) {
+    const { base } = useWorkspace();
+    const [choosing, setChoosing] = useState(false);
+    const dismiss = () => router.delete(`${base}/unfinished-checkout`, { preserveScroll: true });
+
+    return (
+        <>
+            <div
+                role="status"
+                className="fixed bottom-6 left-1/2 z-50 flex max-w-[calc(100vw-40px)] -translate-x-1/2 items-center gap-2.5 rounded-control border border-line bg-surface py-2 pr-2 pl-3 shadow-float"
+            >
+                <span className="grid size-6 flex-none place-items-center rounded-full bg-fill text-ink-muted">
+                    <Icon name="check" className="size-3.5" />
+                </span>
+                <span className="text-ui text-ink-muted">
+                    <b className="font-semibold text-ink">Checkout not finished.</b> You weren’t charged.
+                </span>
+                <Button variant="secondary" size="sm" className="ml-1.5" onClick={() => setChoosing(true)}>
+                    Choose a plan
+                </Button>
+                <button
+                    type="button"
+                    aria-label="Dismiss"
+                    onClick={dismiss}
+                    className="grid size-7 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-ink-muted hover:bg-fill"
+                >
+                    <Icon name="close" className="size-4" />
+                </button>
+            </div>
+            {choosing && <PlanPicker billing={billing} onClose={() => setChoosing(false)} />}
+        </>
     );
 }
 

@@ -255,6 +255,7 @@ export interface Billing {
     } | null;
     trial: { ends_at: string; days_left: number; ended: boolean } | null;
     subscribed: boolean;
+    unfinished_checkout: boolean;
     can_send: boolean;
     owner: string;
 }

@@ -14,17 +14,20 @@ import (
 )
 
 type Workspace struct {
-	ID                uuid.UUID     `json:"id"`
-	Slug              string        `json:"slug"`
-	Name              string        `json:"name"`
-	SendingStatus     SendingStatus `json:"sending_status"`
-	StatusNote        *string       `json:"status_note"`
-	HomeRegion        string        `json:"home_region"`
-	TrialEndsAt       *time.Time    `json:"trial_ends_at"`
-	TrialRemindedAt   *time.Time    `json:"-"`
-	ConversationCount int32         `json:"-" db:",default"`
-	CreatedAt         time.Time     `json:"created_at"`
-	UpdatedAt         time.Time     `json:"updated_at"`
+	ID              uuid.UUID     `json:"id"`
+	Slug            string        `json:"slug"`
+	Name            string        `json:"name"`
+	SendingStatus   SendingStatus `json:"sending_status"`
+	StatusNote      *string       `json:"status_note"`
+	HomeRegion      string        `json:"home_region"`
+	TrialEndsAt     *time.Time    `json:"trial_ends_at"`
+	TrialRemindedAt *time.Time    `json:"-"`
+	// PendingCheckoutID is the Creem checkout the owner last started and hasn't finished or dismissed.
+	PendingCheckoutID *string    `json:"-"`
+	PendingCheckoutAt *time.Time `json:"-"`
+	ConversationCount int32      `json:"-" db:",default"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
 
 	Memberships         []Membership         `json:"memberships,omitzero" model:"has_many"`
 	Identities          []Identity           `json:"identities,omitzero" model:"has_many"`

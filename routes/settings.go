@@ -35,4 +35,5 @@ func settingsRoutes(route *routing.Router) {
 	route.Resource("checkouts", routing.Resource{Store: subscriptions.Checkouts{}.Store})
 	route.Resource("billing-portals", routing.Resource{Store: subscriptions.Portals{}.Store})
 	route.Singleton("subscription", routing.Singleton{Update: subscriptions.Plan{}.Update})
+	route.Singleton("unfinished-checkout", routing.Singleton{Destroy: subscriptions.UnfinishedCheckout{}.Destroy})
 }
