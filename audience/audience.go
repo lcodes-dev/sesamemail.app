@@ -38,35 +38,42 @@ type Consent struct {
 // Subscribe adds the contact to the list, or leaves them where they are if already subscribed. A double opt-in list
 // holds them as pending until they confirm, unless the workspace attests they already agreed.
 func Subscribe(ctx context.Context, list *models.ContactList, member NewMember, consent Consent) (models.Contact, models.MemberStatus, error) {
-	contact, err := upsertContact(ctx, list.WorkspaceID, member)
+	contact, _, err := Upsert(ctx, list.WorkspaceID, member)
 	if err != nil {
 		return contact, "", err
 	}
+	status, err := Join(ctx, list, &contact, consent)
+
+	return contact, status, err
+}
+
+// Join puts an existing contact on the list, with the same rules as Subscribe.
+func Join(ctx context.Context, list *models.ContactList, contact *models.Contact, consent Consent) (models.MemberStatus, error) {
 	current, err := MemberStatusOf(ctx, list, contact.ID)
 	if err != nil {
-		return contact, "", err
+		return "", err
 	}
 
 	confirming := list.DoubleOptIn && !consent.Attested
 	switch {
 	case current == models.MemberSubscribed:
-		return contact, current, nil
+		return current, nil
 	case current == models.MemberPending && confirming:
-		return contact, current, nil
+		return current, nil
 	case confirming:
 		if err := setStatus(ctx, list, contact.ID, current != "", models.MemberPending); err != nil {
-			return contact, "", err
+			return "", err
 		}
 		_, err := queue.Dispatch(ctx, SendConfirmation{ListID: list.ID, ContactID: contact.ID})
 
-		return contact, models.MemberPending, err
+		return models.MemberPending, err
 	}
 
 	if err := setStatus(ctx, list, contact.ID, current != "", models.MemberSubscribed); err != nil {
-		return contact, "", err
+		return "", err
 	}
 
-	return contact, models.MemberSubscribed, RecordConsent(ctx, &contact, &list.ID, consent)
+	return models.MemberSubscribed, RecordConsent(ctx, contact, &list.ID, consent)
 }
 
 // Confirm subscribes a pending member. Anyone already subscribed or unsubscribed stays as they are.
@@ -150,21 +157,29 @@ func RecordConsent(ctx context.Context, contact *models.Contact, listID *uuid.UU
 	return model.Create(ctx, &record)
 }
 
-func upsertContact(ctx context.Context, workspaceID uuid.UUID, member NewMember) (models.Contact, error) {
+// Upsert finds the workspace's contact by email, or creates it, and merges in the name and attributes. An attribute
+// set to nil is removed.
+func Upsert(ctx context.Context, workspaceID uuid.UUID, member NewMember) (models.Contact, bool, error) {
 	email := strings.ToLower(strings.TrimSpace(member.Email))
-	contact, _, err := model.FirstOrCreate[models.Contact](ctx,
+	contact, created, err := model.FirstOrCreate[models.Contact](ctx,
 		db.Values{"workspace_id": workspaceID, "email": email},
 		db.Values{},
 	)
 	if err != nil {
-		return contact, err
+		return contact, created, err
 	}
 
 	attributes := maps.Clone(contact.Attributes.V)
 	if attributes == nil {
 		attributes = map[string]any{}
 	}
-	maps.Copy(attributes, member.Attributes)
+	for key, value := range member.Attributes {
+		if value == nil {
+			delete(attributes, key)
+		} else {
+			attributes[key] = value
+		}
+	}
 	name := contact.Name
 	if strings.TrimSpace(member.Name) != "" {
 		name = &member.Name
@@ -173,7 +188,7 @@ func upsertContact(ctx context.Context, workspaceID uuid.UUID, member NewMember)
 		err = model.Update(ctx, &contact, db.Values{"name": name, "attributes": db.JSON[map[string]any]{V: attributes}})
 	}
 
-	return contact, err
+	return contact, created, err
 }
 
 func equalName(a, b *string) bool {

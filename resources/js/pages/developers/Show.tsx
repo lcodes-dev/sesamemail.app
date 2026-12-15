@@ -287,7 +287,7 @@ function RevealKey({ apiKey, plaintext, onClose }: { apiKey: ApiKey; plaintext: 
                 <dt className="text-ink-muted">Name</dt>
                 <dd className="m-0 font-semibold">{apiKey.name}</dd>
                 <dt className="text-ink-muted">Access</dt>
-                <dd className="m-0">Sending through POST /v1/send</dd>
+                <dd className="m-0">Sending, plus lists and contacts with the Marketing add-on</dd>
                 <dt className="text-ink-muted">Created</dt>
                 <dd className="m-0">
                     {dateTime(apiKey.created_at)}

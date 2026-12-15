@@ -216,19 +216,5 @@ func validated(r *web.Request) (models.Workspace, SaveList, error) {
 		return workspace, form, err
 	}
 
-	if form.FromAddress == nil {
-		if form.DoubleOptIn {
-			return workspace, form, actions.Invalid("from_address", "Pick who sends the confirmation email.")
-		}
-		return workspace, form, nil
-	}
-	verified, err := model.Related[models.Identity](&workspace, "identities").Scope(models.SendsAs(*form.FromAddress)).Exists(r)
-	if err != nil {
-		return workspace, form, err
-	}
-	if !verified {
-		return workspace, form, actions.Invalid("from_address", *form.FromAddress+" isn't a verified sender of this workspace.")
-	}
-
-	return workspace, form, nil
+	return workspace, form, actions.CheckListSender(r, &workspace, form.DoubleOptIn, form.FromAddress)
 }

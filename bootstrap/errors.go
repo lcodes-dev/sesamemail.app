@@ -2,8 +2,10 @@ package bootstrap
 
 import (
 	"errors"
+	"net/http"
 	"strings"
 
+	"go.laravel.com/db"
 	"go.laravel.com/web"
 
 	"app/actions"
@@ -16,6 +18,9 @@ func renderError(r *web.Request, err error) *web.Response {
 	}
 	if invalid, ok := errors.AsType[*web.InputError](err); ok && strings.HasPrefix(r.URL.Path, "/v1/") {
 		return apiError(web.StatusOf(err), "validation", invalid.Error(), invalid.Fields)
+	}
+	if db.IsNotFound(err) && strings.HasPrefix(r.URL.Path, "/v1/") {
+		return apiError(http.StatusNotFound, "not_found", "Nothing matches this path in your workspace.", map[string]any{})
 	}
 
 	return nil

@@ -172,3 +172,28 @@ func requireFeature(r *web.Request, next web.Next, feature models.Feature) *web.
 		"can_manage_billing": canManage,
 	})
 }
+
+// MarketingAPI answers the lists and contacts API with 402 plan_required without the Marketing add-on.
+type MarketingAPI struct{}
+
+func (MarketingAPI) Handle(r *web.Request, next web.Next) *web.Response {
+	key := auth.User[models.ApiKey](r)
+	workspace, err := model.Find[models.Workspace](r, key.WorkspaceID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	gate, err := billing.GateOf(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if gate.Has(models.Marketing) {
+		return next(r)
+	}
+
+	return web.Fail(&actions.SendError{
+		Status:  http.StatusPaymentRequired,
+		Code:    "plan_required",
+		Message: "Lists and contacts need the Marketing add-on. The workspace owner can add it in Settings.",
+		Details: map[string]any{"feature": models.Marketing},
+	})
+}
