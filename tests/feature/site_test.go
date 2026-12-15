@@ -118,19 +118,22 @@ func TestTheNewsletterListIsMadeOnceWhenFirstNeeded(t *testing.T) {
 	client.From("/").Post("/newsletter-subscriptions", url.Values{"email": {"bo@example.com"}}).AssertRedirect("/")
 
 	client.AssertDatabaseCount("contact_lists", 1)
-	client.AssertDatabaseHas("contact_lists", map[string]any{"workspace_id": workspace.ID, "name": "Sesame Mail Newsletter", "double_opt_in": true})
+	client.AssertDatabaseHas("contact_lists", map[string]any{
+		"workspace_id": workspace.ID, "name": "Sesame Mail Newsletter", "double_opt_in": true, "from_address": "contact@sesamemail.app",
+	})
 }
 
 func TestTheNewsletterListCanBeRenamed(t *testing.T) {
 	client := tests.New(t, laraveltest.Env(map[string]string{
-		"SAAS_ENABLED": "true", "SES_REGIONS": "eu-west-1,us-east-1", "SESAME_NEWSLETTER_LIST": "Product news",
+		"SAAS_ENABLED": "true", "SES_REGIONS": "eu-west-1,us-east-1",
+		"SESAME_NEWSLETTER_LIST": "Product news", "SESAME_NEWSLETTER_FROM": "news@example.com",
 	}))
 	queuetest.New(client)
 	platformWorkspace(client)
 
 	client.From("/").Post("/newsletter-subscriptions", url.Values{"email": {"ana@example.com"}}).AssertRedirect("/")
 
-	client.AssertDatabaseHas("contact_lists", map[string]any{"name": "Product news"})
+	client.AssertDatabaseHas("contact_lists", map[string]any{"name": "Product news", "from_address": "news@example.com"})
 	client.AssertDatabaseMissing("contact_lists", map[string]any{"name": "Sesame Mail Newsletter"})
 }
 
@@ -190,4 +193,15 @@ func TestSettingsTurnProductNewsOnAndOff(t *testing.T) {
 	if status := newsStatus(client, &list, user.Email); status != models.MemberUnsubscribed {
 		t.Errorf("status = %q", status)
 	}
+}
+
+func TestANewsletterListWithoutASenderGetsTheDefault(t *testing.T) {
+	client := saasClient(t)
+	queuetest.New(client)
+	workspace := platformWorkspace(client)
+	check(model.Create(client.Context(), &models.ContactList{WorkspaceID: workspace.ID, Name: "Sesame Mail Newsletter", DoubleOptIn: true}))
+
+	client.From("/").Post("/newsletter-subscriptions", url.Values{"email": {"ana@example.com"}}).AssertRedirect("/")
+
+	client.AssertDatabaseHas("contact_lists", map[string]any{"name": "Sesame Mail Newsletter", "from_address": "contact@sesamemail.app"})
 }

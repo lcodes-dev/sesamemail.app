@@ -38,6 +38,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"QUEUE_CONNECTION":       "sync",
 			"SEARCH_ENGINE":          "database",
 			"SESAME_NEWSLETTER_LIST": "Sesame Mail Newsletter",
+			"SESAME_NEWSLETTER_FROM": "contact@sesamemail.app",
 			"SESSION_DRIVER":         "memory",
 			"SMS_SENDER":             "log",
 			"WORKFLOW_STORE":         "memory",

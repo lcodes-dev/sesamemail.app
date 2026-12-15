@@ -35,11 +35,13 @@ func Newsletter(ctx context.Context) (*models.ContactList, error) {
 	if err != nil || workspace == nil {
 		return nil, err
 	}
-	name := services.From(ctx).Sesame.NewsletterList
-	list, err := model.Query[models.ContactList]().WhereEq("workspace_id", workspace.ID).WhereEq("name", name).First(ctx)
+	sesame := services.From(ctx).Sesame
+	list, err := model.Query[models.ContactList]().WhereEq("workspace_id", workspace.ID).WhereEq("name", sesame.NewsletterList).First(ctx)
 	if db.IsNotFound(err) {
-		list = models.ContactList{WorkspaceID: workspace.ID, Name: name, DoubleOptIn: true}
+		list = models.ContactList{WorkspaceID: workspace.ID, Name: sesame.NewsletterList, DoubleOptIn: true, FromAddress: &sesame.NewsletterFrom}
 		err = model.Create(ctx, &list)
+	} else if err == nil && list.FromAddress == nil {
+		err = model.Update(ctx, &list, db.Values{"from_address": sesame.NewsletterFrom})
 	}
 	if err != nil {
 		return nil, err

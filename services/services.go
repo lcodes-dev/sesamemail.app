@@ -51,6 +51,8 @@ type Sesame struct {
 	// NewsletterList is the name of the list, in the platform's own workspace, that the public site's newsletter form
 	// and users' product-news consent feed.
 	NewsletterList string
+	// NewsletterFrom is the address the newsletter list sends from.
+	NewsletterFrom string
 }
 
 // New builds the application's services from environment settings.
@@ -70,6 +72,7 @@ func New(env *config.Env, app *laravel.App) Services {
 			AdminPassword:       env.String("ADMIN_PASSWORD", ""),
 			AdminWorkspace:      env.String("ADMIN_WORKSPACE", ""),
 			NewsletterList:      env.String("SESAME_NEWSLETTER_LIST", "Sesame Mail Newsletter"),
+			NewsletterFrom:      env.String("SESAME_NEWSLETTER_FROM", "contact@sesamemail.app"),
 		},
 		DNS: dns.System{},
 		Creem: Creem{
