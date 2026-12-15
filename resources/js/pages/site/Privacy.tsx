@@ -18,8 +18,8 @@ export default function Privacy() {
                             </li>
                             <li>
                                 <span className="pip" />
-                                Email you send and receive lives in your own AWS account. For it, you're in charge and
-                                we act on your behalf.
+                                Email goes through your own AWS account. For the email and contacts in your workspace,
+                                you're in charge and we act on your behalf.
                             </li>
                             <li>
                                 <span className="pip" />
@@ -68,8 +68,8 @@ export default function Privacy() {
                             </li>
                             <li>
                                 <b>Usage analytics and error reports:</b> how the site and app are used and what goes
-                                wrong, so we can fix and improve them. Analytics are cookie-free (Rybbit): we use no
-                                tracking cookies for analytics.
+                                wrong, so we can fix and improve them. Both run on our own server in the EU, so no third
+                                party receives them, and analytics are cookie-free: we use no tracking cookies.
                             </li>
                         </ul>
                     </div>
@@ -77,10 +77,18 @@ export default function Privacy() {
                         <h2>
                             <span className="n">03</span>Email you send and receive
                         </h2>
+                        <p>Sesame Mail sends and receives through your own Amazon SES account.</p>
                         <p>
-                            Sesame Mail runs on your own Amazon SES account. Email you send and receive goes through,
-                            and is stored in, your own AWS account.
+                            Email you send is held only until it's handed to Amazon SES, at most 24 hours. After that we
+                            keep its delivery details: sender, recipients, status and events such as delivered or
+                            bounced.
                         </p>
+                        <p>
+                            Email you receive is stored in a private S3 bucket in your AWS account. We also keep a copy
+                            of each conversation (sender, recipients, subject, message text and attachment names), with
+                            your team's replies and notes, so you can read and answer it in Sesame Mail.
+                        </p>
+                        <p>Contacts, lists, templates and campaigns are stored with us.</p>
                         <p>
                             For that data, you are the controller and we process it on your behalf, only to provide the
                             service you've asked for.
@@ -110,8 +118,9 @@ export default function Privacy() {
                             <span className="n">05</span>Where it's stored
                         </h2>
                         <p>
-                            Sesame Mail is hosted on Laravel Cloud in the EU. Email content stays in your own AWS
-                            account, in the regions you choose.
+                            Sesame Mail and its database are hosted on Laravel Cloud in the EU. The originals of
+                            received emails stay in your own AWS account, in the regions you choose. Analytics and error
+                            tracking run on our own server in the EU.
                         </p>
                     </div>
                     <div className="lsec" id="s6">
@@ -140,20 +149,6 @@ export default function Privacy() {
                             </div>
                             <div className="row">
                                 <span className="nm">
-                                    <i style={{ background: '#bfd4ef' }} />
-                                    Rybbit
-                                </span>
-                                <span>Cookie-free analytics</span>
-                            </div>
-                            <div className="row">
-                                <span className="nm">
-                                    <i style={{ background: '#f8c6a6' }} />
-                                    Bugsink
-                                </span>
-                                <span>Error tracking</span>
-                            </div>
-                            <div className="row">
-                                <span className="nm">
                                     <i style={{ background: '#dccbe8' }} />
                                     Laravel Cloud
                                 </span>
@@ -166,8 +161,8 @@ export default function Privacy() {
                             <span className="n">07</span>How long we keep it
                         </h2>
                         <p>
-                            While your account exists. When you delete your workspace or account we usually delete its
-                            data straight away, and always within 30 days.
+                            While your account exists. When you delete a contact, a workspace or your account, we delete
+                            it from our database, usually straight away and always within 30 days.
                         </p>
                     </div>
                     <div className="lsec" id="s8">
