@@ -40,9 +40,7 @@
                             },
                             "example": {
                                 "from": "Acme <hello@acme.io>",
-                                "to": [
-                                    "giulia@example.com"
-                                ],
+                                "to": ["giulia@example.com"],
                                 "subject": "Your receipt",
                                 "text": "Thanks for your order.",
                                 "client_ref": "order-4821"
@@ -307,11 +305,7 @@
                         "description": "With list_id: only contacts with this status on the list.",
                         "schema": {
                             "type": "string",
-                            "enum": [
-                                "pending",
-                                "subscribed",
-                                "unsubscribed"
-                            ]
+                            "enum": ["pending", "subscribed", "unsubscribed"]
                         }
                     },
                     {
@@ -338,10 +332,7 @@
                                             }
                                         },
                                         "next_cursor": {
-                                            "type": [
-                                                "string",
-                                                "null"
-                                            ]
+                                            "type": ["string", "null"]
                                         }
                                     }
                                 }
@@ -514,11 +505,7 @@
         "schemas": {
             "SendRequest": {
                 "type": "object",
-                "required": [
-                    "from",
-                    "to",
-                    "subject"
-                ],
+                "required": ["from", "to", "subject"],
                 "properties": {
                     "from": {
                         "type": "string",
@@ -621,19 +608,14 @@
             },
             "ListRequest": {
                 "type": "object",
-                "required": [
-                    "name"
-                ],
+                "required": ["name"],
                 "properties": {
                     "name": {
                         "type": "string",
                         "maxLength": 255
                     },
                     "description": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "maxLength": 1000
                     },
                     "double_opt_in": {
@@ -641,10 +623,7 @@
                         "description": "New subscribers confirm by email before they get campaigns."
                     },
                     "from_address": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": ["string", "null"],
                         "format": "email",
                         "description": "Who sends the confirmation email. A verified sender; required for double opt-in."
                     }
@@ -661,19 +640,13 @@
                         "type": "string"
                     },
                     "description": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "double_opt_in": {
                         "type": "boolean"
                     },
                     "from_address": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "subscribed_count": {
                         "type": "integer"
@@ -710,10 +683,7 @@
                         "type": "object",
                         "additionalProperties": {
                             "type": "string",
-                            "enum": [
-                                "subscribed",
-                                "unsubscribed"
-                            ]
+                            "enum": ["subscribed", "unsubscribed"]
                         },
                         "description": "List id to subscribed or unsubscribed. Up to 100 lists."
                     },
@@ -749,21 +719,14 @@
                         "format": "email"
                     },
                     "name": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
+                        "type": ["string", "null"]
                     },
                     "attributes": {
                         "type": "object"
                     },
                     "status": {
                         "type": "string",
-                        "enum": [
-                            "active",
-                            "bounced",
-                            "complained"
-                        ],
+                        "enum": ["active", "bounced", "complained"],
                         "description": "Bounced and complained contacts get no campaigns, whatever their lists say."
                     },
                     "lists": {
@@ -780,24 +743,14 @@
                                 },
                                 "status": {
                                     "type": "string",
-                                    "enum": [
-                                        "pending",
-                                        "subscribed",
-                                        "unsubscribed"
-                                    ]
+                                    "enum": ["pending", "subscribed", "unsubscribed"]
                                 },
                                 "subscribed_at": {
-                                    "type": [
-                                        "string",
-                                        "null"
-                                    ],
+                                    "type": ["string", "null"],
                                     "format": "date-time"
                                 },
                                 "unsubscribed_at": {
-                                    "type": [
-                                        "string",
-                                        "null"
-                                    ],
+                                    "type": ["string", "null"],
                                     "format": "date-time"
                                 }
                             }
