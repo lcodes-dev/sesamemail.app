@@ -397,10 +397,8 @@ export default function Pricing() {
                                 <div className="bill-head">
                                     Amazon Web Services · SES<span className="tag">Paid to AWS</span>
                                 </div>
-                                <div className="bill-amt">
-                                    AWS rates<small>per email sent</small>
-                                </div>
-                                <div className="bill-note">Grows with what you send.</div>
+                                <div className="bill-amt">AWS rates</div>
+                                <div className="bill-note">Charged per email, so it grows with what you send.</div>
                             </div>
                             <span className="plus-seed">
                                 <HeroIcon

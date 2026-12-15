@@ -410,10 +410,10 @@ export default function Home() {
                                 <div className="bill-head">
                                     Amazon Web Services · SES<span className="tag">Billed by AWS</span>
                                 </div>
-                                <div className="bill-amt">
-                                    AWS rates<small>per email sent</small>
+                                <div className="bill-amt">AWS rates</div>
+                                <div className="bill-note">
+                                    What sending costs on Amazon SES, charged per email and paid to AWS directly.
                                 </div>
-                                <div className="bill-note">What sending costs on Amazon SES, paid to AWS directly.</div>
                             </div>
                             <span className="plus-seed">
                                 <HeroIcon
