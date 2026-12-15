@@ -34,6 +34,8 @@ func (Plan) Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	case subscription == nil || !subscription.AllowsSending(r):
 		return web.Invalid("plan", "Choose a plan first.")
+	case subscription.Status.IsLate():
+		return web.Invalid("plan", "Plan changes wait until the late payment goes through. Update your card in Creem first.")
 	}
 	if subscription.Plan == form.Plan && subscription.Interval == form.Interval {
 		return web.Back()
