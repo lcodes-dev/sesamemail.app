@@ -9239,3 +9239,8 @@ html .site #ps-hero {
         font-size: 34px;
     }
 }
+
+/* The landing's pricing pills sit straight. */
+.site.pg-home .note-stks .chip {
+    rotate: 0deg;
+}

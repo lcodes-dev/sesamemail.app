@@ -411,7 +411,7 @@ export default function Home() {
                                     Amazon Web Services · SES<span className="tag">Billed by AWS</span>
                                 </div>
                                 <div className="bill-amt">
-                                    ~$0.10<small>per 1,000 emails</small>
+                                    AWS rates<small>per email sent</small>
                                 </div>
                                 <div className="bill-note">What sending costs on Amazon SES, paid to AWS directly.</div>
                             </div>
@@ -948,7 +948,7 @@ export default function Home() {
                             <div>
                                 <b>What will sending cost me?</b>
                                 <p>
-                                    AWS bills you for SES directly, about $0.10 per 1,000 emails. Sesame is a flat plan
+                                    AWS bills you for SES sending directly, at AWS's own rates. Sesame is a flat plan
                                     fee on top, from $5 a month, with nothing charged per email.
                                 </p>
                             </div>

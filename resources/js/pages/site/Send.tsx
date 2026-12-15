@@ -30,8 +30,7 @@ export default function Send() {
                         </Link>
                     </div>
                     <div className="hero-note">
-                        <b style={{ color: 'var(--ink)' }}>Send, $5/month</b> · plus about $0.10 per 1,000 emails, paid
-                        to AWS
+                        <b style={{ color: 'var(--ink)' }}>Send, $5/month</b> · plus AWS sending costs, paid to AWS
                     </div>
                 </div>
             </section>

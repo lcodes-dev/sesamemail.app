@@ -389,12 +389,8 @@ export default function Pricing() {
                             <h2 className="sec-title">Plus AWS sending costs, billed by AWS.</h2>
                             <p className="sec-lead" style={{ color: '#5b4317' }}>
                                 Sesame sends through your own Amazon SES account, so AWS bills you for sending directly,
-                                at about $0.10 per 1,000 emails. Your Sesame plan is a flat fee and never changes with
-                                volume.
+                                at AWS's own rates. Your Sesame plan is a flat fee and never changes with volume.
                             </p>
-                        </div>
-                        <div className="ex-vol">
-                            <span>Worked example: 100,000 emails a month</span>
                         </div>
                         <div className="receipts" id="cost-receipts">
                             <div className="receipt" style={{ rotate: '-4deg' }}>
@@ -402,11 +398,9 @@ export default function Pricing() {
                                     Amazon Web Services · SES<span className="tag">Paid to AWS</span>
                                 </div>
                                 <div className="bill-amt">
-                                    <span className="approx">≈</span>$10<small>per month</small>
+                                    AWS rates<small>per email sent</small>
                                 </div>
-                                <div className="bill-note">
-                                    <code>100 × $0.10</code> per 1,000 emails
-                                </div>
+                                <div className="bill-note">Grows with what you send.</div>
                             </div>
                             <span className="plus-seed">
                                 <HeroIcon

@@ -497,7 +497,7 @@ export default function Marketing() {
                             </p>
                             <ul className="ticks">
                                 <li>Pick the SES region each workspace sends from</li>
-                                <li>SES is about $0.10 per 1,000 emails, paid to AWS</li>
+                                <li>SES sending is paid to AWS, at AWS's own rates</li>
                                 <li>Delivered, bounced, complained and opened, in one events log</li>
                             </ul>
                         </div>
@@ -545,7 +545,7 @@ export default function Marketing() {
                                 </div>
                                 <span className="cost">
                                     <HeroIcon name="receipt-percent" variant="micro" />
-                                    Sending billed by AWS, about $0.10 per 1,000
+                                    Sending billed by AWS
                                 </span>
                             </div>
                         </div>

@@ -136,7 +136,7 @@ export default function Aws() {
                                     <HeroIcon name="cloud" variant="outline" />
                                 </span>{' '}
                                 <b className="nt">Your Amazon SES</b>
-                                <small className="ns">Billed by AWS, ~$0.10 / 1,000</small>
+                                <small className="ns">Sending billed by AWS</small>
                                 <div className="crop" inert aria-hidden="true">
                                     <div className="crow">
                                         <span className="cv">
@@ -232,9 +232,7 @@ export default function Aws() {
                                             <b>Amazon SES</b>
                                             <span>Billed by AWS</span>
                                         </span>
-                                        <span className="amt">
-                                            ~$0.10<small>/ 1,000</small>
-                                        </span>
+                                        <span className="amt">AWS rates</span>
                                     </div>
                                     <div className="crow">
                                         <span className="cv">
