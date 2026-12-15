@@ -293,7 +293,7 @@ export default function Pricing() {
                         <div className="pc-art">
                             <span className="soft" />
                             <span className="soft two" />
-                            <div className="crop trial-crop" inert>
+                            <div className="crop trial-crop" inert aria-hidden="true">
                                 <div className="crop-h">
                                     Overview<small>Choose a plan</small>
                                 </div>

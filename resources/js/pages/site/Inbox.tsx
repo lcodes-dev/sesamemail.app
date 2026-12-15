@@ -112,7 +112,7 @@ export default function Inbox() {
                                 </span>
                                 <span style={{ width: '49px' }} />
                             </div>
-                            <div className="shot-view" inert>
+                            <div className="shot-view" inert aria-hidden="true">
                                 <div className="shot-scale">
                                     <div data-pf-body="" className="antialiased">
                                         <div id="app">
@@ -902,7 +902,7 @@ export default function Inbox() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         Receiving<small>support@yourdomain.com</small>
                                     </div>
@@ -957,7 +957,7 @@ export default function Inbox() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert style={{ rotate: '2deg' }}>
+                                <div className="crop" inert aria-hidden="true" style={{ rotate: '2deg' }}>
                                     <div className="crop-h">
                                         Support<small>3 open</small>
                                     </div>
@@ -1025,7 +1025,7 @@ export default function Inbox() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         Saved replies<small>type / to pick</small>
                                     </div>
@@ -1097,7 +1097,7 @@ export default function Inbox() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop mail-crop" inert>
+                                <div className="crop mail-crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         Closing email<small>sent on close</small>
                                     </div>
@@ -1132,7 +1132,7 @@ export default function Inbox() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert style={{ rotate: '2deg' }}>
+                                <div className="crop" inert aria-hidden="true" style={{ rotate: '2deg' }}>
                                     <div className="cfield" style={{ marginTop: '10px' }}>
                                         <HeroIcon
                                             name="magnifying-glass"
@@ -1196,7 +1196,7 @@ export default function Inbox() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         Team<small>Invite</small>
                                     </div>

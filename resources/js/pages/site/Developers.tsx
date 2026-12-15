@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 
+import { CopyButton } from '@/components/site/CopyButton';
 import HeroIcon from '@/components/site/HeroIcon';
 import SiteLayout from '@/layouts/SiteLayout';
 
@@ -75,10 +76,7 @@ export default function Developers() {
                             <div className="code-tabs">
                                 <span className="on">curl</span>
                                 <span className="meth">POST /v1/send</span>
-                                <span className="copy">
-                                    <HeroIcon name="clipboard-document" variant="micro" />
-                                    Copy
-                                </span>
+                                <CopyButton />
                             </div>
                             <pre>
                                 <span className="y">{'curl'}</span>
@@ -253,10 +251,7 @@ export default function Developers() {
                                     <span className="meth">
                                         PUT /v1/contacts/{'{'}email{'}'}
                                     </span>
-                                    <span className="copy">
-                                        <HeroIcon name="clipboard-document" variant="micro" />
-                                        Copy
-                                    </span>
+                                    <CopyButton />
                                 </div>
                                 <pre>
                                     <span className="y">{'curl'}</span>
@@ -316,7 +311,7 @@ export default function Developers() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="k-crumb">
                                         Fiorelli / Settings / <b>API keys</b>
                                     </div>
@@ -358,7 +353,7 @@ export default function Developers() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert style={{ rotate: '2deg' }}>
+                                <div className="crop" inert aria-hidden="true" style={{ rotate: '2deg' }}>
                                     <div className="crop-h">
                                         New API key<small>Checkout service</small>
                                     </div>
@@ -399,7 +394,7 @@ export default function Developers() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         .env<small>your app</small>
                                     </div>
@@ -440,7 +435,7 @@ export default function Developers() {
                     >
                         <span className="soft" />
                         <span className="soft two" />
-                        <div className="crop" inert>
+                        <div className="crop" inert aria-hidden="true">
                             <div className="crop-h">
                                 Events<small>Fiorelli</small>
                             </div>
@@ -671,7 +666,7 @@ export default function Developers() {
                         <div className="pc-art" style={{ '--c': 'var(--p-blue)' } as React.CSSProperties}>
                             <span className="soft" />
                             <span className="soft two" />
-                            <div className="crop" inert>
+                            <div className="crop" inert aria-hidden="true">
                                 <div className="crop-h">
                                     API docs<small>sesamemail.app</small>
                                 </div>

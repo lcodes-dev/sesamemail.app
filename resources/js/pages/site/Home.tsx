@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 
 import DashboardShot from '@/components/site/DashboardShot';
+import { CopyButton } from '@/components/site/CopyButton';
 import HeroIcon from '@/components/site/HeroIcon';
 import SiteLayout from '@/layouts/SiteLayout';
 
@@ -173,7 +174,7 @@ export default function Home() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         Latest events<small>All events</small>
                                     </div>
@@ -238,7 +239,7 @@ export default function Home() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert style={{ rotate: '2deg' }}>
+                                <div className="crop" inert aria-hidden="true" style={{ rotate: '2deg' }}>
                                     <div className="crop-h">
                                         Support<small>Go to inbox</small>
                                     </div>
@@ -300,7 +301,7 @@ export default function Home() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         Signup form<small>Public link</small>
                                     </div>
@@ -582,10 +583,7 @@ export default function Home() {
                         <div className="code" id="curl-snippet">
                             <div className="code-tabs">
                                 <span className="on">curl</span>
-                                <span className="copy">
-                                    <HeroIcon name="clipboard-document" variant="micro" />
-                                    Copy
-                                </span>
+                                <CopyButton />
                             </div>
                             <pre>
                                 <span className="y">{'curl'}</span>
@@ -744,10 +742,7 @@ export default function Home() {
                         <div className="code">
                             <div className="code-tabs">
                                 <span className="on">curl</span>
-                                <span className="copy">
-                                    <HeroIcon name="clipboard-document" variant="micro" />
-                                    Copy
-                                </span>
+                                <CopyButton />
                             </div>
                             <pre>
                                 <span className="y">{'curl'}</span>

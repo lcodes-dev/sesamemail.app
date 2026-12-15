@@ -1,7 +1,7 @@
 // The app's overview, drawn at desktop size and scaled down into the screenshot frame on the landing and Send pages.
 export default function DashboardShot() {
     return (
-        <div className="shot-view" inert>
+        <div className="shot-view" inert aria-hidden="true">
             <div className="shot-scale">
                 <div id="app">
                     <div className="min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)]" style={{}}>

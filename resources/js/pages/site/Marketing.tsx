@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 
+import { CopyButton } from '@/components/site/CopyButton';
 import HeroIcon from '@/components/site/HeroIcon';
 import SiteLayout from '@/layouts/SiteLayout';
 
@@ -114,7 +115,7 @@ export default function Marketing() {
                                 </span>
                                 <span style={{ width: '49px' }} />
                             </div>
-                            <div className="shot-view" inert id="shot-view">
+                            <div className="shot-view" inert aria-hidden="true" id="shot-view">
                                 <aside className="a-side" id="a-side">
                                     <div className="a-logo">
                                         <span className="pip logo-seed">
@@ -633,7 +634,7 @@ export default function Marketing() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         Signup form<small>Public link</small>
                                     </div>
@@ -682,7 +683,7 @@ export default function Marketing() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert style={{ rotate: '2deg' }}>
+                                <div className="crop" inert aria-hidden="true" style={{ rotate: '2deg' }}>
                                     <div className="crop-h">
                                         Email preferences<small>maria.rossi@fiorelli.it</small>
                                     </div>
@@ -738,7 +739,7 @@ export default function Marketing() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         Warm-up<small>news.sesame.dev</small>
                                     </div>
@@ -789,7 +790,7 @@ export default function Marketing() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert style={{ rotate: '2deg' }}>
+                                <div className="crop" inert aria-hidden="true" style={{ rotate: '2deg' }}>
                                     <div className="crop-h">
                                         Addresses<small>Add address</small>
                                     </div>
@@ -890,10 +891,7 @@ export default function Marketing() {
                         <div className="code">
                             <div className="code-tabs">
                                 <span className="on">curl</span>
-                                <span className="copy">
-                                    <HeroIcon name="clipboard-document" variant="micro" />
-                                    Copy
-                                </span>
+                                <CopyButton />
                             </div>
                             <pre>
                                 <span className="y">{'curl'}</span>

@@ -9098,3 +9098,12 @@ html .site #ps-hero {
     color: inherit;
     cursor: pointer;
 }
+
+/* The code samples' Copy is a button. */
+.site .code-tabs button.copy {
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    cursor: pointer;
+}

@@ -77,7 +77,7 @@ export default function Aws() {
                                 </span>{' '}
                                 <b className="nt">Your app and team</b>
                                 <small className="ns">API, templates, campaigns, inbox</small>
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crow">
                                         <span className="tm">POST</span>
                                         <span className="ad" style={{ fontFamily: 'var(--mono)', fontSize: '11.5px' }}>
@@ -111,7 +111,7 @@ export default function Aws() {
                                 </span>{' '}
                                 <b className="nt">Sesame</b>
                                 <small className="ns">Flat plan fee</small>
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crow">
                                         <span className="tm">15:07</span>
                                         <span className="ev">Delivered</span>
@@ -137,7 +137,7 @@ export default function Aws() {
                                 </span>{' '}
                                 <b className="nt">Your Amazon SES</b>
                                 <small className="ns">Billed by AWS, ~$0.10 / 1,000</small>
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crow">
                                         <span className="cv">
                                             <b>fiorelli.it</b>
@@ -177,7 +177,7 @@ export default function Aws() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         Addresses<small>Add domain</small>
                                     </div>
@@ -223,7 +223,7 @@ export default function Aws() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert style={{ rotate: '2deg' }}>
+                                <div className="crop" inert aria-hidden="true" style={{ rotate: '2deg' }}>
                                     <div className="crop-h">
                                         This month<small>Two bills</small>
                                     </div>
@@ -272,7 +272,7 @@ export default function Aws() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         Latest events<small>All events</small>
                                     </div>
@@ -424,14 +424,14 @@ export default function Aws() {
                             <h3>Rather do it by hand?</h3>
                             <p>Paste a Role ARN or a pair of access keys instead. Same result, no stack.</p>
                         </div>
-                        <div className="crop" inert>
+                        <div className="crop" inert aria-hidden="true">
                             <div className="crop-h">
                                 Role ARN<small>Option A</small>
                             </div>
                             <div className="cfield">arn:aws:iam::…</div>
                             <div className="pad" />
                         </div>
-                        <div className="crop" inert>
+                        <div className="crop" inert aria-hidden="true">
                             <div className="crop-h">
                                 Access keys<small>Option B</small>
                             </div>
@@ -579,7 +579,7 @@ export default function Aws() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         Fiorelli workspace · Regions<small>Add region</small>
                                     </div>
@@ -630,7 +630,12 @@ export default function Aws() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert style={{ width: '300px', rotate: '2deg' }}>
+                                <div
+                                    className="crop"
+                                    inert
+                                    aria-hidden="true"
+                                    style={{ width: '300px', rotate: '2deg' }}
+                                >
                                     <div className="crop-h">
                                         Sesame<small>Self-hosted</small>
                                     </div>

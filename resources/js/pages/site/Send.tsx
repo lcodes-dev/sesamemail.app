@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 
 import DashboardShot from '@/components/site/DashboardShot';
+import { CopyButton } from '@/components/site/CopyButton';
 import HeroIcon from '@/components/site/HeroIcon';
 import SiteLayout from '@/layouts/SiteLayout';
 
@@ -190,7 +191,7 @@ export default function Send() {
                         <span className="pc-badge">
                             <HeroIcon name="globe-alt" variant="outline" />
                         </span>
-                        <div className="crop" inert id="dns-card">
+                        <div className="crop" inert aria-hidden="true" id="dns-card">
                             <div className="crop-h">
                                 fiorelli.it<span className="cbadge ok">Verified</span>
                             </div>
@@ -260,7 +261,7 @@ export default function Send() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         Templates<small>New template</small>
                                     </div>
@@ -328,7 +329,7 @@ export default function Send() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert style={{ rotate: '2deg' }}>
+                                <div className="crop" inert aria-hidden="true" style={{ rotate: '2deg' }}>
                                     <div className="crop-h">
                                         Events
                                         <span className="cchips">
@@ -439,7 +440,7 @@ export default function Send() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert>
+                                <div className="crop" inert aria-hidden="true">
                                     <div className="crop-h">
                                         Suppressions<small>4 addresses</small>
                                     </div>
@@ -483,7 +484,7 @@ export default function Send() {
                             <div className="pc-art">
                                 <span className="soft" />
                                 <span className="soft two" />
-                                <div className="crop" inert style={{ rotate: '2deg' }}>
+                                <div className="crop" inert aria-hidden="true" style={{ rotate: '2deg' }}>
                                     <div className="crop-h">
                                         Deliverability<small>fiorelli.it</small>
                                     </div>
@@ -559,10 +560,7 @@ export default function Send() {
                         <div className="code" id="curl-snippet">
                             <div className="code-tabs">
                                 <span className="on">curl</span>
-                                <span className="copy">
-                                    <HeroIcon name="clipboard-document" variant="micro" />
-                                    Copy
-                                </span>
+                                <CopyButton />
                             </div>
                             <pre>
                                 <span className="y">{'curl'}</span>
@@ -734,10 +732,7 @@ export default function Send() {
                         <div className="code">
                             <div className="code-tabs">
                                 <span className="on">curl</span>
-                                <span className="copy">
-                                    <HeroIcon name="clipboard-document" variant="micro" />
-                                    Copy
-                                </span>
+                                <CopyButton />
                             </div>
                             <pre>
                                 <span className="y">{'curl'}</span>
