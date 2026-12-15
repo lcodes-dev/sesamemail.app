@@ -62,14 +62,6 @@ export default function Terms() {
                             period you’ve already paid for.
                         </p>
                     </li>
-                    <li id="s-use">
-                        <h2>Acceptable use</h2>
-                        <p>
-                            No spam: email only people who agreed to hear from you, and honour every unsubscribe. Follow
-                            Amazon SES’s policies and the law, and don’t use Sesame Mail for anything harmful. We may
-                            suspend accounts that break this.
-                        </p>
-                    </li>
                     <li id="s-content">
                         <h2>Your content</h2>
                         <p>
