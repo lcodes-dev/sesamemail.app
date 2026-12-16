@@ -19,7 +19,9 @@ import (
 )
 
 // EventsWebhook receives Amazon SNS HTTPS notifications for a region's SES delivery events.
-// Notifications for deleted, archived, or unsubscribed regions self-unsubscribe via SNS's UnsubscribeURL.
+// Notifications for deleted, archived, or failed regions self-unsubscribe via SNS's UnsubscribeURL. A region still
+// being wired ignores them instead: the topic is shared by every workspace in the account, so other workspaces' events
+// arrive as soon as the subscription is confirmed, and unsubscribing then would undo the wiring.
 type EventsWebhook struct{}
 
 func (EventsWebhook) Store(r *web.Request) *web.Response {
@@ -31,11 +33,14 @@ func (EventsWebhook) Store(r *web.Request) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	if !found || region.ArchivedAt != nil || (msg.Type == "Notification" && region.WiringStatus != models.WiringReady) {
+	if !found || region.ArchivedAt != nil || (msg.Type == "Notification" && region.WiringStatus == models.WiringFailed) {
 		return selfUnsubscribe(r, driver, msg)
 	}
 	if region.TopicARN == nil || *region.TopicARN != msg.TopicARN {
 		return web.Abort(http.StatusForbidden)
+	}
+	if msg.Type == "Notification" && region.WiringStatus != models.WiringReady {
+		return web.Text("")
 	}
 
 	switch msg.Type {
@@ -53,7 +58,8 @@ func (EventsWebhook) Store(r *web.Request) *web.Response {
 }
 
 // InboundWebhook receives Amazon SNS HTTPS notifications for a region's inbound SES emails.
-// Notifications for deleted, archived, or unsubscribed regions self-unsubscribe via SNS's UnsubscribeURL.
+// Notifications for deleted or archived regions, or ones that don't receive, self-unsubscribe via SNS's
+// UnsubscribeURL. One whose receiving is still being wired ignores them, as EventsWebhook does.
 type InboundWebhook struct{}
 
 func (InboundWebhook) Store(r *web.Request) *web.Response {
@@ -66,12 +72,15 @@ func (InboundWebhook) Store(r *web.Request) *web.Response {
 		return resp
 	}
 	inactive := !found || region.ArchivedAt != nil ||
-		(msg.Type == "Notification" && (region.ReceivingStatus == nil || *region.ReceivingStatus != models.WiringReady))
+		(msg.Type == "Notification" && (region.ReceivingStatus == nil || *region.ReceivingStatus == models.WiringFailed))
 	if inactive {
 		return selfUnsubscribe(r, driver, msg)
 	}
 	if region.InboundTopicARN == nil || *region.InboundTopicARN != msg.TopicARN {
 		return web.Abort(http.StatusForbidden)
+	}
+	if msg.Type == "Notification" && *region.ReceivingStatus != models.WiringReady {
+		return web.Text("")
 	}
 
 	switch msg.Type {

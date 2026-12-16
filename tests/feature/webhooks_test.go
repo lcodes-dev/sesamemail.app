@@ -277,6 +277,27 @@ func TestStaleWebhookNotificationsSelfUnsubscribe(t *testing.T) {
 	}
 }
 
+func TestARegionStillBeingWiredKeepsItsSubscription(t *testing.T) {
+	client := tests.New(t)
+	_, region := ingestible(client)
+	check(model.Update(client.Context(), &region, db.Values{"wiring_status": models.WiringPending}))
+	msg := aws.SNSMessage{
+		Type:           "Notification",
+		MessageID:      "early-1",
+		TopicARN:       *region.TopicARN,
+		Message:        `{"eventType":"Delivery"}`,
+		Signature:      "fake-signature",
+		UnsubscribeURL: "https://sns.eu-west-1.amazonaws.com/?Action=Unsubscribe&SubscriptionArn=new",
+	}
+
+	// Another workspace's event on the shared topic, before this region's wiring has finished.
+	client.PostJSON("/webhooks/ses/events/"+region.ID.String(), msg).AssertOK()
+
+	if got := tests.FakeAWS(client).UnsubscribedURLs(); len(got) != 0 {
+		t.Errorf("unsubscribed URLs = %v; want none", got)
+	}
+}
+
 func TestLapsedWorkspacesUnsubscribeAfterGraceAndResubscribeOnRenewal(t *testing.T) {
 	client := tests.New(t, laraveltest.Env(map[string]string{
 		"SAAS_ENABLED": "true",
