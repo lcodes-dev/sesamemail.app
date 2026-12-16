@@ -2,11 +2,14 @@ package subscriptions
 
 import (
 	"io"
+	"log/slog"
 	"net/http"
 
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/billing"
+	"app/ses/inbound"
 )
 
 // CreemWebhooks receives Creem's subscription events. Creem retries until it gets a 2xx, so a tampered event
@@ -27,6 +30,12 @@ func (CreemWebhooks) Store(r *web.Request) *web.Response {
 
 	if err := billing.Handle(r, body); err != nil {
 		return web.Fail(err)
+	}
+	if err := actions.ResubscribeActiveWorkspaces(r); err != nil {
+		slog.WarnContext(r, "couldn't resubscribe lapsed regions after billing update", "error", err)
+	}
+	if err := inbound.ReleaseHeld(r); err != nil {
+		slog.WarnContext(r, "held mail wasn't filed after billing update", "error", err)
 	}
 
 	return web.Text("")

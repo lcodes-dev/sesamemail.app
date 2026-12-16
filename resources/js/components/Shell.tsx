@@ -283,20 +283,20 @@ function PhoneButton({
 }
 
 function Footer({ mode, showAdminLink }: { mode: 'light' | 'dark'; showAdminLink: boolean }) {
-    const { user, saas_enabled } = usePage().props;
+    const { user, saas_enabled, support_email } = usePage().props;
     const next = mode === 'dark' ? 'light' : 'dark';
 
     return (
-        <div className="mt-auto flex items-center gap-2 border-t border-side-line px-2 pt-2.5 pb-0.5">
+        <div className="relative mt-auto flex items-center gap-2 border-t border-side-line px-2 pt-2.5 pb-0.5">
             {user && (
-                <details className="relative min-w-0">
+                <details className="min-w-0">
                     <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
                         <span className="grid size-7 flex-none place-items-center rounded-full bg-honey text-[11px] font-bold text-bubble-ink">
                             {initials(user.name)}
                         </span>
                         <span className="truncate">{user.name.split(' ')[0]}</span>
                     </summary>
-                    <div className="absolute bottom-full left-0 mb-2 w-56 overflow-hidden rounded-control border border-line bg-surface shadow-float">
+                    <div className="absolute inset-x-0 bottom-full z-20 mb-2 overflow-hidden rounded-control border border-line bg-surface shadow-float">
                         <div className="border-b border-line px-3.5 py-2.5">
                             <div className="truncate font-semibold">{user.name}</div>
                             <div className="truncate text-xs text-ink-muted">{user.email}</div>
@@ -308,6 +308,14 @@ function Footer({ mode, showAdminLink }: { mode: 'light' | 'dark'; showAdminLink
                             >
                                 Platform admin
                             </Link>
+                        )}
+                        {support_email && (
+                            <a
+                                href={`mailto:${support_email}`}
+                                className="block border-b border-line px-3.5 py-2.5 text-left text-ui text-ink no-underline hover:bg-fill hover:no-underline"
+                            >
+                                Contact support
+                            </a>
                         )}
                         <Link
                             href="/logout"

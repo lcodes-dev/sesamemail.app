@@ -2,6 +2,7 @@ package awsconnections
 
 import (
 	"context"
+	"net/http"
 	"strings"
 
 	"go.laravel.com/auth"
@@ -104,8 +105,9 @@ func Create(r *web.Request) *web.Response {
 			quickCreate.Region = setup.Regions[0]
 		}
 		name := stackName(&workspace, externalID)
+		launchURL := setup.LaunchURL(name, externalID)
 		for _, region := range setup.Regions {
-			quickCreate.Links = append(quickCreate.Links, stackLink{Region: region, LaunchURL: setup.LaunchURL(region, name, externalID)})
+			quickCreate.Links = append(quickCreate.Links, stackLink{Region: region, LaunchURL: launchURL})
 		}
 	}
 
@@ -283,4 +285,25 @@ func connectionProblemFromLastError(connection *models.AwsConnection) *Problem {
 	default:
 		return &Problem{Title: "Sesame couldn’t connect", Detail: str.UpperFirst(message) + "."}
 	}
+}
+
+// Destroy disconnects the workspace's AWS account, unsubscribing its SNS webhooks so another account can be connected.
+func Destroy(r *web.Request) *web.Response {
+	workspace := access.Workspace(r)
+	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {
+		return web.Fail(err)
+	}
+	connection, err := model.FromRoute[models.AwsConnection](r, "aws_connection")
+	if err != nil {
+		return web.Fail(err)
+	}
+	if connection.WorkspaceID != workspace.ID {
+		return web.Abort(http.StatusNotFound)
+	}
+	if err := actions.DisconnectAws(r, &connection, models.CurrentUser(r)); err != nil {
+		return web.Fail(err)
+	}
+	forgetExternalID(r, &workspace)
+
+	return web.RedirectRoute("aws-connections.create", "workspace", &workspace)
 }

@@ -26,12 +26,11 @@ type sesEvent struct {
 	recipient *models.CampaignRecipient
 }
 
-// parseEvent reads the event out of its envelope, or says why it is dropped: only the region's own topic and
+// parseEvent reads the event out of its SNS notification, or says why it is dropped: only the region's own topic and
 // configuration sets are trusted.
-func parseEvent(ctx context.Context, region *models.ConnectionRegion, message aws.QueueMessage) (sesEvent, string) {
-	envelope, err := aws.ParseSNSEnvelope(message.Body)
+func parseEvent(ctx context.Context, region *models.ConnectionRegion, envelope aws.SNSMessage) (sesEvent, string) {
 	var body map[string]any
-	if err != nil || envelope.MessageID == "" || json.Unmarshal([]byte(envelope.Message), &body) != nil {
+	if envelope.MessageID == "" || json.Unmarshal([]byte(envelope.Message), &body) != nil {
 		return sesEvent{}, "malformed"
 	}
 	if region.TopicARN == nil || *region.TopicARN != envelope.TopicARN {

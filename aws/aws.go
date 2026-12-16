@@ -1,12 +1,10 @@
-// Package aws talks to the AWS services Sesame drives: STS, SES, SNS, SQS and S3.
+// Package aws talks to the AWS services Sesame drives: STS, SES, SNS and S3.
 package aws
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"uuid"
 )
@@ -22,7 +20,7 @@ func Workload(region string) Target {
 	return Target{Region: region}
 }
 
-// Driver is everything Sesame asks of AWS: STS, SES, SNS, SQS and S3.
+// Driver is everything Sesame asks of AWS: STS, SES, SNS and S3.
 type Driver interface {
 	// STS identity
 	CallerIdentity(ctx context.Context, target Target) (CallerIdentity, error)
@@ -54,19 +52,21 @@ type Driver interface {
 	// the email never left Sesame, such as when the credentials couldn't be loaded, so sending again is safe.
 	SendEmail(ctx context.Context, target Target, email OutgoingEmail) (SendOutcome, error)
 
-	// SNS & SQS event pipeline
+	// SNS event pipeline (push via HTTPS webhooks)
 	CreateTopic(ctx context.Context, target Target, name string) (string, error)
 	// OpenTopic lets any AWS account publish to the topic: customers' stacks report to Sesame's onboarding topic,
 	// and their account ids aren't known in advance. Trust comes from the external ID, never from a message.
 	OpenTopic(ctx context.Context, target Target, topicARN string) error
-	CreateQueue(ctx context.Context, target Target, queue QueueSpec) (QueueRef, error)
-	Subscribe(ctx context.Context, target Target, topicARN, queueARN string) (string, error)
-	Receive(ctx context.Context, target Target, queueURL string, max int, wait time.Duration) ([]QueueMessage, error)
-	Delete(ctx context.Context, target Target, queueURL string, receiptHandles []string) error
-	// Depth is about how many messages wait in the queue.
-	Depth(ctx context.Context, target Target, queueURL string) (int64, error)
-	// Redrive moves a dead-letter queue's messages back to the queue they came from.
-	Redrive(ctx context.Context, target Target, deadLetterARN string) error
+	// SubscribeHTTPS subscribes an HTTP(S) webhook endpoint to the topic.
+	SubscribeHTTPS(ctx context.Context, target Target, topicARN, endpointURL string) (string, error)
+	// Unsubscribe removes an SNS subscription by ARN.
+	Unsubscribe(ctx context.Context, target Target, subscriptionARN string) error
+	// VerifySNS verifies an incoming SNS webhook message signature.
+	VerifySNS(ctx context.Context, message SNSMessage) error
+	// ConfirmSubscription confirms an SNS HTTPS subscription via its SubscribeURL.
+	ConfirmSubscription(ctx context.Context, subscribeURL string) error
+	// UnsubscribeURL unsubscribes an SNS HTTPS endpoint via the UnsubscribeURL carried on a notification.
+	UnsubscribeURL(ctx context.Context, unsubscribeURL string) error
 
 	// SES receiving & S3 inbound bucket
 	// CreateInboundBucket makes a private bucket SES may write into. It succeeds when the bucket already exists.
@@ -99,17 +99,6 @@ type EventDestination struct {
 	EventTypes []string
 }
 
-type QueueSpec struct {
-	Name              string
-	DeadLetterARN     string
-	PublisherTopicARN string
-}
-
-type QueueRef struct {
-	URL string `json:"url"`
-	ARN string `json:"arn"`
-}
-
 // ErrRegionDisabled means the target AWS opt-in region is not enabled in the account.
 var ErrRegionDisabled = errors.New("this AWS region isn't enabled in the account")
 
@@ -134,23 +123,6 @@ func (e *ThrottledError) Error() string {
 // ThrottledStepTries is the retry budget of a workflow step that calls the SES control plane: each throttled
 // try counts against it.
 const ThrottledStepTries = 60
-
-// SNSEnvelope is the SNS wrapper around a notification delivered to an SQS queue.
-type SNSEnvelope struct {
-	MessageID string `json:"MessageId"`
-	TopicARN  string `json:"TopicArn"`
-	Message   string `json:"Message"`
-}
-
-// ParseSNSEnvelope unwraps an SNS notification envelope from an SQS message body.
-func ParseSNSEnvelope(raw string) (SNSEnvelope, error) {
-	var envelope SNSEnvelope
-	if err := json.Unmarshal([]byte(raw), &envelope); err != nil {
-		return SNSEnvelope{}, err
-	}
-
-	return envelope, nil
-}
 
 type CallerIdentity struct {
 	AccountID string `json:"account_id"`
@@ -275,12 +247,6 @@ type SendOutcome struct {
 type AccountSuppression struct {
 	Email  string `json:"email"`
 	Reason string `json:"reason"`
-}
-
-type QueueMessage struct {
-	MessageID     string
-	ReceiptHandle string
-	Body          string
 }
 
 // Credentials are how a connection signs in: a role to assume, access keys, or neither for the server's own.

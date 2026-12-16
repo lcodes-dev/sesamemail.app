@@ -1,9 +1,10 @@
-// Package ingest reads the SES events each wired region publishes to its queue.
+// Package ingest handles the SES events each wired region publishes via SNS HTTPS webhooks.
 package ingest
 
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"go.laravel.com/date"
@@ -14,39 +15,19 @@ import (
 	"app/aws"
 	"app/dns"
 	"app/models"
-	"app/ses"
+	"app/ses/sending"
 )
 
 const receiptsKept = 14 * 24 * time.Hour
 
-// Poll is the ses.ingest tick: it reads SES events from every wired active region's queue.
-func Poll(ctx context.Context) error {
-	regions, err := model.Query[models.ConnectionRegion]().
-		Scope(models.ActiveRegions).
-		WhereEq("wiring_status", models.WiringReady).
-		WhereNotNull("queue_url").
-		Get(ctx)
-	if err != nil {
-		return err
-	}
-
-	return ses.PollRegions(ctx, regions, ses.RegionPoller{
-		LockPrefix: "ingest",
-		Operation:  "read SES events",
-		QueueURL:   func(r *models.ConnectionRegion) string { return *r.QueueURL },
-		Problem:    models.CantReadEvents,
-		Handle:     Ingest,
-	})
-}
-
-// Ingest stores one SQS message, in one transaction: a duplicate SNS delivery is a no-op.
-func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.QueueMessage) error {
+// Ingest stores one SNS notification, in one transaction: a duplicate SNS delivery is a no-op.
+func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.SNSMessage) error {
 	event, dropReason := parseEvent(ctx, region, message)
 	if dropReason != "" {
 		return models.CountDrop(ctx, dropReason)
 	}
 
-	return db.Transaction(ctx, func(ctx context.Context) error {
+	err := db.Transaction(ctx, func(ctx context.Context) error {
 		if first, err := models.FirstReceipt(ctx, event.snsMessageID, region.ID); err != nil || !first {
 			return err
 		}
@@ -62,6 +43,16 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.Qu
 
 		return model.Update(ctx, region, db.Values{"last_event_at": date.Now(ctx)})
 	})
+	if err != nil {
+		return err
+	}
+	if event.kind == models.BounceEvent || event.kind == models.ComplaintEvent {
+		if checkErr := sending.CheckWorkspace(ctx, region.WorkspaceID); checkErr != nil {
+			slog.WarnContext(ctx, "couldn't check sending guardrail", "workspace", region.WorkspaceID, "error", checkErr)
+		}
+	}
+
+	return nil
 }
 
 // attributeEvent finds the Sesame message and campaign recipient the event is about, if any.

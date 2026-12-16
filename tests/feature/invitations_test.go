@@ -53,7 +53,7 @@ func TestNewPeopleFinishTheirAccountWhenAccepting(t *testing.T) {
 		AssertProp("inviter", "Giulia Rossi").
 		AssertProp("new_account", true)
 
-	client.Post(link, url.Values{"name": {"New Person"}, "password": {"too short"}}).AssertInvalid("password")
+	client.Post(link, url.Values{"name": {"New Person"}, "password": {"short"}}).AssertInvalid("password")
 	client.Post(link, url.Values{"name": {"New Person"}, "password": {"correct horse battery"}}).
 		AssertRedirect("/w/" + workspace.Slug + "/overview")
 

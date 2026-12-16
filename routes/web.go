@@ -13,7 +13,6 @@ import (
 
 	"app/access"
 	"app/handlers/accounts"
-	"app/handlers/admin/deadletterreplays"
 	"app/handlers/admin/ingest"
 	"app/handlers/admin/overview"
 	"app/handlers/commandmenu"
@@ -115,7 +114,6 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Singleton("ingest", routing.Singleton{Show: ingest.Show})
 			route.Redirect("/settings", "/admin/ingest")
 			route.Redirect("/platform-connection", "/admin/ingest")
-			route.Resource("dead-letter-replays", routing.Resource{Store: deadletterreplays.Store})
 		})
 	})
 

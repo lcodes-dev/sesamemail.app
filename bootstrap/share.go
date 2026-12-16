@@ -52,12 +52,13 @@ func share(r *web.Request) (inertia.Props, error) {
 	}
 
 	props := inertia.Props{
-		"name":         config.From(r).App.Name,
-		"saas_enabled": saasEnabled,
-		"newsletter":   newsletter,
-		"user":         nil,
-		"workspace":    nil,
-		"workspaces":   []workspaceLink{},
+		"name":          config.From(r).App.Name,
+		"saas_enabled":  saasEnabled,
+		"newsletter":    newsletter,
+		"support_email": services.From(r).Sesame.SupportEmail,
+		"user":          nil,
+		"workspace":     nil,
+		"workspaces":    []workspaceLink{},
 	}
 	if user == nil {
 		return props, nil

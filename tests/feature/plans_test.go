@@ -127,7 +127,7 @@ func TestMailIsHeldWithoutTheInboxAddOnAndFiledOnceInboxIsBack(t *testing.T) {
 	if !fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", "")) {
 		t.Fatal("SES didn't receive the email")
 	}
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	if got := conversations(client); len(got) != 0 {
 		t.Errorf("conversations = %d, want the email out of sight", len(got))
@@ -142,7 +142,7 @@ func TestMailIsHeldWithoutTheInboxAddOnAndFiledOnceInboxIsBack(t *testing.T) {
 	client.Travel(time.Hour)
 	must(model.Query[models.BillingSubscription]().WhereEq("workspace_id", workspace.ID).
 		Update(client.Context(), db.Values{"plan": models.PlanSendInbox}))
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	got := conversations(client)
 	if len(got) != 1 || got[0].Subject != "Help" || got[0].LastMessageAt.After(client.Now().Add(-30*time.Minute)) {
@@ -167,7 +167,7 @@ func TestALatePaymentKeepsInboxesReceivingAndReplying(t *testing.T) {
 	if !tests.FakeAWS(client).ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", "")) {
 		t.Fatal("SES didn't receive the email")
 	}
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	if got := conversations(client); len(got) != 1 {
 		t.Errorf("conversations = %d, want the email filed", len(got))

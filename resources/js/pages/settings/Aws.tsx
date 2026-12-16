@@ -8,6 +8,7 @@ import RequestProductionAccess, { type Draft } from '@/components/aws/RequestPro
 import Button, { ButtonLink, buttonClass } from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import CopyField from '@/components/ui/CopyField';
+import Dialog from '@/components/ui/Dialog';
 import KeyValueList, { type KeyValueItem } from '@/components/ui/KeyValueList';
 import Notice, { UpdatePermissionsNotice } from '@/components/ui/Notice';
 import PageHeader from '@/components/ui/PageHeader';
@@ -45,6 +46,8 @@ export default function Aws({
     const { base } = useWorkspace();
     const query = useQuery();
     const [enabling, setEnabling] = useState(query.get('enable') !== null && available.length > 0);
+    const [disconnecting, setDisconnecting] = useState(false);
+    const [disconnectBusy, setDisconnectBusy] = useState(false);
     const [requesting, setRequesting] = useState(
         regions.find((region) => region.region === query.get('production') && region.status === 'sandbox')?.region ??
             null,
@@ -134,13 +137,7 @@ export default function Aws({
                     onRequest={setRequesting}
                 />
 
-                <IngestCard
-                    title="Event ingest"
-                    regions={ingest}
-                    drops={drops}
-                    canOperate
-                    replayUrl={`${base}/dead-letter-replays`}
-                />
+                <IngestCard title="Event ingest" regions={ingest} drops={drops} />
 
                 <Card title="Account">
                     <KeyValueList items={accountItems} mono />
@@ -168,7 +165,48 @@ export default function Aws({
                         </>
                     }
                 />
+                {connection && (
+                    <Card
+                        title="Disconnect AWS account"
+                        description="Unsubscribes Sesame’s SNS webhooks and removes this connection so you can connect a different AWS account. Deletes your Sesame-stored identities, inboxes, and inbox conversations; messages, templates, and contacts stay intact."
+                        footer={
+                            <Button variant="danger" onClick={() => setDisconnecting(true)}>
+                                Disconnect AWS account
+                            </Button>
+                        }
+                    />
+                )}
             </div>
+            {disconnecting && connection && (
+                <Dialog
+                    title="Disconnect this AWS account?"
+                    lead="Sesame will unsubscribe its SNS webhooks, pause active or scheduled campaigns, and permanently delete this connection’s Sesame-side regions, identities, inboxes, and inbox conversations (they cannot be rebuilt from AWS). Your sent messages, templates, and contacts stay intact, and nothing is deleted inside your AWS account (delete the CloudFormation stack in AWS to also revoke the IAM role)."
+                    onClose={() => !disconnectBusy && setDisconnecting(false)}
+                    footer={
+                        <>
+                            <Button
+                                variant="secondary"
+                                disabled={disconnectBusy}
+                                onClick={() => setDisconnecting(false)}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                variant="danger"
+                                disabled={disconnectBusy}
+                                onClick={() =>
+                                    router.delete(`${base}/aws-connections/${connection.id}`, {
+                                        onStart: () => setDisconnectBusy(true),
+                                        onFinish: () => setDisconnectBusy(false),
+                                    })
+                                }
+                            >
+                                {disconnectBusy ? 'Disconnecting…' : 'Disconnect'}
+                            </Button>
+                        </>
+                    }
+                />
+            )}
             {requesting && (
                 <RequestProductionAccess
                     region={requesting}

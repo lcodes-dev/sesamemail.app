@@ -2,7 +2,10 @@ package actions
 
 import (
 	"context"
+	"log/slog"
 	"slices"
+	"strings"
+	"time"
 
 	"go.laravel.com/crypt"
 	"go.laravel.com/date"
@@ -12,6 +15,8 @@ import (
 	"go.laravel.com/workflow"
 	"uuid"
 
+	"app/aws"
+	"app/billing"
 	"app/models"
 	"app/notifications"
 	"app/services"
@@ -19,11 +24,14 @@ import (
 )
 
 // ConnectAws clears the setup log, checks the connection's credentials and sets up the given regions; with none,
-// it finds the regions the account already uses.
+// it sets up the workspace's home region (the region the user chose). Additional regions are enabled on demand.
 func ConnectAws(ctx context.Context, connection *models.AwsConnection, regions []string) error {
-	discover := len(regions) == 0
-	if discover {
-		regions = services.From(ctx).Sesame.OfferedRegions()
+	if len(regions) == 0 {
+		workspace, err := model.Find[models.Workspace](ctx, connection.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		regions = []string{workspace.HomeRegion}
 	}
 	if err := models.ClearSteps(ctx, connection.Subject()); err != nil {
 		return err
@@ -33,7 +41,7 @@ func ConnectAws(ctx context.Context, connection *models.AwsConnection, regions [
 		ConnectionID:      connection.ID,
 		CredentialVersion: connection.CredentialVersion,
 		Regions:           regions,
-		Discover:          discover,
+		Discover:          false,
 	}
 	_, err := workflow.StartOnce(ctx, connect.Key(), connect)
 
@@ -229,4 +237,194 @@ func RegionsNotConnected(ctx context.Context, connected []models.ConnectionRegio
 	}
 
 	return available
+}
+
+// DisconnectAws unsubscribes Sesame's SNS webhooks for the connection (best effort), pauses any active or
+// scheduled campaigns, removes the connection so another AWS account can be connected, and records an audit entry.
+// The customer's SES identities, S3 bucket, configuration sets, and SNS topics in AWS are left untouched.
+func DisconnectAws(ctx context.Context, connection *models.AwsConnection, actor *models.User) error {
+	regions, err := model.Query[models.ConnectionRegion]().
+		WhereEq("aws_connection_id", connection.ID).
+		Scope(models.ActiveRegions).
+		Get(ctx)
+	if err != nil {
+		return err
+	}
+	if driver, err := services.From(ctx).AWS(); err == nil {
+		for i := range regions {
+			unsubscribeRegion(ctx, driver, &regions[i])
+		}
+	}
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if connection.WorkspaceID != uuid.Nil() {
+			pauseValues := db.Values{
+				"status":       models.CampaignPaused,
+				"pause_reason": "AWS account disconnected",
+			}
+			if actor != nil {
+				pauseValues["paused_by"] = actor.ID
+			}
+			if _, err := model.Query[models.Campaign]().
+				WhereEq("workspace_id", connection.WorkspaceID).
+				WhereIn("status", []models.CampaignStatus{models.CampaignSending, models.CampaignScheduled}).
+				Update(ctx, pauseValues); err != nil {
+				return err
+			}
+		}
+		if err := model.Delete(ctx, connection); err != nil {
+			return err
+		}
+		wsID := connection.WorkspaceID
+		audit := models.Audit{
+			ActorType:   models.ActorUser,
+			Action:      "aws_connection.disconnected",
+			WorkspaceID: &wsID,
+			Summary:     map[string]any{"account_id": connection.AccountID},
+		}
+		if actor != nil {
+			audit.ActorID = &actor.ID
+		}
+		_, err := audit.Record(ctx)
+
+		return err
+	})
+}
+
+const lapsedSubscriptionGrace = 30 * 24 * time.Hour
+
+// UnsubscribeLapsedWorkspaces unsubscribes SNS webhooks for workspaces whose trial or subscription has been
+// expired past lapsedSubscriptionGrace, so churned accounts stop waking the app. Renewing re-subscribes them.
+func UnsubscribeLapsedWorkspaces(ctx context.Context) error {
+	if !billing.Enabled(ctx) {
+		return nil
+	}
+	workspaceIDs, err := model.Query[models.ConnectionRegion]().
+		Scope(models.ActiveRegions).
+		WhereGroup(func(q *model.Builder[models.ConnectionRegion]) *model.Builder[models.ConnectionRegion] {
+			return q.WhereEq("wiring_status", models.WiringReady).OrWhereEq("receiving_status", models.WiringReady)
+		}).
+		Distinct().
+		Pluck[uuid.UUID](ctx, "workspace_id")
+	if err != nil || len(workspaceIDs) == 0 {
+		return err
+	}
+
+	driver, _ := services.From(ctx).AWS()
+	now := date.Now(ctx)
+	for _, workspaceID := range workspaceIDs {
+		workspace, err := model.Find[models.Workspace](ctx, workspaceID)
+		if db.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		lapsed, err := isPastLapsedGrace(ctx, &workspace, now)
+		if err != nil || !lapsed {
+			continue
+		}
+		regions, err := model.Query[models.ConnectionRegion]().
+			WhereEq("workspace_id", workspace.ID).
+			Scope(models.ActiveRegions).
+			Get(ctx)
+		if err != nil {
+			return err
+		}
+		for i := range regions {
+			region := &regions[i]
+			if driver != nil {
+				unsubscribeRegion(ctx, driver, region)
+			}
+			values := db.Values{"wiring_status": models.WiringPending, "subscription_arn": nil}
+			if region.ReceivingStatus != nil && *region.ReceivingStatus == models.WiringReady {
+				values["receiving_status"] = models.WiringPending
+			}
+			if err := model.Update(ctx, region, values); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// ResubscribeActiveWorkspaces re-wires regions that were previously unsubscribed after a subscription lapsed
+// once the workspace can send again.
+func ResubscribeActiveWorkspaces(ctx context.Context) error {
+	if !billing.Enabled(ctx) {
+		return nil
+	}
+	regions, err := model.Query[models.ConnectionRegion]().
+		Scope(models.ActiveRegions).
+		WhereEq("wiring_status", models.WiringPending).
+		WhereNotNull("topic_arn").
+		WhereNull("subscription_arn").
+		Get(ctx)
+	if err != nil || len(regions) == 0 {
+		return err
+	}
+
+	for i := range regions {
+		region := &regions[i]
+		workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
+		if db.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		gate, err := billing.GateOf(ctx, &workspace)
+		if err != nil || !gate.CanSend() {
+			continue
+		}
+		connection, err := model.Find[models.AwsConnection](ctx, region.AwsConnectionID)
+		if db.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		wire := workflows.WireRegion{ConnectionRegionID: region.ID, CredentialVersion: connection.CredentialVersion}
+		if _, err := workflow.StartOnce(ctx, wire.Key(), wire); err != nil {
+			return err
+		}
+		if gate.Has(models.Mailboxes) && region.ReceivingStatus != nil && *region.ReceivingStatus == models.WiringPending {
+			if err := RetryReceiving(ctx, &connection); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func isPastLapsedGrace(ctx context.Context, workspace *models.Workspace, now time.Time) (bool, error) {
+	gate, err := billing.GateOf(ctx, workspace)
+	if err != nil || gate.CanSend() {
+		return false, err
+	}
+	sub, err := models.SubscriptionOf(ctx, workspace.ID)
+	if err != nil {
+		return false, err
+	}
+	var endedAt time.Time
+	switch {
+	case sub != nil && sub.CurrentPeriodEnd != nil:
+		endedAt = *sub.CurrentPeriodEnd
+	case sub != nil:
+		endedAt = sub.UpdatedAt
+	case workspace.TrialEndsAt != nil:
+		endedAt = *workspace.TrialEndsAt
+	default:
+		return false, nil
+	}
+
+	return now.Sub(endedAt) >= lapsedSubscriptionGrace, nil
+}
+
+func unsubscribeRegion(ctx context.Context, driver aws.Driver, region *models.ConnectionRegion) {
+	if region.SubscriptionARN == nil || !strings.HasPrefix(*region.SubscriptionARN, "arn:") {
+		return
+	}
+	if err := driver.Unsubscribe(ctx, region.Target(), *region.SubscriptionARN); err != nil {
+		slog.WarnContext(ctx, "couldn't unsubscribe SNS webhook", "region", region.ID, "error", err)
+	}
 }

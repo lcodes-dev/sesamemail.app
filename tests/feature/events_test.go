@@ -18,7 +18,7 @@ func TestMembersBrowseEventsByTypeAndRecipient(t *testing.T) {
 	for _, to := range []string{"a@example.com", "b@example.com"} {
 		client.WithToken(key).PostJSON("/v1/send", email(to)).AssertAccepted()
 	}
-	check(client.Tick("ses.ingest"))
+	deliverEvents(client)
 	as := client.ActingAs(&user)
 	eventsPath := "/w/" + workspace.Slug + "/events"
 
@@ -36,7 +36,7 @@ func TestEventsSayWhichKeySentThroughTheAPI(t *testing.T) {
 	key, plaintext := must2(models.IssueApiKey(client.Context(), &workspace, "Billing service", &user))
 	other, _ := issued(client, &workspace, &user)
 	client.WithToken(plaintext).PostJSON("/v1/send", email("a@example.com")).AssertAccepted()
-	check(client.Tick("ses.ingest"))
+	deliverEvents(client)
 	as := client.ActingAs(&user)
 	eventsPath := "/w/" + workspace.Slug + "/events"
 

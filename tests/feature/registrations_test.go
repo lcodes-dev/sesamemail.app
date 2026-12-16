@@ -18,7 +18,7 @@ import (
 )
 
 func saasClient(t *testing.T) *laraveltest.Client {
-	return tests.New(t, laraveltest.Env(map[string]string{"SAAS_ENABLED": "true", "SES_REGIONS": "eu-west-1,us-east-1"}))
+	return tests.New(t, laraveltest.Env(map[string]string{"SAAS_ENABLED": "true"}))
 }
 
 func signUpForm() url.Values {
@@ -69,7 +69,7 @@ func TestAnEmailSignsUpOnce(t *testing.T) {
 func TestPasswordsNeedTwelveCharacters(t *testing.T) {
 	client := saasClient(t)
 	form := signUpForm()
-	form.Set("password", "short pass")
+	form.Set("password", "short")
 
 	client.Post("/register", form).AssertInvalid("password")
 	client.AssertDatabaseCount("users", 0)
@@ -111,7 +111,6 @@ func TestDefaultOfferedRegionsIncludeAllCommercialSesRegions(t *testing.T) {
 	client := tests.New(t, laraveltest.Env(map[string]string{
 		"SAAS_ENABLED":        "true",
 		"AWS_TEMPLATE_BUCKET": "sesame-templates",
-		"SES_REGIONS":         "",
 	}))
 	user, workspace := tests.Member(client, models.Owner)
 

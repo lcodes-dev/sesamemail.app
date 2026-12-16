@@ -260,8 +260,8 @@ func TestEachSendWaitsForTheRegionsNextSlot(t *testing.T) {
 	// 14 a second at a 0.9 share is one send every 79 ms.
 	jobs := queued.Pushed[jobs.SendMessage]()
 	last := jobs[len(jobs)-1]
-	if last.Queue != "sends" || last.Delay < 2200*time.Millisecond || last.Delay > 2400*time.Millisecond {
-		t.Errorf("last send on %q waits %v; want about 2.3 s on sends", last.Queue, last.Delay)
+	if last.Queue != "default" || last.Delay < 2200*time.Millisecond || last.Delay > 2400*time.Millisecond {
+		t.Errorf("last send on %q waits %v; want about 2.3 s on default", last.Queue, last.Delay)
 	}
 	if first := jobs[0]; first.Delay != 0 {
 		t.Errorf("the first send waits %v; want none", first.Delay)

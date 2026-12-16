@@ -122,14 +122,10 @@ func TestWiringCreatesTheEventPipelineAndBothConfigurationSets(t *testing.T) {
 	if *region.TopicARN != "arn:aws:sns:eu-west-1:123456789012:sesame-events" {
 		t.Errorf("topic = %s", *region.TopicARN)
 	}
-	if *region.QueueURL != "https://sqs.eu-west-1.amazonaws.com/123456789012/sesame-events" {
-		t.Errorf("queue = %s", *region.QueueURL)
-	}
 
 	fake := tests.FakeAWS(client)
 	for call, want := range map[string]int{
 		"sns:CreateTopic":                     1,
-		"sqs:CreateQueue":                     2,
 		"sns:Subscribe":                       1,
 		"ses:PutAccountSuppressionAttributes": 1,
 	} {
@@ -142,8 +138,10 @@ func TestWiringCreatesTheEventPipelineAndBothConfigurationSets(t *testing.T) {
 	if slices.ContainsFunc(steps, func(s models.ProvisionStep) bool { return s.Status != models.StepOK }) {
 		t.Error("a step isn't ok")
 	}
-	if !slices.ContainsFunc(steps, func(s models.ProvisionStep) bool { return s.Label == "sqs:CreateQueue sesame-events-dlq · eu-west-1" }) {
-		t.Error("no dead-letter queue step")
+	if !slices.ContainsFunc(steps, func(s models.ProvisionStep) bool {
+		return s.Label == "sns:Subscribe sesame-events → webhook · eu-west-1"
+	}) {
+		t.Error("no webhook subscription step")
 	}
 
 	workspace := must(model.Find[models.Workspace](ctx, region.WorkspaceID))
@@ -443,7 +441,7 @@ func TestAFailedRegionIsWiredAgainWhenTestedAgain(t *testing.T) {
 }
 
 func TestAddingTwoRegionsBackToBackWiresBoth(t *testing.T) {
-	client := tests.New(t, laraveltest.Env(map[string]string{"SES_REGIONS": "eu-west-1,us-east-1,eu-central-1"}))
+	client := tests.New(t)
 	started := workflowtest.New(client)
 	tests.FastControlPlane(client)
 	user, workspace := tests.Member(client, models.Owner)

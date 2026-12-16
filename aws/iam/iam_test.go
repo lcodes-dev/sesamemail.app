@@ -1,7 +1,6 @@
 package iam
 
 import (
-	"slices"
 	"testing"
 )
 
@@ -23,9 +22,10 @@ func TestThePolicyUsesTheCallersPartition(t *testing.T) {
 	}
 }
 
-func TestTheEventQueuePolicyAllowsDeadLetterRedrive(t *testing.T) {
-	actions, ok := NewPolicy("aws").Statement[2].Action.([]string)
-	if !ok || !slices.Contains(actions, "sqs:StartMessageMoveTask") {
-		t.Errorf("queue actions = %v; want sqs:StartMessageMoveTask", actions)
+func TestThePolicyRequiresNoSQSPermissions(t *testing.T) {
+	for _, stmt := range NewPolicy("aws").Statement {
+		if stmt.Sid == "SesameEventQueue" {
+			t.Error("unexpected SesameEventQueue SQS statement in IAM policy")
+		}
 	}
 }

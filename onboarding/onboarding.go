@@ -19,7 +19,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/httpclient"
 	"go.laravel.com/model"
-	"go.laravel.com/task"
+	"go.laravel.com/queue"
 
 	"app/actions"
 	"app/aws"
@@ -28,8 +28,8 @@ import (
 	"app/services"
 )
 
-// Topic names the topic customers' stacks report to, and the queue Sesame reads it from, in Sesame's own account.
-// There's one of each in every offered region, because a stack can only report to a topic in its own region.
+// Topic names the topic customers' stacks report to, in Sesame's own account.
+// There's one in every offered region, because a stack can only report to a topic in its own region.
 const Topic = "sesame-onboarding"
 
 const (
@@ -43,8 +43,10 @@ const (
 var errNotAssumableYet = errors.New("the role can't be assumed yet")
 
 // Onboarding is only offered once the template is published (AWS_TEMPLATE_BUCKET) and the server has AWS
-// credentials of its own for customers' roles to trust.
+// credentials of its own for customers' roles to trust. Because IAM roles are global, every quick-create stack
+// launches in Region (AWS_REGION) and reports back to a single SNS topic there.
 type Onboarding struct {
+	Region      string
 	Regions     []string
 	Principal   string
 	TemplateURL string
@@ -68,6 +70,7 @@ func OfServer(ctx context.Context) (*Onboarding, error) {
 	}
 
 	return &Onboarding{
+		Region:      sesame.AwsRegion,
 		Regions:     sesame.OfferedRegions(),
 		Principal:   iam.PrincipalARN(caller.ARN),
 		TemplateURL: bucketURL + "/" + iam.TemplateName(),
@@ -75,32 +78,33 @@ func OfServer(ctx context.Context) (*Onboarding, error) {
 	}, nil
 }
 
-// TopicARN is the topic stacks in the region report to.
-func (o *Onboarding) TopicARN(region string) string {
-	return fmt.Sprintf("arn:%s:sns:%s:%s:%s", iam.Partition(o.Principal), region, o.account, Topic)
+// TopicARN is the single onboarding topic in Region that customer stacks report to.
+func (o *Onboarding) TopicARN() string {
+	return fmt.Sprintf("arn:%s:sns:%s:%s:%s", iam.Partition(o.Principal), o.Region, o.account, Topic)
 }
 
-// QueueURL is the queue Sesame reads the region's topic from.
-func (o *Onboarding) QueueURL(region string) string {
-	return fmt.Sprintf("https://sqs.%s.amazonaws.com/%s/%s", region, o.account, Topic)
+// OwnsTopic reports whether topicARN is this server's onboarding callback topic.
+func (o *Onboarding) OwnsTopic(topicARN string) bool {
+	return o.TopicARN() == topicARN
 }
 
-// Offers reports whether stacks can launch in the region.
+// Offers reports whether a workspace may send from region.
 func (o *Onboarding) Offers(region string) bool {
 	return slices.Contains(o.Regions, region)
 }
 
-// LaunchURL is the console's prefilled "Create stack" page, in the region the customer sends from.
-func (o *Onboarding) LaunchURL(region, stackName, externalID string) string {
+// LaunchURL is the console's prefilled "Create stack" page in Region (IAM roles are global, so one stack region
+// serves every SES sending region).
+func (o *Onboarding) LaunchURL(stackName, externalID string) string {
 	query := url.Values{
 		"templateURL":           {o.TemplateURL},
 		"stackName":             {stackName},
 		"param_SesamePrincipal": {o.Principal},
 		"param_ExternalId":      {externalID},
-		"param_CallbackTopic":   {o.TopicARN(region)},
+		"param_CallbackTopic":   {o.TopicARN()},
 	}
 
-	return console(region) + "#/stacks/create/review?" + query.Encode()
+	return console(o.Region) + "#/stacks/create/review?" + query.Encode()
 }
 
 // UpdatePermissionsURL is where to give a role made from an older template the permissions newer features need,
@@ -150,43 +154,40 @@ func stackRegion(stackID string) string {
 	return ""
 }
 
-// Poll is the onboarding.ingest tick: it answers the custom-resource requests customers' stacks post.
-func Poll(ctx context.Context) error {
-	onboarding, err := OfServer(ctx)
-	if onboarding == nil || err != nil {
-		return err
+const retryDelay = 15 * time.Second
+
+// HandleNotification handles one CloudFormation custom-resource callback delivered via SNS HTTPS webhook.
+// If the new IAM role isn't assumable yet, it schedules a short delayed retry job while within propagationGrace.
+func HandleNotification(ctx context.Context, message aws.SNSMessage) error {
+	request, ok := requestFrom(message)
+	if !ok {
+		return nil
 	}
-
-	_, err = cache.Lock("onboarding:ingest", time.Minute).Run(ctx, func(ctx context.Context) error {
-		return onboarding.poll(ctx)
-	})
-
-	return err
-}
-
-func (o *Onboarding) poll(ctx context.Context) error {
 	driver, err := services.From(ctx).AWS()
 	if err != nil {
 		return err
 	}
+	err = handleStackRequest(ctx, driver, message.MessageID, request)
+	if errors.Is(err, errNotAssumableYet) {
+		_, err = queue.Delay(retryDelay).Dispatch(ctx, RetryCallback{Message: message})
+	}
 
-	return task.Each(ctx, o.Regions, max(len(o.Regions), 1), func(ctx context.Context, region string) error {
-		return o.pollRegion(ctx, driver, region)
-	})
+	return err
 }
 
-func (o *Onboarding) pollRegion(ctx context.Context, driver aws.Driver, region string) error {
-	return aws.Drain(ctx, driver, aws.Workload(region), o.QueueURL(region), func(ctx context.Context, message aws.QueueMessage) error {
-		request, ok := requestFrom(message)
-		if !ok {
-			return nil
-		}
-		err := handleStackRequest(ctx, driver, message.MessageID, request)
-		if errors.Is(err, errNotAssumableYet) {
-			return aws.ErrLeaveInQueue
-		}
-		return err
-	})
+// RetryCallback retries a CloudFormation onboarding callback after IAM role propagation.
+type RetryCallback struct {
+	Message aws.SNSMessage `json:"message"`
+}
+
+func (RetryCallback) JobName() string { return "onboarding.retry_callback" }
+
+func (RetryCallback) JobOptions() queue.Options {
+	return queue.Options{Tries: 3, Backoff: []time.Duration{10 * time.Second}, Timeout: time.Minute}
+}
+
+func (j RetryCallback) Handle(ctx context.Context) error {
+	return HandleNotification(ctx, j.Message)
 }
 
 type stackRequest struct {
@@ -205,12 +206,11 @@ type stackConnection struct {
 	TemplateVersion string `json:"TemplateVersion"`
 }
 
-// requestFrom reads a request from its SNS envelope. Anyone may publish to the topic, so a request whose
+// requestFrom reads a request from its SNS notification. Anyone may publish to the topic, so a request whose
 // answer would go anywhere but AWS is dropped.
-func requestFrom(message aws.QueueMessage) (stackRequest, bool) {
-	envelope, err := aws.ParseSNSEnvelope(message.Body)
+func requestFrom(envelope aws.SNSMessage) (stackRequest, bool) {
 	var request stackRequest
-	if err != nil || json.Unmarshal([]byte(envelope.Message), &request) != nil {
+	if json.Unmarshal([]byte(envelope.Message), &request) != nil {
 		return request, false
 	}
 

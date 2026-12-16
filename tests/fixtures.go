@@ -1,8 +1,6 @@
 package tests
 
 import (
-	"fmt"
-
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
@@ -57,9 +55,7 @@ func SendingRegion(client *laraveltest.Client, workspace *models.Workspace, regi
 		Region:          region,
 		Status:          models.RegionProduction,
 		WiringStatus:    models.WiringReady,
-		TopicARN:        new(fmt.Sprintf("arn:aws:sns:%s:%s:sesame-events", region, fake.AccountID)),
-		QueueURL:        new(fake.QueueURL(region, "sesame-events")),
-		QueueARN:        new(fmt.Sprintf("arn:aws:sqs:%s:%s:sesame-events", region, fake.AccountID)),
+		TopicARN:        new(fake.TopicARN(region, "sesame-events")),
 		ConfigSet:       new("sesame-" + workspace.Slug),
 		MktgConfigSet:   new("sesame-" + workspace.Slug + "-mktg"),
 		SendingEnabled:  true,

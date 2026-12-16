@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 
 	"go.laravel.com/laraveltest"
@@ -105,9 +106,13 @@ func TestOwnersEnableAnotherRegion(t *testing.T) {
 	as := client.ActingAs(&owner)
 	regions := "/w/" + workspace.Slug + "/connection-regions"
 
-	as.Get("/w/"+workspace.Slug+"/settings").AssertProp("available", []any{"eu-west-1"})
+	if avail := as.Get("/w/" + workspace.Slug + "/settings").Prop[[]string]("available"); slices.Contains(avail, "us-east-1") || !slices.Contains(avail, "eu-west-1") {
+		t.Errorf("settings available = %v", avail)
+	}
 	as.PostJSON(regions, map[string]any{"region": "us-east-1"}).AssertInvalid("region")
-	as.Get("/w/"+workspace.Slug+"/settings/aws").AssertProp("available", []any{"eu-west-1"})
+	if avail := as.Get("/w/" + workspace.Slug + "/settings/aws").Prop[[]string]("available"); slices.Contains(avail, "us-east-1") || !slices.Contains(avail, "eu-west-1") {
+		t.Errorf("settings/aws available = %v", avail)
+	}
 	as.WithoutRedirects().PostJSON(regions, map[string]any{"region": "eu-west-1"}).AssertStatus(http.StatusFound)
 
 	started.AssertStarted(func(w workflows.EnableRegion) bool { return w.Region == "eu-west-1" })

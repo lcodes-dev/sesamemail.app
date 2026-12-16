@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
+	"go.laravel.com/cache"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -19,6 +21,33 @@ type guardrail struct {
 	minVolume      int64
 	bounceLimit    float64
 	complaintLimit float64
+}
+
+// CheckWorkspace evaluates the bounce/complaint guardrail for one workspace, throttled to at most once per minute
+// so bursts of webhook events don't re-query the 7-day window on every bounce.
+func CheckWorkspace(ctx context.Context, workspaceID uuid.UUID) error {
+	added, err := cache.Add(ctx, "guardrail:check:"+workspaceID.String(), true, time.Minute)
+	if err != nil || !added {
+		return err
+	}
+	limits, enabled, err := loadGuardrail(ctx)
+	if err != nil || !enabled {
+		return err
+	}
+	weeks, err := models.LastWeekOfSending(ctx)
+	if err != nil {
+		return err
+	}
+	for _, week := range weeks {
+		if week.WorkspaceID == workspaceID {
+			if reason := limits.breach(week); reason != "" {
+				return pauseWorkspace(ctx, week.WorkspaceID, reason)
+			}
+			return nil
+		}
+	}
+
+	return nil
 }
 
 // PauseUnhealthy pauses workspaces whose last 7 days bounced or complained past the guardrail. It never resumes

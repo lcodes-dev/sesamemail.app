@@ -51,9 +51,9 @@ func (Registrations) Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	homeRegion := "us-east-1"
-	if regions := services.From(r).Sesame.OfferedRegions(); len(regions) > 0 {
-		homeRegion = regions[0]
+	homeRegion := services.From(r).Sesame.AwsRegion
+	if homeRegion == "" {
+		homeRegion = "us-east-1"
 	}
 
 	var user models.User

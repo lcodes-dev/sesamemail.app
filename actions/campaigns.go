@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/queue"
 
 	"uuid"
 
@@ -206,7 +207,12 @@ func LaunchDraft(ctx context.Context, campaign *models.Campaign) error {
 // LaunchCampaign starts the campaign now, or holds it until its time comes.
 func LaunchCampaign(ctx context.Context, campaign *models.Campaign, sender *models.Identity) error {
 	if campaign.ScheduledAt != nil && campaign.ScheduledAt.After(date.Now(ctx)) {
-		return model.Update(ctx, campaign, db.Values{"status": models.CampaignScheduled})
+		if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignScheduled}); err != nil {
+			return err
+		}
+		_, err := queue.DelayUntil(*campaign.ScheduledAt).Dispatch(ctx, LaunchScheduledCampaign{CampaignID: campaign.ID})
+
+		return err
 	}
 
 	return StartCampaign(ctx, campaign, sender)
@@ -281,6 +287,9 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 	}
 	if total == 0 {
 		return model.Update(ctx, campaign, db.Values{"status": models.CampaignCompleted, "completed_at": now})
+	}
+	if total > 0 {
+		return dispatchCampaignFeed(ctx, campaign.ID)
 	}
 
 	return nil
@@ -374,7 +383,26 @@ func ResumeCampaign(ctx context.Context, campaign *models.Campaign) (string, err
 		return "", err
 	}
 
-	return "", models.FinishCampaignIfDone(ctx, campaign.ID)
+	if err := models.FinishCampaignIfDone(ctx, campaign.ID); err != nil {
+		return "", err
+	}
+	if updated, err := model.Find[models.Campaign](ctx, campaign.ID); err == nil && updated.Status == models.CampaignSending {
+		if err := dispatchCampaignFeed(ctx, campaign.ID); err != nil {
+			return "", err
+		}
+	}
+
+	return "", nil
+}
+
+func dispatchCampaignFeed(ctx context.Context, campaignID uuid.UUID) error {
+	makeJob := services.From(ctx).FeedCampaignJob
+	if makeJob == nil {
+		return nil
+	}
+	_, err := queue.Dispatch(ctx, makeJob(campaignID))
+
+	return err
 }
 
 // CancelCampaign ends the campaign; nobody still waiting gets the email.

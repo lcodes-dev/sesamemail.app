@@ -256,20 +256,20 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 
 	now := date.Now(ctx)
 	messageID := "fake-" + str.UUID7()
-	url := QueueURL(target.Region, events)
-	queue := append(f.queues[url], notification(now, target, email, messageID, "Send", nil))
+	k := key{target.Region, events}
+	pending := append(f.notifications[k], notification(now, target, email, messageID, "Send", nil))
 	for _, recipient := range email.Recipients() {
 		eventType, detail := outcomeFor(now, recipient)
-		queue = append(queue, notification(now, target, email, messageID, eventType, detail))
+		pending = append(pending, notification(now, target, email, messageID, eventType, detail))
 		if strings.Contains(recipient, "+open") {
-			queue = append(queue, notification(now, target, email, messageID, "Open", map[string]any{"open": map[string]any{"timestamp": timestampOf(now)}}))
+			pending = append(pending, notification(now, target, email, messageID, "Open", map[string]any{"open": map[string]any{"timestamp": timestampOf(now)}}))
 		}
 
 		if reason := suppressionReason[eventType]; reason != "" {
 			f.accountSuppressions[target.Region] = append(f.accountSuppressions[target.Region], aws.AccountSuppression{Email: recipient, Reason: reason})
 		}
 	}
-	f.queues[url] = queue
+	f.notifications[k] = pending
 	f.sent = append(f.sent, email)
 	f.sent24h[target.Region] += float64(len(email.Recipients()))
 
@@ -371,7 +371,7 @@ func outcomeFor(now time.Time, recipient string) (string, map[string]any) {
 	return "Delivery", map[string]any{"delivery": map[string]any{"recipients": []string{recipient}, "timestamp": timestamp}}
 }
 
-func notification(now time.Time, target aws.Target, email aws.OutgoingEmail, messageID, eventType string, detail map[string]any) aws.QueueMessage {
+func notification(now time.Time, target aws.Target, email aws.OutgoingEmail, messageID, eventType string, detail map[string]any) aws.SNSMessage {
 	tags := map[string]any{"ses:configuration-set": []string{email.ConfigurationSet}}
 	for _, tag := range email.Tags {
 		tags[tag[0]] = []string{tag[1]}
@@ -391,13 +391,14 @@ func notification(now time.Time, target aws.Target, email aws.OutgoingEmail, mes
 		event[name] = value
 	}
 
-	body := map[string]any{
-		"Type":      "Notification",
-		"MessageId": str.UUID7(),
-		"TopicArn":  fmt.Sprintf("arn:aws:sns:%s:%s:sesame-events", target.Region, AccountID),
-		"Message":   string(must(json.Marshal(event))),
-		"Timestamp": timestampOf(now),
+	return aws.SNSMessage{
+		Type:             "Notification",
+		MessageID:        str.UUID7(),
+		TopicARN:         TopicARN(target.Region, events),
+		Message:          string(must(json.Marshal(event))),
+		Timestamp:        timestampOf(now),
+		SignatureVersion: "2",
+		Signature:        "fake-signature",
+		SigningCertURL:   fmt.Sprintf("https://sns.%s.amazonaws.com/fake.pem", target.Region),
 	}
-
-	return aws.QueueMessage{MessageID: str.UUID7(), Body: string(must(json.Marshal(body)))}
 }

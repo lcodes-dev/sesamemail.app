@@ -6,7 +6,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import { Limit, Stat, type Stats, countChange, percent, rate, rateChange, ratios } from '@/components/Stats';
 import AdminLayout from '@/layouts/AdminLayout';
 import { number } from '@/lib/format';
-import { type RegionHealth, backingUp } from '@/lib/ingest';
+import type { RegionHealth } from '@/lib/ingest';
 import type { WorkspaceTraffic } from '@/types';
 
 interface Props {
@@ -124,7 +124,7 @@ function WorkspaceRow({ workspace }: { workspace: WorkspaceTraffic }) {
 }
 
 function ingestHealthy(ingest: RegionHealth[]) {
-    return ingest.every((region) => region.readable && !region.dead_letters && !backingUp(region));
+    return ingest.every((region) => region.readable && region.wiring_status !== 'failed');
 }
 
 function overComplaints(workspace: WorkspaceTraffic) {
@@ -138,13 +138,12 @@ function needsOf({ workspaces, ingest }: Pick<Props, 'workspaces' | 'ingest'>): 
         detail: `${percent(workspace.complained, workspace.sent, 3)} complaints in 24 h, above the 0.1% limit. ${number(workspace.complained)} of ${number(workspace.sent)} sends.`,
     }));
 
-    const waiting = ingest.reduce((total, region) => total + (region.waiting ?? 0), 0);
-    const dead = ingest.reduce((total, region) => total + (region.dead_letters ?? 0), 0);
+    const unhealthy = ingest.filter((region) => !region.readable || region.wiring_status === 'failed').length;
     if (!ingestHealthy(ingest)) {
         needs.push({
             tone: 'bad',
             title: 'Event ingest needs a look',
-            detail: `${number(waiting)} events waiting, ${number(dead)} dead letters.`,
+            detail: `${number(unhealthy)} ${unhealthy === 1 ? 'region needs' : 'regions need'} attention.`,
             action: { label: 'Open event ingest', href: '/admin/ingest' },
         });
     }

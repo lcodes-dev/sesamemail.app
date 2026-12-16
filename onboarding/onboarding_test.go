@@ -8,19 +8,19 @@ import (
 )
 
 func TestRequestFromValidatesAWSResponseURL(t *testing.T) {
-	wrap := func(responseURL string) aws.QueueMessage {
+	wrap := func(responseURL string) aws.SNSMessage {
 		inner, _ := json.Marshal(map[string]any{
 			"RequestType": "Create",
 			"ResponseURL": responseURL,
 			"StackId":     "arn:aws:cloudformation:us-east-1:123456789012:stack/Sesame/abc",
 		})
-		body, _ := json.Marshal(map[string]any{
-			"MessageId": "sns-1",
-			"TopicArn":  "arn:aws:sns:us-east-1:123456789012:sesame-onboarding",
-			"Message":   string(inner),
-		})
 
-		return aws.QueueMessage{Body: string(body)}
+		return aws.SNSMessage{
+			Type:      "Notification",
+			MessageID: "sns-1",
+			TopicARN:  "arn:aws:sns:us-east-1:123456789012:sesame-onboarding",
+			Message:   string(inner),
+		}
 	}
 
 	valid := "https://cloudformation-custom-resource-response-useast1.s3.amazonaws.com/answer"

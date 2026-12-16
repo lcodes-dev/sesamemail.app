@@ -4,6 +4,7 @@ package inbound
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -20,36 +21,11 @@ import (
 	"app/email"
 	"app/models"
 	"app/services"
-	"app/ses"
 )
-
-// Poll is the ses.inbound tick: it files mail held for workspaces that have Inbox again, and reads received email
-// from every active region wired for receiving.
-func Poll(ctx context.Context) error {
-	if err := ReleaseHeld(ctx); err != nil {
-		slog.ErrorContext(ctx, "held mail wasn't filed", "error", err)
-	}
-	regions, err := model.Query[models.ConnectionRegion]().
-		Scope(models.ActiveRegions).
-		WhereEq("receiving_status", models.WiringReady).
-		WhereNotNull("inbound_queue_url").
-		Get(ctx)
-	if err != nil {
-		return err
-	}
-
-	return ses.PollRegions(ctx, regions, ses.RegionPoller{
-		LockPrefix: "inbound",
-		Operation:  "read received email",
-		QueueURL:   func(r *models.ConnectionRegion) string { return *r.InboundQueueURL },
-		Problem:    models.CantReadReceivedEmail,
-		Handle:     Receive,
-	})
-}
 
 // Receive stores one received email, in one transaction: a duplicate SNS delivery is a no-op. Mail for a workspace
 // whose plan has no Inbox is held, unseen, until Inbox is back.
-func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.QueueMessage) error {
+func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.SNSMessage) error {
 	receipt, dropReason := parseReceipt(region, message)
 	if dropReason != "" {
 		return models.CountDrop(ctx, dropReason)
@@ -60,7 +36,15 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.Q
 	}
 	raw, err := driver.InboundObject(ctx, region.Target(), receipt.bucket, receipt.key)
 	if err != nil {
+		if denied, ok := errors.AsType[*aws.AccessDenied](err); ok {
+			if degradeErr := actions.DegradeConnection(ctx, region.AwsConnectionID, models.CantReadReceivedEmail(region.Region), denied.Error()); degradeErr != nil {
+				slog.ErrorContext(ctx, "couldn't mark connection degraded", "connection", region.AwsConnectionID, "error", degradeErr)
+			}
+		}
 		return err
+	}
+	if err := models.RestoreConnection(ctx, region.AwsConnectionID, models.CantReadReceivedEmail(region.Region)); err != nil {
+		slog.WarnContext(ctx, "couldn't clear degraded connection", "connection", region.AwsConnectionID, "error", err)
 	}
 	parsed, ok := email.Parse(raw)
 	if !ok {

@@ -33,7 +33,7 @@ type SendMessage struct {
 func (SendMessage) JobName() string { return "send_message" }
 
 func (SendMessage) JobOptions() queue.Options {
-	return queue.Options{Queue: "sends", RetryFor: 24 * time.Hour, MaxErrors: 3, Timeout: time.Minute}
+	return queue.Options{Queue: "default", RetryFor: 24 * time.Hour, MaxErrors: 3, Timeout: time.Minute}
 }
 
 // Failed settles a message whose job gave up, so it never waits forever: one still queued never reached SES, one

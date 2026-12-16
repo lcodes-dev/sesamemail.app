@@ -177,10 +177,7 @@ func ManageAwsConnection(workspace *Workspace) auth.Ability[User] {
 	return roleAbility(workspace, "Only workspace owners can change the AWS connection.", Owner)
 }
 
-// CantReadEvents and CantReadReceivedEmail start the problem a degraded connection shows, naming the queue Sesame
-// can't read, so reading that same queue again can clear it.
-func CantReadEvents(region string) string { return "Sesame can't read SES events in " + region }
-
+// CantReadReceivedEmail starts the problem a degraded connection shows when Sesame can't read received mail in S3.
 func CantReadReceivedEmail(region string) string {
 	return "Sesame can't read received email in " + region
 }

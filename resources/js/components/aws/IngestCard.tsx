@@ -1,10 +1,7 @@
-import { router } from '@inertiajs/react';
-
-import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import Pill from '@/components/ui/Pill';
 import { ago, clock, number } from '@/lib/format';
-import { type RegionHealth, backingUp } from '@/lib/ingest';
+import type { RegionHealth } from '@/lib/ingest';
 
 export interface DroppedEvents {
     reason: string;
@@ -15,18 +12,16 @@ interface Props {
     title?: string;
     regions: RegionHealth[];
     drops: DroppedEvents[] | null;
-    canOperate: boolean;
-    replayUrl: string;
 }
 
-export default function IngestCard({ title = 'Regions', regions, drops, canOperate, replayUrl }: Props) {
+export default function IngestCard({ title = 'Regions', regions, drops }: Props) {
     const dropped = drops?.reduce((total, drop) => total + drop.count, 0) ?? 0;
     const accounts = new Set(regions.map((region) => region.account)).size;
 
     return (
         <Card
             title={title}
-            description="SES events reach Sesame through an SQS queue in each region. Dead letters are events that failed five times."
+            description="SES events are pushed to Sesame through an SNS HTTPS webhook in each region."
             flush
         >
             <table className="data-table">
@@ -35,9 +30,6 @@ export default function IngestCard({ title = 'Regions', regions, drops, canOpera
                         <th>Region</th>
                         <th>Status</th>
                         <th className="max-md:hidden">Last event</th>
-                        <th className="text-right!">Waiting</th>
-                        <th className="text-right!">Dead letters</th>
-                        <th />
                     </tr>
                 </thead>
                 <tbody>
@@ -56,28 +48,6 @@ export default function IngestCard({ title = 'Regions', regions, drops, canOpera
                                 {region.last_event_at
                                     ? `${clock(region.last_event_at)} · ${ago(region.last_event_at)}`
                                     : 'Never'}
-                            </td>
-                            <td className={`text-right tabular-nums ${backingUp(region) ? 'text-warn' : ''}`}>
-                                {region.waiting === null ? '—' : number(region.waiting)}
-                            </td>
-                            <td className={`text-right tabular-nums ${region.dead_letters ? 'text-bad' : ''}`}>
-                                {region.dead_letters === null ? '—' : number(region.dead_letters)}
-                            </td>
-                            <td className="text-right">
-                                {canOperate && !!region.dead_letters && (
-                                    <Button
-                                        variant="secondary"
-                                        onClick={() =>
-                                            router.post(
-                                                replayUrl,
-                                                { connection_region_id: region.id },
-                                                { preserveScroll: true },
-                                            )
-                                        }
-                                    >
-                                        Replay dead letters
-                                    </Button>
-                                )}
                             </td>
                         </tr>
                     ))}
@@ -102,5 +72,5 @@ function IngestStatus({ region }: { region: RegionHealth }) {
         return <Pill status={region.wiring_status}>{region.wiring_status}</Pill>;
     }
 
-    return backingUp(region) ? <Pill tone="warn">Backing up</Pill> : <Pill status="active">Receiving</Pill>;
+    return <Pill status="active">Receiving</Pill>;
 }

@@ -26,20 +26,23 @@ import (
 const (
 	MaxImportRows  = 100_000
 	progressEvery  = 500
+	rowsPerJob     = 2500
 	maxImportBytes = 64 << 20
 )
 
-// ImportContacts reads an uploaded CSV into a list, writing its counts to the import row as it goes so the page can
-// poll them.
+// ImportContacts reads an uploaded CSV into a list in bounded slices so each job finishes well under managed
+// queue timeouts, writing its counts to the import row as it goes so the page can poll them.
 type ImportContacts struct {
-	ImportID uuid.UUID
+	ImportID uuid.UUID `json:"import_id"`
+	Offset   int       `json:"offset,omitempty"`
 }
 
 func (ImportContacts) JobName() string { return "import_contacts" }
 
-// JobOptions gives a large file room to finish. A retry is safe because upsert/importChunk is idempotent.
+// JobOptions keeps each slice under a minute so it works on Laravel Cloud Flex managed queues (90s cap).
+// A retry is safe because upsert/importChunk is idempotent.
 func (ImportContacts) JobOptions() queue.Options {
-	return queue.Options{Queue: "imports", Tries: 3, Backoff: []time.Duration{time.Minute}, Timeout: 30 * time.Minute}
+	return queue.Options{Queue: "default", Tries: 3, Backoff: []time.Duration{time.Minute}, Timeout: time.Minute}
 }
 
 // Failed marks an import that ran out of tries as failed, so its page stops showing it as running.
@@ -77,9 +80,14 @@ func (j ImportContacts) Handle(ctx context.Context) error {
 		return err
 	}
 
-	err = run(ctx, &imp)
+	nextOffset, err := run(ctx, &imp, j.Offset)
 	var refused refusal
 	if err != nil && !errors.As(err, &refused) {
+		return err
+	}
+	if refused == "" && nextOffset > 0 {
+		_, err := queue.Dispatch(ctx, ImportContacts{ImportID: j.ImportID, Offset: nextOffset})
+
 		return err
 	}
 	if err := storage.Delete(ctx, imp.Path()); err != nil {
@@ -99,33 +107,51 @@ type importMember struct {
 	Attributes map[string]any
 }
 
-func run(ctx context.Context, imp *models.ContactImport) error {
+func run(ctx context.Context, imp *models.ContactImport, offset int) (int, error) {
 	list, err := model.Find[models.ContactList](ctx, imp.ListID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	content, err := storage.GetWithLimit(ctx, imp.Path(), maxImportBytes)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	header, rows, err := parseImportFile(content)
 	if err != nil {
-		return err
+		return 0, err
+	}
+	if offset >= len(rows) {
+		return 0, nil
 	}
 	suppressed, err := model.Query[models.Suppression]().WhereEq("workspace_id", list.WorkspaceID).Pluck[string](ctx, "email")
 	if err != nil {
-		return err
+		return 0, err
 	}
 	members, err := memberStatuses(ctx, &list)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	emailAt := slices.Index(header, "email")
-	tally := importTally{seen: map[string]bool{}, suppressed: setOf(suppressed), members: members}
+	tally := importTally{
+		seen:       map[string]bool{},
+		suppressed: setOf(suppressed),
+		members:    members,
+		imported:   int(imp.Imported),
+		updated:    int(imp.Updated),
+		invalid:    int(imp.Invalid),
+		duplicates: int(imp.Duplicates),
+		skipped:    int(imp.Suppressed),
+	}
+	for _, prior := range rows[:offset] {
+		if email := strings.ToLower(cell(prior, emailAt)); plausibleEmail(email) {
+			tally.seen[email] = true
+		}
+	}
 	confirming := list.DoubleOptIn && !imp.Attested
 
-	for chunk := range slices.Chunk(rows, progressEvery) {
+	end := min(offset+rowsPerJob, len(rows))
+	for chunk := range slices.Chunk(rows[offset:end], progressEvery) {
 		admitted := make([]importMember, 0, len(chunk))
 		for _, row := range chunk {
 			email := strings.ToLower(cell(row, emailAt))
@@ -134,11 +160,14 @@ func run(ctx context.Context, imp *models.ContactImport) error {
 			}
 		}
 		if err := importChunk(ctx, &list, imp, admitted, tally.members, tally.progress(len(rows)), confirming); err != nil {
-			return err
+			return 0, err
 		}
 	}
+	if end < len(rows) {
+		return end, nil
+	}
 
-	return nil
+	return 0, nil
 }
 
 // importChunk upserts a batch of contacts, updates list memberships, records consent, queues confirmations, and

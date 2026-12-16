@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 
 	"go.laravel.com/db"
@@ -337,7 +338,7 @@ func TestADomainWithInboxesIsNotDeleted(t *testing.T) {
 	inbox := receivingInbox(client, &workspace)
 	domain := must(model.Find[models.Identity](client.Context(), inbox.IdentityID))
 	tests.FakeAWS(client).ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", ""))
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	client.ActingAs(&user).DeleteJSON(identityPath(&workspace, &domain)).
 		AssertInvalid("identity").
@@ -367,10 +368,13 @@ func TestAddressesShowTheirRegionAndTheRegionsLeftToAdd(t *testing.T) {
 	domain := addedDomain(client, &region, "acme.io", models.IdentityVerified)
 	check(model.Create(ctx, &models.Sender{WorkspaceID: workspace.ID, IdentityID: domain.ID, LocalPart: "hello"}))
 
-	client.ActingAs(&owner).Get("/w/"+workspace.Slug+"/identities").
+	page := client.ActingAs(&owner).Get("/w/"+workspace.Slug+"/identities").
 		AssertInertia("identities/Index").
 		AssertProp("addresses.0.region", "eu-west-1").
 		AssertProp("identities.0.region", "eu-west-1").
-		AssertProp("can_manage_aws", true).
-		AssertProp("available", []any{"us-east-1"})
+		AssertProp("can_manage_aws", true)
+	available := page.Prop[[]string]("available")
+	if slices.Contains(available, "eu-west-1") || !slices.Contains(available, "us-east-1") {
+		t.Errorf("available = %v; want us-east-1 without eu-west-1", available)
+	}
 }

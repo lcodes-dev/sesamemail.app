@@ -61,7 +61,7 @@ export default function Invitation({ token, workspace, email, role, inviter, exp
                             error={errors.password}
                             hint={
                                 new_account ? (
-                                    'At least 12 characters.'
+                                    'At least 8 characters.'
                                 ) : (
                                     <Link href="/forgot-password">Forgot your password?</Link>
                                 )

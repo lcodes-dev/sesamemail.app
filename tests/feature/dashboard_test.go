@@ -97,7 +97,7 @@ func TestTheDashboardCountsTheLastDaysEvents(t *testing.T) {
 	for _, to := range []string{"a@example.com", "bounce@example.com"} {
 		client.WithToken(key).PostJSON("/v1/send", email(to)).AssertAccepted()
 	}
-	check(client.Tick("ses.ingest"))
+	deliverEvents(client)
 
 	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/overview").
 		AssertProp("first_run", false).

@@ -5,6 +5,7 @@ import (
 
 	"go.laravel.com/console"
 	"go.laravel.com/storage"
+	"go.laravel.com/urls"
 
 	"app/aws"
 	"app/aws/iam"
@@ -13,13 +14,12 @@ import (
 )
 
 // AwsPublishTemplate publishes the CloudFormation template that "Open the AWS console" links to, and sets up the
-// topic its stacks report back to in every offered region. The bucket's policy must make the template object
-// publicly readable.
+// single onboarding SNS topic in AWS_REGION. The bucket's policy must make the template object publicly readable.
 type AwsPublishTemplate struct{}
 
 func (*AwsPublishTemplate) Name() string { return "aws:publish-template" }
 func (*AwsPublishTemplate) Description() string {
-	return "Publish the CloudFormation template for one-click AWS connections, and the topic its stacks report to"
+	return "Publish the CloudFormation template for one-click AWS connections, and the onboarding callback topic"
 }
 
 func (*AwsPublishTemplate) Run(ctx context.Context, c *console.Console) error {
@@ -36,25 +36,26 @@ func (*AwsPublishTemplate) Run(ctx context.Context, c *console.Console) error {
 	if err := storage.Use("aws_templates").Put(ctx, iam.TemplateName(), []byte(template)); err != nil {
 		return err
 	}
-
 	c.Line("Published " + setup.TemplateURL)
 
+	endpoint, err := urls.Route(ctx, "webhooks.aws.onboarding")
+	if err != nil {
+		return err
+	}
 	driver, err := services.From(ctx).AWS()
 	if err != nil {
 		return err
 	}
-	for _, region := range setup.Regions {
-		topicARN, err := openCallbacks(ctx, driver, aws.Workload(region))
-		if err != nil {
-			return err
-		}
-		c.Line("Stacks in " + region + " report to " + topicARN)
+	topicARN, err := openCallbacks(ctx, driver, aws.Workload(setup.Region), endpoint)
+	if err != nil {
+		return err
 	}
+	c.Line("Stacks report to " + topicARN + " → " + endpoint)
 
 	return nil
 }
 
-func openCallbacks(ctx context.Context, driver aws.Driver, target aws.Target) (string, error) {
+func openCallbacks(ctx context.Context, driver aws.Driver, target aws.Target, endpoint string) (string, error) {
 	topicARN, err := driver.CreateTopic(ctx, target, onboarding.Topic)
 	if err != nil {
 		return "", err
@@ -62,11 +63,7 @@ func openCallbacks(ctx context.Context, driver aws.Driver, target aws.Target) (s
 	if err := driver.OpenTopic(ctx, target, topicARN); err != nil {
 		return "", err
 	}
-	callbacks, err := driver.CreateQueue(ctx, target, aws.QueueSpec{Name: onboarding.Topic, PublisherTopicARN: topicARN})
-	if err != nil {
-		return "", err
-	}
-	_, err = driver.Subscribe(ctx, target, topicARN, callbacks.ARN)
+	_, err = driver.SubscribeHTTPS(ctx, target, topicARN, endpoint)
 
 	return topicARN, err
 }

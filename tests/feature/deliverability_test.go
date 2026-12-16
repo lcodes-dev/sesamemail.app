@@ -236,7 +236,7 @@ func TestAnOpenMarksTheContactEngaged(t *testing.T) {
 	s.sending(client, "gil+open@example.com")
 	check(campaigns.Feed(client.Context()))
 
-	check(client.Tick("ses.ingest"))
+	deliverEvents(client)
 
 	if gil := contactNamed(client, &s.workspace, "gil+open@example.com"); gil.LastEngagedAt == nil {
 		t.Error("gil wasn't marked engaged")

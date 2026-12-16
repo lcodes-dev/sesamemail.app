@@ -52,16 +52,19 @@ func TestACampaignSesamePausesTellsItsOwners(t *testing.T) {
 func TestAConnectionSesameCanNoLongerReadTellsItsManagersOnce(t *testing.T) {
 	client := tests.New(t)
 	sent := notificationtest.New(client)
-	s := sendingWorkspace(client)
-	owner := tests.MemberOf(client, &s.workspace, models.Owner)
-	tests.FakeAWS(client).DenyIn("eu-west-1", "sqs:ReceiveMessage")
+	_, workspace := tests.Member(client, models.Owner)
+	receivingInbox(client, &workspace)
+	owner := tests.MemberOf(client, &workspace, models.Owner)
+	fake := tests.FakeAWS(client)
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", ""))
+	fake.DenyIn("eu-west-1", "s3:GetObject")
 
-	check(client.Tick("ses.ingest"))
-	check(client.Tick("ses.ingest"))
+	deliverInbound(client)
+	deliverInbound(client)
 
 	sent.AssertSentTo(&owner, func(attention notificationtest.Sent[notifications.ConnectionNeedsAttention]) bool {
 		return attention.Notification.Problem != ""
 	})
-	// The workspace's two owners hear once each, though the queue was denied on both ticks.
+	// The workspace's two owners hear once each, though reading S3 was denied on both deliveries.
 	sent.AssertSentTimes[notifications.ConnectionNeedsAttention](2)
 }

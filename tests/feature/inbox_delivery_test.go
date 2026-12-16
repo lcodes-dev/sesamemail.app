@@ -51,7 +51,7 @@ func TestADomainCanReceiveDirectlyAndSwitchBack(t *testing.T) {
 	if !fake.ReceiveEmail("eu-west-1", "support@acme.io", rawEmail("jane@example.com", "Direct", "")) {
 		t.Fatal("SES didn't receive the email")
 	}
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 	if exists := must(model.Query[models.Conversation]().WhereEq("subject", "Direct").Exists(ctx)); !exists {
 		t.Error("the email to the domain itself opened no conversation")
 	}

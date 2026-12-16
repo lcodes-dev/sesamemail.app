@@ -17,7 +17,7 @@ import (
 
 const events = "sesame-events"
 
-var eventPipeline = pipeline{topic: events, queue: events, deadLetters: events + "-dlq"}
+var eventPipeline = pipeline{topic: events, route: "webhooks.ses.events"}
 
 var transactionalEvents = []string{"SEND", "REJECT", "BOUNCE", "COMPLAINT", "DELIVERY", "DELIVERY_DELAY", "RENDERING_FAILURE"}
 
@@ -38,7 +38,7 @@ func (s stream) configurationSet(workspace *models.Workspace) string {
 	return "sesame-" + workspace.Slug + s.suffix
 }
 
-// WireRegion builds a region's event pipeline (SNS topic, SQS queue and its dead-letter queue), turns on the
+// WireRegion builds a region's event pipeline (SNS topic subscribed to Sesame's HTTPS webhook), turns on the
 // account suppression list, then creates the workspace's two configuration sets there.
 type WireRegion struct {
 	ConnectionRegionID uuid.UUID `json:"connection_region_id"`
@@ -52,7 +52,7 @@ func (w WireRegion) Key() string {
 }
 
 func (w WireRegion) Handle(run *workflow.Run) error {
-	wired, err := eventPipeline.wire(run, w.loadTarget)
+	wired, err := eventPipeline.wire(run, w.loadTarget, w.saveTopic)
 	if err != nil {
 		return err
 	}
@@ -97,7 +97,16 @@ func (w WireRegion) Failed(ctx context.Context, err error) error {
 func (w WireRegion) loadTarget(ctx context.Context) (regionTarget, error) {
 	region, connection, driver, err := w.load(ctx)
 
-	return regionTarget{connection: connection, region: region.Region, driver: driver}, err
+	return regionTarget{connection: connection, regionID: region.ID, region: region.Region, driver: driver}, err
+}
+
+func (w WireRegion) saveTopic(ctx context.Context, topicARN string) error {
+	region, _, _, err := w.load(ctx)
+	if err != nil {
+		return err
+	}
+
+	return model.Update(ctx, &region, db.Values{"topic_arn": topicARN})
 }
 
 func (w WireRegion) savePipeline(ctx context.Context, wired wiredPipeline) error {
@@ -108,8 +117,6 @@ func (w WireRegion) savePipeline(ctx context.Context, wired wiredPipeline) error
 
 	return model.Update(ctx, &region, db.Values{
 		"topic_arn":        wired.TopicARN,
-		"queue_url":        wired.Queue.URL,
-		"queue_arn":        wired.Queue.ARN,
 		"subscription_arn": wired.SubscriptionARN,
 	})
 }

@@ -43,12 +43,11 @@ type inboundReceipt struct {
 	verdicts     models.Verdicts
 }
 
-// parseReceipt reads the receipt out of its envelope, or says why the email is dropped. Which workspace mail
+// parseReceipt reads the receipt out of its SNS notification, or says why the email is dropped. Which workspace mail
 // belongs to comes from Sesame's own records (topic, bucket, key prefix), never from the payload.
-func parseReceipt(region *models.ConnectionRegion, message aws.QueueMessage) (inboundReceipt, string) {
-	envelope, err := aws.ParseSNSEnvelope(message.Body)
+func parseReceipt(region *models.ConnectionRegion, envelope aws.SNSMessage) (inboundReceipt, string) {
 	var received notification
-	if err != nil || envelope.MessageID == "" || json.Unmarshal([]byte(envelope.Message), &received) != nil {
+	if envelope.MessageID == "" || json.Unmarshal([]byte(envelope.Message), &received) != nil {
 		return inboundReceipt{}, "inbound_malformed"
 	}
 	receipt := received.Receipt

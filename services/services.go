@@ -20,10 +20,11 @@ import (
 )
 
 type Services struct {
-	Sesame         Sesame
-	DNS            dns.Resolver
-	Creem          Creem
-	SendMessageJob func(messageID uuid.UUID) any
+	Sesame          Sesame
+	DNS             dns.Resolver
+	Creem           Creem
+	SendMessageJob  func(messageID uuid.UUID) any
+	FeedCampaignJob func(campaignID uuid.UUID) any
 
 	aws    aws.Driver
 	awsErr error
@@ -37,12 +38,9 @@ type Sesame struct {
 	AwsProfile      string
 	AwsDriver       string
 	AllowFakeAws    bool
-	SesRegions      []string
 	AllowStaticKeys bool
 	// AwsTemplateBucket is where aws:publish-template puts the template that quick-create links open.
 	AwsTemplateBucket string
-	// AwsOnboardingRegion is the template bucket's region. Stacks launch in the region the customer sends from.
-	AwsOnboardingRegion string
 
 	AdminEmail     string
 	AdminPassword  string
@@ -53,26 +51,27 @@ type Sesame struct {
 	NewsletterList string
 	// NewsletterFrom is the address the newsletter list sends from.
 	NewsletterFrom string
+	// SupportEmail is an optional support address shown as a mailto link in the user menu.
+	SupportEmail string
 }
 
 // New builds the application's services from environment settings.
 func New(env *config.Env, app *laravel.App) Services {
 	s := Services{
 		Sesame: Sesame{
-			SaasEnabled:         env.Bool("SAAS_ENABLED", false),
-			AwsRegion:           env.String("AWS_REGION", "eu-west-1"),
-			AwsProfile:          env.String("AWS_PROFILE", ""),
-			AwsDriver:           env.String("AWS_DRIVER", "real"),
-			AllowFakeAws:        env.Bool("ALLOW_FAKE_AWS", false),
-			SesRegions:          env.List("SES_REGIONS"),
-			AllowStaticKeys:     env.Bool("ALLOW_STATIC_KEYS", true),
-			AwsTemplateBucket:   env.String("AWS_TEMPLATE_BUCKET", ""),
-			AwsOnboardingRegion: env.String("AWS_ONBOARDING_REGION", "us-east-1"),
-			AdminEmail:          env.String("ADMIN_EMAIL", ""),
-			AdminPassword:       env.String("ADMIN_PASSWORD", ""),
-			AdminWorkspace:      env.String("ADMIN_WORKSPACE", ""),
-			NewsletterList:      env.String("SESAME_NEWSLETTER_LIST", "Sesame Mail Newsletter"),
-			NewsletterFrom:      env.String("SESAME_NEWSLETTER_FROM", "contact@sesamemail.app"),
+			SaasEnabled:       env.Bool("SAAS_ENABLED", false),
+			AwsRegion:         env.String("AWS_REGION", "eu-west-1"),
+			AwsProfile:        env.String("AWS_PROFILE", ""),
+			AwsDriver:         env.String("AWS_DRIVER", "real"),
+			AllowFakeAws:      env.Bool("ALLOW_FAKE_AWS", false),
+			AllowStaticKeys:   env.Bool("ALLOW_STATIC_KEYS", true),
+			AwsTemplateBucket: env.String("AWS_TEMPLATE_BUCKET", ""),
+			AdminEmail:        env.String("ADMIN_EMAIL", ""),
+			AdminPassword:     env.String("ADMIN_PASSWORD", ""),
+			AdminWorkspace:    env.String("ADMIN_WORKSPACE", ""),
+			NewsletterList:    env.String("SESAME_NEWSLETTER_LIST", "Sesame Mail Newsletter"),
+			NewsletterFrom:    env.String("SESAME_NEWSLETTER_FROM", "contact@sesamemail.app"),
+			SupportEmail:      strings.TrimSpace(env.String("SUPPORT_EMAIL", "")),
 		},
 		DNS: dns.System{},
 		Creem: Creem{
@@ -150,10 +149,10 @@ func (s Sesame) TemplateBucketURL() string {
 		return ""
 	}
 
-	return fmt.Sprintf("https://%s.s3.%s.amazonaws.com", s.AwsTemplateBucket, s.AwsOnboardingRegion)
+	return fmt.Sprintf("https://%s.s3.%s.amazonaws.com", s.AwsTemplateBucket, s.AwsRegion)
 }
 
-// sesRegions are all commercial AWS regions where Amazon SES is available, offered unless SES_REGIONS narrows them.
+// sesRegions are all commercial AWS regions where Amazon SES is available.
 var sesRegions = []string{
 	"us-east-1", "us-east-2", "us-west-1", "us-west-2", "ca-central-1", "ca-west-1", "mx-central-1", "sa-east-1",
 	"eu-west-1", "eu-west-2", "eu-west-3", "eu-central-1", "eu-central-2", "eu-north-1", "eu-south-1", "eu-south-2",
@@ -163,17 +162,7 @@ var sesRegions = []string{
 	"ap-east-1", "ap-east-2",
 }
 
-// OfferedRegions are the SES regions workspaces may use: SES_REGIONS, or every region an account has.
+// OfferedRegions are all commercial AWS regions where Amazon SES is available.
 func (s Sesame) OfferedRegions() []string {
-	var regions []string
-	for _, region := range s.SesRegions {
-		if region = strings.TrimSpace(region); region != "" {
-			regions = append(regions, region)
-		}
-	}
-	if len(regions) == 0 {
-		return slices.Clone(sesRegions)
-	}
-
-	return regions
+	return slices.Clone(sesRegions)
 }

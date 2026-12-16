@@ -19,7 +19,6 @@ const (
 	verificationDelay = 20 * time.Second
 	reviewDelay       = time.Minute
 	dkimZone          = "dkim.amazonses.com"
-	visibilityTimeout = time.Minute
 	events            = "sesame-events"
 	inbound           = "sesame-inbound"
 )
@@ -41,8 +40,11 @@ type AWS struct {
 	root                bool
 	identities          map[key]*identity
 	configurationSets   map[key]map[string]aws.EventDestination
-	queues              map[string][]aws.QueueMessage // keyed by queue URL
-	inFlight            map[string]inFlight
+	notifications       map[key][]aws.SNSMessage
+	subscriptions       []Subscription
+	confirmedURLs       []string
+	unsubscribedARNs    []string
+	unsubscribedURLs    []string
 	reviews             map[string]review
 	accountSuppressions map[string][]aws.AccountSuppression
 	sent                []aws.OutgoingEmail
@@ -68,8 +70,7 @@ func New(productionRegion string, throttle func(ctx context.Context, target aws.
 		failNext:            map[string]int{},
 		identities:          map[key]*identity{},
 		configurationSets:   map[key]map[string]aws.EventDestination{},
-		queues:              map[string][]aws.QueueMessage{},
-		inFlight:            map[string]inFlight{},
+		notifications:       map[key][]aws.SNSMessage{},
 		reviews:             map[string]review{},
 		accountSuppressions: map[string][]aws.AccountSuppression{},
 		sent24h:             map[string]float64{},

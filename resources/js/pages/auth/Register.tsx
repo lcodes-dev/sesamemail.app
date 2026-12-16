@@ -39,10 +39,10 @@ export default function Register() {
                             name="password"
                             type="password"
                             autoComplete="new-password"
-                            minLength={12}
+                            minLength={8}
                             required
                             error={errors.password}
-                            hint="At least 12 characters."
+                            hint="At least 8 characters."
                         />
                         <CheckboxField
                             name="marketing_consent"

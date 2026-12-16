@@ -148,7 +148,7 @@ func TestAnImportThatFailsForGoodShowsFailedAndDropsTheFile(t *testing.T) {
 	job := jobs.ImportContacts{ImportID: imp.ID}
 
 	options := job.JobOptions()
-	if options.Queue != "imports" || options.Tries != 3 || options.Timeout != 30*time.Minute {
+	if options.Queue != "default" || options.Tries != 3 || options.Timeout != time.Minute {
 		t.Errorf("options = %+v", options)
 	}
 

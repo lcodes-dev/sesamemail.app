@@ -3,7 +3,6 @@ package bootstrap
 import (
 	"net/http"
 	"slices"
-	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
@@ -18,6 +17,8 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
+	"app/actions"
+	"app/campaigns"
 	"app/commands"
 	"app/database/migrations"
 	"app/database/schema"
@@ -29,8 +30,6 @@ import (
 	"app/resources"
 	"app/routes"
 	"app/services"
-	"app/ses/inbound"
-	"app/ses/ingest"
 	"app/workflows"
 )
 
@@ -44,7 +43,7 @@ func Options() laravel.Options {
 			if bucket := env.String("AWS_TEMPLATE_BUCKET", ""); bucket != "" {
 				cfg.Filesystems.Disks["aws_templates"] = config.S3Disk{
 					Bucket: bucket,
-					Region: env.String("AWS_ONBOARDING_REGION", "us-east-1"),
+					Region: env.String("AWS_REGION", "eu-west-1"),
 				}
 			}
 		},
@@ -80,7 +79,7 @@ func Options() laravel.Options {
 				return head.Head{Robots: "noindex, follow"}
 			},
 		},
-		Password: rule.Password.Min(12),
+		Password: rule.Password.Min(8),
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			m.Replace(middleware.HandleCORS{Paths: []string{"v1/*"}})
 			m.Web.Append(auth.Session[models.User]{})
@@ -99,35 +98,15 @@ func Options() laravel.Options {
 
 		Commands:  commands.All,
 		Schedule:  commands.Schedule,
-		Jobs:      jobs.All,
+		Jobs:      slices.Concat(jobs.All, []any{campaigns.FeedCampaign{}, actions.LaunchScheduledCampaign{}, onboarding.RetryCallback{}}),
 		Workflows: workflows.All,
-		Ticks: []laravel.Tick{{
-			Name:  "ses.ingest",
-			Every: time.Second,
-			When:  servesDefaultQueue,
-			Run:   ingest.Poll,
-		}, {
-			Name:  "ses.inbound",
-			Every: time.Second,
-			When:  servesDefaultQueue,
-			Run:   inbound.Poll,
-		}, {
-			Name:  "onboarding.ingest",
-			Every: time.Second,
-			When:  servesDefaultQueue,
-			Run:   onboarding.Poll,
-		}},
 
 		Services: laravel.BuildServices(func(env *config.Env, app *laravel.App) services.Services {
 			s := services.New(env, app)
 			s.SendMessageJob = func(id uuid.UUID) any { return jobs.SendMessage{MessageID: id} }
+			s.FeedCampaignJob = func(id uuid.UUID) any { return campaigns.FeedCampaign{CampaignID: id} }
 
 			return s
 		}),
 	}
-}
-
-// servesDefaultQueue runs the SQS ticks on the workers of the default queue only, so the send workers only send.
-func servesDefaultQueue(host laravel.Host) bool {
-	return host.IsWorker() && slices.Contains(host.Queues, "default")
 }

@@ -27,6 +27,9 @@ func Bare(route *routing.Router, cfg *config.Config) {
 	route.Get("/aws/iam-policy.json", awsconnections.Templates{}.IAMPolicy)
 	route.Get("/aws/cloudformation.yaml", awsconnections.Templates{}.CloudFormation)
 	route.Post("/webhooks/creem", subscriptions.CreemWebhooks{}.Store)
+	route.Post("/webhooks/ses/events/{connection_region}", awsconnections.EventsWebhook{}.Store).Name("webhooks.ses.events")
+	route.Post("/webhooks/ses/inbound/{connection_region}", awsconnections.InboundWebhook{}.Store).Name("webhooks.ses.inbound")
+	route.Post("/webhooks/aws/onboarding", awsconnections.OnboardingWebhook{}.Store).Name("webhooks.aws.onboarding")
 	route.Middleware(middleware.ValidateSignature{}).Group(func(route *routing.Router) {
 		route.Post("/u/{contact}/{contact_list}", public.Unsubscribes{}.Store)
 		route.Get("/preview/s/{template_version}", templates.PreviewShares{}.Show).Name("preview-shares.show")

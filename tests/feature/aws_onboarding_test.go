@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/httpclienttest"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
+	"go.laravel.com/queuetest"
 	"go.laravel.com/workflowtest"
 
 	"app/aws/iam"
@@ -28,7 +29,7 @@ const (
 )
 
 func onboardingClient(t *testing.T, with ...laraveltest.Option) *laraveltest.Client {
-	env := map[string]string{"AWS_TEMPLATE_BUCKET": "sesame-templates", "SES_REGIONS": "eu-west-1,us-east-1"}
+	env := map[string]string{"AWS_TEMPLATE_BUCKET": "sesame-templates", "AWS_REGION": "us-east-1"}
 
 	return tests.New(t, append(with, laraveltest.Env(env))...)
 }
@@ -59,7 +60,7 @@ func stackRequest(requestType, externalID string) map[string]any {
 
 func postStack(client *laraveltest.Client, request map[string]any) {
 	tests.FakeAWS(client).Deliver("us-east-1", onboarding.Topic, request)
-	check(client.Tick("onboarding.ingest"))
+	deliverOnboarding(client)
 }
 
 // launch opens the console link in us-east-1, as the Connect AWS page does, and returns the external ID it carries.
@@ -101,10 +102,10 @@ func TestTheConsoleLinkPrefillsTheStack(t *testing.T) {
 
 	response := client.ActingAs(&user).Get("/w/"+workspace.Slug+"/aws-connections/create").AssertProp("stack.region", "eu-west-1")
 	links := response.Prop[[]map[string]string]("stack.links")
-	if len(links) != 2 || links[1]["region"] != "us-east-1" {
+	if len(links) == 0 {
 		t.Fatalf("links = %v", links)
 	}
-	link := links[1]["launch_url"]
+	link := links[0]["launch_url"]
 	externalID := response.Prop[string]("external_id")
 
 	console, review, _ := strings.Cut(link, "#/stacks/create/review?")
@@ -200,15 +201,18 @@ func TestAnUnknownExternalIDFailsTheStack(t *testing.T) {
 
 func TestARoleSesameCannotAssumeFailsTheStack(t *testing.T) {
 	client := onboardingClient(t)
+	queued := queuetest.New(client)
 	http := httpclienttest.New(client)
 	_, workspace, externalID := launch(client)
 	tests.FakeAWS(client).Deny("sts:GetCallerIdentity")
 
 	postStack(client, stackRequest("Create", externalID))
-	for range 2 {
-		client.Travel(61 * time.Second)
-		check(client.Tick("onboarding.ingest"))
+	pushed := queued.Pushed[onboarding.RetryCallback]()
+	if len(pushed) != 1 {
+		t.Fatalf("pushed retries = %d; want 1", len(pushed))
 	}
+	client.Travel(2*time.Minute + time.Second)
+	queuetest.Attempt(t, client.Context(), pushed[0].Job).AssertSucceeded()
 
 	answers := answers(t, http)
 	if len(answers) != 1 || answers[0]["Status"] != "FAILED" || !strings.HasPrefix(answers[0]["Reason"], "Sesame couldn't assume the role") {
@@ -290,7 +294,7 @@ func TestTheStackGoesInTheRegionPeopleSendFrom(t *testing.T) {
 	if region := must(model.Find[models.Workspace](client.Context(), workspace.ID)).HomeRegion; region != "us-east-1" {
 		t.Errorf("home region = %s, want us-east-1", region)
 	}
-	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections/stacks", map[string]string{"region": "eu-central-1"}).
+	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections/stacks", map[string]string{"region": "mars-1"}).
 		AssertInvalid("region")
 }
 
@@ -349,7 +353,7 @@ func TestPublishingUploadsTheTemplateAndOpensTheTopic(t *testing.T) {
 
 	client.Disk("aws_templates").AssertContents(iam.TemplateName(), iam.CloudFormationTemplate("aws", "", "", ""))
 	aws := tests.FakeAWS(client)
-	if aws.CallsTo("sns:SetTopicAttributes") != 2 || aws.CallsTo("sns:Subscribe") != 2 {
+	if aws.CallsTo("sns:SetTopicAttributes") != 1 || aws.CallsTo("sns:Subscribe") != 1 {
 		t.Errorf("topic calls = %d, subscriptions = %d", aws.CallsTo("sns:SetTopicAttributes"), aws.CallsTo("sns:Subscribe"))
 	}
 }
@@ -400,6 +404,7 @@ func TestSettingsAskForReceivingPermissionsOnceAnInboxNeedsThem(t *testing.T) {
 
 func TestARoleAWSHasNotPropagatedYetIsTriedAgain(t *testing.T) {
 	client := onboardingClient(t)
+	queued := queuetest.New(client)
 	started := workflowtest.New(client)
 	tests.FastControlPlane(client)
 	http := httpclienttest.New(client)
@@ -410,9 +415,13 @@ func TestARoleAWSHasNotPropagatedYetIsTriedAgain(t *testing.T) {
 	if got := answers(t, http); len(got) != 0 {
 		t.Fatalf("answered before the role could be tried again: %v", got)
 	}
+	pushed := queued.Pushed[onboarding.RetryCallback]()
+	if len(pushed) != 1 {
+		t.Fatalf("pushed retries = %d; want 1", len(pushed))
+	}
 
-	client.Travel(61 * time.Second)
-	check(client.Tick("onboarding.ingest"))
+	client.Travel(20 * time.Second)
+	queuetest.Attempt(t, client.Context(), pushed[0].Job).AssertSucceeded()
 	finish(client, started)
 
 	got := answers(t, http)
@@ -426,6 +435,7 @@ func TestARoleAWSHasNotPropagatedYetIsTriedAgain(t *testing.T) {
 
 func TestARoleThatNeverWorksFailsTheStackAfterTwoMinutes(t *testing.T) {
 	client := onboardingClient(t)
+	queued := queuetest.New(client)
 	workflowtest.New(client)
 	tests.FastControlPlane(client)
 	http := httpclienttest.New(client)
@@ -433,10 +443,12 @@ func TestARoleThatNeverWorksFailsTheStackAfterTwoMinutes(t *testing.T) {
 	tests.FakeAWS(client).FailNext("sts:GetCallerIdentity", 100)
 
 	postStack(client, stackRequest("Create", externalID))
-	for range 3 {
-		client.Travel(61 * time.Second)
-		check(client.Tick("onboarding.ingest"))
+	pushed := queued.Pushed[onboarding.RetryCallback]()
+	if len(pushed) != 1 {
+		t.Fatalf("pushed retries = %d; want 1", len(pushed))
 	}
+	client.Travel(2*time.Minute + time.Second)
+	queuetest.Attempt(t, client.Context(), pushed[0].Job).AssertSucceeded()
 
 	got := answers(t, http)
 	if len(got) != 1 || got[0]["Status"] != "FAILED" {

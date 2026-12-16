@@ -67,7 +67,7 @@ func TestACampaignToAConfirmedListCompletesAndItsFalloutIsReflected(t *testing.T
 		t.Fatalf("campaign = %s %d", campaign.Status, campaign.Total)
 	}
 	check(campaigns.Feed(ctx))
-	check(client.Tick("ses.ingest"))
+	deliverEvents(client)
 
 	if campaign = reloadCampaign(client, &campaign); campaign.Status != models.CampaignCompleted || campaign.Sent != 4 {
 		t.Errorf("campaign = %s %d", campaign.Status, campaign.Sent)

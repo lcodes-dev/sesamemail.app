@@ -21,10 +21,10 @@ const (
 	ruleSet = "sesame"
 )
 
-var inboundPipeline = pipeline{topic: Inbound, queue: Inbound, deadLetters: Inbound + "-dlq"}
+var inboundPipeline = pipeline{topic: Inbound, route: "webhooks.ses.inbound"}
 
 // EnableReceiving receives email for a receiving sub-domain: it wires the region for receiving once (bucket,
-// topic, queue and an active rule set), then adds the sub-domain's receipt rule.
+// SNS topic subscribed to Sesame's HTTPS webhook, and an active rule set), then adds the sub-domain's receipt rule.
 type EnableReceiving struct {
 	IdentityID uuid.UUID `json:"identity_id"`
 }
@@ -55,7 +55,7 @@ func (e EnableReceiving) wireRegion(run *workflow.Run) error {
 	if err != nil {
 		return err
 	}
-	wired, err := inboundPipeline.wire(run, e.loadTarget)
+	wired, err := inboundPipeline.wire(run, e.loadTarget, e.saveInboundTopic)
 	if err != nil {
 		return err
 	}
@@ -75,7 +75,6 @@ func (e EnableReceiving) wireRegion(run *workflow.Run) error {
 		return model.Update(ctx, &region, db.Values{
 			"receiving_status":  models.WiringReady,
 			"inbound_bucket":    bucket,
-			"inbound_queue_url": wired.Queue.URL,
 			"inbound_rule_set":  ruleSet,
 			"inbound_topic_arn": wired.TopicARN,
 		})
@@ -114,7 +113,16 @@ func (e EnableReceiving) loadTarget(ctx context.Context) (regionTarget, error) {
 	}
 	driver, err := services.From(ctx).AWS()
 
-	return regionTarget{connection: connection, region: region.Region, driver: driver}, err
+	return regionTarget{connection: connection, regionID: region.ID, region: region.Region, driver: driver}, err
+}
+
+func (e EnableReceiving) saveInboundTopic(ctx context.Context, topicARN string) error {
+	_, region, _, err := e.load(ctx)
+	if err != nil {
+		return err
+	}
+
+	return model.Update(ctx, &region, db.Values{"inbound_topic_arn": topicARN})
 }
 
 func (e EnableReceiving) createBucket(ctx context.Context) (string, error) {

@@ -96,7 +96,7 @@ func TestEnablingReceivingWiresTheRegionAndAddsARule(t *testing.T) {
 	for _, step := range stepLog(client, connection.Subject()) {
 		labels = append(labels, step.Label)
 	}
-	if !slices.Contains(labels, "sns:Subscribe sesame-inbound → sesame-inbound · eu-west-1") || !slices.Contains(labels, "ses:SetActiveReceiptRuleSet · eu-west-1") {
+	if !slices.Contains(labels, "sns:Subscribe sesame-inbound → webhook · eu-west-1") || !slices.Contains(labels, "ses:SetActiveReceiptRuleSet · eu-west-1") {
 		t.Errorf("the setup log doesn't show receiving: %q", labels)
 	}
 }
@@ -121,7 +121,7 @@ func TestReceivedEmailOpensAConversation(t *testing.T) {
 	if !tests.FakeAWS(client).ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("Jane@Example.com", "Help", "")) {
 		t.Fatal("SES didn't receive the email")
 	}
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	ctx := client.Context()
 	conversation := must(model.Query[models.Conversation]().WhereEq("inbox_id", inbox.ID).First(ctx))
@@ -148,13 +148,13 @@ func TestRepliesJoinTheirConversationAndReopenIt(t *testing.T) {
 	receivingInbox(client, &workspace)
 	fake := tests.FakeAWS(client)
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", ""))
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 	conversation := conversations(client)[0]
 	check(model.Update(client.Context(), &conversation, db.Values{"status": models.ConversationClosed, "unread": false}))
 
 	fake.ReceiveEmail("eu-west-1", "support+c1@in.acme.io", rawEmail("jane@example.com", "Re", ""))
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Again", "In-Reply-To: <Help@example.com>\r\n"))
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	if count := len(conversations(client)); count != 1 {
 		t.Fatalf("conversations = %d", count)
@@ -176,7 +176,7 @@ func TestSpamIsKeptApartAndVirusesAreDropped(t *testing.T) {
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("a@example.com", "Spam", "X-Fake-Spam: yes\r\n"))
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("b@example.com", "Virus", "X-Fake-Virus: yes\r\n"))
 	fake.ReceiveEmail("eu-west-1", "nobody@in.acme.io", rawEmail("c@example.com", "Lost", ""))
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	stored := conversations(client)
 	if len(stored) != 1 || stored[0].Status != models.ConversationSpam {
@@ -194,7 +194,7 @@ func TestAForwardingConfirmationIsCapturedForTheOwner(t *testing.T) {
 	confirmation := "From: Gmail Team <forwarding-noreply@google.com>\r\nTo: support@in.acme.io\r\nSubject: (#482913771) Gmail Forwarding Confirmation\r\nContent-Type: text/plain\r\n\r\nTo allow forwarding, click https://mail.google.com/mail/vf-abc\r\n"
 
 	tests.FakeAWS(client).ReceiveEmail("eu-west-1", "support@in.acme.io", confirmation)
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	inbox = must(model.Find[models.Inbox](client.Context(), inbox.ID))
 	if inbox.ForwardCode == nil || *inbox.ForwardCode != "482913771" ||
@@ -217,9 +217,9 @@ func TestANewConversationGetsOneAutomaticReplyAnHourAndRobotsNone(t *testing.T) 
 
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", ""))
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Away", "Auto-Submitted: auto-replied\r\n"))
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Another", ""))
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	sent := fake.Sent()
 	if len(sent) != 1 || *sent[0].Text != "Thanks, we got it. Your ticket is #1." ||
@@ -240,27 +240,29 @@ func TestAnEmailThatFailsIsLeftForRedeliveryWhileTheRestAreStored(t *testing.T) 
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("john@example.com", "Second", ""))
 	fake.FailNext("s3:GetObject", 1)
 
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	if stored := conversations(client); len(stored) != 1 || stored[0].Subject != "Second" {
 		t.Fatalf("conversations = %+v", stored)
 	}
 
 	client.Travel(2 * time.Minute)
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	if stored := conversations(client); len(stored) != 2 {
 		t.Errorf("conversations after redelivery = %d", len(stored))
 	}
 }
 
-func TestAnInboundQueueSesameCannotReadDegradesTheConnection(t *testing.T) {
+func TestAnInboundBucketSesameCannotReadDegradesTheConnection(t *testing.T) {
 	client := tests.New(t)
 	_, workspace := tests.Member(client, models.Owner)
 	receivingInbox(client, &workspace)
-	tests.FakeAWS(client).Deny("sqs:ReceiveMessage")
+	fake := tests.FakeAWS(client)
+	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", ""))
+	fake.Deny("s3:GetObject")
 
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	if connection := must(models.ConnectionOf(client.Context(), &workspace)); connection.Status != models.ConnectionDegraded {
 		t.Errorf("status = %s", connection.Status)
@@ -273,14 +275,14 @@ func TestAGuessedReplyAddressFromAStrangerOpensANewConversation(t *testing.T) {
 	inbox := receivingInbox(client, &workspace)
 	fake := tests.FakeAWS(client)
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("jane@example.com", "Help", ""))
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 	signed := must(models.SignedConversationToken(client.Context(), &inbox, 1))
 
 	fake.ReceiveEmail("eu-west-1", "support+c1@in.acme.io", rawEmail("mallory@example.com", "Guessed", ""))
 	fake.ReceiveEmail("eu-west-1", "support+c1-aaaaaaaa@in.acme.io", rawEmail("mallory@example.com", "Forged", ""))
 	fake.ReceiveEmail("eu-west-1", "support+c1@in.acme.io", rawEmail("jane@example.com", "Old token", ""))
 	fake.ReceiveEmail("eu-west-1", "support+"+signed.Tag()+"@in.acme.io", rawEmail("colleague@example.com", "Signed", ""))
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	var subjects []string
 	for _, conversation := range conversations(client) {
@@ -304,7 +306,7 @@ func TestOnlyARealProviderConfirmationIsTakenForOne(t *testing.T) {
 
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", spoofed)
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", customer)
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	inbox = must(model.Find[models.Inbox](client.Context(), inbox.ID))
 	if inbox.ForwardCode != nil || inbox.ForwardLink != nil {
@@ -323,7 +325,7 @@ func TestSendersThatFailDMARCGetNoAutomaticReply(t *testing.T) {
 	fake := tests.FakeAWS(client)
 
 	fake.ReceiveEmail("eu-west-1", "support@in.acme.io", rawEmail("victim@example.com", "Help", "X-Fake-Dmarc-Fail: yes\r\n"))
-	check(client.Tick("ses.inbound"))
+	deliverInbound(client)
 
 	if sent := fake.Sent(); len(sent) != 0 {
 		t.Errorf("sent = %+v; want no reply to a forged sender", sent)

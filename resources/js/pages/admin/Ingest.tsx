@@ -6,10 +6,9 @@ import type { RegionHealth } from '@/lib/ingest';
 interface Props {
     regions: RegionHealth[];
     drops: DroppedEvents[];
-    can_operate: boolean;
 }
 
-export default function Ingest({ regions, drops, can_operate }: Props) {
+export default function Ingest({ regions, drops }: Props) {
     return (
         <AdminLayout title="Event ingest">
             <PageHeader
@@ -17,12 +16,7 @@ export default function Ingest({ regions, drops, can_operate }: Props) {
                 description="How SES deliveries, bounces and complaints come back from every connected AWS account."
             />
 
-            <IngestCard
-                regions={regions}
-                drops={drops}
-                canOperate={can_operate}
-                replayUrl="/admin/dead-letter-replays"
-            />
+            <IngestCard regions={regions} drops={drops} />
         </AdminLayout>
     );
 }

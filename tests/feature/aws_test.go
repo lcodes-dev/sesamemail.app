@@ -9,16 +9,11 @@ import (
 	"uuid"
 
 	"app/aws"
-	"app/aws/fake"
 	"app/services"
 	"app/tests"
 )
 
 // target gives each call its own connection, so its own control-plane bucket.
-func eventQueue(region string) string {
-	return fake.QueueURL(region, "sesame-events")
-}
-
 func target(region string) aws.Target {
 	return aws.Target{Connection: uuid.NewV7(), Region: region}
 }
@@ -33,20 +28,18 @@ func outgoing(to string) aws.OutgoingEmail {
 	}
 }
 
-func eventTypes(messages []aws.QueueMessage) []string {
+func eventTypes(messages []aws.SNSMessage) []string {
 	var types []string
 	for _, message := range messages {
-		var envelope struct{ Message string }
 		var event struct{ EventType string }
-		check(json.Unmarshal([]byte(message.Body), &envelope))
-		check(json.Unmarshal([]byte(envelope.Message), &event))
+		check(json.Unmarshal([]byte(message.Message), &event))
 		types = append(types, event.EventType)
 	}
 
 	return types
 }
 
-func TestSendsPublishEventsToTheRegionQueue(t *testing.T) {
+func TestSendsPublishEventsToTheRegionTopic(t *testing.T) {
 	client := tests.New(t)
 	fake, ctx := tests.FakeAWS(client), client.Context()
 	eu := target("eu-west-1")
@@ -57,35 +50,12 @@ func TestSendsPublishEventsToTheRegionQueue(t *testing.T) {
 		t.Fatalf("outcome = %+v", outcome)
 	}
 
-	received := must(fake.Receive(ctx, eu, eventQueue("eu-west-1"), 10, 10*time.Second))
+	received := fake.PopNotifications("eu-west-1", "sesame-events")
 	if got := eventTypes(received); len(got) != 3 || got[0] != "Send" || got[1] != "Delivery" || got[2] != "Bounce" {
 		t.Errorf("event types = %v", got)
 	}
-	if others := must(fake.Receive(ctx, target("us-east-1"), eventQueue("us-east-1"), 10, 0)); len(others) != 0 {
+	if others := fake.PopNotifications("us-east-1", "sesame-events"); len(others) != 0 {
 		t.Errorf("us-east-1 received %d messages", len(others))
-	}
-}
-
-func TestUndeletedMessagesComeBackAfterTheVisibilityTimeout(t *testing.T) {
-	client := tests.New(t)
-	fake, ctx := tests.FakeAWS(client), client.Context()
-	eu := target("eu-west-1")
-	must(fake.SendEmail(ctx, eu, outgoing("someone@example.com")))
-
-	first := must(fake.Receive(ctx, eu, eventQueue("eu-west-1"), 10, 0))
-	check(fake.Delete(ctx, eu, eventQueue("eu-west-1"), []string{first[0].ReceiptHandle}))
-	if again := must(fake.Receive(ctx, eu, eventQueue("eu-west-1"), 10, 0)); len(again) != 0 {
-		t.Fatalf("received %d messages before the timeout", len(again))
-	}
-
-	client.Travel(61 * time.Second)
-
-	again := must(fake.Receive(ctx, eu, eventQueue("eu-west-1"), 10, 0))
-	if got := eventTypes(again); len(got) != 1 || got[0] != "Delivery" {
-		t.Errorf("event types = %v", got)
-	}
-	if again[0].ReceiptHandle == first[1].ReceiptHandle {
-		t.Error("the redelivered message kept its receipt handle")
 	}
 }
 

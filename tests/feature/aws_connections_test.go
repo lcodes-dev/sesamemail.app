@@ -25,7 +25,7 @@ func roleForm() map[string]any {
 }
 
 func multiRegion(t *testing.T) *laraveltest.Client {
-	return tests.New(t, laraveltest.Env(map[string]string{"SES_REGIONS": "eu-west-1,us-east-1"}))
+	return tests.New(t)
 }
 
 func connectionOf(client *laraveltest.Client, workspace *models.Workspace) models.AwsConnection {
@@ -96,7 +96,7 @@ func TestSavingARoleStartsTheAccessCheck(t *testing.T) {
 	}
 
 	started.AssertStarted(func(w workflows.ConnectAws) bool {
-		return w.ConnectionID == connection.ID && w.Discover && slices.Equal(w.Regions, []string{"eu-west-1", "us-east-1"})
+		return w.ConnectionID == connection.ID && !w.Discover && slices.Equal(w.Regions, []string{workspace.HomeRegion})
 	})
 }
 
@@ -213,7 +213,7 @@ func TestManagedSendingGoesStraightToOverview(t *testing.T) {
 	if connection := connectionOf(client, &workspace); connection.CredentialMode != models.Workload {
 		t.Errorf("credential mode = %s", connection.CredentialMode)
 	}
-	started.AssertStarted(func(w workflows.ConnectAws) bool { return w.Discover })
+	started.AssertStarted(func(w workflows.ConnectAws) bool { return slices.Equal(w.Regions, []string{workspace.HomeRegion}) })
 }
 
 func TestReconnectingReplacesTheCredentials(t *testing.T) {

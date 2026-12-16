@@ -47,25 +47,29 @@ func Feed(ctx context.Context) error {
 	}
 
 	for i := range campaigns {
-		campaign := &campaigns[i]
-		if err := giveUpStale(ctx, campaign.ID); err != nil {
-			return err
-		}
-		feeding, err := loadCampaignFeeding(ctx, campaign)
-		if err != nil {
-			return err
-		}
-		if feeding != nil {
-			if err := feedDue(ctx, feeding); err != nil {
-				return err
-			}
-		}
-		if err := models.FinishCampaignIfDone(ctx, campaign.ID); err != nil {
+		if err := feedOne(ctx, &campaigns[i]); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func feedOne(ctx context.Context, campaign *models.Campaign) error {
+	if err := giveUpStale(ctx, campaign.ID); err != nil {
+		return err
+	}
+	feeding, err := loadCampaignFeeding(ctx, campaign)
+	if err != nil {
+		return err
+	}
+	if feeding != nil {
+		if err := feedDue(ctx, feeding); err != nil {
+			return err
+		}
+	}
+
+	return models.FinishCampaignIfDone(ctx, campaign.ID)
 }
 
 // loadCampaignFeeding loads what the campaign's emails share, or pauses the campaign and returns nil when it can't send.

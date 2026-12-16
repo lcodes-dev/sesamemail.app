@@ -11,9 +11,10 @@ import (
 
 func settingsRoutes(route *routing.Router) {
 	route.Resource("aws-connections", routing.Resource{
-		Create: awsconnections.Create,
-		Store:  awsconnections.Store,
-		Show:   awsconnections.Show,
+		Create:  awsconnections.Create,
+		Store:   awsconnections.Store,
+		Show:    awsconnections.Show,
+		Destroy: awsconnections.Destroy,
 	})
 	route.Post("/aws-connections/stacks", awsconnections.Stacks{}.Store).Name("aws-connections.stacks.store")
 	route.Delete("/aws-connections/stacks", awsconnections.Stacks{}.Destroy).Name("aws-connections.stacks.destroy")
@@ -22,7 +23,6 @@ func settingsRoutes(route *routing.Router) {
 	})
 	route.Resource("connection-regions", routing.Resource{Store: awsconnections.Regions{}.Store})
 	route.Resource("production-access-requests", routing.Resource{Store: awsconnections.ProductionAccessRequests{}.Store})
-	route.Resource("dead-letter-replays", routing.Resource{Store: awsconnections.DeadLetterReplays{}.Store})
 	route.Redirect("/regions", "/w/{workspace}/settings")
 
 	route.Singleton("settings", routing.Singleton{Show: settings.Show})

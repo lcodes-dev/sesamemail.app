@@ -185,7 +185,7 @@ export default function Create({ external_id, workload_account, methods, stack, 
                                         searchPlaceholder="Search AWS regions…"
                                         value={region}
                                         onChange={setRegion}
-                                        hint="The stack is created here, and Sesame sends from here first. You can add regions later."
+                                        hint="Sesame sends from here first. You can add regions later."
                                         options={stack.links.map((link) => ({
                                             value: link.region,
                                             label: regionName(link.region),

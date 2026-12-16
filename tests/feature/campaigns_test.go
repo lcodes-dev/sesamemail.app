@@ -580,7 +580,7 @@ func TestAnEventFromSESSettlesAnUncertainSend(t *testing.T) {
 		t.Errorf("uncertain = %d", uncertain)
 	}
 
-	check(client.Tick("ses.ingest"))
+	deliverEvents(client)
 
 	if status := recipientOf(client, &campaign, "ana@example.com").Status; status != models.RecipientSent {
 		t.Errorf("ana = %s", status)

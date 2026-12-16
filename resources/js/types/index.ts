@@ -26,6 +26,7 @@ export interface SharedProps {
     workspaces: { slug: string; name: string }[];
     saas_enabled: boolean;
     newsletter: boolean;
+    support_email: string;
 }
 
 export interface Identity {
@@ -67,7 +68,6 @@ export interface ConnectionRegion {
     status: 'enabling' | 'sandbox' | 'review' | 'production' | 'failed';
     wiring_status: 'pending' | 'ready' | 'failed';
     wiring_error: string | null;
-    queue_url: string | null;
     enforcement_status: string | null;
     max_24h: number;
     max_rate: number;

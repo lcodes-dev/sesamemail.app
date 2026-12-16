@@ -16,7 +16,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
-	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
 	"uuid"
@@ -129,12 +128,6 @@ func (a *AWS) sns(ctx context.Context, target aws.Target) (*sns.Client, error) {
 	cfg, err := a.config(ctx, target)
 
 	return sns.NewFromConfig(cfg), err
-}
-
-func (a *AWS) sqs(ctx context.Context, target aws.Target) (*sqs.Client, error) {
-	cfg, err := a.config(ctx, target)
-
-	return sqs.NewFromConfig(cfg), err
 }
 
 // failure names the action to add for a missing permission; anything else keeps AWS's own explanation.

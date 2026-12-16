@@ -20,9 +20,9 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 		laraveltest.Env(map[string]string{
 			"APP_ENV":                "testing",
 			"APP_DEBUG":              "true",
+			"APP_URL":                "http://localhost:8080",
 			"AWS_DRIVER":             "fake",
 			"AWS_REGION":             "eu-west-1",
-			"SES_REGIONS":            "eu-west-1",
 			"AWS_TEMPLATE_BUCKET":    "",
 			"AWS_PROFILE":            "",
 			"SAAS_ENABLED":           "false",

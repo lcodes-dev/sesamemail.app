@@ -12,7 +12,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ses v1.43.4
 	github.com/aws/aws-sdk-go-v2/service/sesv2 v1.80.4
 	github.com/aws/aws-sdk-go-v2/service/sns v1.48.4
-	github.com/aws/aws-sdk-go-v2/service/sqs v1.53.4
 	github.com/aws/aws-sdk-go-v2/service/sts v1.55.1
 	github.com/aws/smithy-go v1.29.0
 	github.com/getsentry/sentry-go v0.50.1

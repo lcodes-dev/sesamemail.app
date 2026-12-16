@@ -17,15 +17,13 @@ import (
 	"app/tests"
 )
 
-func notification(topic string, event map[string]any) aws.QueueMessage {
-	body := must(json.Marshal(map[string]any{
-		"Type":      "Notification",
-		"MessageId": "sns-1",
-		"TopicArn":  topic,
-		"Message":   string(must(json.Marshal(event))),
-	}))
-
-	return aws.QueueMessage{MessageID: "sqs-1", ReceiptHandle: "handle", Body: string(body)}
+func notification(topic string, event map[string]any) aws.SNSMessage {
+	return aws.SNSMessage{
+		Type:      "Notification",
+		MessageID: "sns-1",
+		TopicARN:  topic,
+		Message:   string(must(json.Marshal(event))),
+	}
 }
 
 var topic = "arn:aws:sns:eu-west-1:" + fake.AccountID + ":sesame-events"
@@ -66,7 +64,7 @@ func TestASendsEventsAreStoredAndAttributed(t *testing.T) {
 	s := sendingWorkspace(client)
 	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).AssertAccepted()
 
-	check(client.Tick("ses.ingest"))
+	deliverEvents(client)
 
 	message := firstMessage(client, &s.workspace)
 	stored := events(client, &s.workspace)
@@ -115,9 +113,9 @@ func TestUnknownSourcesAndConfigurationSetsAreDropped(t *testing.T) {
 	client := tests.New(t)
 	s, region := ingestible(client)
 	malformed := notification(topic, map[string]any{})
-	malformed.Body = "not json"
+	malformed.Message = "not json"
 
-	for _, message := range []aws.QueueMessage{
+	for _, message := range []aws.SNSMessage{
 		notification("arn:aws:sns:eu-west-1:999:other", bounce(*s.region.ConfigSet)),
 		notification(topic, bounce("someone-else")),
 		malformed,
@@ -131,25 +129,13 @@ func TestUnknownSourcesAndConfigurationSetsAreDropped(t *testing.T) {
 	}
 }
 
-func TestAQueueSesameCannotReadDegradesTheConnection(t *testing.T) {
-	client := tests.New(t)
-	s := sendingWorkspace(client)
-	tests.FakeAWS(client).Deny("sqs:ReceiveMessage")
-
-	check(client.Tick("ses.ingest"))
-
-	if connection := must(models.ConnectionOf(client.Context(), &s.workspace)); connection.Status != models.ConnectionDegraded {
-		t.Errorf("status = %s", connection.Status)
-	}
-}
-
 func TestHardBouncesSuppressTheAddressButSimulatorOnesDoNot(t *testing.T) {
 	client := tests.New(t)
 	s, region := ingestible(client)
 	simulated := bounce(*s.region.ConfigSet)
 	simulated["bounce"].(map[string]any)["bouncedRecipients"] = []any{map[string]any{"emailAddress": "bounce@simulator.amazonses.com"}}
 	simulatedMessage := notification(topic, simulated)
-	simulatedMessage.Body = strings.Replace(simulatedMessage.Body, "sns-1", "sns-2", 1)
+	simulatedMessage.MessageID = "sns-2"
 
 	check(ingest.Ingest(client.Context(), &region, notification(topic, bounce(*s.region.ConfigSet))))
 	check(ingest.Ingest(client.Context(), &region, simulatedMessage))
@@ -165,49 +151,11 @@ func TestOldEventsReceiptsAndDeliveriesArePruned(t *testing.T) {
 	client := tests.New(t)
 	s := sendingWorkspace(client)
 	client.WithToken(s.key).PostJSON("/v1/send", email("a@example.com")).AssertAccepted()
-	check(client.Tick("ses.ingest"))
+	deliverEvents(client)
 
 	client.Travel(31 * 24 * time.Hour)
 	check(ingest.Prune(client.Context()))
 
 	client.AssertDatabaseEmpty("email_events")
 	client.AssertDatabaseEmpty("inbound_receipts")
-}
-
-func TestOneFailingRegionDoesNotStopEventsFromTheOthers(t *testing.T) {
-	client := tests.New(t)
-	s := sendingWorkspace(client)
-	tests.SendingRegion(client, &s.workspace, "us-east-1")
-	fake := tests.FakeAWS(client)
-	fake.BreakIn("eu-west-1", "sqs:ReceiveMessage")
-	fake.Deliver("us-east-1", "sesame-events", bounce(*s.region.ConfigSet))
-
-	check(client.Tick("ses.ingest"))
-
-	stored := events(client, &s.workspace)
-	if len(stored) != 1 || stored[0].Region != "us-east-1" {
-		t.Errorf("events = %+v", stored)
-	}
-}
-
-func TestAQueueSesameCanReadAgainMakesTheConnectionReady(t *testing.T) {
-	client := tests.New(t)
-	s := sendingWorkspace(client)
-	tests.SendingRegion(client, &s.workspace, "us-east-1")
-	fake := tests.FakeAWS(client)
-	status := func() models.ConnectionStatus {
-		return must(models.ConnectionOf(client.Context(), &s.workspace)).Status
-	}
-	fake.DenyIn("eu-west-1", "sqs:ReceiveMessage")
-
-	check(client.Tick("ses.ingest"))
-	if status() != models.ConnectionDegraded {
-		t.Fatalf("status = %s; want degraded while eu-west-1 is denied", status())
-	}
-
-	fake.AllowIn("eu-west-1", "sqs:ReceiveMessage")
-	check(client.Tick("ses.ingest"))
-	if status() != models.ConnectionReady {
-		t.Errorf("status = %s; want ready once eu-west-1 reads again", status())
-	}
 }
