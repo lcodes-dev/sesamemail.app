@@ -92,6 +92,7 @@ func New(env *config.Env, app *laravel.App) Services {
 			APIKey:        env.String("CREEM_API_KEY", ""),
 			WebhookSecret: env.String("CREEM_WEBHOOK_SECRET", ""),
 			TestMode:      env.Bool("CREEM_TEST_MODE", false),
+			PlansSoon:     env.Bool("PLANS_COMING_SOON", false),
 			Products:      parseProducts(env.String("CREEM_PRODUCTS", "")),
 		},
 	}
@@ -130,6 +131,9 @@ type Creem struct {
 	APIKey        string
 	WebhookSecret string
 	TestMode      bool
+	// PlansSoon holds checkouts back, while Creem isn't ready to take payments, and keeps every trial running until
+	// they open.
+	PlansSoon bool
 	// Products maps "<plan>_<interval>" to each Creem product ID, parsed from CREEM_PRODUCTS.
 	Products map[string]string
 }

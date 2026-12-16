@@ -94,28 +94,41 @@ function TrialBox({ billing, canManage, onChoose }: Props & { onChoose: () => vo
                     <h2 className="m-0 flex flex-wrap items-center gap-2 text-[14.5px]">
                         Free trial
                         <span className="rounded-full bg-warn-bg px-2 py-px text-xs font-semibold text-warn">
-                            {daysLeftLabel(trial.days_left)}
+                            {trial.extended ? 'Extended' : daysLeftLabel(trial.days_left)}
                         </span>
                     </h2>
                     <small className="text-xs text-ink-muted">
                         {canManage ? 'Everything unlocked · no card needed' : 'Everything unlocked for the whole team'}
                     </small>
                 </div>
-                <div className="text-right">
-                    <b className="block text-ui font-semibold">Ends {ends}</b>
-                    <small className="text-xs text-ink-muted">{weekday(trial.ends_at)}</small>
-                </div>
+                {!trial.extended && (
+                    <div className="text-right">
+                        <b className="block text-ui font-semibold">Ends {ends}</b>
+                        <small className="text-xs text-ink-muted">{weekday(trial.ends_at)}</small>
+                    </div>
+                )}
             </header>
 
             {canManage ? (
                 <>
-                    <TrialProgress daysLeft={trial.days_left} showCounts />
+                    {!trial.extended && <TrialProgress daysLeft={trial.days_left} showCounts />}
                     <p className="mx-3.5 my-3 flex gap-2.5 rounded-control bg-fill px-3 py-2.5 text-ui text-ink-soft">
-                        <Icon name="pause" className="mt-0.5 size-4 flex-none text-ink-muted" />
-                        <span>
-                            Without a plan, <b className="font-semibold text-ink">sending and campaigns pause</b> on{' '}
-                            {ends}. Nothing is deleted, and you can pick up where you left off.
-                        </span>
+                        <Icon
+                            name={trial.extended ? 'star' : 'pause'}
+                            className="mt-0.5 size-4 flex-none text-ink-muted"
+                        />
+                        {trial.extended ? (
+                            <span>
+                                Plans are coming soon. Your trial is{' '}
+                                <b className="font-semibold text-ink">extended until they’re available</b>, so nothing
+                                pauses in the meantime.
+                            </span>
+                        ) : (
+                            <span>
+                                Without a plan, <b className="font-semibold text-ink">sending and campaigns pause</b> on{' '}
+                                {ends}. Nothing is deleted, and you can pick up where you left off.
+                            </span>
+                        )}
                     </p>
                     <PlansFooter onChoose={onChoose} />
                 </>
@@ -129,7 +142,10 @@ function TrialBox({ billing, canManage, onChoose }: Props & { onChoose: () => vo
                                 , <b className="font-semibold text-ink">{billing.owner}</b>,
                             </>
                         )}{' '}
-                        can choose a plan. Sending pauses on {ends} if no plan is chosen.
+                        can choose a plan.{' '}
+                        {trial.extended
+                            ? 'The trial is extended until plans are available.'
+                            : `Sending pauses on ${ends} if no plan is chosen.`}
                     </span>
                 </p>
             )}

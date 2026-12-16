@@ -35,6 +35,9 @@ func (Checkouts) Store(r *web.Request) *web.Response {
 	if !billing.Enabled(r) {
 		return web.Abort(http.StatusNotFound)
 	}
+	if billing.PlansSoon(r) {
+		return web.Invalid("plan", "Plans aren't available yet. Your free trial carries on until they are.")
+	}
 	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageBilling(&workspace)); err != nil {
 		return web.Fail(err)

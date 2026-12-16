@@ -253,9 +253,11 @@ export interface Billing {
         current_period_end: string | null;
         past_due_since: string | null;
     } | null;
-    trial: { ends_at: string; days_left: number; ended: boolean } | null;
+    trial: { ends_at: string; days_left: number; ended: boolean; extended: boolean } | null;
     subscribed: boolean;
     unfinished_checkout: boolean;
+    /** Plans can't be bought yet, so every trial runs on until they can. */
+    plans_soon: boolean;
     can_send: boolean;
     owner: string;
 }

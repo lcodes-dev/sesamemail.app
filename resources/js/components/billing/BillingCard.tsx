@@ -142,13 +142,19 @@ function OnTrial({ trial, onChoose }: { trial: NonNullable<Billing['trial']>; on
         <>
             <Heading
                 title="Free trial"
-                pill={<Pill tone="warn">{daysLeftLabel(trial.days_left, true)}</Pill>}
+                pill={<Pill tone="warn">{trial.extended ? 'Extended' : daysLeftLabel(trial.days_left, true)}</Pill>}
                 action={<ChooseButton onClick={onChoose} />}
             >
-                Everything is unlocked until {day(trial.ends_at)}. Without a plan, sending and campaigns pause then;
-                nothing is deleted.
+                {trial.extended ? (
+                    <>Plans are coming soon. Everything stays unlocked until they’re available.</>
+                ) : (
+                    <>
+                        Everything is unlocked until {day(trial.ends_at)}. Without a plan, sending and campaigns pause
+                        then; nothing is deleted.
+                    </>
+                )}
             </Heading>
-            <TrialProgress daysLeft={trial.days_left} />
+            {!trial.extended && <TrialProgress daysLeft={trial.days_left} />}
             <Products />
         </>
     );

@@ -28,7 +28,34 @@ interface Props {
     lead?: string;
 }
 
-export default function PlanPicker({ billing, onClose, preselect, lead }: Props) {
+export default function PlanPicker(props: Props) {
+    return props.billing.plans_soon ? <PlansSoon onClose={props.onClose} /> : <Picker {...props} />;
+}
+
+function PlansSoon({ onClose }: { onClose: () => void }) {
+    return (
+        <Dialog
+            title="Plans are coming soon"
+            lead="We’re finishing the last steps to take payments, so plans can’t be chosen just yet."
+            onClose={onClose}
+            footer={
+                <Button className="ml-auto" onClick={onClose}>
+                    Got it
+                </Button>
+            }
+        >
+            <p className="m-0 flex gap-2.5 rounded-control bg-fill px-3 py-2.5 text-ui text-ink-soft">
+                <Icon name="star" className="mt-0.5 size-4 flex-none text-ink-muted" />
+                <span>
+                    Your <b className="font-semibold text-ink">free trial is extended</b> until plans are available.
+                    Everything stays unlocked, and nothing pauses in the meantime.
+                </span>
+            </p>
+        </Dialog>
+    );
+}
+
+function Picker({ billing, onClose, preselect, lead }: Props) {
     const { base } = useWorkspace();
     const [interval, setInterval] = useState<BillingInterval>('monthly');
     const [chosen, setChosen] = useState({ inbox: preselect === 'inbox', marketing: preselect === 'marketing' });

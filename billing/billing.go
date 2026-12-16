@@ -51,6 +51,8 @@ type Summary struct {
 	Owner string `json:"owner"`
 	// UnfinishedCheckout is a checkout the owner started and left without paying.
 	UnfinishedCheckout bool `json:"unfinished_checkout"`
+	// PlansSoon says plans can't be bought yet, so the trial runs on until they can.
+	PlansSoon bool `json:"plans_soon"`
 }
 
 // Trial is the workspace's free trial, until it first subscribes.
@@ -58,10 +60,21 @@ type Trial struct {
 	EndsAt   time.Time `json:"ends_at"`
 	DaysLeft int       `json:"days_left"`
 	Ended    bool      `json:"ended"`
+	// Extended is a trial kept running past its end because plans can't be bought yet.
+	Extended bool `json:"extended"`
 }
 
 func Enabled(ctx context.Context) bool {
 	return services.From(ctx).Creem.Enabled
+}
+
+// PlansSoon says plans can't be bought yet. Until they can, no trial ends.
+func PlansSoon(ctx context.Context) bool {
+	return Enabled(ctx) && services.From(ctx).Creem.PlansSoon
+}
+
+func inTrial(ctx context.Context, workspace *models.Workspace) bool {
+	return workspace.InTrial(ctx) || (PlansSoon(ctx) && workspace.TrialEndsAt != nil)
 }
 
 // Gate is what the workspace's plan lets it do right now. Everything is open during the trial and when billing is
@@ -73,7 +86,7 @@ type Gate struct {
 
 // GateOf reads the workspace's subscription once, for every check a request or a tick makes.
 func GateOf(ctx context.Context, workspace *models.Workspace) (Gate, error) {
-	if !Enabled(ctx) || workspace.InTrial(ctx) {
+	if !Enabled(ctx) || inTrial(ctx, workspace) {
 		return Gate{sending: true, locked: []models.Feature{}}, nil
 	}
 	subscription, err := models.SubscriptionOf(ctx, workspace.ID)
@@ -110,6 +123,9 @@ func SummaryOf(ctx context.Context, workspace *models.Workspace) (*Summary, erro
 	var trial *Trial
 	if subscription == nil && workspace.TrialEndsAt != nil {
 		trial = trialEnding(ctx, *workspace.TrialEndsAt)
+		if PlansSoon(ctx) {
+			trial.Ended, trial.Extended = false, true
+		}
 	}
 	owners, err := models.MembersWithRoles(ctx, workspace, models.Owner)
 	if err != nil {
@@ -131,9 +147,10 @@ func SummaryOf(ctx context.Context, workspace *models.Workspace) (*Summary, erro
 		Subscription:       subscription,
 		Trial:              trial,
 		Subscribed:         subscribed,
-		CanSend:            subscribed || workspace.InTrial(ctx),
+		CanSend:            subscribed || inTrial(ctx, workspace),
 		Owner:              owner,
 		UnfinishedCheckout: unfinished,
+		PlansSoon:          PlansSoon(ctx),
 	}, nil
 }
 
@@ -275,7 +292,7 @@ func ChangePlan(ctx context.Context, subscription *models.BillingSubscription, p
 
 // RemindTrials emails each owner once, two days before the trial ends, while the workspace has no plan.
 func RemindTrials(ctx context.Context) error {
-	if !Enabled(ctx) {
+	if !Enabled(ctx) || PlansSoon(ctx) {
 		return nil
 	}
 	now := date.Now(ctx)

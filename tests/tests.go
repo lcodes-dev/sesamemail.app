@@ -30,6 +30,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"SESAME_AWS_SECRET_ACCESS_KEY": "",
 			"SAAS_ENABLED":                 "false",
 			"BILLING":                      "",
+			"PLANS_COMING_SOON":            "",
 			"ADMIN_EMAIL":                  "",
 			"BCRYPT_ROUNDS":                "4",
 			"BROADCAST_CONNECTION":         "discard",

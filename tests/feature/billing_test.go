@@ -622,3 +622,37 @@ func TestConcurrentAndOutOfOrderWebhooksPreserveNewestState(t *testing.T) {
 		t.Errorf("status = %s, want disputed", status)
 	}
 }
+
+func TestTrialsRunOnWhilePlansAreComingSoon(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{
+		"BILLING":              "creem",
+		"CREEM_API_KEY":        "creem_test_key",
+		"CREEM_WEBHOOK_SECRET": creemSecret,
+		"CREEM_PRODUCTS":       "send_monthly=prod_send",
+		"PLANS_COMING_SOON":    "true",
+	}))
+	creem := httpclienttest.New(client)
+	sent := notificationtest.New(client)
+	owner, workspace := afterTrial(client, models.Owner)
+	tests.Member(client, models.Owner)
+	as := client.ActingAs(&owner)
+
+	as.Get("/w/"+workspace.Slug+"/settings").
+		AssertOK().
+		AssertProp("billing.plans_soon", true).
+		AssertProp("billing.can_send", true).
+		AssertProp("billing.trial.ended", false).
+		AssertProp("billing.trial.extended", true)
+	gate := must(billing.GateOf(client.Context(), &workspace))
+	if !gate.CanSend() || !gate.Has(models.Marketing) || !gate.Has(models.Mailboxes) {
+		t.Fatalf("an extended trial should keep everything open, got %+v", gate.Locked())
+	}
+
+	as.PostJSON("/w/"+workspace.Slug+"/checkouts", map[string]string{"plan": "send", "interval": "monthly"}).
+		AssertInvalid("plan")
+	creem.AssertNothingSent()
+
+	client.Travel(121 * time.Hour)
+	check(billing.RemindTrials(client.Context()))
+	sent.AssertNothingSent()
+}
