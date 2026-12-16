@@ -142,6 +142,9 @@ func failure(action string, err error) error {
 	if hasCode(err, "AccessDenied", "AccessDeniedException", "AuthorizationError", "AuthorizationErrorException") {
 		return &aws.AccessDenied{Action: action}
 	}
+	if hasCode(err, "RegionDisabledException", "OptInRequired") {
+		return fmt.Errorf("%s: %w", action, aws.ErrRegionDisabled)
+	}
 
 	return fmt.Errorf("%s: %w", action, err)
 }

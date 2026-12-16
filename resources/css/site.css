@@ -140,7 +140,7 @@
     font-size: 15px;
     font-weight: 600;
 }
-.site .nav a {
+.site .nav > a {
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -148,7 +148,7 @@
     padding: 0 12px;
     border-radius: 10px;
 }
-.site .nav a svg {
+.site .nav > a svg {
     width: 14px;
     height: 14px;
     color: #8a7774;
@@ -6407,6 +6407,10 @@ html .site #ps-hero {
     width: 14px;
     height: 14px;
     color: #8a7774;
+    transition: transform 150ms ease;
+}
+.site .nav-product > button[aria-expanded='true'] svg {
+    transform: rotate(180deg);
 }
 .site .nav-menu {
     position: absolute;
@@ -6417,6 +6421,7 @@ html .site #ps-hero {
     padding: 6px;
     display: flex;
     flex-direction: column;
+    gap: 2px;
     background: var(--surf);
     border: 1px solid var(--line);
     border-radius: 14px;
@@ -6426,20 +6431,30 @@ html .site #ps-hero {
 }
 .site .nav-menu a {
     display: block;
-    padding: 9px 12px;
+    height: auto;
+    padding: 10px 12px;
     border-radius: 10px;
+    color: var(--ink);
+    text-decoration: none;
+    transition: background-color 120ms ease;
 }
-.site .nav-menu a:hover {
+.site .nav-menu a:hover,
+.site .nav-menu a.on {
     background: var(--fill);
 }
 .site .nav-menu b {
     display: block;
-    font-size: 15px;
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--ink);
 }
 .site .nav-menu span {
     display: block;
-    font-size: 13.5px;
+    margin-top: 2px;
+    font-size: 13px;
     font-weight: 500;
+    line-height: 1.35;
     color: var(--muted);
 }
 .site .menu-btn {

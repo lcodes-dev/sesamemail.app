@@ -2,26 +2,20 @@ import type { WorkspaceRole } from '@/types';
 
 export const roleNames: Record<WorkspaceRole, string> = {
     owner: 'Owner',
-    admin: 'Admin',
-    developer: 'Developer',
-    campaign_manager: 'Campaign manager',
+    member: 'Member',
 };
 
 export const invitableRoles = [
     {
-        value: 'admin',
-        title: 'Admin',
-        description: 'Everything but billing: the AWS connection, regions and who’s on the team.',
+        value: 'owner',
+        title: 'Owner',
+        description: 'Full access, including the AWS connection, billing and who’s on the team.',
     },
     {
-        value: 'developer',
-        title: 'Developer',
-        description: 'Senders, templates, API keys and events. Can’t change the AWS connection or the team.',
-    },
-    {
-        value: 'campaign_manager',
-        title: 'Campaign manager',
-        description: 'Campaigns, audience lists and templates. Can send, but not touch senders or keys.',
+        value: 'member',
+        title: 'Member',
+        description:
+            'Senders, inboxes, templates, campaigns, audience, API keys and events. Can’t manage the team, billing or the AWS connection.',
     },
 ] as const;
 

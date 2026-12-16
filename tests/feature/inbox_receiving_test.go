@@ -335,7 +335,7 @@ func TestSendersThatFailDMARCGetNoAutomaticReply(t *testing.T) {
 
 func TestDeletingTheLastInboxOfADomainStopsReceivingItsEmail(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Admin)
+	user, workspace := tests.Member(client, models.Member)
 	support := receivingInbox(client, &workspace)
 	sales := models.Inbox{WorkspaceID: workspace.ID, IdentityID: support.IdentityID, Name: "Sales", LocalPart: "sales", Kind: models.SupportInbox}
 	check(model.Create(client.Context(), &sales))

@@ -1,3 +1,5 @@
+import { SesameSeed } from '@/components/ui/primitives';
+
 // The app's overview, drawn at desktop size and scaled down into the screenshot frame on the landing and Send pages.
 export default function DashboardShot() {
     return (
@@ -8,9 +10,7 @@ export default function DashboardShot() {
                         <aside className="flex-col gap-0.5 border-r border-side-line bg-side px-2.5 py-3 text-ink md:sticky md:top-0 md:flex md:h-screen md:overflow-auto hidden">
                             <div className="flex items-center px-2 pt-0.5 pb-2.5">
                                 <div className="flex items-center gap-2 font-display text-xl font-extrabold tracking-[-0.04em]">
-                                    <span className="seed relative mr-0.5 h-[21px] w-[15px] -rotate-[24deg] bg-primary">
-                                        <span className="seed absolute top-[3px] right-[3px] h-[7px] w-[5px] bg-white/70" />
-                                    </span>
+                                    <SesameSeed className="size-6 shrink-0" />
                                     sesame
                                 </div>
                             </div>

@@ -214,7 +214,7 @@ func DegradeConnection(ctx context.Context, connectionID uuid.UUID, problem, det
 		return err
 	}
 
-	return notifications.TellManagers(ctx, &workspace, notifications.ConnectionNeedsAttention{
+	return notifications.TellOwners(ctx, &workspace, notifications.ConnectionNeedsAttention{
 		Workspace: workspace.Name, Problem: problem, URL: settings,
 	})
 }

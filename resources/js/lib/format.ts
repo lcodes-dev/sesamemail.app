@@ -47,24 +47,57 @@ const regionNames: Record<string, string> = {
     'us-east-2': 'Ohio',
     'us-west-1': 'N. California',
     'us-west-2': 'Oregon',
-    'ca-central-1': 'Canada',
+    'ca-central-1': 'Canada (Central)',
+    'ca-west-1': 'Calgary',
+    'mx-central-1': 'Mexico (Central)',
+    'sa-east-1': 'São Paulo',
     'eu-west-1': 'Ireland',
     'eu-west-2': 'London',
     'eu-west-3': 'Paris',
     'eu-central-1': 'Frankfurt',
+    'eu-central-2': 'Zurich',
     'eu-north-1': 'Stockholm',
     'eu-south-1': 'Milan',
+    'eu-south-2': 'Spain',
+    'me-south-1': 'Bahrain',
+    'me-central-1': 'UAE',
+    'il-central-1': 'Tel Aviv',
+    'af-south-1': 'Cape Town',
     'ap-south-1': 'Mumbai',
-    'ap-southeast-1': 'Singapore',
-    'ap-southeast-2': 'Sydney',
+    'ap-south-2': 'Hyderabad',
     'ap-northeast-1': 'Tokyo',
     'ap-northeast-2': 'Seoul',
     'ap-northeast-3': 'Osaka',
-    'sa-east-1': 'São Paulo',
+    'ap-southeast-1': 'Singapore',
+    'ap-southeast-2': 'Sydney',
+    'ap-southeast-3': 'Jakarta',
+    'ap-southeast-4': 'Melbourne',
+    'ap-southeast-5': 'Malaysia',
+    'ap-southeast-6': 'New Zealand',
+    'ap-southeast-7': 'Thailand',
+    'ap-east-1': 'Hong Kong',
+    'ap-east-2': 'Taipei',
 };
 
 export function regionName(region: string) {
     return regionNames[region] ?? region;
+}
+
+export function regionGroup(region: string): string {
+    if (region.startsWith('us-') || region.startsWith('ca-') || region.startsWith('mx-') || region.startsWith('sa-')) {
+        return 'Americas';
+    }
+    if (region.startsWith('eu-')) {
+        return 'Europe';
+    }
+    if (region.startsWith('me-') || region.startsWith('il-') || region.startsWith('af-')) {
+        return 'Middle East & Africa';
+    }
+    if (region.startsWith('ap-')) {
+        return 'Asia Pacific';
+    }
+
+    return 'Other';
 }
 
 const dayFormat = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });

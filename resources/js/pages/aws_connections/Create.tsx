@@ -3,13 +3,14 @@ import { useState } from 'react';
 
 import Button, { ButtonLink, buttonClass } from '@/components/ui/Button';
 import CopyField from '@/components/ui/CopyField';
-import Field, { SelectField } from '@/components/ui/Field';
+import Field from '@/components/ui/Field';
 import Notice from '@/components/ui/Notice';
 import RegionStatus from '@/components/aws/RegionStatus';
+import Select from '@/components/ui/Select';
 import Step from '@/components/ui/Step';
 import { Waiting } from '@/components/ui/primitives';
 import AuthLayout from '@/layouts/AuthLayout';
-import { regionName } from '@/lib/format';
+import { regionGroup, regionName } from '@/lib/format';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
 import type { AwsConnection, ConnectionRegion } from '@/types';
 
@@ -178,18 +179,20 @@ export default function Create({ external_id, workload_account, methods, stack, 
                                     </Notice>
                                 )}
                                 <div className="mb-3.5">
-                                    <SelectField
+                                    <Select
                                         label="Region you send from"
+                                        searchable
+                                        searchPlaceholder="Search AWS regions…"
                                         value={region}
-                                        onChange={(event) => setRegion(event.target.value)}
+                                        onChange={setRegion}
                                         hint="The stack is created here, and Sesame sends from here first. You can add regions later."
-                                    >
-                                        {stack.links.map((link) => (
-                                            <option key={link.region} value={link.region}>
-                                                {regionName(link.region)} · {link.region}
-                                            </option>
-                                        ))}
-                                    </SelectField>
+                                        options={stack.links.map((link) => ({
+                                            value: link.region,
+                                            label: regionName(link.region),
+                                            detail: link.region,
+                                            group: regionGroup(link.region),
+                                        }))}
+                                    />
                                 </div>
                                 <Button
                                     type="button"

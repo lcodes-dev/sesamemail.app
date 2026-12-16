@@ -41,10 +41,10 @@ func identityPath(workspace *models.Workspace, identity *models.Identity) string
 	return "/w/" + workspace.Slug + "/identities/" + identity.ID.String()
 }
 
-func TestDevelopersAddDomains(t *testing.T) {
+func TestMembersAddDomains(t *testing.T) {
 	client := tests.New(t)
 	started := workflowtest.New(client)
-	user, workspace, _ := sendingMember(client, models.Developer)
+	user, workspace, _ := sendingMember(client, models.Member)
 
 	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/identities", map[string]any{"name": "Acme.IO.", "region": "eu-west-1"}).
 		AssertRedirectContains("/identities/")
@@ -54,15 +54,7 @@ func TestDevelopersAddDomains(t *testing.T) {
 		t.Errorf("identity = %s %s %s", identity.Name, identity.Kind, identity.Status)
 	}
 	started.AssertStarted(func(w workflows.VerifyIdentity) bool { return w.IdentityID == identity.ID })
-}
-
-func TestCampaignManagersCannotAddDomains(t *testing.T) {
-	client := tests.New(t)
-	user, workspace, _ := sendingMember(client, models.CampaignManager)
-	as := client.ActingAs(&user)
-
-	as.PostJSON("/w/"+workspace.Slug+"/identities", map[string]any{"name": "acme.io", "region": "eu-west-1"}).AssertForbidden()
-	as.Get("/w/"+workspace.Slug+"/identities").AssertOK().AssertProp("can_manage", false)
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/identities").AssertOK().AssertProp("can_manage", true)
 }
 
 func TestIdentitiesNeedARegionThatHasFinishedSettingUp(t *testing.T) {
@@ -101,7 +93,7 @@ func TestSendersMustBeDomainsOrAddresses(t *testing.T) {
 func TestTheDetailPageListsRecordsAndSenders(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
-	user, workspace, region := sendingMember(client, models.CampaignManager)
+	user, workspace, region := sendingMember(client, models.Member)
 	domain := addedDomain(client, &region, "acme.io", models.IdentityVerifying)
 	check(model.Create(ctx, &models.DnsRecord{
 		IdentityID: domain.ID,
@@ -153,7 +145,7 @@ func TestOtherWorkspacesDomainsAreNotFound(t *testing.T) {
 func TestSendersAreAddedOnce(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
-	user, workspace, region := sendingMember(client, models.Developer)
+	user, workspace, region := sendingMember(client, models.Member)
 	domain := addedDomain(client, &region, "acme.io", models.IdentityVerified)
 	as := client.ActingAs(&user).WithHeader("Referer", identityPath(&workspace, &domain))
 	senders := identityPath(&workspace, &domain) + "/senders"
@@ -190,7 +182,7 @@ func TestCheckingAFailedDomainStartsOver(t *testing.T) {
 func TestDeletingADomainRemovesItFromSES(t *testing.T) {
 	client := tests.New(t)
 	tests.FastControlPlane(client)
-	user, workspace, region := sendingMember(client, models.Admin)
+	user, workspace, region := sendingMember(client, models.Member)
 	domain := addedDomain(client, &region, "acme.io", models.IdentityVerified)
 
 	client.ActingAs(&user).Delete(identityPath(&workspace, &domain)).AssertRedirect("/w/" + workspace.Slug + "/identities")
@@ -204,7 +196,7 @@ func TestDeletingADomainRemovesItFromSES(t *testing.T) {
 func TestIdentitiesAlreadyInSESAreListedForImport(t *testing.T) {
 	client := tests.New(t)
 	tests.FastControlPlane(client)
-	user, workspace, region := sendingMember(client, models.Admin)
+	user, workspace, region := sendingMember(client, models.Member)
 	target := aws.Target{Connection: region.AwsConnectionID, Region: "eu-west-1"}
 	fake := tests.FakeAWS(client)
 	for _, name := range []string{"acme.io", "hello@example.com", "example.com"} {
@@ -219,18 +211,11 @@ func TestIdentitiesAlreadyInSESAreListedForImport(t *testing.T) {
 		AssertPropMissing("regions.0.identities.2")
 }
 
-func TestCampaignManagersCannotImport(t *testing.T) {
-	client := tests.New(t)
-	user, workspace, _ := sendingMember(client, models.CampaignManager)
-
-	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/identity-imports").AssertForbidden()
-}
-
 func TestADomainAlreadyInSESIsImportedAndLeftThere(t *testing.T) {
 	client := tests.New(t)
 	tests.FastControlPlane(client)
 	started := workflowtest.New(client)
-	user, workspace, region := sendingMember(client, models.Admin)
+	user, workspace, region := sendingMember(client, models.Member)
 	target := aws.Target{Connection: region.AwsConnectionID, Region: "eu-west-1"}
 	fake := tests.FakeAWS(client)
 	must(fake.CreateEmailIdentity(client.Context(), target, "acme.io", ""))
@@ -258,7 +243,7 @@ func TestADomainAlreadyInSESIsImportedAndLeftThere(t *testing.T) {
 func TestSingleAddressesCanBeVerified(t *testing.T) {
 	client := tests.New(t)
 	started := workflowtest.New(client)
-	user, workspace, _ := sendingMember(client, models.Developer)
+	user, workspace, _ := sendingMember(client, models.Member)
 
 	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/identities", map[string]any{"name": "Founder@Gmail.com", "region": "eu-west-1"}).
 		AssertRedirectContains("/identities/")
@@ -319,7 +304,7 @@ func TestCheckingARunningVerificationWakesItUp(t *testing.T) {
 func TestAPendingAddressGetsAFreshVerificationEmail(t *testing.T) {
 	client := tests.New(t)
 	started := workflowtest.New(client)
-	user, workspace, region := sendingMember(client, models.Developer)
+	user, workspace, region := sendingMember(client, models.Member)
 	address := tests.Identity(client, &region, models.EmailIdentity, "me@solo.dev")
 
 	client.ActingAs(&user).Post(identityPath(&workspace, &address)+"/resends", nil).AssertRedirect(identityPath(&workspace, &address))
@@ -333,7 +318,7 @@ func TestAPendingAddressGetsAFreshVerificationEmail(t *testing.T) {
 func TestMembersSendATestToThemselves(t *testing.T) {
 	client := tests.New(t)
 	queuetest.New(client)
-	user, workspace, region := sendingMember(client, models.Developer)
+	user, workspace, region := sendingMember(client, models.Member)
 	domain := addedDomain(client, &region, "acme.io", models.IdentityVerified)
 
 	client.ActingAs(&user).Post(identityPath(&workspace, &domain)+"/test-sends", nil).
@@ -365,7 +350,7 @@ func TestADomainWithInboxesIsNotDeleted(t *testing.T) {
 func TestADomainSESWouldNotDeleteStays(t *testing.T) {
 	client := tests.New(t)
 	tests.FastControlPlane(client)
-	user, workspace, region := sendingMember(client, models.Admin)
+	user, workspace, region := sendingMember(client, models.Member)
 	domain := addedDomain(client, &region, "acme.io", models.IdentityVerified)
 	tests.FakeAWS(client).FailNext("ses:DeleteEmailIdentity", 1)
 

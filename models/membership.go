@@ -33,10 +33,8 @@ type Membership struct {
 type Role string
 
 const (
-	Owner           Role = "owner"
-	Admin           Role = "admin"
-	Developer       Role = "developer"
-	CampaignManager Role = "campaign_manager"
+	Owner  Role = "owner"
+	Member Role = "member"
 )
 
 type MembershipStatus string
@@ -94,9 +92,9 @@ func HashToken(token string) string {
 	return HashBytes([]byte(token))
 }
 
-// ManageSending covers senders and API keys: the day-to-day sending setup.
+// ManageSending covers senders and API keys: the day-to-day sending setup. Every member may.
 func ManageSending(workspace *Workspace) auth.Ability[User] {
-	return roleAbility(workspace, "Only owners, admins and developers can change the sending setup.", Owner, Admin, Developer)
+	return ViewWorkspace(workspace)
 }
 
 // EditTemplates covers editing and approving templates, and connecting AI apps that edit them. Every member may.
@@ -104,14 +102,14 @@ func EditTemplates(workspace *Workspace) auth.Ability[User] {
 	return ViewWorkspace(workspace)
 }
 
-// ManageMarketing covers campaigns and the audience they go to: lists, contacts, imports and suppressions.
+// ManageMarketing covers campaigns and the audience they go to: lists, contacts, imports and suppressions. Every member may.
 func ManageMarketing(workspace *Workspace) auth.Ability[User] {
-	return roleAbility(workspace, "Only owners, admins and campaign managers can change campaigns and the audience.", Owner, Admin, CampaignManager)
+	return ViewWorkspace(workspace)
 }
 
 // ManageTeam covers inviting teammates, changing their roles and removing them.
 func ManageTeam(workspace *Workspace) auth.Ability[User] {
-	return roleAbility(workspace, "Only owners and admins can manage the team.", Owner, Admin)
+	return roleAbility(workspace, "Only owners can manage the team.", Owner)
 }
 
 // roleAbility allows the given roles, denies other members with message, and hides the workspace from everyone else.
@@ -133,8 +131,8 @@ func roleAbility(workspace *Workspace, message string, allowed ...Role) auth.Abi
 	}
 }
 
-// MembersWithRoles are the workspace's active members who hold one of the roles, such as the owners and admins
-// who hear when sending stops.
+// MembersWithRoles are the workspace's active members who hold one of the roles, such as the owners who hear when
+// sending stops.
 func MembersWithRoles(ctx context.Context, workspace *Workspace, roles ...Role) ([]User, error) {
 	return model.Query[User]().
 		WhereIn("id", model.Query[Membership]().Select("user_id").

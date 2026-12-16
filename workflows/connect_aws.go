@@ -146,6 +146,15 @@ func (c ConnectAws) readAccount(ctx context.Context, region string) error {
 		return err
 	}
 	_, err = readSesAccount(ctx, &connection, driver, region)
+	if c.Discover && errors.Is(err, aws.ErrRegionDisabled) {
+		subject := connection.Subject()
+		_, deleteErr := model.Query[models.ProvisionStep]().
+			WhereEq("subject_type", subject.Kind).
+			WhereEq("subject_id", subject.ID).
+			WhereEq("label", "ses:GetAccount "+region).
+			Delete(ctx)
+		return deleteErr
+	}
 
 	return err
 }

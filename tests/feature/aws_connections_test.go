@@ -66,9 +66,9 @@ func TestRolesNeedThisServersOwnCredentials(t *testing.T) {
 		AssertInvalid("method")
 }
 
-func TestDevelopersCannotConnectAWS(t *testing.T) {
+func TestMembersCannotConnectAWS(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.Member)
 	as := client.ActingAs(&user)
 
 	as.Get("/w/" + workspace.Slug + "/aws-connections/create").AssertForbidden()
@@ -103,7 +103,7 @@ func TestSavingARoleStartsTheAccessCheck(t *testing.T) {
 func TestTheLogPageShowsEachStep(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
-	user, workspace := tests.Member(client, models.Admin)
+	user, workspace := tests.Member(client, models.Owner)
 	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) { c.WorkspaceID = workspace.ID })
 	must(workflows.RecordAWSCall(ctx, connection.Subject(), "sts:GetCallerIdentity",
 		func() (struct{}, error) { return struct{}{}, nil },
@@ -123,7 +123,7 @@ func TestTheLogPageShowsEachStep(t *testing.T) {
 func TestAccessKeysAreStoredEncrypted(t *testing.T) {
 	client := tests.New(t)
 	workflowtest.New(client)
-	user, workspace := tests.Member(client, models.Admin)
+	user, workspace := tests.Member(client, models.Owner)
 
 	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/aws-connections", map[string]any{
 		"method":            "static",
@@ -337,16 +337,16 @@ func TestRetestingWhileATestRunsKeepsItsLog(t *testing.T) {
 	}
 }
 
-func TestDevelopersCannotRetest(t *testing.T) {
+func TestMembersCannotRetest(t *testing.T) {
 	client := tests.New(t)
-	user, workspace, connection := connected(client, models.Developer)
+	user, workspace, connection := connected(client, models.Member)
 
 	client.ActingAs(&user).Post("/w/"+workspace.Slug+"/aws-connections/"+connection.ID.String()+"/verifications", nil).AssertForbidden()
 }
 
-func TestAdminsSeeTheConnectionAndItsRegions(t *testing.T) {
+func TestOwnersSeeTheConnectionAndItsRegions(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Admin)
+	user, workspace := tests.Member(client, models.Owner)
 	tests.SendingRegion(client, &workspace, "eu-west-1")
 	connection := connectionOf(client, &workspace)
 
@@ -364,16 +364,16 @@ func TestAdminsSeeTheConnectionAndItsRegions(t *testing.T) {
 	}
 }
 
-func TestDevelopersCannotSeeTheConnection(t *testing.T) {
+func TestMembersCannotSeeTheConnection(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.Member)
 
 	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/settings/aws").AssertForbidden()
 }
 
 func TestOnlyThoseWhoManageTheConnectionSeeIt(t *testing.T) {
 	client := tests.New(t)
-	user, workspace, connection := connected(client, models.Developer)
+	user, workspace, connection := connected(client, models.Member)
 
 	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/aws-connections/" + connection.ID.String()).AssertForbidden()
 }

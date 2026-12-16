@@ -55,4 +55,5 @@ var All = []db.Migration{
 	{Name: "2026_12_15_100000_marketing_consent", Run: marketingConsent},
 	{Name: "2026_12_15_200000_create_held_emails", Run: createHeldEmails},
 	{Name: "2026_12_15_300000_pending_checkouts", Run: pendingCheckouts},
+	{Name: "2026_12_16_100000_simplify_workspace_roles", Run: simplifyWorkspaceRoles},
 }

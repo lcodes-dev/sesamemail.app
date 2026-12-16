@@ -116,7 +116,7 @@ func TestAppsDiscoverHowToSignIn(t *testing.T) {
 
 func TestARegisteredAppSignsInAndCallsMCP(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	clientID := register(client)
 
 	client.ActingAs(&user).Get(authorizeURL(clientID, callback)).
@@ -141,7 +141,7 @@ func TestARegisteredAppSignsInAndCallsMCP(t *testing.T) {
 
 func TestCodesNeedTheVerifierTheRedirectAndWorkOnce(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.Member)
 	clientID := register(client)
 
 	code := allow(t, client, &user, clientID, &workspace)
@@ -172,7 +172,7 @@ func TestCodesNeedTheVerifierTheRedirectAndWorkOnce(t *testing.T) {
 
 func TestRefreshTokensRotateAndAReusedOneSignsTheAppOut(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.Member)
 	clientID := register(client)
 	_, first := exchange(client, clientID, allow(t, client, &user, clientID, &workspace), verifier)
 
@@ -214,7 +214,7 @@ func TestADisconnectedAppIsSignedOut(t *testing.T) {
 
 func TestAppsCanBeKnownByTheirMetadataDocument(t *testing.T) {
 	client := tests.New(t)
-	user, _ := tests.Member(client, models.Developer)
+	user, _ := tests.Member(client, models.Member)
 	clientID := "https://app.example/oauth/client.json"
 	documents := httpclienttest.New(client).Respond("app.example/oauth/client.json", httpclienttest.JSON(map[string]any{
 		"client_id": clientID, "client_name": "Example", "redirect_uris": []string{"http://localhost/callback"},

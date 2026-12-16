@@ -29,9 +29,9 @@ func TestTheAPIIsDocumentedPublicly(t *testing.T) {
 	client.Get("/docs/api").AssertInertia("ApiDocs").AssertProp("spec.openapi", "3.1.0")
 }
 
-func TestDevelopersCreateKeysShownOnce(t *testing.T) {
+func TestMembersCreateKeysShownOnce(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.Member)
 	developers := "/w/" + workspace.Slug + "/developers"
 	as := client.ActingAs(&user)
 
@@ -45,15 +45,6 @@ func TestDevelopersCreateKeysShownOnce(t *testing.T) {
 	if len(key.KeyHash) != 64 {
 		t.Errorf("key hash = %d", len(key.KeyHash))
 	}
-}
-
-func TestCampaignManagersCannotCreateKeys(t *testing.T) {
-	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
-
-	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/api-keys", map[string]any{"name": "Billing service"}).AssertForbidden()
-
-	client.AssertDatabaseEmpty("api_keys")
 }
 
 func TestARevokedKeyGets401s(t *testing.T) {

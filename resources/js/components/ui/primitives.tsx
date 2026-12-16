@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 export function initials(name: string) {
     return name
         .split(/\s+/)
@@ -85,12 +87,40 @@ export function Kbd({ children }: { children: React.ReactNode }) {
     );
 }
 
+export function SesameSeed({ className = 'size-6' }: { className?: string }) {
+    const gradientId = useId();
+
+    return (
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true" className={className}>
+            <defs>
+                <linearGradient id={gradientId} x1="8" y1="4" x2="24" y2="28" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#f2bf48" />
+                    <stop offset="55%" stopColor="#dc9a12" />
+                    <stop offset="100%" stopColor="#b67908" />
+                </linearGradient>
+            </defs>
+            <g transform="rotate(-24 16 16)">
+                <path
+                    d="M16 3.5C20.2 3.5 24.8 11.8 24.8 18.8C24.8 24.6 21 28.5 16 28.5C11 28.5 7.2 24.6 7.2 18.8C7.2 11.8 11.8 3.5 16 3.5Z"
+                    fill={`url(#${gradientId})`}
+                    stroke="#9f6704"
+                    strokeOpacity="0.25"
+                    strokeWidth="0.75"
+                />
+                <path
+                    d="M18 9C19.6 9 21.1 12.1 21.1 14.7C21.1 16.8 19.7 18.1 18 18.1C16.3 18.1 14.9 16.8 14.9 14.7C14.9 12.1 16.4 9 18 9Z"
+                    fill="#fffcf8"
+                    fillOpacity="0.78"
+                />
+            </g>
+        </svg>
+    );
+}
+
 export function Logo() {
     return (
         <div className="flex items-center gap-2 font-display text-xl font-extrabold tracking-[-0.04em]">
-            <span className="seed relative mr-0.5 h-[21px] w-[15px] -rotate-[24deg] bg-primary">
-                <span className="seed absolute top-[3px] right-[3px] h-[7px] w-[5px] bg-white/70" />
-            </span>
+            <SesameSeed className="size-6 shrink-0" />
             sesame
         </div>
     );

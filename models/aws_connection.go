@@ -174,7 +174,7 @@ func (c *AwsConnection) HasIdentitiesOutside(ctx context.Context, accountID stri
 }
 
 func ManageAwsConnection(workspace *Workspace) auth.Ability[User] {
-	return roleAbility(workspace, "Only workspace owners and admins can change the AWS connection.", Owner, Admin)
+	return roleAbility(workspace, "Only workspace owners can change the AWS connection.", Owner)
 }
 
 // CantReadEvents and CantReadReceivedEmail start the problem a degraded connection shows, naming the queue Sesame

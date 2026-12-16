@@ -240,9 +240,9 @@ func OldestUnanswered(workspace *Workspace) *model.Builder[Conversation] {
 		OrderBy("last_message_at")
 }
 
-// ManageInboxes covers creating and changing inboxes, for those who run the sending setup.
+// ManageInboxes covers creating and changing inboxes. Every member may.
 func ManageInboxes(workspace *Workspace) auth.Ability[User] {
-	return roleAbility(workspace, "Only owners, admins and developers can add or change inboxes.", Owner, Admin, Developer)
+	return ViewWorkspace(workspace)
 }
 
 // WorkConversations is for every member.

@@ -12,7 +12,7 @@ import (
 
 func TestMembersBrowseEventsByTypeAndRecipient(t *testing.T) {
 	client := tests.New(t)
-	user, workspace, region := sendingMember(client, models.CampaignManager)
+	user, workspace, region := sendingMember(client, models.Member)
 	addedDomain(client, &region, "acme.io", models.IdentityVerified)
 	_, key := issued(client, &workspace, &user)
 	for _, to := range []string{"a@example.com", "b@example.com"} {
@@ -31,7 +31,7 @@ func TestMembersBrowseEventsByTypeAndRecipient(t *testing.T) {
 
 func TestEventsSayWhichKeySentThroughTheAPI(t *testing.T) {
 	client := tests.New(t)
-	user, workspace, region := sendingMember(client, models.CampaignManager)
+	user, workspace, region := sendingMember(client, models.Member)
 	addedDomain(client, &region, "acme.io", models.IdentityVerified)
 	key, plaintext := must2(models.IssueApiKey(client.Context(), &workspace, "Billing service", &user))
 	other, _ := issued(client, &workspace, &user)
@@ -54,9 +54,9 @@ func TestEventsSayWhichKeySentThroughTheAPI(t *testing.T) {
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("events.data", 2).Etc() })
 }
 
-func TestCampaignManagersSuppressAndReleaseAddresses(t *testing.T) {
+func TestMembersSuppressAndReleaseAddresses(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	as := client.ActingAs(&user)
 	suppressions := "/w/" + workspace.Slug + "/suppressions"
 
@@ -68,7 +68,8 @@ func TestCampaignManagersSuppressAndReleaseAddresses(t *testing.T) {
 	as.Get(suppressions).
 		AssertProp("tabs.suppressed", 1).
 		AssertProp("suppressions.data.0.added_by", user.Name).
-		AssertProp("suppressions.data.0.note", "Asked not to be emailed")
+		AssertProp("suppressions.data.0.note", "Asked not to be emailed").
+		AssertProp("can_manage", true)
 
 	as.Delete(suppressions + "/" + suppression.ID.String()).AssertRedirect(suppressions)
 	client.AssertDatabaseEmpty("suppressions")
@@ -81,18 +82,4 @@ func TestAnAddressIsNeededToSuppress(t *testing.T) {
 	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/suppressions", map[string]any{"email": ""}).
 		AssertUnprocessable().
 		AssertJSONPath("errors.email.0", "Enter the address to suppress.")
-}
-
-func TestDevelopersOnlyLookAtSuppressions(t *testing.T) {
-	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
-	check(models.Suppress(client.Context(), workspace.ID, "gone@example.com", models.Bounced, "ses", models.Origin{}))
-	as := client.ActingAs(&user)
-	suppressions := "/w/" + workspace.Slug + "/suppressions"
-
-	as.Get(suppressions).
-		AssertInertia("suppressions/Index").
-		AssertInertiaMatches(func(p *webtest.JSON) { p.Count("suppressions.data", 1).Etc() }).
-		AssertProp("can_manage", false)
-	as.PostJSON(suppressions, map[string]any{"email": "a@example.com"}).AssertForbidden()
 }

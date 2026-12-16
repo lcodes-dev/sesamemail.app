@@ -24,7 +24,7 @@ func invite(client *laraveltest.Client, emails *mailtest.Fake, email string) (mo
 	workspace := client.Create(factories.Workspace)
 	inviter := client.Create(factories.User, func(user *models.User) { user.Name = "Giulia Rossi" })
 
-	must(actions.Invite(client.Context(), &workspace, email, models.Developer, &inviter))
+	must(actions.Invite(client.Context(), &workspace, email, models.Member, &inviter))
 
 	return workspace, lastInvitation(emails)
 }
@@ -49,7 +49,7 @@ func TestNewPeopleFinishTheirAccountWhenAccepting(t *testing.T) {
 		AssertOK().
 		AssertInertia("Invitation").
 		AssertProp("email", "new.person@example.com").
-		AssertProp("role", "developer").
+		AssertProp("role", "member").
 		AssertProp("inviter", "Giulia Rossi").
 		AssertProp("new_account", true)
 
@@ -61,7 +61,7 @@ func TestNewPeopleFinishTheirAccountWhenAccepting(t *testing.T) {
 	if user.Name != "New Person" || user.EmailVerifiedAt == nil {
 		t.Errorf("user = %+v", user)
 	}
-	if role := must(models.RoleOf(client.Context(), workspace.ID, user.ID)); role != models.Developer {
+	if role := must(models.RoleOf(client.Context(), workspace.ID, user.ID)); role != models.Member {
 		t.Errorf("role = %q", role)
 	}
 
@@ -102,7 +102,7 @@ func TestExpiredInvitationsCanBeSentAgain(t *testing.T) {
 	expireInvitations(client)
 
 	inviter := client.Create(factories.User)
-	must(actions.Invite(client.Context(), &workspace, "late@example.com", models.CampaignManager, &inviter))
+	must(actions.Invite(client.Context(), &workspace, "late@example.com", models.Owner, &inviter))
 
 	client.Get(lastInvitation(emails)).AssertOK()
 	client.AssertDatabaseCount("memberships", 1)
@@ -114,7 +114,7 @@ func TestMembersCannotBeInvitedAgain(t *testing.T) {
 	workspace := must(model.Find[models.Workspace](client.Context(), membership.WorkspaceID))
 	user := must(model.Find[models.User](client.Context(), membership.UserID))
 
-	_, err := actions.Invite(client.Context(), &workspace, user.Email, models.CampaignManager, &user)
+	_, err := actions.Invite(client.Context(), &workspace, user.Email, models.Member, &user)
 	if _, invalid := errors.AsType[*web.InputError](err); !invalid {
 		t.Errorf("err = %v, want a validation error", err)
 	}

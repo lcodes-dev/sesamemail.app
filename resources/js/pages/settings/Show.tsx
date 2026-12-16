@@ -68,6 +68,7 @@ export default function Show({
     const [inviting, setInviting] = useState(false);
     const [enabling, setEnabling] = useState(false);
     const [requesting, setRequesting] = useState<string | null>(null);
+    const activeOwners = team.filter((member) => member.role === 'owner' && member.status === 'active').length;
 
     return (
         <AppLayout title="Settings">
@@ -90,7 +91,12 @@ export default function Show({
                     >
                         <ul className="m-0 list-none p-0">
                             {team.map((member) => (
-                                <TeamRow key={member.id} member={member} canManage={can_manage_team} />
+                                <TeamRow
+                                    key={member.id}
+                                    member={member}
+                                    canManage={can_manage_team}
+                                    activeOwners={activeOwners}
+                                />
                             ))}
                         </ul>
                     </Card>
@@ -255,11 +261,11 @@ function AwsCard({
     );
 }
 
-function TeamRow({ member, canManage }: { member: Member; canManage: boolean }) {
+function TeamRow({ member, canManage, activeOwners }: { member: Member; canManage: boolean; activeOwners: number }) {
     const { base } = useWorkspace();
     const path = `${base}/memberships/${member.id}`;
-    const editable = canManage && !member.you && member.role !== 'owner';
     const invited = member.status === 'invited';
+    const editable = canManage && !member.you && (member.role !== 'owner' || invited || activeOwners > 1);
 
     return (
         <li className="flex items-center gap-3 border-b border-divider px-3.5 py-2.5 last:border-b-0">
@@ -296,7 +302,7 @@ function TeamRow({ member, canManage }: { member: Member; canManage: boolean }) 
 
 function InviteTeammate({ onClose }: { onClose: () => void }) {
     const { base, name } = useWorkspace();
-    const form = useForm<{ email: string; role: InvitableRole }>({ email: '', role: 'developer' });
+    const form = useForm<{ email: string; role: InvitableRole }>({ email: '', role: 'member' });
     const submit = () => form.post(`${base}/memberships`, { onSuccess: onClose, preserveScroll: true });
 
     return (

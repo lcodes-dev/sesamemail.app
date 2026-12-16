@@ -80,7 +80,7 @@ func templatePath(workspace *models.Workspace, template *models.Template) string
 
 func TestEverySaveIsANewVersionAndUnchangedSavesAreNot(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.Member)
 	as := client.ActingAs(&user)
 
 	as.PostJSON(templatesPath(&workspace), map[string]any{"name": "Spring sale", "kind": "marketing"}).
@@ -122,7 +122,7 @@ func TestEverySaveIsANewVersionAndUnchangedSavesAreNot(t *testing.T) {
 
 func TestLintBlocksApprovalUntilTheErrorsAreFixed(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	template, broken := newTemplate(client, &workspace, models.TemplateMarketing, "<style>p {}</style><p>{{ nickname }}</p>")
 
 	want := []models.LintIssue{
@@ -155,7 +155,7 @@ func TestLintBlocksApprovalUntilTheErrorsAreFixed(t *testing.T) {
 
 func TestCampaignManagersEditAndApproveTemplates(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	template, version := newTemplate(client, &workspace, models.TemplateTransactional, "<p>{{ code }}</p>")
 	if len(version.Lint.V) != 0 {
 		t.Errorf("lint = %v", version.Lint.V)
@@ -219,7 +219,7 @@ func TestImagesOnAddressesEmailClientsCannotReachAreFlagged(t *testing.T) {
 
 func TestImagesUploadOnceToThePublicDisk(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk("public"))
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.Member)
 	template, _ := newTemplate(client, &workspace, models.TemplateTransactional, "<p>Hi</p>")
 	as := client.ActingAs(&user).WithHeader("Referer", templatePath(&workspace, &template))
 	image := webtest.FakeImage("image", "logo.png", 120, 40)

@@ -103,7 +103,7 @@ func pauseWorkspace(ctx context.Context, workspaceID uuid.UUID, reason string) e
 			return err
 		}
 
-		return notifications.TellManagers(ctx, &workspace, notifications.SendingPaused{Workspace: workspace.Name, Note: reason, URL: overview})
+		return notifications.TellOwners(ctx, &workspace, notifications.SendingPaused{Workspace: workspace.Name, Note: reason, URL: overview})
 	})
 }
 

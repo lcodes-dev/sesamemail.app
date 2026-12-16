@@ -4,6 +4,7 @@ package aws
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -108,6 +109,9 @@ type QueueRef struct {
 	URL string `json:"url"`
 	ARN string `json:"arn"`
 }
+
+// ErrRegionDisabled means the target AWS opt-in region is not enabled in the account.
+var ErrRegionDisabled = errors.New("this AWS region isn't enabled in the account")
 
 // AccessDenied is a call the connection's IAM policy doesn't allow.
 type AccessDenied struct {

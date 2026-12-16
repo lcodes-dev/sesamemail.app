@@ -91,7 +91,7 @@ func failVerification(ctx context.Context, identity *models.Identity, reason str
 			return err
 		}
 
-		return notifications.TellManagers(ctx, &workspace, notifications.IdentityVerificationFailed{
+		return notifications.TellOwners(ctx, &workspace, notifications.IdentityVerificationFailed{
 			Workspace: workspace.Name, Identity: identity.Name, Reason: reason, URL: page,
 		})
 	})

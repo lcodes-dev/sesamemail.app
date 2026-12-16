@@ -15,7 +15,7 @@ row when the code it describes changes.
 | Gate on billing | `billing.GateOf(...).CanSend()`, `.Has(feature)`, `.Locked()` | |
 | Record an audit entry | `models.Audit{...}.Record(ctx)` | |
 | Record an AWS call | `workflows.RecordAWSCall` | Workflows wrap it as `recordRegionCall`, which also loads the region's target. |
-| Tell a workspace something | `notifications.TellManagers` (owners and admins), `notifications.TellOwners` (billing) | Both use `notification.QueueAll`. |
+| Tell a workspace something | `notifications.TellOwners` | Uses `notification.QueueAll`. |
 
 ## Models and queries (`models.md`, `queries.md`, `model-relationships.md`)
 

@@ -50,6 +50,10 @@ func (f *AWS) Account(ctx context.Context, target aws.Target) (aws.SesAccount, e
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	if f.disabledRegions[target.Region] {
+		return aws.SesAccount{}, fmt.Errorf("ses:GetAccount: %w", aws.ErrRegionDisabled)
+	}
+
 	production := target.Region == f.productionRegion
 	var accountReview *aws.AccountReview
 	if review, ok := f.reviews[target.Region]; ok {

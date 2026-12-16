@@ -30,7 +30,7 @@ export default function Authorize({ error, app, app_host, workspaces = [], reque
     if (workspaces.length === 0) {
         return (
             <AuthLayout title={`Connect ${app}`} lead="Your role doesn’t let you edit templates in any workspace.">
-                <p className="m-0 text-ink-muted">Ask an owner or admin to make you a developer or campaign manager.</p>
+                <p className="m-0 text-ink-muted">Ask a workspace owner to invite you to a workspace.</p>
             </AuthLayout>
         );
     }

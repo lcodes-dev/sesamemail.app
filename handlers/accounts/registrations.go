@@ -1,8 +1,11 @@
 package accounts
 
 import (
+	"context"
+
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -10,7 +13,9 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/models"
+	"app/services"
 )
 
 // Registrations lets people sign up on the SaaS.
@@ -46,18 +51,41 @@ func (Registrations) Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	user := models.User{Name: form.Name, Email: form.Email, Password: password}
-	if form.MarketingConsent {
-		user.MarketingConsentAt = new(date.Now(r))
+	homeRegion := "us-east-1"
+	if regions := services.From(r).Sesame.OfferedRegions(); len(regions) > 0 {
+		homeRegion = regions[0]
 	}
-	if err := model.Create(r, &user); err != nil {
+
+	var user models.User
+	err = db.Transaction(r, func(ctx context.Context) error {
+		user = models.User{Name: form.Name, Email: form.Email, Password: password}
+		if form.MarketingConsent {
+			user.MarketingConsentAt = new(date.Now(ctx))
+		}
+		if err := model.Create(ctx, &user); err != nil {
+			return err
+		}
+
+		workspace, err := actions.OpenWorkspace(ctx, &user, actions.DefaultWorkspaceName, homeRegion)
+		if err != nil {
+			return err
+		}
+
+		audit := models.Audit{
+			ActorType:   models.ActorUser,
+			ActorID:     &user.ID,
+			Action:      "user.signed_up",
+			WorkspaceID: &workspace.ID,
+			IP:          r.IP(),
+		}
+		_, err = audit.Record(ctx)
+
+		return err
+	})
+	if err != nil {
 		return web.Fail(err)
 	}
 
-	audit := models.Audit{ActorType: models.ActorUser, ActorID: &user.ID, Action: "user.signed_up", IP: r.IP()}
-	if _, err := audit.Record(r); err != nil {
-		return web.Fail(err)
-	}
 	if err := auth.Login(r, &user, false); err != nil {
 		return web.Fail(err)
 	}

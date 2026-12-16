@@ -86,13 +86,13 @@ func TestOwnersSeeThePauseAndResumeSending(t *testing.T) {
 	tests.SendingRegion(client, &workspace, "eu-west-1")
 	week(client, &workspace, 1000, 78, 0)
 	check(sending.PauseUnhealthy(client.Context()))
-	developer := tests.MemberOf(client, &workspace, models.Developer)
+	member := tests.MemberOf(client, &workspace, models.Member)
 	pause := "/w/" + workspace.Slug + "/sending-pause"
 
 	client.ActingAs(&owner).Get("/w/"+workspace.Slug+"/overview").
 		AssertInertiaMatches(func(p *webtest.JSON) { p.Has("paused").Etc() }).
 		AssertProp("can_resume", true)
-	client.ActingAs(&developer).Delete(pause).AssertForbidden()
+	client.ActingAs(&member).Delete(pause).AssertForbidden()
 	client.ActingAs(&owner).Delete(pause).AssertRedirect("/w/" + workspace.Slug + "/overview")
 
 	workspace = workspaceNow(client, workspace)

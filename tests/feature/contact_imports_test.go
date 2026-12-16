@@ -122,7 +122,7 @@ func TestAFileWithoutAnEmailColumnFailsWithAReason(t *testing.T) {
 func TestUploadingACSVQueuesTheImportAndTheListShowsIt(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	queued := queuetest.New(client)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	list := newList(client, &workspace, true)
 	as := client.ActingAs(&user)
 
@@ -137,15 +137,6 @@ func TestUploadingACSVQueuesTheImportAndTheListShowsIt(t *testing.T) {
 	queued.AssertPushed(func(job queuetest.Job[jobs.ImportContacts]) bool { return job.Job.ImportID == imp.ID })
 
 	as.Get(listPath(&workspace, &list)).AssertInertia("contact_lists/Show").AssertProp("import.status", "queued")
-}
-
-func TestDevelopersCannotImport(t *testing.T) {
-	client := tests.New(t, laraveltest.FakeDisk())
-	user, workspace := tests.Member(client, models.Developer)
-	list := newList(client, &workspace, true)
-
-	client.ActingAs(&user).Upload(listPath(&workspace, &list)+"/contact-imports", url.Values{"attested": {"1"}}, csvFile()).
-		AssertForbidden()
 }
 
 func TestAnImportThatFailsForGoodShowsFailedAndDropsTheFile(t *testing.T) {

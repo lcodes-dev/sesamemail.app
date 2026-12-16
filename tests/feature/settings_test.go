@@ -19,24 +19,24 @@ func membershipOf(client *laraveltest.Client, user models.User) models.Membershi
 	return must(model.Query[models.Membership]().WhereEq("user_id", user.ID).First(client.Context()))
 }
 
-func TestAdminsInviteTeammatesAndChangeTheirRoles(t *testing.T) {
+func TestOwnersInviteTeammatesAndChangeTheirRoles(t *testing.T) {
 	client := tests.New(t)
 	emails := mailtest.New(client)
-	admin, workspace := tests.Member(client, models.Admin)
-	as := client.ActingAs(&admin)
+	owner, workspace := tests.Member(client, models.Owner)
+	as := client.ActingAs(&owner)
 	team := "/w/" + workspace.Slug + "/memberships"
 
-	as.PostJSON(team, map[string]any{"email": "Luca@Acme.io", "role": "developer"}).AssertRedirect("/w/" + workspace.Slug + "/settings")
+	as.PostJSON(team, map[string]any{"email": "Luca@Acme.io", "role": "member"}).AssertRedirect("/w/" + workspace.Slug + "/settings")
 	if len(emails.Queued[mails.Invitation]()) != 1 {
 		t.Error("want one invitation queued")
 	}
 	invited := must(model.Query[models.Membership]().WhereEq("status", models.MembershipInvited).First(client.Context()))
-	if invited.Role != models.Developer {
+	if invited.Role != models.Member {
 		t.Errorf("role = %s", invited.Role)
 	}
 
-	as.PatchJSON(team+"/"+invited.ID.String(), map[string]any{"role": "campaign_manager"}).AssertRedirect("/w/" + workspace.Slug + "/settings")
-	if role := must(model.Find[models.Membership](client.Context(), invited.ID)).Role; role != models.CampaignManager {
+	as.PatchJSON(team+"/"+invited.ID.String(), map[string]any{"role": "owner"}).AssertRedirect("/w/" + workspace.Slug + "/settings")
+	if role := must(model.Find[models.Membership](client.Context(), invited.ID)).Role; role != models.Owner {
 		t.Errorf("role = %s", role)
 	}
 
@@ -53,24 +53,39 @@ func TestAdminsInviteTeammatesAndChangeTheirRoles(t *testing.T) {
 	client.AssertDatabaseCount("memberships", 1)
 }
 
-func TestNobodyIsInvitedAsOwnerAndTheOwnerStays(t *testing.T) {
+func TestOwnersCanInvitePromoteDemoteAndKeepTheLastOwner(t *testing.T) {
 	client := tests.New(t)
 	mailtest.New(client)
-	admin, workspace := tests.Member(client, models.Admin)
-	owner := membershipOf(client, tests.MemberOf(client, &workspace, models.Owner))
-	as := client.ActingAs(&admin)
+	owner, workspace := tests.Member(client, models.Owner)
+	ownerMembership := membershipOf(client, owner)
+	secondOwner := tests.MemberOf(client, &workspace, models.Owner)
+	secondMembership := membershipOf(client, secondOwner)
+	as := client.ActingAs(&owner)
 	team := "/w/" + workspace.Slug + "/memberships"
 
-	as.PostJSON(team, map[string]any{"email": "boss@acme.io", "role": "owner"}).AssertInvalid("role")
-	as.PatchJSON(team+"/"+owner.ID.String(), map[string]any{"role": "developer"}).AssertInvalid("role")
-	as.Delete(team + "/" + owner.ID.String()).AssertForbidden()
+	as.PostJSON(team, map[string]any{"email": "boss@acme.io", "role": "admin"}).AssertInvalid("role")
+
+	// With two active owners, one owner can demote or remove the other.
+	as.PatchJSON(team+"/"+secondMembership.ID.String(), map[string]any{"role": "member"}).AssertRedirect("/w/" + workspace.Slug + "/settings")
+	if role := must(model.Find[models.Membership](client.Context(), secondMembership.ID)).Role; role != models.Member {
+		t.Errorf("role = %s, want member", role)
+	}
+
+	// Now only one active owner remains, so they cannot demote or remove themselves.
+	as.PatchJSON(team+"/"+ownerMembership.ID.String(), map[string]any{"role": "member"}).AssertInvalid("role")
+	as.Delete(team + "/" + ownerMembership.ID.String()).AssertForbidden()
+
+	// Promote second user back to owner, then remove them.
+	as.PatchJSON(team+"/"+secondMembership.ID.String(), map[string]any{"role": "owner"}).AssertRedirect("/w/" + workspace.Slug + "/settings")
+	as.Delete(team + "/" + secondMembership.ID.String()).AssertRedirect("/w/" + workspace.Slug + "/settings")
+	client.AssertDatabaseCount("memberships", 1)
 }
 
-func TestDevelopersSeeTheTeamButCannotChangeIt(t *testing.T) {
+func TestMembersSeeTheTeamButCannotChangeIt(t *testing.T) {
 	client := tests.New(t)
-	developer, workspace := tests.Member(client, models.Developer)
-	manager := membershipOf(client, tests.MemberOf(client, &workspace, models.CampaignManager))
-	as := client.ActingAs(&developer)
+	member, workspace := tests.Member(client, models.Member)
+	other := membershipOf(client, tests.MemberOf(client, &workspace, models.Member))
+	as := client.ActingAs(&member)
 
 	page := as.Get("/w/"+workspace.Slug+"/settings").
 		AssertProp("can_manage_team", false).
@@ -78,8 +93,8 @@ func TestDevelopersSeeTheTeamButCannotChangeIt(t *testing.T) {
 	if len(page.Prop[[]any]("team")) != 2 {
 		t.Error("want two people on the team")
 	}
-	as.PostJSON("/w/"+workspace.Slug+"/memberships", map[string]any{"email": "luca@acme.io", "role": "developer"}).AssertForbidden()
-	as.Delete("/w/" + workspace.Slug + "/memberships/" + manager.ID.String()).AssertForbidden()
+	as.PostJSON("/w/"+workspace.Slug+"/memberships", map[string]any{"email": "luca@acme.io", "role": "member"}).AssertForbidden()
+	as.Delete("/w/" + workspace.Slug + "/memberships/" + other.ID.String()).AssertForbidden()
 }
 
 func TestOwnersEnableAnotherRegion(t *testing.T) {
@@ -98,10 +113,10 @@ func TestOwnersEnableAnotherRegion(t *testing.T) {
 	started.AssertStarted(func(w workflows.EnableRegion) bool { return w.Region == "eu-west-1" })
 }
 
-func TestDevelopersCannotEnableRegions(t *testing.T) {
+func TestMembersCannotEnableRegions(t *testing.T) {
 	client := multiRegion(t)
-	developer, workspace := tests.Member(client, models.Developer)
+	member, workspace := tests.Member(client, models.Member)
 	tests.SendingRegion(client, &workspace, "us-east-1")
 
-	client.ActingAs(&developer).PostJSON("/w/"+workspace.Slug+"/connection-regions", map[string]any{"region": "eu-west-1"}).AssertForbidden()
+	client.ActingAs(&member).PostJSON("/w/"+workspace.Slug+"/connection-regions", map[string]any{"region": "eu-west-1"}).AssertForbidden()
 }

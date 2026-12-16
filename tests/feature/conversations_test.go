@@ -55,7 +55,7 @@ func conversationPath(workspace *models.Workspace, conversation *models.Conversa
 
 func TestMembersReadAConversationWithItsContact(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	conversation := vatConversation(client, &workspace)
 
 	client.ActingAs(&user).Get(conversationPath(&workspace, &conversation)).
@@ -73,7 +73,7 @@ func TestMembersReadAConversationWithItsContact(t *testing.T) {
 
 func TestAReplyGoesOutThreadedAndWaitsOnTheCustomer(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	conversation := vatConversation(client, &workspace)
 	path := conversationPath(&workspace, &conversation)
 
@@ -108,7 +108,7 @@ func TestAReplyGoesOutThreadedAndWaitsOnTheCustomer(t *testing.T) {
 
 func TestNotesStayWithTheTeam(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	conversation := vatConversation(client, &workspace)
 	path := conversationPath(&workspace, &conversation)
 
@@ -127,7 +127,7 @@ func TestNotesStayWithTheTeam(t *testing.T) {
 
 func TestStatusPriorityAndAssigneeChangeOneAtATime(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	conversation := vatConversation(client, &workspace)
 	path := conversationPath(&workspace, &conversation)
 	as := client.ActingAs(&user).WithHeader("Referer", path)
@@ -150,7 +150,7 @@ func TestStatusPriorityAndAssigneeChangeOneAtATime(t *testing.T) {
 
 func TestTheTeamKeepsSavedReplies(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	path := "/w/" + workspace.Slug + "/saved-replies"
 	as := client.ActingAs(&user).WithHeader("Referer", path)
 	ctx := client.Context()
@@ -187,7 +187,7 @@ func eventFor(client *laraveltest.Client, message *models.Message, kind models.E
 
 func TestRepliesShowWhetherTheyWentOut(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	conversation := vatConversation(client, &workspace)
 	reply := sentReply(client, &user, &workspace, &conversation)
 	message := must(model.Find[models.Message](client.Context(), *reply.MessageID))
@@ -208,7 +208,7 @@ func TestRepliesShowWhetherTheyWentOut(t *testing.T) {
 
 func TestAReplyThatFailedCanBeSentAgain(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	conversation := vatConversation(client, &workspace)
 	reply := sentReply(client, &user, &workspace, &conversation)
 	ctx := client.Context()
@@ -239,7 +239,7 @@ func TestAReplyThatFailedCanBeSentAgain(t *testing.T) {
 
 func TestRepliesComeBackThroughTheSubDomainUntilTheDomainsMxIsInPlace(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	conversation := vatConversation(client, &workspace)
 	ctx := client.Context()
 	inbox := must(model.Find[models.Inbox](ctx, conversation.InboxID))
@@ -265,7 +265,7 @@ func TestRepliesComeBackThroughTheSubDomainUntilTheDomainsMxIsInPlace(t *testing
 
 func TestClosingAConversationTellsTheCustomer(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	conversation := vatConversation(client, &workspace)
 	path := conversationPath(&workspace, &conversation)
 	as := client.ActingAs(&user).WithHeader("Referer", path)
@@ -299,7 +299,7 @@ func TestClosingAConversationTellsTheCustomer(t *testing.T) {
 
 func TestOpeningAConversationMarksItRead(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	conversation := vatConversation(client, &workspace)
 	ctx := client.Context()
 	check(model.Update(ctx, &conversation, db.Values{"unread": true}))
@@ -319,7 +319,7 @@ func TestOpeningAConversationMarksItRead(t *testing.T) {
 
 func TestSendAndCloseClosesWithoutAClosingEmail(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	conversation := vatConversation(client, &workspace)
 	path := conversationPath(&workspace, &conversation)
 	sentBefore := len(tests.FakeAWS(client).Sent())
@@ -338,7 +338,7 @@ func TestSendAndCloseClosesWithoutAClosingEmail(t *testing.T) {
 
 func TestTheCommandMenuSuggestsWhatIsWaiting(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	conversation := vatConversation(client, &workspace)
 	check(model.Update(client.Context(), &conversation, db.Values{"assignee_id": nil}))
 	as := client.ActingAs(&user)

@@ -56,10 +56,10 @@ func reload(client *laraveltest.Client, region models.ConnectionRegion) models.C
 	return must(model.Find[models.ConnectionRegion](client.Context(), region.ID))
 }
 
-func TestAdminsRequestProductionAccess(t *testing.T) {
+func TestOwnersRequestProductionAccess(t *testing.T) {
 	client := tests.New(t)
 	started := workflowtest.New(client)
-	user, workspace, region := sandboxMember(client, models.Admin)
+	user, workspace, region := sandboxMember(client, models.Owner)
 
 	client.ActingAs(&user).From("/w/"+workspace.Slug+"/settings/aws").
 		PostJSON("/w/"+workspace.Slug+"/production-access-requests", accessRequest("https://acme.io")).
@@ -75,16 +75,16 @@ func TestAdminsRequestProductionAccess(t *testing.T) {
 	})
 }
 
-func TestDevelopersCannotRequestProductionAccess(t *testing.T) {
+func TestMembersCannotRequestProductionAccess(t *testing.T) {
 	client := tests.New(t)
-	user, workspace, _ := sandboxMember(client, models.Developer)
+	user, workspace, _ := sandboxMember(client, models.Member)
 
 	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/production-access-requests", accessRequest("https://acme.io")).AssertForbidden()
 }
 
 func TestSettingsListsEachRegionAndDraftsTheRequest(t *testing.T) {
 	client := tests.New(t)
-	user, workspace, _ := sandboxMember(client, models.Admin)
+	user, workspace, _ := sandboxMember(client, models.Owner)
 
 	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/settings").
 		AssertOK().

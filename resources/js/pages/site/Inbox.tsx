@@ -1211,14 +1211,14 @@ export default function Inbox() {
                                         <span className="cv">
                                             <b>Lena Schulz</b>
                                         </span>
-                                        <span className="role">Developer</span>
+                                        <span className="role">Member</span>
                                     </div>
                                     <div className="crow">
                                         <span className="ini">JW</span>
                                         <span className="cv">
                                             <b>Ji-woo Park</b>
                                         </span>
-                                        <span className="role">Campaign manager</span>
+                                        <span className="role">Owner</span>
                                     </div>
                                 </div>
                             </div>
@@ -1227,10 +1227,7 @@ export default function Inbox() {
                                     <HeroIcon name="shield-check" variant="outline" />
                                 </span>
                                 <h3 className="fc-title">Team roles</h3>
-                                <p className="fc-text">
-                                    Invite your team with the role that fits, in a workspace of its own: Owner, Admin,
-                                    Developer or Campaign manager.
-                                </p>
+                                <p className="fc-text">Invite your team with the role that fits: Owner or Member.</p>
                             </div>
                         </article>
                     </div>

@@ -5,6 +5,7 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/head"
 	"go.laravel.com/middleware"
 	"go.laravel.com/rate"
 	"go.laravel.com/routing"
@@ -25,29 +26,47 @@ import (
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
-	route.Middleware(access.SetupPending{}).Group(func(route *routing.Router) {
+	noindex := head.Head{Robots: "noindex, nofollow"}
+
+	route.Middleware(access.SetupPending{}).WithHead(noindex).Group(func(route *routing.Router) {
 		route.Get("/setup", accounts.Setup{}.Create).Name("setup")
 		route.Post("/setup", accounts.Setup{}.Store)
 	})
 
 	route.Middleware(access.Guest{}).Group(func(route *routing.Router) {
-		route.Get("/login", accounts.Sessions{}.Create).Name("login")
+		route.Get("/login", accounts.Sessions{}.Create).Name("login").WithHead(head.Head{
+			Title:         "Log in · Sesame Mail",
+			TitleTemplate: "%s",
+			Description:   "Log in to your Sesame Mail account.",
+			Canonical:     head.CurrentURL(),
+			Robots:        "noindex, follow",
+		})
 		route.Post("/login", accounts.Sessions{}.Store)
-		route.Get("/forgot-password", accounts.PasswordResets{}.Create)
+		route.Get("/forgot-password", accounts.PasswordResets{}.Create).WithHead(noindex)
 		route.Post("/forgot-password", accounts.PasswordResets{}.Store).
 			Middleware(middleware.Throttle{Limit: rate.PerHour(5), Bucket: "password-resets"})
-		route.Get("/reset-password/{token}", accounts.PasswordResets{}.Edit).Name("password.reset")
+		route.Get("/reset-password/{token}", accounts.PasswordResets{}.Edit).Name("password.reset").WithHead(noindex)
 		route.Post("/reset-password", accounts.PasswordResets{}.Update).
 			Middleware(middleware.Throttle{Limit: rate.PerHour(10), Bucket: "password-reset-submit"})
 
 		route.Middleware(access.Saas{}).Group(func(route *routing.Router) {
-			route.Get("/register", accounts.Registrations{}.Create).Name("register")
+			route.Get("/register", accounts.Registrations{}.Create).Name("register").WithHead(head.Head{
+				Title:         "Create your account · Sesame Mail",
+				TitleTemplate: "%s",
+				Description:   "Start your 7-day free trial of Sesame Mail on your own Amazon SES account.",
+				Canonical:     head.CurrentURL(),
+				Type:          "website",
+				SiteName:      "Sesame Mail",
+				Images:        []head.Image{site.OGImage},
+				TwitterCard:   "summary_large_image",
+				Robots:        "noindex, follow",
+			})
 			route.Post("/register", accounts.Registrations{}.Store).
 				Middleware(middleware.Throttle{Limit: rate.PerHour(10), Bucket: "registrations"})
 		})
 	})
 
-	route.Middleware(middleware.ValidateSignature{}).Group(func(route *routing.Router) {
+	route.Middleware(middleware.ValidateSignature{}).WithHead(noindex).Group(func(route *routing.Router) {
 		route.Get("/password-resets/{user}", accounts.SignedPasswordResets{}.Edit).Name("password-resets.edit")
 		route.Post("/password-resets/{user}", accounts.SignedPasswordResets{}.Update)
 		route.Get("/c/{contact}/{contact_list}", public.Confirmations{}.Show).Name("confirmations.show")
@@ -60,11 +79,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/docs/api", developers.APIDocs{}.Show)
 	route.Get("/", site.Home).Name("home")
 	route.Middleware(access.Saas{}).Group(siteRoutes)
-	route.Get("/invitations/{token}", accounts.Invitations{}.Show).Name("invitations.show")
+	route.Get("/invitations/{token}", accounts.Invitations{}.Show).Name("invitations.show").WithHead(noindex)
 	route.Post("/invitations/{token}", accounts.Invitations{}.Store)
 
-	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
-		route.Get("/overview", dashboard.Home{}.Show).Name("overview")
+	route.Middleware(auth.Authenticate{}).WithHead(noindex).Group(func(route *routing.Router) {
 		route.Delete("/logout", accounts.Sessions{}.Destroy)
 		route.Put("/account/email-preferences", accounts.EmailPreferences{}.Update)
 		route.Get("/oauth/authorize", authorizations.Create).Name("oauth.authorize")
@@ -76,20 +94,20 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/verify-email/{id}/{hash}", accounts.EmailVerifications{}.Show).Name("verification.verify").
 			Middleware(middleware.Throttle{Limit: rate.PerMinute(6), Bucket: "verification-verify"})
 
-		route.Middleware(access.Saas{}, auth.RequireVerifiedEmail{}).Group(func(route *routing.Router) {
-			route.Resource("workspaces", routing.Resource{Create: workspaces.Create, Store: workspaces.Store})
-		})
+		route.Middleware(auth.RequireVerifiedEmail{}).Group(func(route *routing.Router) {
+			route.Get("/overview", dashboard.Home{}.Show).Name("overview")
 
-		route.Prefix("/w/{workspace}").Middleware(access.Member{}).Group(func(route *routing.Router) {
-			route.Get("/overview", dashboard.Show).Name("dashboard.show")
-			route.Singleton("sending-pause", routing.Singleton{Destroy: workspaces.SendingPause{}.Destroy})
-			route.Singleton("command-menu", routing.Singleton{Show: commandmenu.Show})
+			route.Prefix("/w/{workspace}").Middleware(access.Member{}).Group(func(route *routing.Router) {
+				route.Get("/overview", dashboard.Show).Name("dashboard.show")
+				route.Singleton("sending-pause", routing.Singleton{Destroy: workspaces.SendingPause{}.Destroy})
+				route.Singleton("command-menu", routing.Singleton{Show: commandmenu.Show})
 
-			settingsRoutes(route)
-			sendingRoutes(route)
-			templateRoutes(route)
-			route.Middleware(access.Mailboxes{}).Group(mailboxRoutes)
-			route.Middleware(access.Marketing{}).Group(marketingRoutes)
+				settingsRoutes(route)
+				sendingRoutes(route)
+				templateRoutes(route)
+				route.Middleware(access.Mailboxes{}).Group(mailboxRoutes)
+				route.Middleware(access.Marketing{}).Group(marketingRoutes)
+			})
 		})
 
 		route.Prefix("/admin").Name("admin.").Middleware(access.Saas{}, access.PlatformStaff{}).Group(func(route *routing.Router) {

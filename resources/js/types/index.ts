@@ -1,4 +1,4 @@
-export type WorkspaceRole = 'owner' | 'admin' | 'developer' | 'campaign_manager';
+export type WorkspaceRole = 'owner' | 'member';
 
 export interface SharedUser {
     id: string;

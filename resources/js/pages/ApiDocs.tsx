@@ -1,5 +1,3 @@
-import { Head } from '@inertiajs/react';
-
 import Card from '@/components/ui/Card';
 import { Logo } from '@/components/ui/primitives';
 import Notice from '@/components/ui/Notice';
@@ -36,7 +34,6 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
 
     return (
         <>
-            <Head title={spec.info.title} />
             <div className="mx-auto flex max-w-[860px] flex-col gap-3 px-5 py-8">
                 <Logo />
                 <div className="mt-4">

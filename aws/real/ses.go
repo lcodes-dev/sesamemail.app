@@ -24,6 +24,9 @@ func (a *AWS) Account(ctx context.Context, target aws.Target) (aws.SesAccount, e
 	}
 	account, err := client.GetAccount(ctx, &sesv2.GetAccountInput{})
 	if err != nil {
+		if hasCode(err, "RegionDisabledException", "OptInRequired", "UnrecognizedClientException", "InvalidClientTokenId") {
+			return aws.SesAccount{}, fmt.Errorf("ses:GetAccount: %w", aws.ErrRegionDisabled)
+		}
 		return aws.SesAccount{}, failure("ses:GetAccount", err)
 	}
 

@@ -10,13 +10,13 @@ import (
 
 func TestMembersSeeTheirWorkspaceAndRole(t *testing.T) {
 	client := tests.New(t)
-	membership := client.Create(factories.Membership.State(factories.WithRole(models.Developer)))
+	membership := client.Create(factories.Membership.State(factories.WithRole(models.Member)))
 	workspace := membership.Workspace
 
 	client.ActingAs(membership.User).Get("/w/"+workspace.Slug+"/overview").
 		AssertOK().
 		AssertProp("workspace.slug", workspace.Slug).
-		AssertProp("workspace.role", "developer").
+		AssertProp("workspace.role", "member").
 		AssertProp("workspaces.0.slug", workspace.Slug)
 }
 

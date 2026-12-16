@@ -1,4 +1,4 @@
-// Package notifications tells a workspace's owners and admins when Sesame stops something on their behalf.
+// Package notifications tells a workspace's owners when Sesame stops something on their behalf.
 package notifications
 
 import (
@@ -70,7 +70,8 @@ func (n IdentityVerificationFailed) Messages(*models.User) (notification.Message
 	}}, nil
 }
 
-// TellOwners queues the notification for the workspace's active owners, who alone see billing.
+// TellOwners queues the notification for the workspace's active owners. Inside a transaction it is queued once
+// the transaction commits, so a change that rolls back tells nobody.
 func TellOwners(ctx context.Context, workspace *models.Workspace, n notification.Notification[*models.User]) error {
 	owners, err := models.MembersWithRoles(ctx, workspace, models.Owner)
 	if err != nil || len(owners) == 0 {
@@ -78,17 +79,6 @@ func TellOwners(ctx context.Context, workspace *models.Workspace, n notification
 	}
 
 	return notification.QueueAll(ctx, n, owners)
-}
-
-// TellManagers queues the notification for the workspace's active owners and admins. Inside a transaction it is
-// queued once the transaction commits, so a change that rolls back tells nobody.
-func TellManagers(ctx context.Context, workspace *models.Workspace, n notification.Notification[*models.User]) error {
-	managers, err := models.MembersWithRoles(ctx, workspace, models.Owner, models.Admin)
-	if err != nil || len(managers) == 0 {
-		return err
-	}
-
-	return notification.QueueAll(ctx, n, managers)
 }
 
 // WorkspaceURL is the workspace's overview, where a paused workspace or campaign shows why.

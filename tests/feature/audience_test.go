@@ -39,7 +39,7 @@ func listPath(workspace *models.Workspace, list *models.ContactList) string {
 
 func TestCampaignManagersCreateListsWithAVerifiedSender(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	tests.VerifiedDomain(client, &workspace, "acme.io")
 	as := client.ActingAs(&user)
 
@@ -57,7 +57,7 @@ func TestCampaignManagersCreateListsWithAVerifiedSender(t *testing.T) {
 
 func TestNewMembersOfADoubleOptInListWaitForConfirmation(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	list := newList(client, &workspace, true)
 	as := client.ActingAs(&user)
 
@@ -107,19 +107,20 @@ func TestSingleOptInListsSubscribeStraightAway(t *testing.T) {
 	}
 }
 
-func TestDevelopersSeeListsButCannotChangeThem(t *testing.T) {
+func TestMembersSeeAndManageLists(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.Member)
 	list := newList(client, &workspace, false)
 	as := client.ActingAs(&user)
 
 	as.Get(listsPath(&workspace)).
 		AssertInertia("contact_lists/Index").
 		AssertProp("lists.0.name", "News").
-		AssertProp("can_manage", false)
+		AssertProp("can_manage", true)
 	as.Get(listPath(&workspace, &list)).AssertInertia("contact_lists/Show")
-	as.PostJSON(listPath(&workspace, &list)+"/contacts", map[string]any{"email": "a@example.com"}).AssertForbidden()
-	as.Delete(listPath(&workspace, &list)).AssertForbidden()
+	as.PostJSON(listPath(&workspace, &list)+"/contacts", map[string]any{"email": "a@example.com"}).
+		AssertRedirectContains(listPath(&workspace, &list))
+	as.Delete(listPath(&workspace, &list)).AssertRedirect(listsPath(&workspace))
 }
 
 func TestOtherWorkspacesListsAreNotFound(t *testing.T) {

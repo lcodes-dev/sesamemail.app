@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/mail"
 	"go.laravel.com/urls"
@@ -55,6 +56,33 @@ func (EmailVerifications) Show(r *web.Request) *web.Response {
 		if err := audience.FollowConsent(r, user, newsConsent(r, models.ConsentForm, "sign_up")); err != nil {
 			return web.Fail(err)
 		}
+	}
+
+	return afterVerification(r, user)
+}
+
+func afterVerification(r *web.Request, user *models.User) *web.Response {
+	workspace, err := models.WorkspacesOf(user).First(r)
+	if db.IsNotFound(err) {
+		return auth.RedirectIntendedRoute("overview")
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	connection, err := models.ConnectionOf(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if connection != nil {
+		return auth.RedirectIntendedRoute("overview")
+	}
+	canManage, err := auth.Can(r, models.ManageAwsConnection(&workspace))
+	if err != nil {
+		return web.Fail(err)
+	}
+	if canManage {
+		return auth.RedirectIntendedRoute("aws-connections.create", "workspace", &workspace)
 	}
 
 	return auth.RedirectIntendedRoute("overview")

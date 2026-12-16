@@ -51,7 +51,7 @@ func TestMCPRequestsWithoutAValidTokenAreUnauthenticated(t *testing.T) {
 
 func TestTheServerListsItsTools(t *testing.T) {
 	client := tests.New(t)
-	_, token := connectedApp(client, models.Developer)
+	_, token := connectedApp(client, models.Member)
 
 	var names []string
 	for _, tool := range rpc(client, token, "tools/list", map[string]any{})["tools"].([]any) {
@@ -70,7 +70,7 @@ func TestTheServerListsItsTools(t *testing.T) {
 
 func TestTheReadToolsSeeTheTokensWorkspace(t *testing.T) {
 	client := tests.New(t)
-	workspace, token := connectedApp(client, models.Developer)
+	workspace, token := connectedApp(client, models.Member)
 	newTemplate(client, &workspace, models.TemplateMarketing, "<p>Hello</p>")
 
 	workspaces := structured(callTool(client, token, "list_workspaces", map[string]any{}))["workspaces"].([]any)
@@ -111,7 +111,7 @@ func TestTokensNeverReachOtherWorkspaces(t *testing.T) {
 
 func TestEverySaveOverMCPIsANewVersion(t *testing.T) {
 	client := tests.New(t)
-	workspace, token := connectedApp(client, models.CampaignManager)
+	workspace, token := connectedApp(client, models.Member)
 
 	created := structured(callTool(client, token, "create_template", map[string]any{"name": "Spring sale", "kind": "marketing", "subject": "Hi", "html": "<p>Sale</p>"}))
 	if created["version"] != float64(1) || created["lint"].([]any)[0].(map[string]any)["level"] != "error" {
@@ -148,7 +148,7 @@ func TestEverySaveOverMCPIsANewVersion(t *testing.T) {
 
 func TestImagesUploadOnceAndOnlyAsImages(t *testing.T) {
 	client := tests.New(t)
-	workspace, token := connectedApp(client, models.Developer)
+	workspace, token := connectedApp(client, models.Member)
 	// A 1×1 transparent PNG.
 	png := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
 

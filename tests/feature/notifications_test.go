@@ -14,24 +14,24 @@ import (
 	"app/tests"
 )
 
-func TestTheGuardrailPauseTellsOwnersAndAdminsOnce(t *testing.T) {
+func TestTheGuardrailPauseTellsOwnersOnce(t *testing.T) {
 	client := tests.New(t)
 	sent := notificationtest.New(client)
 	owner, workspace := tests.Member(client, models.Owner)
-	admin := tests.MemberOf(client, &workspace, models.Admin)
-	developer := tests.MemberOf(client, &workspace, models.Developer)
+	secondOwner := tests.MemberOf(client, &workspace, models.Owner)
+	member := tests.MemberOf(client, &workspace, models.Member)
 	tests.SendingRegion(client, &workspace, "eu-west-1")
 	week(client, &workspace, 1000, 78, 0)
 
 	check(sending.PauseUnhealthy(client.Context()))
 	check(sending.PauseUnhealthy(client.Context()))
 
-	for _, user := range []*models.User{&owner, &admin} {
+	for _, user := range []*models.User{&owner, &secondOwner} {
 		sent.AssertSentTo(user, func(paused notificationtest.Sent[notifications.SendingPaused]) bool {
 			return paused.Queued && paused.Notification.Workspace == workspace.Name
 		})
 	}
-	sent.AssertNotSentTo[notifications.SendingPaused](&developer)
+	sent.AssertNotSentTo[notifications.SendingPaused](&member)
 	sent.AssertSentTimes[notifications.SendingPaused](2)
 }
 

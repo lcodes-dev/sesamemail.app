@@ -393,12 +393,12 @@ func TestSubscribingEndsTheTrialBox(t *testing.T) {
 		AssertProp("billing.trial", nil)
 }
 
-func TestOtherRolesOnlySeeTheTrial(t *testing.T) {
+func TestMembersOnlySeeTheTrial(t *testing.T) {
 	client := billed(t)
-	developer, workspace := tests.Member(client, models.Developer)
+	member, workspace := tests.Member(client, models.Member)
 	owner := tests.MemberOf(client, &workspace, models.Owner)
 
-	client.ActingAs(&developer).Get("/w/"+workspace.Slug+"/overview").
+	client.ActingAs(&member).Get("/w/"+workspace.Slug+"/overview").
 		AssertProp("can_manage_billing", false).
 		AssertProp("billing.trial.ended", false).
 		AssertProp("billing.owner", owner.Name)
@@ -408,7 +408,7 @@ func TestOwnersHearTwoDaysBeforeTheTrialEndsOnce(t *testing.T) {
 	client := billed(t)
 	sent := notificationtest.New(client)
 	owner, workspace := tests.Member(client, models.Owner)
-	admin := tests.MemberOf(client, &workspace, models.Admin)
+	member := tests.MemberOf(client, &workspace, models.Member)
 	_, paying := tests.Member(client, models.Owner)
 	subscribed(client, &paying, models.PlanSend)
 
@@ -424,17 +424,20 @@ func TestOwnersHearTwoDaysBeforeTheTrialEndsOnce(t *testing.T) {
 		return trial.Notification.Workspace == workspace.Name &&
 			trial.Notification.EndsOn == workspace.TrialEndsAt.Format("Jan 2")
 	})
-	sent.AssertNotSentTo[notifications.TrialEnding](&admin)
+	sent.AssertNotSentTo[notifications.TrialEnding](&member)
 }
 
-func TestOnlyTheOwnerSeesBilling(t *testing.T) {
+func TestOnlyOwnersSeeBilling(t *testing.T) {
 	client := billed(t)
 	_, workspace := afterTrial(client, models.Owner)
-	admin := tests.MemberOf(client, &workspace, models.Admin)
-	as := client.ActingAs(&admin)
+	member := tests.MemberOf(client, &workspace, models.Member)
+	as := client.ActingAs(&member)
 
 	as.Get("/w/"+workspace.Slug+"/settings").AssertOK().AssertProp("billing", nil)
 	as.PostJSON("/w/"+workspace.Slug+"/checkouts", map[string]string{"plan": "send", "interval": "monthly"}).AssertForbidden()
+
+	secondOwner := tests.MemberOf(client, &workspace, models.Owner)
+	client.ActingAs(&secondOwner).Get("/w/"+workspace.Slug+"/overview").AssertProp("can_manage_billing", true)
 }
 
 func abandonedCheckout(status string) func(client *laraveltest.Client) *httpclienttest.Fake {

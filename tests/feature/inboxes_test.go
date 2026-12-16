@@ -49,7 +49,7 @@ func inboxPath(workspace *models.Workspace, inbox *models.Inbox) string {
 func TestCreatingAnInboxSetsUpReceivingForItsDomain(t *testing.T) {
 	client := tests.New(t)
 	started := workflowtest.New(client)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.Member)
 	domain := tests.VerifiedDomain(client, &workspace, "acme.io")
 	as := client.ActingAs(&user)
 
@@ -88,17 +88,17 @@ func TestInboxesNeedAVerifiedDomainAndAPlainAddress(t *testing.T) {
 	}).AssertInvalid("local_part", "identity_id")
 }
 
-func TestCampaignManagersWorkInboxesButCannotCreateThem(t *testing.T) {
+func TestMembersCreateAndManageInboxes(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	inbox := supportInbox(client, &workspace, true)
 	as := client.ActingAs(&user)
 
-	as.Get(inboxesPath(&workspace)).AssertOK().AssertProp("can_manage", false)
+	as.Get(inboxesPath(&workspace)).AssertOK().AssertProp("can_manage", true)
 	as.PostJSON(inboxesPath(&workspace), map[string]any{
 		"name": "Hello", "local_part": "hello", "identity_id": inbox.IdentityID, "forwarded": true, "auto_reply": false,
-	}).AssertForbidden()
-	as.DeleteJSON(inboxPath(&workspace, &inbox), nil).AssertForbidden()
+	}).AssertRedirectContains(inboxesPath(&workspace) + "/")
+	as.DeleteJSON(inboxPath(&workspace, &inbox), nil).AssertRedirect(inboxesPath(&workspace))
 }
 
 func TestTheInboxListsConversationsByView(t *testing.T) {
@@ -173,7 +173,7 @@ func TestSettingUpAForwardWalksThroughItsSteps(t *testing.T) {
 
 func TestInboxSettingsAreSavedAndInboxesDeleted(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Admin)
+	user, workspace := tests.Member(client, models.Member)
 	inbox := supportInbox(client, &workspace, false)
 	openConversation(client, &inbox, 1, models.ConversationOpen)
 	as := client.ActingAs(&user)
@@ -240,7 +240,7 @@ func TestAnInboxListsItsOwnSectionsAndFilters(t *testing.T) {
 
 func TestPickedConversationsChangeTogether(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	inbox := supportInbox(client, &workspace, true)
 	first := openConversation(client, &inbox, 1, models.ConversationOpen)
 	second := openConversation(client, &inbox, 2, models.ConversationOpen)

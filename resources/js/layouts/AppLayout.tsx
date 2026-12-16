@@ -1,6 +1,6 @@
 import { router, usePage } from '@inertiajs/react';
 
-import Shell, { type Crumb, type NavItem, initials } from '@/components/Shell';
+import Shell, { type Crumb, type NavItem } from '@/components/Shell';
 import type { SharedWorkspace } from '@/types';
 
 interface Props {
@@ -25,11 +25,6 @@ export default function AppLayout({ title, parent, bleed, children }: Props) {
             parent={parent}
             bleed={bleed}
             nav={workspaceNav(workspace, base)}
-            card={{
-                initials: initials(workspace.name),
-                name: workspace.name,
-                context: `Own AWS · ${workspace.home_region}`,
-            }}
             switcher={[
                 ...workspaces
                     .filter((other) => other.slug !== workspace.slug)

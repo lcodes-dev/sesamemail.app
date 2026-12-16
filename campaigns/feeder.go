@@ -476,7 +476,7 @@ func pause(ctx context.Context, workspace *models.Workspace, campaign *models.Ca
 		return err
 	}
 
-	return notifications.TellManagers(ctx, workspace, notifications.CampaignPaused{
+	return notifications.TellOwners(ctx, workspace, notifications.CampaignPaused{
 		Workspace: workspace.Name, Campaign: campaign.Name, Reason: reason, URL: page,
 	})
 }

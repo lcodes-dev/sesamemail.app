@@ -13,7 +13,7 @@ import (
 
 type SendingPause struct{}
 
-// Destroy resumes sending a guardrail paused, once an owner or admin has looked into why.
+// Destroy resumes sending a guardrail paused, once an owner has looked into why.
 func (SendingPause) Destroy(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {

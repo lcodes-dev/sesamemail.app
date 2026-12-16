@@ -35,6 +35,7 @@ type AWS struct {
 	denied              map[string]bool
 	deniedIn            map[key]bool // keyed by region and operation, as broken is
 	broken              map[key]bool // operations that fail in one region, keyed by region and operation
+	disabledRegions     map[string]bool
 	failNext            map[string]int
 	withoutWorkload     bool
 	root                bool
@@ -63,6 +64,7 @@ func New(productionRegion string, throttle func(ctx context.Context, target aws.
 		denied:              map[string]bool{},
 		deniedIn:            map[key]bool{},
 		broken:              map[key]bool{},
+		disabledRegions:     map[string]bool{},
 		failNext:            map[string]int{},
 		identities:          map[key]*identity{},
 		configurationSets:   map[key]map[string]aws.EventDestination{},
@@ -136,6 +138,14 @@ func (f *AWS) BreakIn(region, operation string) {
 	defer f.mu.Unlock()
 
 	f.broken[key{region, operation}] = true
+}
+
+// DisableRegion marks an opt-in AWS region as disabled in the account.
+func (f *AWS) DisableRegion(region string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.disabledRegions[region] = true
 }
 
 // FailNext makes the next times calls to operation fail.

@@ -87,7 +87,7 @@ func TestTheAdminConsoleIsHiddenWhenSaasIsOff(t *testing.T) {
 func TestSettingsAwsShowsWorkspaceIngestAndReplaysDeadLetters(t *testing.T) {
 	client := tests.New(t)
 	owner, workspace, region := sendingMember(client, models.Owner)
-	developer := tests.MemberOf(client, &workspace, models.Developer)
+	member := tests.MemberOf(client, &workspace, models.Member)
 	_, otherWorkspace := tests.Member(client, models.Owner)
 	otherRegion := tests.SendingRegion(client, &otherWorkspace, "us-east-1")
 
@@ -101,7 +101,7 @@ func TestSettingsAwsShowsWorkspaceIngestAndReplaysDeadLetters(t *testing.T) {
 	}
 
 	replay := map[string]any{"connection_region_id": region.ID}
-	client.ActingAs(&developer).PostJSON("/w/"+workspace.Slug+"/dead-letter-replays", replay).AssertForbidden()
+	client.ActingAs(&member).PostJSON("/w/"+workspace.Slug+"/dead-letter-replays", replay).AssertForbidden()
 	client.ActingAs(&owner).PostJSON("/w/"+workspace.Slug+"/dead-letter-replays", map[string]any{"connection_region_id": otherRegion.ID}).AssertNotFound()
 	client.ActingAs(&owner).PostJSON("/w/"+workspace.Slug+"/dead-letter-replays", replay).AssertRedirect("/w/" + workspace.Slug + "/settings/aws")
 	if calls := tests.FakeAWS(client).CallsTo("sqs:StartMessageMoveTask"); calls != 1 {

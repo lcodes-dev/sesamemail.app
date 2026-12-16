@@ -30,7 +30,7 @@ func subscribe(client *laraveltest.Client, list *models.ContactList, email, name
 
 func TestMissingFieldsRenderEmptyAndCountTheContactsLackingThem(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.Member)
 	template := previewTemplate(client, &workspace)
 	list := models.ContactList{WorkspaceID: workspace.ID, Name: "News"}
 	check(model.Create(client.Context(), &list))
@@ -57,7 +57,7 @@ func TestMissingFieldsRenderEmptyAndCountTheContactsLackingThem(t *testing.T) {
 func TestMembersSendTheDraftToThemselves(t *testing.T) {
 	client := tests.New(t)
 	queuetest.New(client)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	template := previewTemplate(client, &workspace)
 	as := client.ActingAs(&user)
 
@@ -74,7 +74,7 @@ func TestMembersSendTheDraftToThemselves(t *testing.T) {
 
 func TestShareLinksShowSampleDataForAWeek(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	template := previewTemplate(client, &workspace)
 
 	link := client.ActingAs(&user).Post(templatePath(&workspace, &template)+"/preview-shares", nil).Flash[string]("share_url")

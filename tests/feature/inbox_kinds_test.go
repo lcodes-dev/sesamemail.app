@@ -39,7 +39,7 @@ func TestInboxesAreSharedUnlessMadeForSupport(t *testing.T) {
 
 func TestASharedInboxOnlyKeepsConversationsOpenOrArchived(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
 	conversation := vatConversation(client, &workspace)
 	ctx := client.Context()
 	must(model.Query[models.Inbox]().WhereEq("id", conversation.InboxID).Update(ctx, db.Values{

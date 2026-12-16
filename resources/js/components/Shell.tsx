@@ -10,8 +10,6 @@ import { ToastProvider } from '@/components/ui/Toast';
 import type { Command } from '@/lib/commands';
 import { toggleMode, useMode } from '@/lib/mode';
 
-export { initials };
-
 export type Section =
     | 'overview'
     | 'senders'
@@ -43,7 +41,7 @@ interface Props {
     title: string;
     parent?: Crumb;
     nav: NavItem[];
-    card: { initials: string; name: string; context: string };
+    card?: { initials: string; name: string; context: string };
     switcher?: Crumb[];
     /** The actions ⌘K offers as soon as it opens; the rest it finds once typed into. */
     actions?: Command[];
@@ -138,7 +136,7 @@ export default function Shell({
                             className="ml-auto"
                         />
                     </div>
-                    <WorkspaceCard card={card} switcher={switcher} />
+                    {card && <WorkspaceCard card={card} switcher={switcher} />}
                     <button
                         type="button"
                         onClick={togglePalette}
@@ -148,7 +146,7 @@ export default function Shell({
                         <kbd className="ml-auto font-mono text-[11px]">⌘K</kbd>
                     </button>
                     <Nav items={nav} current={current} />
-                    <Footer mode={mode} />
+                    <Footer mode={mode} showAdminLink={!card} />
                 </aside>
                 <main
                     className={
@@ -183,7 +181,7 @@ function isActive(item: NavItem, path: string, items: NavItem[]) {
     return path === item.href || (!isRoot && within(item.href)) || (item.also ?? []).some(within);
 }
 
-function WorkspaceCard({ card, switcher }: { card: Props['card']; switcher: Crumb[] }) {
+function WorkspaceCard({ card, switcher }: { card: NonNullable<Props['card']>; switcher: Crumb[] }) {
     const [open, setOpen] = useState(false);
 
     return (
@@ -284,8 +282,8 @@ function PhoneButton({
     );
 }
 
-function Footer({ mode }: { mode: 'light' | 'dark' }) {
-    const { user } = usePage().props;
+function Footer({ mode, showAdminLink }: { mode: 'light' | 'dark'; showAdminLink: boolean }) {
+    const { user, saas_enabled } = usePage().props;
     const next = mode === 'dark' ? 'light' : 'dark';
 
     return (
@@ -303,6 +301,14 @@ function Footer({ mode }: { mode: 'light' | 'dark' }) {
                             <div className="truncate font-semibold">{user.name}</div>
                             <div className="truncate text-xs text-ink-muted">{user.email}</div>
                         </div>
+                        {showAdminLink && saas_enabled && user.platform_role && (
+                            <Link
+                                href="/admin"
+                                className="block border-b border-line px-3.5 py-2.5 text-left text-ui text-ink no-underline hover:bg-fill hover:no-underline"
+                            >
+                                Platform admin
+                            </Link>
+                        )}
                         <Link
                             href="/logout"
                             method="delete"

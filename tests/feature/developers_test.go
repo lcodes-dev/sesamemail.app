@@ -9,7 +9,7 @@ import (
 
 func TestKeysAndDirectSendingShareOnePage(t *testing.T) {
 	client := tests.New(t)
-	user, workspace, _ := sendingMember(client, models.Developer)
+	user, workspace, _ := sendingMember(client, models.Member)
 	_, _, err := models.IssueApiKey(client.Context(), &workspace, "Production app", &user)
 	check(err)
 

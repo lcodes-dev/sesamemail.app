@@ -10,6 +10,9 @@ import (
 	"app/models"
 )
 
+// DefaultWorkspaceName is the workspace created automatically for a new SaaS account.
+const DefaultWorkspaceName = "Default workspace"
+
 // OpenWorkspace opens a workspace with the user as its owner.
 func OpenWorkspace(ctx context.Context, owner *models.User, name, homeRegion string) (models.Workspace, error) {
 	return db.TransactionValue(ctx, func(ctx context.Context) (models.Workspace, error) {

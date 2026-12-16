@@ -105,22 +105,19 @@ func campaignPath(workspace *models.Workspace, campaign *models.Campaign) string
 	return campaignsPath(workspace) + "/" + campaign.ID.String()
 }
 
-func TestCampaignManagersDraftAndLaunchCampaignsAndDevelopersOnlyLook(t *testing.T) {
+func TestMembersDraftAndLaunchCampaigns(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)
 	ctx := client.Context()
-	developer := tests.MemberOf(client, &s.workspace, models.Developer)
-	manager := tests.MemberOf(client, &s.workspace, models.CampaignManager)
+	member := tests.MemberOf(client, &s.workspace, models.Member)
 
-	client.ActingAs(&developer).PostJSON(campaignsPath(&s.workspace), s.wizard()).AssertForbidden()
-	client.ActingAs(&manager).PostJSON(campaignsPath(&s.workspace), s.wizard()).AssertRedirectContains(campaignsPath(&s.workspace) + "/")
+	client.ActingAs(&member).PostJSON(campaignsPath(&s.workspace), s.wizard()).AssertRedirectContains(campaignsPath(&s.workspace) + "/")
 	campaign := must(model.Related[models.Campaign](&s.workspace, "campaigns").First(ctx))
 	if campaign.Status != models.CampaignDraft || campaign.FromAddress != "news@acme.io" || campaign.IdentityID == nil || *campaign.IdentityID != s.sender.ID {
 		t.Errorf("campaign = %s %s %v", campaign.Status, campaign.FromAddress, campaign.IdentityID)
 	}
 
-	client.ActingAs(&developer).PostJSON(campaignPath(&s.workspace, &campaign)+"/launches", nil).AssertForbidden()
-	client.ActingAs(&manager).PostJSON(campaignPath(&s.workspace, &campaign)+"/launches", nil).AssertRedirectContains(campaignPath(&s.workspace, &campaign))
+	client.ActingAs(&member).PostJSON(campaignPath(&s.workspace, &campaign)+"/launches", nil).AssertRedirectContains(campaignPath(&s.workspace, &campaign))
 
 	campaign = must(model.Find[models.Campaign](ctx, campaign.ID))
 	if campaign.Status != models.CampaignSending || campaign.Total != 2 || campaign.StartedAt == nil {
@@ -138,18 +135,18 @@ func TestCampaignManagersDraftAndLaunchCampaignsAndDevelopersOnlyLook(t *testing
 		t.Errorf("emails = %v", emails)
 	}
 
-	index := client.ActingAs(&developer).Get(campaignsPath(&s.workspace)).
+	index := client.ActingAs(&member).Get(campaignsPath(&s.workspace)).
 		AssertInertia("campaigns/Index").
 		AssertProp("campaigns.0.total", 2).
 		AssertProp("lists.0.subscribed", 2).
-		AssertProp("can_manage", false)
+		AssertProp("can_manage", true)
 	if len(index.Prop[[]any]("campaigns")) != 1 || len(index.Prop[[]any]("emails")) != 1 {
 		t.Error("index lists the wrong campaigns or emails")
 	}
-	client.ActingAs(&developer).Get(campaignPath(&s.workspace, &campaign)).
+	client.ActingAs(&member).Get(campaignPath(&s.workspace, &campaign)).
 		AssertInertia("campaigns/Show").
 		AssertProp("recipients.0.count", 2).
-		AssertProp("can_manage", false)
+		AssertProp("can_manage", true)
 
 	client.ActingAs(&s.owner).PostJSON(campaignPath(&s.workspace, &campaign)+"/launches", map[string]any{}).AssertInvalid("campaign")
 	again := campaign
@@ -481,20 +478,19 @@ func TestASendThatNeverSettledBecomesUncertain(t *testing.T) {
 	}
 }
 
-func TestCampaignManagersPauseResumeAndCancelCampaigns(t *testing.T) {
+func TestMembersPauseResumeAndCancelCampaigns(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)
-	developer := tests.MemberOf(client, &s.workspace, models.Developer)
+	member := tests.MemberOf(client, &s.workspace, models.Member)
 	campaign := s.sending(client)
 	path := campaignPath(&s.workspace, &campaign)
 	fake := tests.FakeAWS(client)
 
-	client.ActingAs(&developer).PostJSON(path+"/pause", nil).AssertForbidden()
-	client.ActingAs(&s.owner).PostJSON(path+"/pause", nil).AssertRedirectContains(path)
-	if paused := reloadCampaign(client, &campaign); paused.Status != models.CampaignPaused || paused.PausedBy == nil || *paused.PausedBy != s.owner.ID {
+	client.ActingAs(&member).PostJSON(path+"/pause", nil).AssertRedirectContains(path)
+	if paused := reloadCampaign(client, &campaign); paused.Status != models.CampaignPaused || paused.PausedBy == nil || *paused.PausedBy != member.ID {
 		t.Errorf("paused = %s %v", paused.Status, paused.PausedBy)
 	}
-	client.ActingAs(&developer).Get("/w/"+s.workspace.Slug+"/overview").
+	client.ActingAs(&member).Get("/w/"+s.workspace.Slug+"/overview").
 		AssertProp("sending.0.status", "paused").
 		AssertProp("sending.0.remaining", 2)
 	check(campaigns.Feed(client.Context()))
@@ -502,7 +498,7 @@ func TestCampaignManagersPauseResumeAndCancelCampaigns(t *testing.T) {
 		t.Errorf("calls = %d", calls)
 	}
 
-	client.ActingAs(&s.owner).DeleteJSON(path+"/pause", nil).AssertRedirectContains(path)
+	client.ActingAs(&member).DeleteJSON(path+"/pause", nil).AssertRedirectContains(path)
 	if status := reloadCampaign(client, &campaign).Status; status != models.CampaignSending {
 		t.Errorf("resumed = %s", status)
 	}
@@ -615,15 +611,14 @@ func TestDeletingASenderPausesTheCampaignsWaitingOnIt(t *testing.T) {
 	}
 }
 
-func TestCampaignManagersLaunchACampaignAsTheySaveIt(t *testing.T) {
+func TestMembersLaunchACampaignAsTheySaveIt(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)
-	developer := tests.MemberOf(client, &s.workspace, models.Developer)
+	member := tests.MemberOf(client, &s.workspace, models.Member)
 	sheet := s.wizard()
 	sheet["launch"] = true
 
-	client.ActingAs(&developer).PostJSON(campaignsPath(&s.workspace), sheet).AssertForbidden()
-	client.ActingAs(&s.owner).PostJSON(campaignsPath(&s.workspace), sheet).AssertRedirectContains(campaignsPath(&s.workspace) + "/")
+	client.ActingAs(&member).PostJSON(campaignsPath(&s.workspace), sheet).AssertRedirectContains(campaignsPath(&s.workspace) + "/")
 
 	campaign := must(model.Related[models.Campaign](&s.workspace, "campaigns").First(client.Context()))
 	if campaign.Status != models.CampaignSending || campaign.Total != 2 {

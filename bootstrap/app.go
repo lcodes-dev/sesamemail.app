@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"net/http"
 	"slices"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
+	"go.laravel.com/head"
 	"go.laravel.com/inertia"
 	"go.laravel.com/mail"
 	"go.laravel.com/middleware"
@@ -57,7 +59,28 @@ func Options() laravel.Options {
 		LogHandler: telemetry.start,
 		ViewFuncs:  telemetry.viewFuncs,
 		Errors:     web.Errors{Render: renderError, Report: telemetry.reportError},
-		Password:   rule.Password.Min(12),
+		Head: head.Config{
+			Defaults: head.Head{
+				ThemeColors: []head.ThemeColor{
+					{Color: "#faf6f0", Media: head.Light},
+					{Color: "#1c1815", Media: head.Dark},
+				},
+				Meta: map[string]string{
+					"og:locale": "en_US",
+				},
+			},
+			Errors: func(status int) head.Head {
+				if status == http.StatusNotFound {
+					return head.Head{
+						Robots:      "noindex, follow",
+						Description: "The page you are looking for could not be found.",
+					}
+				}
+
+				return head.Head{Robots: "noindex, follow"}
+			},
+		},
+		Password: rule.Password.Min(12),
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			m.Replace(middleware.HandleCORS{Paths: []string{"v1/*"}})
 			m.Web.Append(auth.Session[models.User]{})

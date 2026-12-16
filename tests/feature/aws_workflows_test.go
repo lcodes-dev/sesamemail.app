@@ -346,6 +346,39 @@ func TestDiscoveryKeepsTheRegionsTheAccountUses(t *testing.T) {
 	started.AssertStartedTimes[workflows.WireRegion](2)
 }
 
+func TestDiscoverySkipsDisabledOptInRegions(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	tests.FakeAWS(client).DisableRegion("eu-south-1")
+
+	workspace := client.Create(factories.Workspace, func(w *models.Workspace) { w.HomeRegion = "eu-west-1" })
+	connection := client.Create(factories.AwsConnection, func(c *models.AwsConnection) { c.WorkspaceID = workspace.ID })
+
+	workflowtest.Start(client, workflows.ConnectAws{
+		ConnectionID:      connection.ID,
+		CredentialVersion: connection.CredentialVersion,
+		Regions:           []string{"eu-west-1", "eu-south-1"},
+		Discover:          true,
+	}).AssertCompleted()
+
+	connection = must(model.Find[models.AwsConnection](ctx, connection.ID))
+	if connection.Status != models.ConnectionReady {
+		t.Fatalf("connection status = %s, want ready", connection.Status)
+	}
+	regions := must(connection.Regions().OrderBy("region").Pluck[string](ctx, "region"))
+	if !slices.Equal(regions, []string{"eu-west-1"}) {
+		t.Errorf("regions = %v; want [eu-west-1]", regions)
+	}
+	for _, step := range stepLog(client, connection.Subject()) {
+		if step.Label == "ses:GetAccount eu-south-1" {
+			t.Errorf("unexpected step log for disabled region: %+v", step)
+		}
+	}
+	started.AssertStartedTimes[workflows.WireRegion](1)
+}
+
 func TestSwitchingAccountsArchivesTheOldRegions(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()

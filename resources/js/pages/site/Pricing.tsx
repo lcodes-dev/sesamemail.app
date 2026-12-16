@@ -229,7 +229,7 @@ export default function Pricing() {
                                 <li>Everything in Send</li>
                                 <li>Shared inbox with assign, status and saved replies</li>
                                 <li>Campaigns, CSV import, signup and preference pages</li>
-                                <li>Contacts and lists API, and the Campaign manager role</li>
+                                <li>Contacts and lists API</li>
                             </ul>
                             <div className="add-label">Included</div>
                             <div className="addons">

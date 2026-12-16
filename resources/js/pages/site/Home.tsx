@@ -984,10 +984,7 @@ export default function Home() {
                             </span>
                             <div>
                                 <b>Can my team work in it too?</b>
-                                <p>
-                                    Yes. Invite teammates as Owner, Admin, Developer or Campaign manager, across
-                                    workspaces.
-                                </p>
+                                <p>Yes. Invite teammates as Owner or Member.</p>
                             </div>
                         </div>
                         <div className="qcard">

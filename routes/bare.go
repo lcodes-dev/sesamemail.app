@@ -13,6 +13,7 @@ import (
 	"app/handlers/oauth/metadata"
 	"app/handlers/oauth/tokens"
 	"app/handlers/public"
+	"app/handlers/site"
 	"app/handlers/subscriptions"
 	"app/handlers/templates"
 	"app/mcp"
@@ -21,6 +22,8 @@ import (
 // Bare routes skip sessions and CSRF: the templates are plain public downloads, one-click unsubscribes come from
 // mailbox providers, Creem signs its own webhooks, and shared previews are for people without an account.
 func Bare(route *routing.Router, cfg *config.Config) {
+	route.Get("/robots.txt", site.Robots)
+	route.Middleware(access.Saas{}).Get("/sitemap.xml", site.Sitemap)
 	route.Get("/aws/iam-policy.json", awsconnections.Templates{}.IAMPolicy)
 	route.Get("/aws/cloudformation.yaml", awsconnections.Templates{}.CloudFormation)
 	route.Post("/webhooks/creem", subscriptions.CreemWebhooks{}.Store)

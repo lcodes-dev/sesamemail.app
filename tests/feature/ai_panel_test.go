@@ -12,7 +12,7 @@ import (
 
 func TestThePanelShowsHowToConnectUntilAnAppIs(t *testing.T) {
 	client := tests.New(t)
-	user, workspace := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.Member)
 
 	client.ActingAs(&user).Get(templatesPath(&workspace)).
 		AssertProp("ai.connected", nil).
@@ -23,8 +23,8 @@ func TestThePanelShowsHowToConnectUntilAnAppIs(t *testing.T) {
 func TestOnceConnectedThePanelNamesTheAppAndItsRecentCalls(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
-	user, workspace := tests.Member(client, models.Developer)
-	_, elsewhere := tests.Member(client, models.Developer)
+	user, workspace := tests.Member(client, models.Member)
+	_, elsewhere := tests.Member(client, models.Member)
 	app := models.OauthClient{ClientID: "ssm_client_claude", Name: "Claude", RedirectURIs: db.JSON[[]string]{V: []string{"https://claude.ai/api/mcp/auth_callback"}}}
 	check(model.Create(ctx, &app))
 	must2(models.ConnectApp(ctx, user.ID, &app, workspace.ID))
@@ -47,8 +47,8 @@ func TestOnceConnectedThePanelNamesTheAppAndItsRecentCalls(t *testing.T) {
 func TestTeammatesSeeWhoConnectedAnApp(t *testing.T) {
 	client := tests.New(t)
 	ctx := client.Context()
-	user, workspace := tests.Member(client, models.Developer)
-	teammate := tests.MemberOf(client, &workspace, models.CampaignManager)
+	user, workspace := tests.Member(client, models.Member)
+	teammate := tests.MemberOf(client, &workspace, models.Member)
 	app := models.OauthClient{ClientID: "ssm_client_codex", Name: "Codex", RedirectURIs: db.JSON[[]string]{V: []string{"http://127.0.0.1/callback"}}}
 	check(model.Create(ctx, &app))
 	must2(models.ConnectApp(ctx, user.ID, &app, workspace.ID))

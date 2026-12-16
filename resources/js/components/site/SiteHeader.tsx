@@ -52,7 +52,11 @@ export default function SiteHeader() {
                         {open === 'product' && (
                             <div className="nav-menu">
                                 {products.map((p) => (
-                                    <Link key={p.href} href={p.href}>
+                                    <Link
+                                        key={p.href}
+                                        href={p.href}
+                                        className={url.startsWith(p.href) ? 'on' : undefined}
+                                    >
                                         <b>{p.name}</b>
                                         <span>{p.line}</span>
                                     </Link>

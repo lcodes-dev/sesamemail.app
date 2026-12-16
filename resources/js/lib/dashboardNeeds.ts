@@ -43,7 +43,7 @@ export function needsOf(workspace: SharedWorkspace & { base: string }, props: Da
     const { connection, regions, problems, identities, ai_drafts, first_run, has_templates, has_keys, billing } = props;
     const { paused, can_resume } = props;
     const { base } = workspace;
-    const managesConnection = workspace.role === 'owner' || workspace.role === 'admin';
+    const managesConnection = workspace.role === 'owner';
     const log =
         connection && managesConnection
             ? { label: 'View progress', href: `${base}/aws-connections/${connection.id}` }
