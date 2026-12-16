@@ -69,7 +69,7 @@ func deliverOnboarding(client *laraveltest.Client) {
 		return
 	}
 	fake := tests.FakeAWS(client)
-	for _, msg := range fake.PopNotifications(setup.Region, onboarding.Topic) {
+	for _, msg := range fake.PopNotifications(setup.Region, setup.Topic) {
 		client.PostJSON("/webhooks/aws/onboarding", msg).AssertOK()
 	}
 }

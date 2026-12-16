@@ -28,9 +28,10 @@ import (
 	"app/services"
 )
 
-// Topic names the topic customers' stacks report to, in Sesame's own account.
-// There's one in every offered region, because a stack can only report to a topic in its own region.
-const Topic = "sesame-onboarding"
+// DefaultTopic names the topic customers' stacks report to, in Sesame's own account, unless AWS_ONBOARDING_TOPIC
+// names another: installations that share an AWS account and region need a topic each, or every stack's callback
+// reaches all of them.
+const DefaultTopic = "sesame-onboarding"
 
 const (
 	expired = "This link has expired. Start again from Sesame."
@@ -50,6 +51,7 @@ type Onboarding struct {
 	Regions     []string
 	Principal   string
 	TemplateURL string
+	Topic       string
 	account     string
 }
 
@@ -74,13 +76,14 @@ func OfServer(ctx context.Context) (*Onboarding, error) {
 		Regions:     sesame.OfferedRegions(),
 		Principal:   iam.PrincipalARN(caller.ARN),
 		TemplateURL: bucketURL + "/" + iam.TemplateName(),
+		Topic:       sesame.AwsOnboardingTopic,
 		account:     caller.AccountID,
 	}, nil
 }
 
 // TopicARN is the single onboarding topic in Region that customer stacks report to.
 func (o *Onboarding) TopicARN() string {
-	return fmt.Sprintf("arn:%s:sns:%s:%s:%s", iam.Partition(o.Principal), o.Region, o.account, Topic)
+	return fmt.Sprintf("arn:%s:sns:%s:%s:%s", iam.Partition(o.Principal), o.Region, o.account, o.Topic)
 }
 
 // OwnsTopic reports whether topicARN is this server's onboarding callback topic.

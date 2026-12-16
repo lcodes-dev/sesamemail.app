@@ -70,7 +70,7 @@ func (*AwsSyncWebhooks) Run(ctx context.Context, c *console.Console) error {
 		if err != nil {
 			return err
 		}
-		topicARN, err := openCallbacks(ctx, driver, aws.Workload(setup.Region), endpoint)
+		topicARN, err := openCallbacks(ctx, driver, aws.Workload(setup.Region), setup.Topic, endpoint)
 		if err != nil {
 			return err
 		}

@@ -46,7 +46,7 @@ func (*AwsPublishTemplate) Run(ctx context.Context, c *console.Console) error {
 	if err != nil {
 		return err
 	}
-	topicARN, err := openCallbacks(ctx, driver, aws.Workload(setup.Region), endpoint)
+	topicARN, err := openCallbacks(ctx, driver, aws.Workload(setup.Region), setup.Topic, endpoint)
 	if err != nil {
 		return err
 	}
@@ -55,8 +55,8 @@ func (*AwsPublishTemplate) Run(ctx context.Context, c *console.Console) error {
 	return nil
 }
 
-func openCallbacks(ctx context.Context, driver aws.Driver, target aws.Target, endpoint string) (string, error) {
-	topicARN, err := driver.CreateTopic(ctx, target, onboarding.Topic)
+func openCallbacks(ctx context.Context, driver aws.Driver, target aws.Target, topic, endpoint string) (string, error) {
+	topicARN, err := driver.CreateTopic(ctx, target, topic)
 	if err != nil {
 		return "", err
 	}

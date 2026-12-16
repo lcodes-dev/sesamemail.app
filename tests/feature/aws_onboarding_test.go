@@ -59,7 +59,7 @@ func stackRequest(requestType, externalID string) map[string]any {
 }
 
 func postStack(client *laraveltest.Client, request map[string]any) {
-	tests.FakeAWS(client).Deliver("us-east-1", onboarding.Topic, request)
+	tests.FakeAWS(client).Deliver("us-east-1", onboarding.DefaultTopic, request)
 	deliverOnboarding(client)
 }
 
@@ -454,4 +454,19 @@ func TestARoleThatNeverWorksFailsTheStackAfterTwoMinutes(t *testing.T) {
 	if len(got) != 1 || got[0]["Status"] != "FAILED" {
 		t.Fatalf("answers = %v", got)
 	}
+}
+
+func TestEachInstallationListensOnItsOwnOnboardingTopic(t *testing.T) {
+	client := onboardingClient(t, laraveltest.Env(map[string]string{"AWS_ONBOARDING_TOPIC": "sesame-onboarding-dev"}))
+	user, workspace := tests.Member(client, models.Owner)
+
+	response := client.ActingAs(&user).Get("/w/" + workspace.Slug + "/aws-connections/create")
+	link := response.Prop[[]map[string]string]("stack.links")[0]["launch_url"]
+	_, review, _ := strings.Cut(link, "#/stacks/create/review?")
+	if got := must(url.ParseQuery(review)).Get("param_CallbackTopic"); got != "arn:aws:sns:us-east-1:123456789012:sesame-onboarding-dev" {
+		t.Errorf("callback topic = %q", got)
+	}
+
+	other := tests.FakeAWS(client).Deliver("us-east-1", onboarding.DefaultTopic, stackRequest("Create", "unknown"))
+	client.PostJSON("/webhooks/aws/onboarding", other).AssertForbidden()
 }

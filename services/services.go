@@ -41,6 +41,9 @@ type Sesame struct {
 	AllowStaticKeys bool
 	// AwsTemplateBucket is where aws:publish-template puts the template that quick-create links open.
 	AwsTemplateBucket string
+	// AwsOnboardingTopic names the SNS topic customers' stacks report to, so installations sharing an AWS account
+	// and region don't receive each other's callbacks.
+	AwsOnboardingTopic string
 
 	AdminEmail     string
 	AdminPassword  string
@@ -59,19 +62,20 @@ type Sesame struct {
 func New(env *config.Env, app *laravel.App) Services {
 	s := Services{
 		Sesame: Sesame{
-			SaasEnabled:       env.Bool("SAAS_ENABLED", false),
-			AwsRegion:         env.String("AWS_REGION", "eu-west-1"),
-			AwsProfile:        env.String("AWS_PROFILE", ""),
-			AwsDriver:         env.String("AWS_DRIVER", "real"),
-			AllowFakeAws:      env.Bool("ALLOW_FAKE_AWS", false),
-			AllowStaticKeys:   env.Bool("ALLOW_STATIC_KEYS", true),
-			AwsTemplateBucket: env.String("AWS_TEMPLATE_BUCKET", ""),
-			AdminEmail:        env.String("ADMIN_EMAIL", ""),
-			AdminPassword:     env.String("ADMIN_PASSWORD", ""),
-			AdminWorkspace:    env.String("ADMIN_WORKSPACE", ""),
-			NewsletterList:    env.String("SESAME_NEWSLETTER_LIST", "Sesame Mail Newsletter"),
-			NewsletterFrom:    env.String("SESAME_NEWSLETTER_FROM", "contact@sesamemail.app"),
-			SupportEmail:      strings.TrimSpace(env.String("SUPPORT_EMAIL", "")),
+			SaasEnabled:        env.Bool("SAAS_ENABLED", false),
+			AwsRegion:          env.String("AWS_REGION", "eu-west-1"),
+			AwsProfile:         env.String("AWS_PROFILE", ""),
+			AwsDriver:          env.String("AWS_DRIVER", "real"),
+			AllowFakeAws:       env.Bool("ALLOW_FAKE_AWS", false),
+			AllowStaticKeys:    env.Bool("ALLOW_STATIC_KEYS", true),
+			AwsTemplateBucket:  env.String("AWS_TEMPLATE_BUCKET", ""),
+			AwsOnboardingTopic: env.String("AWS_ONBOARDING_TOPIC", "sesame-onboarding"),
+			AdminEmail:         env.String("ADMIN_EMAIL", ""),
+			AdminPassword:      env.String("ADMIN_PASSWORD", ""),
+			AdminWorkspace:     env.String("ADMIN_WORKSPACE", ""),
+			NewsletterList:     env.String("SESAME_NEWSLETTER_LIST", "Sesame Mail Newsletter"),
+			NewsletterFrom:     env.String("SESAME_NEWSLETTER_FROM", "contact@sesamemail.app"),
+			SupportEmail:       strings.TrimSpace(env.String("SUPPORT_EMAIL", "")),
 		},
 		DNS: dns.System{},
 		Creem: Creem{
