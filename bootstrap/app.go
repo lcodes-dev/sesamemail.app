@@ -40,10 +40,20 @@ func Options() laravel.Options {
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {
 			*smtp = mails.SMTPFrom(env)
+			// Sesame's own AWS keys, when set, sign its mail and template uploads; the standard chain stays free for
+			// the host's credentials, such as Laravel Cloud's managed queue.
+			own := config.AWSCredentials{
+				AccessKeyID:     env.String("SESAME_AWS_ACCESS_KEY_ID", ""),
+				SecretAccessKey: env.String("SESAME_AWS_SECRET_ACCESS_KEY", ""),
+			}
+			if own.AccessKeyID != "" {
+				cfg.Mail.SES.Credentials = own
+			}
 			if bucket := env.String("AWS_TEMPLATE_BUCKET", ""); bucket != "" {
 				cfg.Filesystems.Disks["aws_templates"] = config.S3Disk{
-					Bucket: bucket,
-					Region: env.String("AWS_REGION", "eu-west-1"),
+					Bucket:      bucket,
+					Region:      env.String("AWS_REGION", "eu-west-1"),
+					Credentials: own,
 				}
 			}
 		},

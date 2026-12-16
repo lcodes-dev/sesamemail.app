@@ -34,7 +34,12 @@ type Services struct {
 type Sesame struct {
 	SaasEnabled bool
 	AwsRegion   string
-	// AwsProfile names a profile in ~/.aws for the server's own credentials; empty, the SDK's usual chain finds them.
+	// AwsKeys are the server's own credentials (SESAME_AWS_ACCESS_KEY_ID, SESAME_AWS_SECRET_ACCESS_KEY). They're kept
+	// out of the standard AWS_* names because those would override the credentials a host such as Laravel Cloud
+	// gives the SDK for its own services, like the managed queue.
+	AwsKeys aws.Credentials
+	// AwsProfile names a profile in ~/.aws for the server's own credentials when AwsKeys are empty; with neither, the
+	// SDK's usual chain finds them.
 	AwsProfile      string
 	AwsDriver       string
 	AllowFakeAws    bool
@@ -62,8 +67,12 @@ type Sesame struct {
 func New(env *config.Env, app *laravel.App) Services {
 	s := Services{
 		Sesame: Sesame{
-			SaasEnabled:        env.Bool("SAAS_ENABLED", false),
-			AwsRegion:          env.String("AWS_REGION", "eu-west-1"),
+			SaasEnabled: env.Bool("SAAS_ENABLED", false),
+			AwsRegion:   env.String("AWS_REGION", "eu-west-1"),
+			AwsKeys: aws.Credentials{
+				AccessKeyID:     env.String("SESAME_AWS_ACCESS_KEY_ID", ""),
+				SecretAccessKey: env.String("SESAME_AWS_SECRET_ACCESS_KEY", ""),
+			},
 			AwsProfile:         env.String("AWS_PROFILE", ""),
 			AwsDriver:          env.String("AWS_DRIVER", "real"),
 			AllowFakeAws:       env.Bool("ALLOW_FAKE_AWS", false),
@@ -89,7 +98,7 @@ func New(env *config.Env, app *laravel.App) Services {
 
 	switch environment := app.Config().App.Env; {
 	case s.Sesame.AwsDriver != "fake":
-		driver, err := real.New(context.Background(), s.Sesame.AwsProfile, limiter.ControlPlane, models.CredentialsOf)
+		driver, err := real.New(context.Background(), s.Sesame.AwsKeys, s.Sesame.AwsProfile, limiter.ControlPlane, models.CredentialsOf)
 		s.aws, s.awsErr = driver, err
 	case !s.Sesame.AllowFakeAws && environment != config.Local && environment != config.Testing:
 		s.awsErr = errors.New("AWS_DRIVER=fake only runs in the local and testing environments; set ALLOW_FAKE_AWS=true to use it anyway")

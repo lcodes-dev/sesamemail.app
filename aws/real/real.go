@@ -40,16 +40,23 @@ type connectionKey struct {
 	region  string
 }
 
-// New loads the server's own credentials, from the named profile in ~/.aws when profile isn't empty. throttle
-// guards SES control-plane calls; credentials looks up how a connection signs in.
+// New loads the server's own credentials: own's keys when set, else the named profile in ~/.aws when profile isn't
+// empty, else the SDK's usual chain. throttle guards SES control-plane calls; credentials looks up how a connection
+// signs in.
 func New(
 	ctx context.Context,
+	own aws.Credentials,
 	profile string,
 	throttle func(ctx context.Context, target aws.Target) error,
 	connectionCredentials func(ctx context.Context, connection uuid.UUID) (aws.Credentials, error),
 ) (*AWS, error) {
 	var options []func(*config.LoadOptions) error
-	if profile != "" {
+	switch {
+	case own.AccessKeyID != "" && own.SecretAccessKey != "":
+		options = append(options, config.WithCredentialsProvider(
+			credentials.NewStaticCredentialsProvider(own.AccessKeyID, own.SecretAccessKey, ""),
+		))
+	case profile != "":
 		options = append(options, config.WithSharedConfigProfile(profile))
 	}
 	workload, err := config.LoadDefaultConfig(ctx, options...)
