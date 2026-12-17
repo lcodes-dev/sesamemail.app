@@ -5,7 +5,6 @@ import BillingCard from '@/components/billing/BillingCard';
 import Button, { ButtonLink } from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import { FormDrawer } from '@/components/ui/Drawer';
-import EnableRegion from '@/components/aws/EnableRegion';
 import Field from '@/components/ui/Field';
 import KeyValueList from '@/components/ui/KeyValueList';
 import Menu from '@/components/ui/Menu';
@@ -16,7 +15,6 @@ import Switch from '@/components/ui/Switch';
 import ProgressBar from '@/components/ui/ProgressBar';
 import RadioCards from '@/components/ui/RadioCards';
 import RegionStatus from '@/components/aws/RegionStatus';
-import RequestProductionAccess, { type Draft } from '@/components/aws/RequestProductionAccess';
 import AppLayout from '@/layouts/AppLayout';
 import { connectionPills, credentialModes } from '@/lib/aws';
 import { checked, longDay, number } from '@/lib/format';
@@ -44,9 +42,7 @@ interface Props {
     connection: AwsConnection | null;
     receiving_update: { url: string; domain: string } | null;
     regions: ConnectionRegion[];
-    available: string[];
     team: Member[];
-    draft: Draft | null;
     billing: Billing | null;
     can_manage_aws: boolean;
     can_manage_team: boolean;
@@ -56,9 +52,7 @@ export default function Show({
     account,
     connection,
     regions,
-    available,
     team,
-    draft,
     billing,
     can_manage_aws,
     can_manage_team,
@@ -66,8 +60,6 @@ export default function Show({
 }: Props) {
     const { base, name } = useWorkspace();
     const [inviting, setInviting] = useState(false);
-    const [enabling, setEnabling] = useState(false);
-    const [requesting, setRequesting] = useState<string | null>(null);
     const activeOwners = team.filter((member) => member.role === 'owner' && member.status === 'active').length;
 
     return (
@@ -108,58 +100,33 @@ export default function Show({
                     <Card
                         title="Regions and quotas"
                         actions={
-                            can_manage_aws &&
-                            available.length > 0 && (
-                                <Button variant="secondary" onClick={() => setEnabling(true)}>
-                                    Enable a region
-                                </Button>
+                            can_manage_aws && (
+                                <ButtonLink variant="secondary" href={`${base}/settings/aws`}>
+                                    Manage regions →
+                                </ButtonLink>
                             )
                         }
                         flush
                     >
-                        <table className="data-table min-w-[640px] text-ui">
-                            <thead>
-                                <tr className="bg-subtle">
-                                    <th>Region</th>
-                                    <th>Access</th>
-                                    <th>Sent today</th>
-                                    <th className="text-right!">Max rate</th>
-                                    <th aria-label="Actions" />
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {regions.map((region) => (
-                                    <tr key={region.id}>
-                                        <td className="font-mono text-xs">{region.region}</td>
-                                        <td>
-                                            <RegionStatus status={region.status} />
-                                        </td>
-                                        <td className="w-[34%]">
-                                            <span className="font-mono text-xs tabular-nums">
-                                                {number(region.sent_24h)} / {number(region.max_24h)}
-                                            </span>
-                                            <ProgressBar
-                                                percent={region.max_24h ? (region.sent_24h / region.max_24h) * 100 : 0}
-                                            />
-                                        </td>
-                                        <td className="text-right font-mono text-xs">{number(region.max_rate)}/s</td>
-                                        <td className="text-right">
-                                            {region.status === 'sandbox' && can_manage_aws && (
-                                                <Button
-                                                    variant="secondary"
-                                                    onClick={() => setRequesting(region.region)}
-                                                >
-                                                    Request production access
-                                                </Button>
-                                            )}
-                                            {region.status === 'review' && (
-                                                <span className="text-xs text-info">AWS is reviewing</span>
-                                            )}
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
+                        <ul className="m-0 list-none p-0 text-ui">
+                            {regions.map((region) => (
+                                <li
+                                    key={region.id}
+                                    className="flex items-center gap-3 border-t border-divider px-3.5 py-2.5 first:border-t-0"
+                                >
+                                    <span className="w-32 font-mono text-xs">{region.region}</span>
+                                    <RegionStatus status={region.status} />
+                                    <span className="ml-auto w-[40%]">
+                                        <span className="font-mono text-xs tabular-nums">
+                                            {number(region.sent_24h)} / {number(region.max_24h)}
+                                        </span>
+                                        <ProgressBar
+                                            percent={region.max_24h ? (region.sent_24h / region.max_24h) * 100 : 0}
+                                        />
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
                         <p className="m-0 border-t border-divider px-3.5 py-2.5 text-xs text-ink-muted">
                             Sandbox regions only send to verified addresses. Quotas reset at 00:00 UTC.
                         </p>
@@ -168,22 +135,6 @@ export default function Show({
             </div>
 
             {inviting && <InviteTeammate onClose={() => setInviting(false)} />}
-            {enabling && connection && (
-                <EnableRegion
-                    account={connection.account_id}
-                    available={available}
-                    enabled={regions.map((region) => region.region)}
-                    onClose={() => setEnabling(false)}
-                />
-            )}
-            {requesting && draft && (
-                <RequestProductionAccess
-                    region={requesting}
-                    base={base}
-                    draft={draft}
-                    onClose={() => setRequesting(null)}
-                />
-            )}
         </AppLayout>
     );
 }

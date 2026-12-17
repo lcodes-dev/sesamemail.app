@@ -12,7 +12,7 @@ import ConversationPane, { type Member, type Pane, isShortcut } from '@/componen
 import CreateInboxDrawer from '@/components/inboxes/CreateInboxDrawer';
 import CustomerPanel from '@/components/inboxes/CustomerPanel';
 import { Empty, UpNext } from '@/components/inboxes/EmptyStates';
-import { type InboxRow, type InboxView, paneProps } from '@/components/inboxes/InboxSelector';
+import { type InboxRow, type CountedView, type InboxView, paneProps } from '@/components/inboxes/InboxSelector';
 import AppLayout from '@/layouts/AppLayout';
 import { number } from '@/lib/format';
 import { useQuery, useWorkspace } from '@/lib/hooks';
@@ -22,7 +22,7 @@ interface Props {
     conversations: { data: Conversation[] };
     view: InboxView;
     inboxes: InboxRow[];
-    counts: Record<InboxView, number>;
+    counts: Record<CountedView, number>;
     members: Member[];
     open: Pane | null;
     domains: { id: string; name: string }[];

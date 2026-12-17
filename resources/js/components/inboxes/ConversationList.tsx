@@ -2,7 +2,12 @@ import { Link, router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { priorityLabel } from '@/components/inboxes/ConversationPane';
-import InboxSelector, { type InboxRow, type InboxView, paneProps } from '@/components/inboxes/InboxSelector';
+import InboxSelector, {
+    type InboxRow,
+    type CountedView,
+    type InboxView,
+    paneProps,
+} from '@/components/inboxes/InboxSelector';
 import PriorityBars from '@/components/inboxes/PriorityBars';
 import Icon from '@/components/ui/Icon';
 import Menu from '@/components/ui/Menu';
@@ -27,7 +32,6 @@ const chips: Record<InboxKind, { view: InboxView; label: string }[]> = {
     ],
 };
 
-const counted: InboxView[] = ['all', 'unread', 'open', 'waiting', 'spam'];
 const priorities: Priority[] = ['urgent', 'high', 'medium', 'low', 'none'];
 const nextLink =
     'flex items-center gap-2.5 rounded-control border border-line bg-surface px-3 py-2.5 text-ui font-semibold text-ink no-underline shadow-card hover:bg-fill hover:no-underline';
@@ -47,7 +51,7 @@ export function ListHeader({
     inbox?: InboxRow;
     inboxes: InboxRow[];
     view: InboxView;
-    counts: Record<InboxView, number>;
+    counts: Record<CountedView, number>;
     canManage: boolean;
     searching: boolean;
     onSearch: (open: boolean) => void;
@@ -152,7 +156,7 @@ export function ListHeader({
                             className={chip(view === target)}
                         >
                             {label}
-                            {counted.includes(target) && counts[target] > 0 && (
+                            {target !== 'closed' && counts[target] > 0 && (
                                 <span className="font-normal">{number(counts[target])}</span>
                             )}
                         </Link>
@@ -312,7 +316,7 @@ export function NothingHere({
     inbox?: InboxRow;
     inboxes: InboxRow[];
     view: InboxView;
-    counts: Record<InboxView, number>;
+    counts: Record<CountedView, number>;
     searched: boolean;
     href: (changes: Record<string, string | null>) => string;
 }) {

@@ -6,21 +6,25 @@ import (
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/validation/rule"
 	"uuid"
 )
 
 type ConversationView string
 
 const (
-	ViewUnread     ConversationView = "unread"
-	ViewAll        ConversationView = "all"
-	ViewMine       ConversationView = "mine"
-	ViewUnassigned ConversationView = "unassigned"
-	ViewOpen       ConversationView = "open"
-	ViewWaiting    ConversationView = "waiting"
-	ViewClosed     ConversationView = "closed"
-	ViewSpam       ConversationView = "spam"
-	ViewCampaigns  ConversationView = "campaigns"
+	ViewUnread  ConversationView = "unread"
+	ViewAll     ConversationView = "all"
+	ViewOpen    ConversationView = "open"
+	ViewWaiting ConversationView = "waiting"
+	ViewClosed  ConversationView = "closed"
+	ViewSpam    ConversationView = "spam"
+)
+
+var (
+	KnownConversationView = rule.In(ViewUnread, ViewAll, ViewOpen, ViewWaiting, ViewClosed, ViewSpam)
+	KnownStatus           = rule.In(ConversationOpen, ConversationWaiting, ConversationClosed, ConversationSpam)
+	KnownPriority         = rule.In(NoPriority, LowPriority, MediumPriority, HighPriority, Urgent)
 )
 
 type ConversationFilter struct {
@@ -36,7 +40,7 @@ type ConversationFilter struct {
 
 // Query is the workspace's conversations in the filter's view, inbox, priority, assignee and search, in their order.
 func (f ConversationFilter) Query(workspaceID, userID uuid.UUID) *model.Builder[Conversation] {
-	query := inView(f.View, userID).
+	query := inView(f.View).
 		WhereEq("workspace_id", workspaceID).
 		When(f.Inbox != nil, func(q *model.Builder[Conversation]) *model.Builder[Conversation] {
 			return q.WhereEq("inbox_id", *f.Inbox)
@@ -51,12 +55,7 @@ func (f ConversationFilter) Query(workspaceID, userID uuid.UUID) *model.Builder[
 			return q.WhereNull("assignee_id")
 		}).
 		When(f.Q != "", func(q *model.Builder[Conversation]) *model.Builder[Conversation] {
-			return q.WhereGroup(func(q *model.Builder[Conversation]) *model.Builder[Conversation] {
-				like := "%" + f.Q + "%"
-				return q.WhereLike("subject", like, false).
-					OrWhereLike("customer_email", like, false).
-					OrWhereLike("customer_name", like, false)
-			})
+			return Mentioning(q, f.Q)
 		}).
 		With("assignee", "campaign")
 	if f.Sort == "oldest" {
@@ -66,7 +65,16 @@ func (f ConversationFilter) Query(workspaceID, userID uuid.UUID) *model.Builder[
 	return query.OrderByDesc("last_message_at").OrderByDesc("id")
 }
 
-func inView(view ConversationView, userID uuid.UUID) *model.Builder[Conversation] {
+// Mentioning narrows the conversations to those whose subject, customer email or customer name contains text.
+func Mentioning(query *model.Builder[Conversation], text string) *model.Builder[Conversation] {
+	like := "%" + text + "%"
+
+	return query.WhereGroup(func(q *model.Builder[Conversation]) *model.Builder[Conversation] {
+		return q.WhereLike("subject", like, false).OrWhereLike("customer_email", like, false).OrWhereLike("customer_name", like, false)
+	})
+}
+
+func inView(view ConversationView) *model.Builder[Conversation] {
 	query := model.Query[Conversation]()
 
 	switch view {
@@ -74,18 +82,12 @@ func inView(view ConversationView, userID uuid.UUID) *model.Builder[Conversation
 		return query.WhereEq("unread", true).WhereNe("status", ConversationSpam)
 	case ViewAll:
 		return query.WhereIn("status", []ConversationStatus{ConversationOpen, ConversationWaiting})
-	case ViewMine:
-		return query.WhereEq("status", ConversationOpen).WhereEq("assignee_id", userID)
-	case ViewUnassigned:
-		return query.WhereEq("status", ConversationOpen).WhereNull("assignee_id")
 	case ViewWaiting:
 		return query.WhereEq("status", ConversationWaiting)
 	case ViewClosed:
 		return query.WhereEq("status", ConversationClosed)
 	case ViewSpam:
 		return query.WhereEq("status", ConversationSpam)
-	case ViewCampaigns:
-		return query.WhereNotNull("campaign_id").WhereNe("status", ConversationSpam)
 	}
 
 	return query.WhereEq("status", ConversationOpen)
