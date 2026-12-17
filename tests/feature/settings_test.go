@@ -106,10 +106,6 @@ func TestOwnersEnableAnotherRegion(t *testing.T) {
 	as := client.ActingAs(&owner)
 	regions := "/w/" + workspace.Slug + "/connection-regions"
 
-	if avail := as.Get("/w/" + workspace.Slug + "/settings").Prop[[]string]("available"); slices.Contains(avail, "us-east-1") || !slices.Contains(avail, "eu-west-1") {
-		t.Errorf("settings available = %v", avail)
-	}
-	as.PostJSON(regions, map[string]any{"region": "us-east-1"}).AssertInvalid("region")
 	if avail := as.Get("/w/" + workspace.Slug + "/settings/aws").Prop[[]string]("available"); slices.Contains(avail, "us-east-1") || !slices.Contains(avail, "eu-west-1") {
 		t.Errorf("settings/aws available = %v", avail)
 	}

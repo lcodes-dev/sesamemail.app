@@ -22,8 +22,8 @@ type Change struct {
 
 func (f *Change) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Status, rule.In(models.ConversationOpen, models.ConversationWaiting, models.ConversationClosed, models.ConversationSpam)),
-		rule.Field(&f.Priority, rule.In(models.NoPriority, models.LowPriority, models.MediumPriority, models.HighPriority, models.Urgent)),
+		rule.Field(&f.Status, models.KnownStatus),
+		rule.Field(&f.Priority, models.KnownPriority),
 	)
 }
 

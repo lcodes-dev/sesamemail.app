@@ -5,7 +5,7 @@ import Icon from '@/components/ui/Icon';
 import { Kbd } from '@/components/ui/primitives';
 import { UpdatePermissionsNotice } from '@/components/ui/Notice';
 import PriorityBars from '@/components/inboxes/PriorityBars';
-import type { InboxRow, InboxView } from '@/components/inboxes/InboxSelector';
+import type { CountedView, InboxRow } from '@/components/inboxes/InboxSelector';
 import { number, when } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import type { Conversation, Priority } from '@/types';
@@ -24,7 +24,7 @@ export function UpNext({
     rows: Conversation[];
     inbox?: InboxRow;
     inboxes: InboxRow[];
-    counts: Record<InboxView, number>;
+    counts: Record<CountedView, number>;
     me: string;
     onOpen: (conversation: Conversation) => void;
 }) {

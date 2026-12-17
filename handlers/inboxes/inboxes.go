@@ -67,11 +67,8 @@ type Filters struct {
 
 func (f *Filters) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.View, rule.In(
-			models.ViewUnread, models.ViewAll, models.ViewMine, models.ViewUnassigned,
-			models.ViewOpen, models.ViewWaiting, models.ViewClosed, models.ViewSpam, models.ViewCampaigns,
-		)),
-		rule.Field(&f.Priority, rule.In(models.NoPriority, models.LowPriority, models.MediumPriority, models.HighPriority, models.Urgent)),
+		rule.Field(&f.View, models.KnownConversationView),
+		rule.Field(&f.Priority, models.KnownPriority),
 		rule.Field(&f.Assignee, rule.In("mine", "unassigned")),
 		rule.Field(&f.Sort, rule.In("oldest", "newest")),
 		rule.Field(&f.Q, rule.Max(200)),
@@ -159,7 +156,7 @@ func Index(r *web.Request) *web.Response {
 			return models.InboxRowsOf(ctx, &workspace)
 		}),
 		"counts": inertia.Lazy(func(ctx context.Context) (models.ConversationCounts, error) {
-			return models.ConversationCountsOf(ctx, workspace.ID, user.ID, filters.Inbox)
+			return models.ConversationCountsOf(ctx, workspace.ID, filters.Inbox)
 		}),
 		"members": inertia.Lazy(func(ctx context.Context) ([]actions.WorkspaceMember, error) {
 			return actions.WorkspaceMembers(ctx, &workspace)
