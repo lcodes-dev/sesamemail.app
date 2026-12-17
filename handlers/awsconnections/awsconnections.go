@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
+	"go.laravel.com/urls"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -125,6 +126,7 @@ func Create(r *web.Request) *web.Response {
 		"problem":    problem,
 		"connection": existing,
 		"regions":    regions,
+		"policy_url": urls.To(r, "/aws/iam-policy.json"),
 	})
 }
 

@@ -10,7 +10,6 @@ import (
 	"go.laravel.com/web"
 
 	"app/access"
-	"app/audience"
 	"app/billing"
 	"app/models"
 	"app/services"
@@ -45,7 +44,7 @@ func share(r *web.Request) (inertia.Props, error) {
 	var newsletter any = false
 	if saasEnabled {
 		newsletter = inertia.Lazy(func(ctx context.Context) (bool, error) {
-			workspace, err := audience.PlatformWorkspace(ctx)
+			workspace, err := models.PlatformWorkspace(ctx)
 
 			return workspace != nil, err
 		})

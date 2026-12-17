@@ -14,28 +14,11 @@ import (
 	"app/services"
 )
 
-// PlatformWorkspace is the workspace Sesame runs its own audience from: the oldest one a platform owner belongs to. It
-// is nil when no platform owner is in a workspace.
-func PlatformWorkspace(ctx context.Context) (*models.Workspace, error) {
-	workspace, err := model.Query[models.Workspace]().
-		WhereRaw(`exists (select 1 from memberships join users on users.id = memberships.user_id
-			where memberships.workspace_id = workspaces.id and memberships.status = ? and users.platform_role = ?)`,
-			models.MembershipActive, models.PlatformOwner).
-		OrderBy("created_at").
-		OrderBy("id").
-		First(ctx)
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-
-	return &workspace, err
-}
-
 // Newsletter is the platform's own list that the public site's form and users' product-news consent feed, named by
 // SESAME_NEWSLETTER_LIST. It is made, with double opt-in, the first time it's needed, and is nil when there is no
 // platform workspace to hold it.
 func Newsletter(ctx context.Context) (*models.ContactList, error) {
-	workspace, err := PlatformWorkspace(ctx)
+	workspace, err := models.PlatformWorkspace(ctx)
 	if err != nil || workspace == nil {
 		return nil, err
 	}

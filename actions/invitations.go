@@ -15,8 +15,9 @@ import (
 	"app/models"
 )
 
-// Invite emails a link to join the workspace, creating an account for people who don't have one yet.
-func Invite(ctx context.Context, workspace *models.Workspace, email string, role models.Role, inviter *models.User) (models.Membership, error) {
+// Invite emails a link to join the workspace, creating an account for people who don't have one yet. It returns the
+// link too, for a self-hosted install to show when its mail isn't set up yet.
+func Invite(ctx context.Context, workspace *models.Workspace, email string, role models.Role, inviter *models.User) (models.Membership, string, error) {
 	email = strings.ToLower(email)
 	token := str.Random(40)
 
@@ -53,15 +54,15 @@ func Invite(ctx context.Context, workspace *models.Workspace, email string, role
 		return membership, model.Create(ctx, &membership)
 	})
 	if err != nil {
-		return membership, err
+		return membership, "", err
 	}
 
 	url, err := urls.Route(ctx, "invitations.show", "token", token)
 	if err != nil {
-		return membership, err
+		return membership, "", err
 	}
 
-	return membership, mail.To(user).Queue(ctx, mails.Invitation{Workspace: workspace.Name, Inviter: inviter.Name, URL: url})
+	return membership, url, mail.To(user).Queue(ctx, mails.Invitation{Workspace: workspace.Name, Inviter: inviter.Name, URL: url})
 }
 
 func AcceptInvitation(ctx context.Context, membership *models.Membership, ip string) error {

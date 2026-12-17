@@ -54,6 +54,29 @@ func TestOwnersInviteTeammatesAndChangeTheirRoles(t *testing.T) {
 	client.AssertDatabaseCount("memberships", 1)
 }
 
+func TestSelfHostedInvitesAlsoShowTheLinkToShare(t *testing.T) {
+	client := tests.New(t)
+	emails := mailtest.New(client)
+	owner, workspace := tests.Member(client, models.Owner)
+
+	link := client.ActingAs(&owner).
+		PostJSON("/w/"+workspace.Slug+"/memberships", map[string]any{"email": "luca@acme.io", "role": "member"}).
+		Flash[string]("invite_url")
+	if sent := emails.Queued[mails.Invitation](); len(sent) != 1 || link != sent[0].Mailable.URL {
+		t.Errorf("invite_url = %q", link)
+	}
+}
+
+func TestSaasInvitesOnlyGoByEmail(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{"SAAS_ENABLED": "true"}))
+	mailtest.New(client)
+	owner, workspace := tests.Member(client, models.Owner)
+
+	client.ActingAs(&owner).
+		PostJSON("/w/"+workspace.Slug+"/memberships", map[string]any{"email": "luca@acme.io", "role": "member"}).
+		AssertFlashMissing("invite_url")
+}
+
 func TestOwnersCanInvitePromoteDemoteAndKeepTheLastOwner(t *testing.T) {
 	client := tests.New(t)
 	mailtest.New(client)

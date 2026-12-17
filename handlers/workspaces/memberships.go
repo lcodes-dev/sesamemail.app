@@ -15,6 +15,7 @@ import (
 	"app/access"
 	"app/actions"
 	"app/models"
+	"app/services"
 )
 
 // Memberships invites teammates, changes their roles and removes them.
@@ -52,10 +53,14 @@ func (Memberships) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if _, err := actions.Invite(r, &workspace, form.Email, form.Role, models.CurrentUser(r)); err != nil {
+	_, link, err := actions.Invite(r, &workspace, form.Email, form.Role, models.CurrentUser(r))
+	if err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", "Invitation sent to "+form.Email+".")
+	if !services.From(r).Sesame.SaasEnabled {
+		inertia.Flash(r, "invite_url", link)
+	}
 
 	return web.RedirectRoute("settings.show", "workspace", &workspace)
 }

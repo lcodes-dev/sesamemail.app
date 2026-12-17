@@ -24,7 +24,8 @@ func invite(client *laraveltest.Client, emails *mailtest.Fake, email string) (mo
 	workspace := client.Create(factories.Workspace)
 	inviter := client.Create(factories.User, func(user *models.User) { user.Name = "Giulia Rossi" })
 
-	must(actions.Invite(client.Context(), &workspace, email, models.Member, &inviter))
+	_, _, err := actions.Invite(client.Context(), &workspace, email, models.Member, &inviter)
+	check(err)
 
 	return workspace, lastInvitation(emails)
 }
@@ -102,7 +103,8 @@ func TestExpiredInvitationsCanBeSentAgain(t *testing.T) {
 	expireInvitations(client)
 
 	inviter := client.Create(factories.User)
-	must(actions.Invite(client.Context(), &workspace, "late@example.com", models.Owner, &inviter))
+	_, _, err := actions.Invite(client.Context(), &workspace, "late@example.com", models.Owner, &inviter)
+	check(err)
 
 	client.Get(lastInvitation(emails)).AssertOK()
 	client.AssertDatabaseCount("memberships", 1)
@@ -114,7 +116,7 @@ func TestMembersCannotBeInvitedAgain(t *testing.T) {
 	workspace := must(model.Find[models.Workspace](client.Context(), membership.WorkspaceID))
 	user := must(model.Find[models.User](client.Context(), membership.UserID))
 
-	_, err := actions.Invite(client.Context(), &workspace, user.Email, models.Member, &user)
+	_, _, err := actions.Invite(client.Context(), &workspace, user.Email, models.Member, &user)
 	if _, invalid := errors.AsType[*web.InputError](err); !invalid {
 		t.Errorf("err = %v, want a validation error", err)
 	}

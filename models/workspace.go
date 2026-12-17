@@ -181,3 +181,20 @@ func (w *Workspace) AudienceTabs(ctx context.Context) (AudienceTabs, error) {
 
 	return AudienceTabs{lists, suppressed}, err
 }
+
+// PlatformWorkspace is the workspace Sesame runs its own audience and mail from: the oldest one a platform owner belongs
+// to. It is nil when no platform owner is in a workspace.
+func PlatformWorkspace(ctx context.Context) (*Workspace, error) {
+	workspace, err := model.Query[Workspace]().
+		WhereRaw(`exists (select 1 from memberships join users on users.id = memberships.user_id
+			where memberships.workspace_id = workspaces.id and memberships.status = ? and users.platform_role = ?)`,
+			MembershipActive, PlatformOwner).
+		OrderBy("created_at").
+		OrderBy("id").
+		First(ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+
+	return &workspace, err
+}

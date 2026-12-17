@@ -22,3 +22,6 @@
 
 # go build output
 /app
+
+# The application key a self-hosted install generates on first start.
+/storage/app.key
