@@ -7,5 +7,6 @@ import (
 )
 
 func main() {
+	bootstrap.UseInstallDir()
 	laravel.Run(bootstrap.Options())
 }

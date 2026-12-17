@@ -119,7 +119,7 @@ func Options() laravel.Options {
 		Schema:     schema.Dumps,
 		Seeders:    seeders.All,
 
-		Commands:  append([]laravel.Command{start}, commands.All...),
+		Commands:  append([]laravel.Command{start, &commands.Doctor{Mail: system}}, commands.All...),
 		Schedule:  commands.Schedule,
 		Jobs:      slices.Concat(jobs.All, []any{campaigns.FeedCampaign{}, actions.LaunchScheduledCampaign{}, onboarding.RetryCallback{}}),
 		Workflows: workflows.All,

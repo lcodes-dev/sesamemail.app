@@ -17,17 +17,21 @@ Laravel for Go is a full-stack web framework built for ambitious applications. W
 
 Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
+## Self-hosting
+
+[docs/self-hosting.md](docs/self-hosting.md) covers preparing AWS and installing Sesame with one command on a Debian or Ubuntu server, with Docker Compose, or on Laravel Cloud.
+
 ## Running Sesame's workers
 
-Jobs run on three queues, each with its own worker pool, so a large import or a campaign burst never holds up a password reset or an API send:
+Every job runs on the `default` queue. On a self-hosted install, `sesame start` runs the web server, a queue worker and the scheduler in one process, after migrating. Elsewhere, run them separately:
 
-| Queue | Jobs | Command |
-| --- | --- | --- |
-| `sends` | `SendMessage`, one per email | `laravel queue:work --queue=sends --concurrency=8 --sleep=1` |
-| `default` | confirmation emails; also runs the SQS ticks (SES events, received email, onboarding) | `laravel queue:work --queue=default --concurrency=4` |
-| `imports` | contact imports, which can run for minutes | `laravel queue:work --queue=imports` |
+| Process | Command |
+| --- | --- |
+| Web | `laravel serve` |
+| Queue worker | `laravel queue:work --concurrency=8` |
+| Scheduler | `laravel schedule:work`, or a cron entry for `schedule:run` every minute (Laravel Cloud runs it for you) |
 
-Run the scheduler with a cron entry for `schedule:run` every minute (Laravel Cloud runs it for you); its tasks run on one server only. In development, `npm run dev` starts one worker that serves all three queues.
+Scheduled tasks run on one server only. In development, `npm run dev` starts all of them.
 
 ## Building a local binary
 

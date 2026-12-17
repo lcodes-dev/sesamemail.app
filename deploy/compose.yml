@@ -1,0 +1,48 @@
+# Self-hosted Sesame: the app, Caddy for HTTPS, and PostgreSQL. Put APP_DOMAIN in a .env file next to this one, point
+# the domain's DNS at this server, then run `docker compose up -d`. The setup link is in `docker compose logs sesame`.
+services:
+    sesame:
+        image: ghcr.io/lcodes-dev/sesamemail:${SESAME_VERSION:-latest}
+        restart: unless-stopped
+        environment:
+            APP_URL: https://${APP_DOMAIN:?Set APP_DOMAIN in .env, such as APP_DOMAIN=mail.example.com}
+            DATABASE_URL: postgres://sesame:sesame@postgres:5432/sesame
+            # Only Caddy can reach Sesame on this network, so its forwarded headers are trusted.
+            TRUSTED_PROXIES: '*'
+        env_file:
+            - path: sesame.env
+              required: false
+        volumes:
+            - storage:/app/storage
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+    caddy:
+        image: caddy:2
+        restart: unless-stopped
+        command: caddy reverse-proxy --from ${APP_DOMAIN} --to sesame:8000
+        ports:
+            - '80:80'
+            - '443:443'
+        volumes:
+            - caddy:/data
+
+    postgres:
+        image: postgres:18
+        restart: unless-stopped
+        environment:
+            POSTGRES_USER: sesame
+            POSTGRES_PASSWORD: sesame
+            POSTGRES_DB: sesame
+        volumes:
+            - postgres:/var/lib/postgresql
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U sesame']
+            interval: 5s
+            retries: 10
+
+volumes:
+    storage: {}
+    caddy: {}
+    postgres: {}

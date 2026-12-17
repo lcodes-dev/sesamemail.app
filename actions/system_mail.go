@@ -60,14 +60,14 @@ func (s *SystemMail) Send(ctx context.Context, email *laravelmail.Email) error {
 	return nil
 }
 
-// SystemSender is the address Sesame's own mail goes from, or "" when the platform workspace can't send any yet.
-func SystemSender(ctx context.Context, from string) (string, error) {
+// Sender is the address Sesame's own mail goes from, or "" when the platform workspace can't send any yet.
+func (s *SystemMail) Sender(ctx context.Context) (string, error) {
 	workspace, err := models.PlatformWorkspace(ctx)
 	if err != nil || workspace == nil {
 		return "", err
 	}
 
-	return (&SystemMail{From: from}).sender(ctx, workspace)
+	return s.sender(ctx, workspace)
 }
 
 func (s *SystemMail) sender(ctx context.Context, workspace *models.Workspace) (string, error) {
