@@ -76,5 +76,5 @@ func (j SendConfirmation) Handle(ctx context.Context) error {
 		return err
 	}
 
-	return model.UpdateJoinRow(ctx, &list, "contacts", contact.ID, db.Values{"confirm_sent_at": date.Now(ctx)})
+	return model.UpdateJoinRow(ctx, &list, contact.ID, db.Values{"confirm_sent_at": date.Now(ctx)}, "contacts")
 }

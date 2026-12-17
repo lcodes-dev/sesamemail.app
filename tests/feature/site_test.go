@@ -130,7 +130,7 @@ func TestTheNewsletterListIsMadeOnceWhenFirstNeeded(t *testing.T) {
 
 func TestTheNewsletterListCanBeRenamed(t *testing.T) {
 	client := tests.New(t, laraveltest.Env(map[string]string{
-		"SAAS_ENABLED": "true",
+		"SAAS_ENABLED":           "true",
 		"SESAME_NEWSLETTER_LIST": "Product news", "SESAME_NEWSLETTER_FROM": "news@example.com",
 	}))
 	queuetest.New(client)

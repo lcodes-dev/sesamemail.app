@@ -106,10 +106,10 @@ func Unsubscribe(ctx context.Context, list *models.ContactList, contact *models.
 		return err
 	}
 
-	err = model.UpdateJoinRow(ctx, list, "contacts", contact.ID, db.Values{
+	err = model.UpdateJoinRow(ctx, list, contact.ID, db.Values{
 		"status":          models.MemberUnsubscribed,
 		"unsubscribed_at": date.Now(ctx),
-	})
+	}, "contacts")
 	if err != nil {
 		return err
 	}
@@ -192,8 +192,8 @@ func setStatus(ctx context.Context, list *models.ContactList, contactID uuid.UUI
 	}
 
 	if exists {
-		return model.UpdateJoinRow(ctx, list, "contacts", contactID, values)
+		return model.UpdateJoinRow(ctx, list, contactID, values, "contacts")
 	}
 
-	return model.AttachWith(ctx, list, "contacts", map[uuid.UUID]db.Values{contactID: values})
+	return model.AttachWith(ctx, list, map[uuid.UUID]db.Values{contactID: values}, "contacts")
 }
