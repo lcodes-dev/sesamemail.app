@@ -18,12 +18,7 @@ import (
 
 type Setup struct{}
 
-type SetupQuery struct {
-	Code string `json:"code"`
-}
-
 type CompleteSetup struct {
-	Code      string `json:"code"`
 	Name      string `json:"name"`
 	Email     string `json:"email" transform:"lowercase"`
 	Password  string `json:"password"`
@@ -42,18 +37,6 @@ func (f *CompleteSetup) Rules() validation.Rules {
 }
 
 func (Setup) Create(r *web.Request) *web.Response {
-	query, err := r.Query[SetupQuery]()
-	if err != nil {
-		return web.Fail(err)
-	}
-	unlocked, err := actions.SetupUnlocked(r, query.Code)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if !unlocked {
-		return inertia.Render("Setup", inertia.Props{"locked": true})
-	}
-
 	sesame := services.From(r).Sesame
 	account, err := actions.ServerAwsAccount(r)
 	if err != nil {
@@ -61,8 +44,6 @@ func (Setup) Create(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("Setup", inertia.Props{
-		"locked":      false,
-		"code":        query.Code,
 		"regions":     sesame.OfferedRegions(),
 		"region":      sesame.AwsRegion,
 		"aws_account": account,
@@ -73,13 +54,6 @@ func (Setup) Store(r *web.Request) *web.Response {
 	form, err := r.Validate[CompleteSetup]()
 	if err != nil {
 		return web.Fail(err)
-	}
-	unlocked, err := actions.SetupUnlocked(r, form.Code)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if !unlocked {
-		return web.Invalid("code", "This setup link has expired. Get a new one with `docker compose exec sesame sesame setup:link`.")
 	}
 
 	user, err := actions.CompleteSetup(r, actions.FirstAdmin{

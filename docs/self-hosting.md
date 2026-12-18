@@ -48,13 +48,9 @@ That's the whole install. It runs three containers:
 
 Your data lives in Docker volumes, so it survives restarts, updates and `docker compose down`.
 
-## 3. Open the setup link
+## 3. Create your account
 
-```sh
-docker compose exec sesame sesame setup:link
-```
-
-This prints a link like `https://mail.example.com/setup?code=…`. Only that link opens the setup page, so nobody else can claim your install. On the setup page:
+Open `https://mail.example.com`. Until someone has an account, Sesame sends every visitor to its setup page, so do this right after starting it. On the setup page:
 
 1. **Create your account and workspace,** and pick the AWS region you'll send from. Choose the one closest to your recipients.
 2. **Connect AWS.** Sesame shows a command to paste into [AWS CloudShell](https://console.aws.amazon.com/cloudshell/home). It creates a `sesame` IAM user with only the permissions Sesame needs and prints a key, which you paste back. If you put `SESAME_AWS_ACCESS_KEY_ID` and `SESAME_AWS_SECRET_ACCESS_KEY` in `.env` beforehand, Sesame connects with them and skips this step.
@@ -84,7 +80,7 @@ Everything except `APP_DOMAIN` is optional. Put settings in `.env` next to `comp
 | `MAIL_FROM_ADDRESS` | `sesame@` your first verified domain | Sender of Sesame's own mail. It must be a verified sender in your workspace. |
 | `MAIL_MAILER` | `sesame` | How Sesame sends its own mail. `sesame` sends through your workspace. You can also use `smtp`, `ses`, `resend` or `log`. |
 | `APP_KEY` | generated into the `storage` volume | Encrypts stored AWS keys and signs links |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_WORKSPACE` | none | Create the owner on the first visit instead of with the setup link |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_WORKSPACE` | none | Create the owner on the first visit instead of on the setup page |
 
 **Already running a reverse proxy on the server?** Remove the `caddy` service from `compose.yml`, add `ports: ['127.0.0.1:8000:8000']` to the `sesame` service, and point your proxy at `http://127.0.0.1:8000`.
 
@@ -99,7 +95,6 @@ docker compose cp sesame:/app/storage/app.key app.key
 
 ## Troubleshooting
 
-- **The setup page asks for a link.** Run `docker compose exec sesame sesame setup:link`.
 - **The site doesn't load over HTTPS.** Check that the A record points at the server and that ports 80 and 443 are open, including in your cloud provider's firewall. `docker compose logs caddy` shows why a certificate failed.
 - **Invitations or password resets don't arrive.** Until a domain is verified, Sesame can't send its own mail. When you invite someone, Settings shows the invite link to copy. To get into an account, run `docker compose exec sesame sesame user:reset-link you@example.com` for a one-hour reset link.
 - **Emails never show as delivered, or no events arrive.** Sesame must be reachable on `https://` from the internet. After changing `APP_DOMAIN`, run `docker compose up -d`, and Sesame points AWS at the new address when it starts.

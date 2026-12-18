@@ -69,11 +69,7 @@ func (d *Doctor) Run(ctx context.Context, c *console.Console) error {
 	pass("The database is reachable and migrated")
 
 	if !done {
-		link, err := actions.SetupLink(ctx)
-		if err != nil {
-			return err
-		}
-		warn("Nobody has set Sesame up yet. Open %s", link)
+		warn("Nobody has set Sesame up yet. Open %s to create the owner account", cfg.App.URL)
 		return finish()
 	}
 	pass("Setup is done")

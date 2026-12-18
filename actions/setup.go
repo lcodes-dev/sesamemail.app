@@ -3,18 +3,14 @@ package actions
 import (
 	"cmp"
 	"context"
-	"crypto/subtle"
 	"strings"
 	"time"
 
 	"go.laravel.com/cache"
-	"go.laravel.com/config"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/model"
-	"go.laravel.com/str"
-	"go.laravel.com/urls"
 
 	"app/models"
 	"app/services"
@@ -28,8 +24,6 @@ type FirstAdmin struct {
 	// Region is the workspace's home region; it defaults to AWS_REGION.
 	Region string
 }
-
-const setupCodeKey = "setup.code"
 
 // CompleteSetup creates the platform owner, and their workspace unless this is a SaaS install. It returns nil
 // when someone else finished setup first.
@@ -118,44 +112,6 @@ func SetupPending(ctx context.Context) (bool, error) {
 	admin, err := CompleteSetupFromEnv(ctx)
 
 	return admin == nil, err
-}
-
-// SetupCode guards the setup page of a fresh install, so the owner account goes to whoever can read the server's
-// output and not to the first visitor who finds the address.
-func SetupCode(ctx context.Context) (string, error) {
-	if _, err := cache.Add(ctx, setupCodeKey, str.Random(32), 30*24*time.Hour); err != nil {
-		return "", err
-	}
-	code, _, err := cache.Get[string](ctx, setupCodeKey)
-
-	return code, err
-}
-
-// SetupUnlocked reports whether code opens the setup page. The local environment needs none, for development.
-func SetupUnlocked(ctx context.Context, code string) (bool, error) {
-	if config.From(ctx).App.Env == config.Local {
-		return true, nil
-	}
-	want, err := SetupCode(ctx)
-	if err != nil || code == "" {
-		return false, err
-	}
-
-	return subtle.ConstantTimeCompare([]byte(want), []byte(code)) == 1, nil
-}
-
-// SetupLink is the setup page's address with its code, or "" once setup is done.
-func SetupLink(ctx context.Context) (string, error) {
-	pending, err := SetupPending(ctx)
-	if err != nil || !pending {
-		return "", err
-	}
-	code, err := SetupCode(ctx)
-	if err != nil {
-		return "", err
-	}
-
-	return urls.Route(ctx, "setup", "code", code)
 }
 
 // ServerAwsAccount is the AWS account of the server's own credentials, or "" when it has none this install may use.

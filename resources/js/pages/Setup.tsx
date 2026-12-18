@@ -3,39 +3,19 @@ import { useState } from 'react';
 
 import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
-import Notice from '@/components/ui/Notice';
 import Select from '@/components/ui/Select';
 import AuthLayout from '@/layouts/AuthLayout';
 import { regionGroup, regionName } from '@/lib/format';
 
 interface Props {
-    locked: boolean;
-    code?: string;
     regions?: string[];
     region?: string;
     aws_account?: string;
 }
 
-export default function Setup({ locked, code = '', regions = [], region: defaultRegion = '', aws_account }: Props) {
+export default function Setup({ regions = [], region: defaultRegion = '', aws_account }: Props) {
     const { saas_enabled } = usePage().props;
     const [region, setRegion] = useState(defaultRegion);
-
-    if (locked) {
-        return (
-            <AuthLayout
-                title="Set up Sesame"
-                lead="Open the setup link from your server to create the owner account."
-                note="First run"
-            >
-                <div className="flex flex-col gap-2 text-ui text-ink-soft">
-                    <p className="m-0">
-                        Sesame prints it when it starts. To see it again, run this next to your compose.yml:
-                    </p>
-                    <p className="m-0 font-mono text-xs">docker compose exec sesame sesame setup:link</p>
-                </div>
-            </AuthLayout>
-        );
-    }
 
     return (
         <AuthLayout
@@ -50,12 +30,6 @@ export default function Setup({ locked, code = '', regions = [], region: default
             <Form action="/setup" method="post" className="flex flex-col gap-3">
                 {({ errors, processing }) => (
                     <>
-                        <input type="hidden" name="code" value={code} />
-                        {errors.code && (
-                            <Notice tone="bad" className="text-ui text-ink">
-                                {errors.code}
-                            </Notice>
-                        )}
                         <Field
                             label="Your name"
                             name="name"

@@ -14,7 +14,7 @@ func TestDoctorOnAFreshInstallPointsToSetup(t *testing.T) {
 	client.Command("doctor").
 		AssertSuccessful().
 		AssertOutputContains("✓ APP_URL is https://mail.example.com").
-		AssertOutputContains("Nobody has set Sesame up yet. Open https://mail.example.com/setup?code=")
+		AssertOutputContains("Nobody has set Sesame up yet. Open https://mail.example.com to create the owner account")
 }
 
 func TestDoctorFailsWithoutHttpsOrAws(t *testing.T) {

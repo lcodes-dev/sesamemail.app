@@ -3,7 +3,7 @@
 #   1. Point your domain's DNS A record at this server.
 #   2. Next to this file, make a .env file with your domain:  echo "APP_DOMAIN=mail.example.com" > .env
 #   3. docker compose up -d
-#   4. Open the setup link that `docker compose logs sesame` shows.
+#   4. Open https://mail.example.com and create your account.
 #
 # Every other setting is optional and goes in the same .env file.
 services:

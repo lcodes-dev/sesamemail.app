@@ -13,8 +13,8 @@ import (
 	"app/actions"
 )
 
-// Start runs a self-hosted Sesame in one process: it migrates, points AWS at this APP_URL when it changed, prints
-// the setup link on a fresh install, then serves the app while it works the queue and runs the schedule.
+// Start runs a self-hosted Sesame in one process: it migrates, points AWS at this APP_URL when it changed, says where
+// to create the first account on a fresh install, then serves the app while it works the queue and runs the schedule.
 type Start struct {
 	// App runs the commands Start is made of; bootstrap sets it when the application is built.
 	App *laravel.App
@@ -45,12 +45,12 @@ func (s *Start) Run(ctx context.Context, c *console.Console) error {
 	if err := s.App.Call(ctx, c, "aws:sync-webhooks", "--if-changed"); err != nil {
 		c.Warnf("Couldn't point AWS's webhooks at this server yet: %v", err)
 	}
-	link, err := actions.SetupLink(ctx)
+	pending, err := actions.SetupPending(ctx)
 	if err != nil {
 		return err
 	}
-	if link != "" {
-		c.Success("Sesame is ready. Open this link to create your account: " + link)
+	if pending {
+		c.Success("Sesame is ready. Open " + config.From(ctx).App.URL + " to create your account.")
 	}
 
 	return s.serve(ctx, c)
