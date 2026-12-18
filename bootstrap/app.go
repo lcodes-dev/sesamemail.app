@@ -98,11 +98,9 @@ func Options() laravel.Options {
 		},
 		Password: rule.Password.Min(8),
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
-			switch {
-			case len(proxies) > 0:
+			// Laravel Cloud trusts its own proxies; the Compose file trusts its Caddy with TRUSTED_PROXIES.
+			if len(proxies) > 0 {
 				m.Proxies = proxies
-			case !cfg.App.Cloud:
-				m.Proxies = localProxies
 			}
 			m.Replace(middleware.HandleCORS{Paths: []string{"v1/*"}})
 			m.Web.Append(auth.Session[models.User]{})

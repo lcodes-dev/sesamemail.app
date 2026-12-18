@@ -50,8 +50,7 @@ func (s *Start) Run(ctx context.Context, c *console.Console) error {
 		return err
 	}
 	if link != "" {
-		c.Success("Sesame is ready to set up. Open this link to create your account:")
-		c.Line("  " + link)
+		c.Success("Sesame is ready. Open this link to create your account: " + link)
 	}
 
 	return s.serve(ctx, c)

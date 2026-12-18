@@ -1,7 +1,7 @@
 name: Release
 
-# Pushing a version tag, such as v1.0.0, publishes the self-hosting release: a tarball per architecture with the
-# binary and its public assets, checksums, deploy/install.sh and deploy/compose.yml, and the container image.
+# Pushing a version tag, such as v1.0.0, publishes the self-hosting release: the container image on ghcr.io, and a
+# GitHub release with the matching deploy/compose.yml.
 on:
     push:
         tags: ['v*']
@@ -11,42 +11,16 @@ permissions:
     packages: write
 
 jobs:
-    binaries:
-        name: Binaries
+    release:
+        name: GitHub release
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v7
 
-            - uses: actions/setup-node@v7
-              with:
-                  node-version: 24
-                  cache: npm
-
-            - uses: actions/setup-go@v6
-              with:
-                  go-version-file: go.mod
-
-            - name: Build assets
-              run: npm ci && npm run build
-
-            - name: Build binaries
-              run: |
-                  for arch in amd64 arm64; do
-                      rm -rf dist/sesame
-                      mkdir -p dist/sesame/storage/app/public dist/sesame/storage/app/private dist/sesame/storage/logs
-                      CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w" -o dist/sesame/sesame .
-                      cp -R public dist/sesame/public
-                      tar -czf "dist/sesame-linux-$arch.tar.gz" -C dist sesame
-                  done
-                  cd dist && sha256sum sesame-linux-*.tar.gz > SHA256SUMS
-
             - name: Publish the release
               env:
                   GH_TOKEN: ${{ github.token }}
-              run: >-
-                  gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
-                  dist/sesame-linux-amd64.tar.gz dist/sesame-linux-arm64.tar.gz dist/SHA256SUMS
-                  deploy/install.sh deploy/compose.yml
+              run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes deploy/compose.yml
 
     image:
         name: Container image

@@ -17,7 +17,7 @@ This is a full-stack Laravel for Go application with an Inertia + React + TypeSc
 - `database/` — Migrations, seeders, and factories.
 - `resources/js/pages/` — Inertia React page components.
 - `tests/feature/` — Feature and direct component tests using `tests.New(t)`.
-- `deploy/`, `Dockerfile` and `.github/workflows/release.yml` — Self-hosting: the Compose file, the install script, the image and the tagged release. `docs/self-hosting.md` is the guide, and `commands/start.go`, `setup.go` and `doctor.go` are the self-hosting commands.
+- `deploy/compose.yml`, `Dockerfile` and `.github/workflows/release.yml` — Self-hosting, which is Docker Compose only (Laravel Cloud runs the hosted SaaS): the Compose file, the image and the tagged release. `docs/self-hosting.md` is the guide, and `commands/start.go` (the image's command) and `doctor.go` are the self-hosting commands.
 
 ## Commands
 

@@ -13,10 +13,6 @@ import (
 	"go.laravel.com/crypt"
 )
 
-// localProxies are trusted when TRUSTED_PROXIES is unset, so a reverse proxy on the same machine, such as the Caddy
-// that `sesame setup` installs, passes on the visitor's address and HTTPS. Laravel Cloud trusts its own.
-var localProxies = []string{"127.0.0.1/32", "::1/128"}
-
 // applyDefaults fills in what a self-hosted install would otherwise have to set. A variable that is set always wins,
 // so an install that sets its own, such as on Laravel Cloud, sees no change.
 func applyDefaults(cfg *config.Config, env *config.Env, saas bool) {

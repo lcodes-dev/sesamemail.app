@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 
-# Sesame for self-hosting: one static binary with its public assets. Run it with deploy/compose.yml.
+# Sesame for self-hosting: one static binary, its public assets and a storage folder. Run it with deploy/compose.yml.
+# `sesame start` migrates, prints the setup link on a fresh install, then serves the app with its queue worker and
+# scheduler, so the image needs no entrypoint script.
 
 FROM --platform=$BUILDPLATFORM node:24-alpine AS assets
 WORKDIR /src
@@ -20,10 +22,11 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
 
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
-COPY --from=binary --chown=nonroot:nonroot /out/ /app/
+COPY --from=binary /out/sesame /usr/local/bin/sesame
+COPY --from=binary --chown=nonroot:nonroot /out/storage /app/storage
 COPY --from=assets /src/public /app/public
 ENV SERVER_HOST=0.0.0.0
 EXPOSE 8000
 VOLUME /app/storage
-ENTRYPOINT ["/app/sesame"]
+ENTRYPOINT ["sesame"]
 CMD ["start"]

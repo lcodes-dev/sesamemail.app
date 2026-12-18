@@ -1,48 +1,63 @@
-# Self-hosted Sesame: the app, Caddy for HTTPS, and PostgreSQL. Put APP_DOMAIN in a .env file next to this one, point
-# the domain's DNS at this server, then run `docker compose up -d`. The setup link is in `docker compose logs sesame`.
+# Sesame Mail, self-hosted: the app, PostgreSQL, and Caddy for HTTPS. See docs/self-hosting.md.
+#
+#   1. Point your domain's DNS A record at this server.
+#   2. Next to this file, make a .env file with your domain:  echo "APP_DOMAIN=mail.example.com" > .env
+#   3. docker compose up -d
+#   4. Open the setup link that `docker compose logs sesame` shows.
+#
+# Every other setting is optional and goes in the same .env file.
 services:
     sesame:
         image: ghcr.io/lcodes-dev/sesamemail:${SESAME_VERSION:-latest}
         restart: unless-stopped
-        environment:
-            APP_URL: https://${APP_DOMAIN:?Set APP_DOMAIN in .env, such as APP_DOMAIN=mail.example.com}
-            DATABASE_URL: postgres://sesame:sesame@postgres:5432/sesame
-            # Only Caddy can reach Sesame on this network, so its forwarded headers are trusted.
-            TRUSTED_PROXIES: '*'
         env_file:
-            - path: sesame.env
+            - path: .env
               required: false
+        environment:
+            APP_URL: https://${APP_DOMAIN:?Put your domain in .env, such as APP_DOMAIN=mail.example.com}
+            # PostgreSQL listens only on its socket, which the two containers share, so there's no password to set.
+            DATABASE_URL: postgres://sesame@/sesame?host=/run/postgresql
+            # Only Caddy can reach Sesame, so the visitor's address and HTTPS it passes on are trusted.
+            TRUSTED_PROXIES: '*'
+            # The server's AWS keys come from SESAME_AWS_* in .env, not from EC2 instance metadata.
+            AWS_EC2_METADATA_DISABLED: 'true'
         volumes:
             - storage:/app/storage
+            - postgres-socket:/run/postgresql
         depends_on:
             postgres:
                 condition: service_healthy
 
-    caddy:
-        image: caddy:2
-        restart: unless-stopped
-        command: caddy reverse-proxy --from ${APP_DOMAIN} --to sesame:8000
-        ports:
-            - '80:80'
-            - '443:443'
-        volumes:
-            - caddy:/data
-
     postgres:
         image: postgres:18
         restart: unless-stopped
+        command: ['postgres', '-c', 'listen_addresses=']
         environment:
             POSTGRES_USER: sesame
-            POSTGRES_PASSWORD: sesame
             POSTGRES_DB: sesame
+            # With no network port, only containers that share the socket can connect.
+            POSTGRES_HOST_AUTH_METHOD: trust
         volumes:
             - postgres:/var/lib/postgresql
+            - postgres-socket:/var/run/postgresql
         healthcheck:
-            test: ['CMD-SHELL', 'pg_isready -U sesame']
+            test: ['CMD', 'pg_isready', '-U', 'sesame']
             interval: 5s
             retries: 10
 
+    caddy:
+        image: caddy:2
+        restart: unless-stopped
+        command: caddy reverse-proxy --from ${APP_DOMAIN:?Put your domain in .env, such as APP_DOMAIN=mail.example.com} --to sesame:8000
+        ports:
+            - '80:80'
+            - '443:443'
+            - '443:443/udp'
+        volumes:
+            - caddy:/data
+
 volumes:
     storage: {}
-    caddy: {}
     postgres: {}
+    postgres-socket: {}
+    caddy: {}

@@ -19,11 +19,11 @@ Laravel is accessible, powerful, and provides tools required for large, robust a
 
 ## Self-hosting
 
-[docs/self-hosting.md](docs/self-hosting.md) covers preparing AWS and installing Sesame with one command on a Debian or Ubuntu server, with Docker Compose, or on Laravel Cloud.
+Sesame self-hosts with Docker Compose: one `compose.yml` with the app, PostgreSQL and Caddy, and a `.env` file holding your domain. [docs/self-hosting.md](docs/self-hosting.md) covers preparing AWS, starting it and setting it up.
 
 ## Running Sesame's workers
 
-Every job runs on the `default` queue. On a self-hosted install, `sesame start` runs the web server, a queue worker and the scheduler in one process, after migrating. Elsewhere, run them separately:
+Every job runs on the `default` queue. In the self-hosting image, `sesame start` runs the web server, a queue worker and the scheduler in one process, after migrating. Elsewhere, such as on Laravel Cloud, run them separately:
 
 | Process | Command |
 | --- | --- |

@@ -28,11 +28,10 @@ export default function Setup({ locked, code = '', regions = [], region: default
                 note="First run"
             >
                 <div className="flex flex-col gap-2 text-ui text-ink-soft">
-                    <p className="m-0">Sesame prints it when it starts. To see it again, run one of these:</p>
-                    <ul className="m-0 flex list-none flex-col gap-1.5 p-0 font-mono text-xs">
-                        <li>docker compose exec sesame /app/sesame setup:link</li>
-                        <li>sudo -u sesame /opt/sesame/sesame setup:link</li>
-                    </ul>
+                    <p className="m-0">
+                        Sesame prints it when it starts. To see it again, run this next to your compose.yml:
+                    </p>
+                    <p className="m-0 font-mono text-xs">docker compose exec sesame sesame setup:link</p>
                 </div>
             </AuthLayout>
         );

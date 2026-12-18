@@ -79,7 +79,7 @@ func (Setup) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !unlocked {
-		return web.Invalid("code", "This setup link has expired. Run `sesame setup:link` on the server for a new one.")
+		return web.Invalid("code", "This setup link has expired. Get a new one with `docker compose exec sesame sesame setup:link`.")
 	}
 
 	user, err := actions.CompleteSetup(r, actions.FirstAdmin{
