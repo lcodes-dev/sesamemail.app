@@ -1,9 +1,10 @@
-import { Link, router, useForm } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 import BillingCard from '@/components/billing/BillingCard';
 import Button, { ButtonLink } from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import CopyField from '@/components/ui/CopyField';
 import { FormDrawer } from '@/components/ui/Drawer';
 import Field from '@/components/ui/Field';
 import KeyValueList from '@/components/ui/KeyValueList';
@@ -60,6 +61,7 @@ export default function Show({
 }: Props) {
     const { base, name } = useWorkspace();
     const [inviting, setInviting] = useState(false);
+    const inviteUrl = usePage().flash.invite_url;
     const activeOwners = team.filter((member) => member.role === 'owner' && member.status === 'active').length;
 
     return (
@@ -77,6 +79,16 @@ export default function Show({
                                 <Button variant="secondary" onClick={() => setInviting(true)}>
                                     Invite teammate
                                 </Button>
+                            )
+                        }
+                        footer={
+                            inviteUrl && (
+                                <div className="flex flex-col gap-1.5">
+                                    <span className="text-xs text-ink-muted">
+                                        If the email doesn’t arrive, send them this link yourself. It expires in 7 days.
+                                    </span>
+                                    <CopyField value={inviteUrl} />
+                                </div>
                             )
                         }
                         flush

@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -40,7 +41,7 @@ func TestAZeroRateRefusesInsteadOfWaitingForever(t *testing.T) {
 	ctx := tests.New(t).Context()
 	must(model.Query[models.PolicyParameter]().
 		WhereEq("key", "aws.control_plane_rps").
-		Update(ctx, db.Values{"value": db.NewJSON(0)}))
+		Update(ctx, db.Values{"value": db.NewJSON(json.RawMessage("0"))}))
 
 	var throttled *aws.ThrottledError
 	if err := limiter.Acquire(ctx, "123456789012", "eu-west-1", 5*time.Second); !errors.As(err, &throttled) {

@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"encoding/json"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
@@ -20,7 +21,7 @@ func Member(client *laraveltest.Client, role models.Role) (models.User, models.W
 
 // MemberOf is a new user with role in workspace.
 func MemberOf(client *laraveltest.Client, workspace *models.Workspace, role models.Role) models.User {
-	membership := client.Create(factories.Membership.For("workspace", workspace).State(factories.WithRole(role)))
+	membership := client.Create(factories.Membership.For(workspace, "workspace").State(factories.WithRole(role)))
 
 	return *membership.User
 }
@@ -34,7 +35,7 @@ func PlatformAdmin(client *laraveltest.Client, role models.PlatformRole) models.
 func FastControlPlane(client *laraveltest.Client) {
 	must(model.Query[models.PolicyParameter]().
 		WhereEq("key", "aws.control_plane_rps").
-		Update(client.Context(), db.Values{"value": db.NewJSON(1000)}))
+		Update(client.Context(), db.Values{"value": db.NewJSON(json.RawMessage("1000"))}))
 }
 
 // SendingRegion is a region as wiring leaves it: in production, ready, with both configuration sets.

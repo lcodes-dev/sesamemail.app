@@ -17,4 +17,4 @@ var AwsConnection = factory.New(func(*factory.Faker) models.AwsConnection {
 		ExternalIDDigest: new(models.ExternalIDDigest(externalID)),
 		Status:           models.ConnectionPending,
 	}
-}).For("workspace", Workspace)
+}).For(Workspace, "workspace")

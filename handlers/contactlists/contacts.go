@@ -67,7 +67,7 @@ func (Contacts) Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if _, err := model.Detach(r, &list, "contacts", contact.ID); err != nil {
+	if _, err := model.DetachFrom(r, &list, "contacts", contact.ID); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", contact.Email+" is off the list.")

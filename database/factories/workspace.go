@@ -21,7 +21,7 @@ var Workspace = factory.New(func(fake *factory.Faker) models.Workspace {
 
 var Membership = factory.New(func(*factory.Faker) models.Membership {
 	return models.Membership{Role: models.Owner, Status: models.MembershipActive}
-}).For("workspace", Workspace).For("user", User)
+}).For(Workspace, "workspace").For(User, "user")
 
 func WithRole(role models.Role) func(*factory.Faker, *models.Membership) {
 	return func(_ *factory.Faker, membership *models.Membership) {

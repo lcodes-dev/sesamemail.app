@@ -1,0 +1,63 @@
+# Sesame Mail, self-hosted: the app, PostgreSQL, and Caddy for HTTPS. See docs/self-hosting.md.
+#
+#   1. Point your domain's DNS A record at this server.
+#   2. Next to this file, make a .env file with your domain:  echo "APP_DOMAIN=mail.example.com" > .env
+#   3. docker compose up -d
+#   4. Open https://mail.example.com and create your account.
+#
+# Every other setting is optional and goes in the same .env file.
+services:
+    sesame:
+        image: ghcr.io/lcodes-dev/sesamemail:${SESAME_VERSION:-latest}
+        restart: unless-stopped
+        env_file:
+            - path: .env
+              required: false
+        environment:
+            APP_URL: https://${APP_DOMAIN:?Put your domain in .env, such as APP_DOMAIN=mail.example.com}
+            # PostgreSQL listens only on its socket, which the two containers share, so there's no password to set.
+            DATABASE_URL: postgres://sesame@/sesame?host=/run/postgresql
+            # Only Caddy can reach Sesame, so the visitor's address and HTTPS it passes on are trusted.
+            TRUSTED_PROXIES: '*'
+            # The server's AWS keys come from SESAME_AWS_* in .env, not from EC2 instance metadata.
+            AWS_EC2_METADATA_DISABLED: 'true'
+        volumes:
+            - storage:/app/storage
+            - postgres-socket:/run/postgresql
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+    postgres:
+        image: postgres:18
+        restart: unless-stopped
+        command: ['postgres', '-c', 'listen_addresses=']
+        environment:
+            POSTGRES_USER: sesame
+            POSTGRES_DB: sesame
+            # With no network port, only containers that share the socket can connect.
+            POSTGRES_HOST_AUTH_METHOD: trust
+        volumes:
+            - postgres:/var/lib/postgresql
+            - postgres-socket:/var/run/postgresql
+        healthcheck:
+            test: ['CMD', 'pg_isready', '-U', 'sesame']
+            interval: 5s
+            retries: 10
+
+    caddy:
+        image: caddy:2
+        restart: unless-stopped
+        command: caddy reverse-proxy --from ${APP_DOMAIN:?Put your domain in .env, such as APP_DOMAIN=mail.example.com} --to sesame:8000
+        ports:
+            - '80:80'
+            - '443:443'
+            - '443:443/udp'
+        volumes:
+            - caddy:/data
+
+volumes:
+    storage: {}
+    postgres: {}
+    postgres-socket: {}
+    caddy: {}

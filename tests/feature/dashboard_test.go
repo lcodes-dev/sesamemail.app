@@ -31,7 +31,7 @@ func TestHomeOpensTheFirstWorkspaceByName(t *testing.T) {
 	user := client.Create(factories.User)
 	for _, name := range []string{"Zeta", "Acme"} {
 		workspace := client.Create(factories.Workspace, func(w *models.Workspace) { w.Name, w.Slug = name, models.NewSlug(name) })
-		client.Create(factories.Membership.For("user", &user).For("workspace", &workspace))
+		client.Create(factories.Membership.For(&user, "user").For(&workspace, "workspace"))
 	}
 	acme := must(model.Query[models.Workspace]().WhereEq("name", "Acme").First(client.Context()))
 

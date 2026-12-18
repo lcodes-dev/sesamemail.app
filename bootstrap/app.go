@@ -35,11 +35,18 @@ import (
 
 func Options() laravel.Options {
 	smtp := &mails.SMTP{}
+	system := &actions.SystemMail{}
 	telemetry := &telemetry{}
+	start := &commands.Start{}
+	var proxies []string
 
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {
+			applyDefaults(cfg, env, env.Bool("SAAS_ENABLED", false))
+			useKeyFile(cfg)
+			proxies = env.List("TRUSTED_PROXIES")
 			*smtp = mails.SMTPFrom(env)
+			*system = actions.SystemMail{From: env.String("MAIL_FROM_ADDRESS", "")}
 			// Sesame's own AWS keys, when set, sign its mail and template uploads; the standard chain stays free for
 			// the host's credentials, such as Laravel Cloud's managed queue.
 			own := config.AWSCredentials{
@@ -57,7 +64,7 @@ func Options() laravel.Options {
 				}
 			}
 		},
-		Mailers: map[string]mail.Transport{"smtp": smtp},
+		Mailers: map[string]mail.Transport{"smtp": smtp, "sesame": system},
 		Routes: laravel.Routes{
 			Web:       routes.Web,
 			API:       routes.API,
@@ -91,6 +98,10 @@ func Options() laravel.Options {
 		},
 		Password: rule.Password.Min(8),
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			// Laravel Cloud trusts its own proxies; the Compose file trusts its Caddy with TRUSTED_PROXIES.
+			if len(proxies) > 0 {
+				m.Proxies = proxies
+			}
 			m.Replace(middleware.HandleCORS{Paths: []string{"v1/*"}})
 			m.Web.Append(auth.Session[models.User]{})
 
@@ -106,12 +117,13 @@ func Options() laravel.Options {
 		Schema:     schema.Dumps,
 		Seeders:    seeders.All,
 
-		Commands:  commands.All,
+		Commands:  append([]laravel.Command{start, &commands.Doctor{Mail: system}}, commands.All...),
 		Schedule:  commands.Schedule,
 		Jobs:      slices.Concat(jobs.All, []any{campaigns.FeedCampaign{}, actions.LaunchScheduledCampaign{}, onboarding.RetryCallback{}}),
 		Workflows: workflows.All,
 
 		Services: laravel.BuildServices(func(env *config.Env, app *laravel.App) services.Services {
+			start.App = app
 			s := services.New(env, app)
 			s.SendMessageJob = func(id uuid.UUID) any { return jobs.SendMessage{MessageID: id} }
 			s.FeedCampaignJob = func(id uuid.UUID) any { return campaigns.FeedCampaign{CampaignID: id} }

@@ -132,7 +132,7 @@ func FinishCampaignIfDone(ctx context.Context, campaignID uuid.UUID) error {
 	_, err = model.Query[Campaign]().
 		WhereEq("id", campaignID).
 		WhereEq("status", CampaignSending).
-		WhereDoesntHave[CampaignRecipient]("recipients", func(q *model.Builder[CampaignRecipient]) *model.Builder[CampaignRecipient] {
+		DoesntHaveWhere[CampaignRecipient]("recipients", func(q *model.Builder[CampaignRecipient]) *model.Builder[CampaignRecipient] {
 		return q.WhereIn("status", []RecipientStatus{RecipientQueued, RecipientSending})
 	}).
 		Update(ctx, db.Values{"status": CampaignCompleted, "completed_at": date.Now(ctx)})

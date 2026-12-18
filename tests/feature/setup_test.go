@@ -22,8 +22,16 @@ func setupForm() url.Values {
 	}
 }
 
-func TestAFreshInstallShowsSetup(t *testing.T) {
-	tests.New(t).Get("/setup").AssertOK().AssertInertia("Setup")
+func TestAFreshInstallSendsTheFirstVisitorToSetup(t *testing.T) {
+	client := tests.New(t)
+
+	client.Get("/").AssertRedirect("/login")
+	client.Get("/login").AssertRedirect("/setup")
+	client.Get("/setup").
+		AssertOK().
+		AssertInertia("Setup").
+		AssertProp("region", "eu-west-1").
+		AssertProp("aws_account", "123456789012")
 }
 
 func TestSetupIsGoneOnceSomeoneHasAnAccount(t *testing.T) {
@@ -35,10 +43,10 @@ func TestSetupIsGoneOnceSomeoneHasAnAccount(t *testing.T) {
 	client.AssertDatabaseCount("users", 1)
 }
 
-func TestSetupCreatesTheOwnerAndTheirWorkspace(t *testing.T) {
+func TestSetupCreatesTheOwnerAndTheirWorkspaceAndConnectsTheServersAws(t *testing.T) {
 	client := tests.New(t)
 
-	client.Post("/setup", setupForm()).AssertRedirect("/overview")
+	client.Post("/setup", setupForm()).AssertRedirect("/w/acme/overview")
 
 	ctx := client.Context()
 	user := must(model.Query[models.User]().WhereEq("email", "ada@example.com").First(ctx))
@@ -55,8 +63,33 @@ func TestSetupCreatesTheOwnerAndTheirWorkspace(t *testing.T) {
 	}
 
 	client.AssertDatabaseHas("audit_logs", map[string]any{"action": "setup.completed", "workspace_id": workspace.ID})
+	client.AssertDatabaseHas("aws_connections", map[string]any{"workspace_id": workspace.ID, "credential_mode": models.Workload})
 
 	client.ActingAs(&user).Get("/").AssertRedirect("/w/acme/overview")
+}
+
+func TestWithoutServerAwsSetupLeadsToConnectingAws(t *testing.T) {
+	client := tests.New(t)
+	tests.FakeAWS(client).WithoutWorkloadCredentials()
+	form := setupForm()
+	form.Set("region", "us-east-1")
+
+	client.Post("/setup", form).AssertRedirect("/w/acme/aws-connections/create")
+
+	workspace := must(model.Query[models.Workspace]().WhereEq("slug", "acme").First(client.Context()))
+	if workspace.HomeRegion != "us-east-1" {
+		t.Errorf("home region = %q", workspace.HomeRegion)
+	}
+	client.AssertDatabaseEmpty("aws_connections")
+}
+
+func TestSetupOffersOnlySesRegions(t *testing.T) {
+	client := tests.New(t)
+	form := setupForm()
+	form.Set("region", "mars-north-1")
+
+	client.Post("/setup", form).AssertInvalid("region")
+	client.AssertDatabaseEmpty("users")
 }
 
 func TestTheWorkspaceIsNamedAfterTheOwnerWhenLeftBlank(t *testing.T) {
@@ -64,7 +97,7 @@ func TestTheWorkspaceIsNamedAfterTheOwnerWhenLeftBlank(t *testing.T) {
 	form := setupForm()
 	form.Set("workspace", "")
 
-	client.Post("/setup", form).AssertRedirect("/overview")
+	client.Post("/setup", form).AssertRedirect("/w/ada-lovelace/overview")
 
 	client.AssertDatabaseHas("workspaces", map[string]any{"slug": "ada-lovelace"})
 }

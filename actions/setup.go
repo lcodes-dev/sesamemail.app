@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"time"
@@ -20,6 +21,8 @@ type FirstAdmin struct {
 	Email     string
 	Password  string
 	Workspace string
+	// Region is the workspace's home region; it defaults to AWS_REGION.
+	Region string
 }
 
 // CompleteSetup creates the platform owner, and their workspace unless this is a SaaS install. It returns nil
@@ -84,7 +87,7 @@ func createAdmin(ctx context.Context, admin FirstAdmin) (*models.User, error) {
 			name = admin.Name
 		}
 
-		workspace, err := OpenWorkspace(ctx, &user, name, sesame.AwsRegion)
+		workspace, err := OpenWorkspace(ctx, &user, name, cmp.Or(admin.Region, sesame.AwsRegion))
 		if err != nil {
 			return nil, err
 		}
@@ -109,4 +112,31 @@ func SetupPending(ctx context.Context) (bool, error) {
 	admin, err := CompleteSetupFromEnv(ctx)
 
 	return admin == nil, err
+}
+
+// ServerAwsAccount is the AWS account of the server's own credentials, or "" when it has none this install may use.
+func ServerAwsAccount(ctx context.Context) (string, error) {
+	sesame := services.From(ctx).Sesame
+	driver, err := services.From(ctx).AWS()
+	if err != nil {
+		return "", err
+	}
+	identity, err := driver.WorkloadIdentity(ctx)
+	if err != nil || identity == nil || !sesame.AllowsCredentialMode(models.Workload, true) {
+		return "", err
+	}
+
+	return identity.AccountID, nil
+}
+
+// ConnectServerAws connects a self-hosted workspace with the server's own AWS credentials, when it has some, so the
+// owner who just set Sesame up has nothing to paste. It reports whether it did.
+func ConnectServerAws(ctx context.Context, workspace *models.Workspace, user *models.User, ip string) (bool, error) {
+	account, err := ServerAwsAccount(ctx)
+	if err != nil || account == "" {
+		return false, err
+	}
+	_, err = SaveAndConnectAws(ctx, workspace, user, ip, AwsCredentials{Method: models.Workload}, models.NewExternalID())
+
+	return err == nil, err
 }

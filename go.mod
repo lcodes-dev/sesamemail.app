@@ -18,7 +18,7 @@ require (
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/nikolalohinski/gonja/v2 v2.10.0
-	go.laravel.com v0.3.0
+	go.laravel.com v0.4.0
 	golang.org/x/net v0.62.0
 )
 

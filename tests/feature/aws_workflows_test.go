@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -214,7 +215,7 @@ func TestThrottledStepsGetALargerRetryBudget(t *testing.T) {
 	connection := client.Create(factories.AwsConnection)
 	must(model.Query[models.PolicyParameter]().
 		WhereEq("key", "aws.control_plane_rps").
-		Update(ctx, db.Values{"value": db.NewJSON(0.0001)}))
+		Update(ctx, db.Values{"value": db.NewJSON(json.RawMessage("0.0001"))}))
 	check(limiter.Acquire(ctx, connection.ID.String(), "eu-west-1", 0))
 
 	run := workflowtest.Start(client, workflows.ConnectAws{

@@ -1,11 +1,21 @@
 import { Form, usePage } from '@inertiajs/react';
+import { useState } from 'react';
 
 import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
+import Select from '@/components/ui/Select';
 import AuthLayout from '@/layouts/AuthLayout';
+import { regionGroup, regionName } from '@/lib/format';
 
-export default function Setup() {
+interface Props {
+    regions?: string[];
+    region?: string;
+    aws_account?: string;
+}
+
+export default function Setup({ regions = [], region: defaultRegion = '', aws_account }: Props) {
     const { saas_enabled } = usePage().props;
+    const [region, setRegion] = useState(defaultRegion);
 
     return (
         <AuthLayout
@@ -52,13 +62,38 @@ export default function Setup() {
                             required
                         />
                         {!saas_enabled && (
-                            <Field
-                                label="Workspace name"
-                                name="workspace"
-                                placeholder="Acme"
-                                hint="Usually your company or product. Defaults to your name."
-                                error={errors.workspace}
-                            />
+                            <>
+                                <Field
+                                    label="Workspace name"
+                                    name="workspace"
+                                    placeholder="Acme"
+                                    hint="Usually your company or product. Defaults to your name."
+                                    error={errors.workspace}
+                                />
+                                <input type="hidden" name="region" value={region} />
+                                <Select
+                                    label="AWS region you send from"
+                                    searchable
+                                    searchPlaceholder="Search AWS regions…"
+                                    value={region}
+                                    onChange={setRegion}
+                                    error={errors.region}
+                                    hint="Pick the one closest to your recipients. You can add regions later."
+                                    options={regions.map((name) => ({
+                                        value: name,
+                                        label: regionName(name),
+                                        detail: name,
+                                        group: regionGroup(name),
+                                    }))}
+                                />
+                                {aws_account && (
+                                    <p className="m-0 text-xs text-ink-muted">
+                                        This server has AWS credentials for account{' '}
+                                        <span className="font-mono">{aws_account}</span>. Sesame connects to it as soon
+                                        as you create your account.
+                                    </p>
+                                )}
+                            </>
                         )}
                         <Button type="submit" disabled={processing} className="mt-1 w-full">
                             Create account

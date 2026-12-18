@@ -24,9 +24,19 @@ interface Props {
     connection: AwsConnection | null;
     problem: { title: string; detail: string; code: string | null } | null;
     regions: ConnectionRegion[];
+    policy_url: string;
 }
 
-export default function Create({ external_id, workload_account, methods, stack, connection, problem, regions }: Props) {
+export default function Create({
+    external_id,
+    workload_account,
+    methods,
+    stack,
+    connection,
+    problem,
+    regions,
+    policy_url,
+}: Props) {
     const { base } = useWorkspace();
     const awaitingStack =
         connection?.credential_mode === 'assume_role' && !connection.role_arn && connection.status === 'pending';
@@ -34,9 +44,12 @@ export default function Create({ external_id, workload_account, methods, stack, 
     const quickCreate = methods.assume_role && stack !== null;
     const [region, setRegion] = useState(stack?.region ?? '');
     const launchUrl = stack?.links.find((link) => link.region === region)?.launch_url;
+    const onlyKeys = methods.static && !methods.assume_role && !methods.workload;
 
     const form = useForm({
-        method: connection?.credential_mode ?? ('assume_role' as Method),
+        method:
+            connection?.credential_mode ??
+            ((methods.workload ? 'workload' : onlyKeys ? 'static' : 'assume_role') as Method),
         role_arn: connection?.role_arn ?? '',
         access_key_id: connection?.access_key_id ?? '',
         secret_access_key: '',
@@ -44,6 +57,12 @@ export default function Create({ external_id, workload_account, methods, stack, 
     const [open, setOpen] = useState<Method | null>(() => {
         if (connection && !awaitingStack && methods[connection.credential_mode]) {
             return connection.credential_mode;
+        }
+        if (methods.workload) {
+            return 'workload';
+        }
+        if (onlyKeys) {
+            return 'static';
         }
         return quickCreate || !methods.assume_role ? null : 'assume_role';
     });
@@ -144,6 +163,21 @@ export default function Create({ external_id, workload_account, methods, stack, 
             wide
         >
             <form className="flex flex-col gap-3" onSubmit={submit}>
+                {methods.workload && !waiting && (
+                    <Disclosure
+                        open={open === 'workload'}
+                        onToggle={() => toggle('workload')}
+                        title="Use this server’s own AWS credentials"
+                        hint="if it already runs with an AWS role"
+                    >
+                        <p className="m-0 text-ui text-ink-soft">
+                            Sesame sends with the credentials this server runs with
+                            {workload_account && <> (account {workload_account})</>}, so there’s nothing to create.
+                        </p>
+                        {connectButton}
+                    </Disclosure>
+                )}
+
                 {quickCreate && (
                     <div className="rounded-xl border border-line bg-surface p-[18px]">
                         {waiting ? (
@@ -272,9 +306,35 @@ export default function Create({ external_id, workload_account, methods, stack, 
                     <Disclosure
                         open={open === 'static'}
                         onToggle={() => toggle('static')}
-                        title="Use access keys instead"
+                        title={onlyKeys ? 'Create an access key in AWS CloudShell' : 'Use access keys instead'}
                         hint="an IAM user’s key pair"
                     >
+                        <p className="m-0 text-ui text-ink-soft">
+                            Open{' '}
+                            <a
+                                href="https://console.aws.amazon.com/cloudshell/home"
+                                target="_blank"
+                                rel="noopener"
+                                className="font-semibold text-ink underline"
+                            >
+                                AWS CloudShell ↗
+                            </a>{' '}
+                            and run this. It makes a <code className="font-mono">sesame</code> IAM user with only the
+                            permissions Sesame needs, and prints its key.
+                        </p>
+                        <CopyField value={cloudShellScript(policy_url)} />
+                        <Field
+                            label="Paste the line it prints"
+                            mono
+                            autoComplete="off"
+                            placeholder="AKIA…:…"
+                            onChange={(event) => {
+                                const [id, secret] = event.target.value.trim().split(':');
+                                if (id && secret) {
+                                    form.setData({ ...form.data, access_key_id: id, secret_access_key: secret });
+                                }
+                            }}
+                        />
                         <div className="grid gap-3 sm:grid-cols-2">
                             <Field
                                 label="Access key ID"
@@ -303,21 +363,6 @@ export default function Create({ external_id, workload_account, methods, stack, 
                             <span className="text-warn">⚠</span> A role is safer: keys don’t expire and are stored
                             encrypted in Sesame. You can switch to a role later in Settings.
                         </Notice>
-                        {connectButton}
-                    </Disclosure>
-                )}
-
-                {methods.workload && !waiting && (
-                    <Disclosure
-                        open={open === 'workload'}
-                        onToggle={() => toggle('workload')}
-                        title="Use this server’s own AWS credentials"
-                        hint="if it already runs with an AWS role"
-                    >
-                        <p className="m-0 text-ui text-ink-soft">
-                            Sesame sends with the credentials this server runs with
-                            {workload_account && <> (account {workload_account})</>}, so there’s nothing to create.
-                        </p>
                         {connectButton}
                     </Disclosure>
                 )}
@@ -385,4 +430,14 @@ function Problem({ problem }: { problem: NonNullable<Props['problem']> }) {
             </div>
         </Notice>
     );
+}
+
+// cloudShellScript creates (or reuses) a sesame IAM user with Sesame's policy and prints a new key as id:secret.
+function cloudShellScript(policyUrl: string) {
+    return [
+        `curl -fsSL ${policyUrl} -o sesame-policy.json`,
+        'aws iam get-user --user-name sesame >/dev/null 2>&1 || aws iam create-user --user-name sesame >/dev/null',
+        'aws iam put-user-policy --user-name sesame --policy-name Sesame --policy-document file://sesame-policy.json',
+        "aws iam create-access-key --user-name sesame --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text | tr '\\t' ':'",
+    ].join(' && ');
 }

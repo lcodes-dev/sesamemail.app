@@ -21,7 +21,7 @@ import (
 )
 
 func setPolicy(client *laraveltest.Client, key models.PolicyKey, value any) {
-	must(model.Query[models.PolicyParameter]().WhereEq("key", string(key)).Update(client.Context(), db.Values{"value": db.NewJSON(value)}))
+	must(model.Query[models.PolicyParameter]().WhereEq("key", string(key)).Update(client.Context(), db.Values{"value": db.NewJSON(json.RawMessage(must(json.Marshal(value))))}))
 }
 
 func TestAUsedUpQuotaHoldsTheRegionInsteadOfFailingItsEmails(t *testing.T) {
