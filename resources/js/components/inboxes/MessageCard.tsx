@@ -38,13 +38,17 @@ export default function MessageCard({
     const name = message.author_label ?? message.from_name ?? message.from_email;
     const hasImages = message.html !== null && /<img\b/i.test(message.html);
     const passed = message.kind === 'inbound' && !message.verdicts.spam && !message.verdicts.virus;
-    const body =
-        message.html && images ? (
-            // Sanitised on receipt; images stay off until asked so trackers don't fire on open.
-            <div className="prose-email" dangerouslySetInnerHTML={{ __html: message.html }} />
-        ) : (
-            <div className="whitespace-pre-wrap">{message.text}</div>
-        );
+    const body = message.html ? (
+        // Sanitised on receipt; images stay off until asked so trackers don't fire on open.
+        <div
+            className="prose-email"
+            dangerouslySetInnerHTML={{
+                __html: images ? message.html : withoutImages(message.html),
+            }}
+        />
+    ) : (
+        <div className="whitespace-pre-wrap">{message.text}</div>
+    );
 
     return (
         <article
@@ -129,4 +133,8 @@ export default function MessageCard({
             </div>
         </article>
     );
+}
+
+function withoutImages(html: string) {
+    return html.replace(/<img\b[^>]*>/gi, (tag) => tag.replace(/\s(src|srcset)\s*=/gi, ' data-blocked-$1='));
 }
