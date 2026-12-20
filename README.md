@@ -1,54 +1,174 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Sesame Mail
 
-## About Laravel
+**All your email, on your own Amazon SES account.**
 
-Laravel for Go is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+Sesame Mail is an open-source email platform for transactional email, shared team inboxes, and marketing campaigns. Everything sends and receives through your own AWS account, so you pay Amazon SES rates directly instead of per-email markups.
 
-- [Simple, fast routing engine](https://laravel.com/go/docs/routing).
-- Expressive [request validation](https://laravel.com/go/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/go/docs/session) and [cache](https://laravel.com/go/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/go/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/go/docs/migrations).
-- [Robust background job processing](https://laravel.com/go/docs/queues).
-- [Concurrent task management](https://laravel.com/go/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/go/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/go/docs/broadcasting).
-- Modern full-stack frontend integration with [Inertia](https://laravel.com/go/docs/inertia).
+> **Prefer not to manage a server?** Use the hosted version at **[sesamemail.app](https://sesamemail.app)**. It includes a 7-day free trial and still sends through your own Amazon SES account.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+---
 
-## Self-hosting
+## What it does
 
-Sesame self-hosts with Docker Compose: one `compose.yml` with the app, PostgreSQL and Caddy, and a `.env` file holding your domain. [docs/self-hosting.md](docs/self-hosting.md) covers preparing AWS, starting it and setting it up.
+- **Transactional email** — Send email from your apps with a simple REST API (`POST /v1/send`), scoped API keys, interactive OpenAPI docs (`/docs/api`), delivery/bounce/complaint tracking, automatic suppression lists, and sending guardrails.
+- **Shared team inboxes** — Receive inbound email on your own domains, manage threaded conversations with your team, leave internal notes, use saved replies, handle attachments, and forward mail.
+- **Marketing campaigns & audiences** — Manage contact lists with CSV imports, double opt-in, hosted unsubscribe and preference pages, scheduled campaigns, warm-up caps, and campaign health checks.
+- **Templates & AI (MCP)** — Build versioned Jinja HTML and plain-text templates with live previews. Includes an OAuth-protected [Model Context Protocol](https://modelcontextprotocol.io) endpoint (`/mcp`) so AI assistants can draft, lint, and preview templates.
+- **Guided AWS SES setup** — Connect your AWS account with a single CloudShell command, check DNS records, manage multiple SES regions, and let Sesame wire up SNS delivery events and S3 inbound mail for you.
+- **Built for self-hosting** — One Docker Compose file, automatic HTTPS, no billing or public sign-up page in self-hosted mode, team invitations from Settings, and a built-in `sesame doctor` command to check your setup.
 
-## Running Sesame's workers
+---
 
-Every job runs on the `default` queue. In the self-hosting image, `sesame start` runs the web server, a queue worker and the scheduler in one process, after migrating. Elsewhere, such as on Laravel Cloud, run them separately:
+## Self-hosting with Docker
+
+You need:
+
+- **An AWS account** for Amazon SES.
+- **A Linux server with Docker** reachable from the internet on ports `80` and `443` (1 GB of RAM is enough).
+- **A domain name** (such as `mail.example.com`) with its DNS `A` record pointing to your server.
+
+### Quick start
+
+On your server:
+
+```sh
+mkdir sesame && cd sesame
+curl -fsSLO https://github.com/lcodes-dev/sesamemail.app/releases/latest/download/compose.yml
+echo "APP_DOMAIN=mail.example.com" > .env
+docker compose up -d
+```
+
+This starts three containers:
+
+- **`sesame`** — generates its encryption key on first run, migrates the database, and runs the web app, queue worker, and scheduler in a single process.
+- **`postgres`** — PostgreSQL 18, connected to Sesame over a shared Unix socket (no exposed port or password to manage).
+- **`caddy`** — automatically obtains and renews HTTPS certificates for your domain.
+
+Next, open `https://mail.example.com` in your browser to create your owner account, connect AWS, and verify your first sending domain.
+
+### Useful commands
+
+```sh
+# Check your installation, AWS connection, sandbox status, and webhooks
+docker compose exec sesame sesame doctor
+
+# Update to the latest release
+docker compose pull && docker compose up -d
+
+# View application logs
+docker compose logs -f sesame
+```
+
+For the full walkthrough—including preparing AWS, cost estimates, optional `.env` settings, using an existing reverse proxy, backups, and troubleshooting—see **[docs/self-hosting.md](docs/self-hosting.md)**.
+
+### Running outside Docker
+
+In the self-hosted Docker image, `sesame start` runs migrations, the web server, a queue worker, and the scheduler in one process. If you deploy Sesame elsewhere (such as on Laravel Cloud), run them as separate processes:
 
 | Process | Command |
 | --- | --- |
 | Web | `laravel serve` |
 | Queue worker | `laravel queue:work --concurrency=8` |
-| Scheduler | `laravel schedule:work`, or a cron entry for `schedule:run` every minute (Laravel Cloud runs it for you) |
+| Scheduler | `laravel schedule:work` (or run `schedule:run` every minute via cron) |
 
-Scheduled tasks run on one server only. In development, `npm run dev` starts all of them.
+---
 
-## Building a local binary
+## Local development
 
-`npm run build:local` builds the frontend and the app binary at `storage/framework/local/sesame`. It first removes the previous frontend build, the SSR bundle and the dev rebuild folders, and afterwards clears cached test results, so old build output never piles up. Go's own build cache trims itself, dropping anything unused for five days.
+### Prerequisites
 
-## Learning Laravel
+- **Go 1.27+**
+- **Node.js 22.18+ or 24+**
+- **Docker** (used to run the local PostgreSQL 18 container)
+- Optional: the `laravel` CLI (anywhere you see `go run . <command>`, you can also run `laravel <command>`)
 
-Laravel for Go has extensive and thorough [documentation](https://laravel.com/go/docs), making it a breeze to get started with the framework. If you're new to Laravel for Go, start with the [installation guide](https://laravel.com/go/docs/installation).
+### Setup
 
-## Code of Conduct
+1. Clone the repository and copy the example environment file:
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+   ```sh
+   git clone https://github.com/lcodes-dev/sesamemail.app.git
+   cd sesamemail.app
+   cp .env.example .env
+   ```
 
-## Security Vulnerabilities
+   By default, `.env.example` sets `AWS_DRIVER=fake`, so you can develop and test locally without an AWS account. An application key is generated automatically in `storage/app.key` on first start.
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+2. Install frontend dependencies:
+
+   ```sh
+   npm install
+   ```
+
+3. Start the local PostgreSQL container and run migrations:
+
+   ```sh
+   docker compose up -d --wait
+   go run . migrate
+   ```
+
+4. Start the development servers:
+
+   ```sh
+   npm run dev
+   ```
+
+   This starts PostgreSQL (if not already running), the Go web server at `http://localhost:8080`, the queue worker, Vite, Reverb on port `8081`, and the scheduler. Go processes rebuild automatically when files change.
+
+5. Open `http://localhost:8080` to create your local owner account on the setup page.
+
+### Common commands
+
+| Task | Command |
+| --- | --- |
+| Run Go tests | `go test ./...` |
+| Vet Go code | `go vet ./...` |
+| Format Go code | `gofmt -w .` |
+| Typecheck TypeScript | `npm run types:check` |
+| Lint and format frontend | `npm run check` / `npm run check:fix` |
+| Build frontend assets | `npm run build` |
+| Build a local binary (`storage/framework/local/sesame`) | `npm run build:local` |
+
+---
+
+## Tech stack
+
+- **Backend:** Go with [Laravel for Go](https://laravel.com/go/docs) (`v0.4`), PostgreSQL 18
+- **Frontend:** Inertia v3, React 19, TypeScript, Tailwind CSS v4, Vite Plus
+- **Email infrastructure:** Amazon SES, SNS, and S3
+
+---
+
+## Documentation
+
+- [Self-hosting guide](docs/self-hosting.md) — AWS setup, Docker configuration, backups, and troubleshooting
+- [Releasing](docs/releasing.md) — Tagging releases, Docker images, and deployment flow
+- API documentation — Available in any running instance at `/docs/api` (OpenAPI spec at `/v1/openapi.json`)
+
+---
+
+## Contributing
+
+Contributions are welcome! Whether it's a bug report, a documentation fix, or a pull request:
+
+1. Open an issue to discuss larger changes before starting work.
+2. Fork the repository and create a branch from `main`.
+3. Run the checks before opening a pull request:
+   ```sh
+   gofmt -w .
+   go vet ./...
+   go test ./...
+   npm run types:check
+   npm run check
+   ```
+4. Open a pull request describing what changed and why.
+
+---
+
+## Security
+
+If you discover a security vulnerability, please do not open a public issue. Instead, report it privately using [GitHub Security Advisories](https://github.com/lcodes-dev/sesamemail.app/security/advisories/new) so it can be addressed before public disclosure.
 
 ## License
 
-Laravel for Go is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Sesame Mail is open-source software licensed under the [MIT License](LICENSE.md).
