@@ -42,6 +42,10 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
     const isDomain = identity.kind === 'domain';
     const href = `${base}/identities/${identity.id}`;
     const domain = isDomain ? identity.name : identity.name.split('@')[1];
+    const provider =
+        isDomain && !identity.imported && identity.status !== 'verified' && records.length > 0
+            ? identity.dns_provider
+            : null;
 
     usePollWhile(waiting, 5000, ['selected', 'identities', 'addresses']);
 
@@ -71,7 +75,7 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
                     {identity.status === 'verified' ? (
                         <Button onClick={() => post('test-sends')}>Send a test</Button>
                     ) : (
-                        <Button onClick={() => post('dns-checks')}>
+                        <Button variant={provider ? 'secondary' : 'primary'} onClick={() => post('dns-checks')}>
                             {identity.status === 'failed'
                                 ? 'Check again'
                                 : isDomain
@@ -83,6 +87,8 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
             }
         >
             <p className="m-0 text-ink-muted">{lead(identity, records.length, inboxes)}</p>
+
+            {provider && <ConnectProvider href={href} identity={identity} provider={provider} records={records} />}
 
             {identity.status === 'failed' && identity.last_error && <Notice tone="bad">{identity.last_error}</Notice>}
 
@@ -101,7 +107,9 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
 
             {isDomain && !identity.imported && records.length > 0 && (
                 <section className="flex flex-col gap-2">
-                    <h3 className="m-0 text-ui font-semibold text-ink-muted">DNS records</h3>
+                    <h3 className="m-0 text-ui font-semibold text-ink-muted">
+                        {provider ? `Prefer to do it yourself? Add these at ${provider}.` : 'DNS records'}
+                    </h3>
                     <RecordTable
                         records={records.map((record) => ({
                             ...record,
@@ -148,6 +156,106 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
                 />
             )}
         </Drawer>
+    );
+}
+
+// A setup that hasn't verified the DKIM records within this long most likely wasn't approved at the provider.
+const setupGrace = 15 * 60 * 1000;
+
+/** Domain Connect: the provider publishes the records once the owner approves them there, in a new tab. */
+function ConnectProvider({
+    href,
+    identity,
+    provider,
+    records,
+}: {
+    href: string;
+    identity: Identity;
+    provider: string;
+    records: Selected['records'];
+}) {
+    const [error, setError] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    const started = identity.dns_setup_started_at ? new Date(identity.dns_setup_started_at).getTime() : null;
+    const dkimMissing = records.some((record) => record.purpose === 'dkim' && record.status !== 'verified');
+    const stuck =
+        started !== null && (identity.status === 'failed' || (dkimMissing && Date.now() - started > setupGrace));
+
+    const connect = () => {
+        // Opened before the request so the browser treats it as the click's own tab, not a pop-up.
+        const tab = window.open('', '_blank');
+        setBusy(true);
+        setError(null);
+        router.post(
+            `${href}/dns-setups`,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: (page) => {
+                    const url = page.flash.dns_setup_url;
+                    if (tab && url) {
+                        tab.opener = null;
+                        tab.location.href = url;
+                    } else {
+                        tab?.close();
+                    }
+                },
+                onError: (errors) => {
+                    tab?.close();
+                    setError(
+                        errors.dns_setup ?? `Couldn’t finish with ${provider}. Try again, or add the records below.`,
+                    );
+                },
+                onFinish: () => setBusy(false),
+            },
+        );
+    };
+
+    if (error || stuck) {
+        return (
+            <Notice
+                tone="warn"
+                action={
+                    <Button size="sm" onClick={connect} disabled={busy}>
+                        Try again ↗
+                    </Button>
+                }
+            >
+                {error ?? `Couldn’t finish with ${provider}. Try again, or add the records below.`}
+            </Notice>
+        );
+    }
+    if (started !== null) {
+        return (
+            <Notice
+                tone="info"
+                action={
+                    <button
+                        type="button"
+                        onClick={connect}
+                        disabled={busy}
+                        className="cursor-pointer border-0 bg-transparent p-0 text-ui font-semibold underline"
+                    >
+                        Open {provider} again
+                    </button>
+                }
+            >
+                Finish in the {provider} tab. We’ll check automatically.
+            </Notice>
+        );
+    }
+
+    return (
+        <Notice
+            tone="info"
+            action={
+                <Button size="sm" onClick={connect} disabled={busy}>
+                    Connect {provider} ↗
+                </Button>
+            }
+        >
+            Your domain is on {provider}. Connect it and we’ll add these records for you.
+        </Notice>
     );
 }
 

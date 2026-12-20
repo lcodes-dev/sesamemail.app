@@ -50,6 +50,9 @@ func (v VerifyIdentity) Handle(run *workflow.Run) error {
 	if err := run.Do("set mail from", v.setMailFrom, throttled); err != nil {
 		return err
 	}
+	if err := run.Do("find dns provider", v.findDnsProvider); err != nil {
+		return err
+	}
 
 	checks := run.Inbox(CheckNow(v.IdentityID))
 	for attempt := 0; ; attempt++ {
@@ -200,6 +203,22 @@ func (v VerifyIdentity) setMailFrom(ctx context.Context) error {
 	}
 
 	return model.Update(ctx, identity, db.Values{"mail_from_domain": mailFrom})
+}
+
+// findDnsProvider notes whether the domain's DNS host can publish the records once its owner approves. It never
+// fails the run: without a provider the owner adds the records by hand, as before.
+func (v VerifyIdentity) findDnsProvider(ctx context.Context) error {
+	identity, ses, err := v.load(ctx)
+	if err != nil || identity == nil || identity.Kind != models.DomainIdentity || identity.Imported || identity.Receiving {
+		return err
+	}
+
+	setup, err := ses.DnsSetup(ctx, identity.Target(), identity.Name)
+	if err != nil || setup.URL == "" {
+		return nil
+	}
+
+	return model.Update(ctx, identity, db.Values{"dns_provider": setup.Provider})
 }
 
 // check reports whether the run is done: SES verified the identity, or it was deleted.

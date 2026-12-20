@@ -312,6 +312,27 @@ func (a *AWS) PutMailFrom(ctx context.Context, target aws.Target, identity, mail
 	return nil
 }
 
+func (a *AWS) DnsSetup(ctx context.Context, target aws.Target, identity string) (aws.DnsSetup, error) {
+	client, err := a.ses(ctx, target)
+	if err != nil {
+		return aws.DnsSetup{}, err
+	}
+	out, err := client.CreateDnsSetupUrl(ctx, &sesv2.CreateDnsSetupUrlInput{
+		EmailIdentity: &identity,
+		Dkim:          &sestypes.DnsSetupDkim{},
+		MailFrom:      &sestypes.DnsSetupMailFrom{},
+		Dmarc:         &sestypes.DnsSetupDmarc{},
+	})
+	if hasCode(err, "DnsSetupNotSupportedException") {
+		return aws.DnsSetup{}, aws.ErrDnsSetupUnsupported
+	}
+	if err != nil {
+		return aws.DnsSetup{}, failure("ses:CreateDnsSetupUrl", err)
+	}
+
+	return aws.DnsSetup{Provider: awssdk.ToString(out.DnsProvider), URL: awssdk.ToString(out.SetupUrl)}, nil
+}
+
 func (a *AWS) PutIdentityConfigurationSet(ctx context.Context, target aws.Target, identity, configurationSet string) error {
 	client, err := a.ses(ctx, target)
 	if err != nil {

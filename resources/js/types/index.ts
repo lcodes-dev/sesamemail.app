@@ -40,6 +40,8 @@ export interface Identity {
     mail_from_domain: string | null;
     mail_from_status: string | null;
     last_error: string | null;
+    dns_provider: string | null;
+    dns_setup_started_at: string | null;
     next_check_at: string | null;
     verified_at: string | null;
     created_at: string;

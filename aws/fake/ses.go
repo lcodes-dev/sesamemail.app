@@ -193,6 +193,28 @@ func (f *AWS) PutMailFrom(ctx context.Context, target aws.Target, name, mailFrom
 	})
 }
 
+// DnsSetup stands in for Domain Connect: domains with "cloudflare" or "godaddy" in their name are hosted there,
+// and every other provider is unsupported.
+func (f *AWS) DnsSetup(ctx context.Context, target aws.Target, name string) (aws.DnsSetup, error) {
+	if err := f.call(ctx, "ses:CreateDnsSetupUrl", target); err != nil {
+		return aws.DnsSetup{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	name = strings.ToLower(name)
+	if _, ok := f.identities[key{target.Region, name}]; !ok {
+		return aws.DnsSetup{}, fmt.Errorf("NotFoundException: %s", name)
+	}
+	for _, provider := range []string{"Cloudflare", "GoDaddy"} {
+		if strings.Contains(name, strings.ToLower(provider)) {
+			return aws.DnsSetup{Provider: provider, URL: "https://example.com/domain-connect/" + strings.ToLower(provider) + "?domain=" + name}, nil
+		}
+	}
+
+	return aws.DnsSetup{}, aws.ErrDnsSetupUnsupported
+}
+
 func (f *AWS) PutIdentityConfigurationSet(ctx context.Context, target aws.Target, name, configurationSet string) error {
 	return f.updateIdentity(ctx, "ses:PutEmailIdentityConfigurationSetAttributes", target, name, func(identity *identity) {
 		identity.configurationSet = configurationSet

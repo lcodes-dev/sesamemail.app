@@ -43,6 +43,10 @@ type Driver interface {
 	// EmailIdentities lists every identity in the region, whoever made it.
 	EmailIdentities(ctx context.Context, target Target) ([]ListedIdentity, error)
 	PutMailFrom(ctx context.Context, target Target, identity, mailFromDomain string) error
+	// DnsSetup asks SES for a link where the domain's DNS provider publishes its DKIM, MAIL FROM and DMARC records
+	// once the owner approves. It returns ErrDnsSetupUnsupported when the provider can't, and no URL when every
+	// record is already in place.
+	DnsSetup(ctx context.Context, target Target, identity string) (DnsSetup, error)
 	PutIdentityConfigurationSet(ctx context.Context, target Target, identity, configurationSet string) error
 	// DeleteEmailIdentity succeeds when the identity is already gone.
 	DeleteEmailIdentity(ctx context.Context, target Target, identity string) error
@@ -97,6 +101,14 @@ type EventDestination struct {
 	Name       string
 	TopicARN   string
 	EventTypes []string
+}
+
+// ErrDnsSetupUnsupported means the domain's DNS provider can't publish records on the owner's approval.
+var ErrDnsSetupUnsupported = errors.New("the domain's DNS provider doesn't support automatic setup")
+
+type DnsSetup struct {
+	Provider string
+	URL      string
 }
 
 // ErrRegionDisabled means the target AWS opt-in region is not enabled in the account.
