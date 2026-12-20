@@ -62,10 +62,19 @@ export interface ReceivingDomain {
     records: DnsRecord[];
 }
 
+export interface RegionHealth {
+    id: string;
+    account: string | null;
+    readable: boolean;
+    region: string;
+    wiring_status: 'pending' | 'ready' | 'failed';
+    last_event_at: string | null;
+}
+
 export interface ConnectionRegion {
     id: string;
     region: string;
-    status: 'enabling' | 'sandbox' | 'review' | 'production' | 'failed';
+    status: 'sandbox' | 'review' | 'production';
     wiring_status: 'pending' | 'ready' | 'failed';
     wiring_error: string | null;
     enforcement_status: string | null;
@@ -174,7 +183,7 @@ export interface TemplateVersion {
     subject: string;
     html: string;
     text: string | null;
-    source: 'ui' | 'mcp' | 'api';
+    source: 'ui' | 'mcp';
     note: string | null;
     lint: LintIssue[];
     created_at: string;
@@ -264,7 +273,7 @@ export interface Billing {
 
 export type ConversationStatus = 'open' | 'waiting' | 'closed' | 'spam';
 export type Priority = 'none' | 'low' | 'medium' | 'high' | 'urgent';
-export type MessageKind = 'inbound' | 'outbound' | 'note' | 'draft';
+export type MessageKind = 'inbound' | 'outbound' | 'note';
 
 export type InboxKind = 'shared' | 'support';
 

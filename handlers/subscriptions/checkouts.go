@@ -32,15 +32,12 @@ func (f *ChosenPlan) Rules() validation.Rules {
 }
 
 func (Checkouts) Store(r *web.Request) *web.Response {
-	if !billing.Enabled(r) {
-		return web.Abort(http.StatusNotFound)
+	workspace, resp := billingWorkspace(r)
+	if resp != nil {
+		return resp
 	}
 	if billing.PlansSoon(r) {
 		return web.Invalid("plan", "Plans aren't available yet. Your free trial carries on until they are.")
-	}
-	workspace := access.Workspace(r)
-	if err := auth.Authorize(r, models.ManageBilling(&workspace)); err != nil {
-		return web.Fail(err)
 	}
 	form, err := r.Validate[ChosenPlan]()
 	if err != nil {
@@ -64,4 +61,16 @@ func (Checkouts) Store(r *web.Request) *web.Response {
 	}
 
 	return inertia.Location(url)
+}
+
+func billingWorkspace(r *web.Request) (models.Workspace, *web.Response) {
+	if !billing.Enabled(r) {
+		return models.Workspace{}, web.Abort(http.StatusNotFound)
+	}
+	workspace := access.Workspace(r)
+	if err := auth.Authorize(r, models.ManageBilling(&workspace)); err != nil {
+		return models.Workspace{}, web.Fail(err)
+	}
+
+	return workspace, nil
 }

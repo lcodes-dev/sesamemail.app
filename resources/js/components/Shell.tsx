@@ -1,11 +1,9 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Fragment, useCallback, useState } from 'react';
 
-import { initials } from '@/components/ui/primitives';
 import CommandPalette, { usePaletteShortcut } from '@/components/CommandPalette';
-import { CountBadge } from '@/components/ui/primitives';
 import Icon, { type IconName } from '@/components/ui/Icon';
-import { Logo } from '@/components/ui/primitives';
+import { CountBadge, Logo, initials } from '@/components/ui/primitives';
 import { ToastProvider } from '@/components/ui/Toast';
 import type { Command } from '@/lib/commands';
 import { toggleMode, useMode } from '@/lib/mode';

@@ -30,26 +30,11 @@ type User struct {
 type PlatformRole string
 
 const (
-	PlatformOwner   PlatformRole = "owner"
-	PlatformSupport PlatformRole = "support"
+	PlatformOwner PlatformRole = "owner"
 )
 
 func CurrentUser(ctx context.Context) *User {
 	return auth.User[User](ctx)
-}
-
-// OperatePlatform is for platform owners only: they change how the platform itself runs.
-func OperatePlatform() auth.Ability[User] {
-	return func(_ context.Context, user *User) error {
-		switch {
-		case user.PlatformRole == nil:
-			return auth.DenyAsNotFound()
-		case *user.PlatformRole != PlatformOwner:
-			return auth.Deny("Only platform owners can do that.")
-		}
-
-		return nil
-	}
 }
 
 func (u User) AuthIdentifier() string {

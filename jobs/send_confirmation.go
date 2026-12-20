@@ -48,7 +48,7 @@ func (j SendConfirmation) Handle(ctx context.Context) error {
 		return err
 	}
 
-	link, err := urls.TemporarySignedRoute(ctx, "confirmations.show", 7*24*time.Hour, "contact", contact.ID.String(), "contact_list", list.ID.String())
+	link, err := ConfirmationURL(ctx, &contact, &list)
 	if err != nil {
 		return err
 	}
@@ -77,4 +77,9 @@ func (j SendConfirmation) Handle(ctx context.Context) error {
 	}
 
 	return model.UpdateJoinRow(ctx, &list, contact.ID, db.Values{"confirm_sent_at": date.Now(ctx)}, "contacts")
+}
+
+// ConfirmationURL is the signed double opt-in confirmation link for a contact and list.
+func ConfirmationURL(ctx context.Context, contact *models.Contact, list *models.ContactList) (string, error) {
+	return urls.TemporarySignedRoute(ctx, "confirmations.show", 7*24*time.Hour, "contact", contact.ID.String(), "contact_list", list.ID.String())
 }

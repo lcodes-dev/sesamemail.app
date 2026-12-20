@@ -10,7 +10,6 @@ import (
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/ses"
 	sestypes "github.com/aws/aws-sdk-go-v2/service/ses/types"
-	"github.com/aws/aws-sdk-go-v2/service/sns"
 
 	"app/aws"
 )
@@ -95,34 +94,14 @@ func (a *AWS) CreateInboundBucket(ctx context.Context, target aws.Target, bucket
 }
 
 func (a *AWS) AllowSesPublish(ctx context.Context, target aws.Target, topicARN, accountID string) error {
-	client, err := a.sns(ctx, target)
-	if err != nil {
-		return err
-	}
-	policy, err := json.Marshal(map[string]any{
-		"Version": "2012-10-17",
-		"Statement": []map[string]any{{
-			"Sid":       "SesMayNotify",
-			"Effect":    "Allow",
-			"Principal": map[string]string{"Service": "ses.amazonaws.com"},
-			"Action":    "sns:Publish",
-			"Resource":  topicARN,
-			"Condition": map[string]any{"StringEquals": map[string]string{"aws:SourceAccount": accountID}},
-		}},
+	return a.setTopicPolicy(ctx, target, topicARN, map[string]any{
+		"Sid":       "SesMayNotify",
+		"Effect":    "Allow",
+		"Principal": map[string]string{"Service": "ses.amazonaws.com"},
+		"Action":    "sns:Publish",
+		"Resource":  topicARN,
+		"Condition": map[string]any{"StringEquals": map[string]string{"aws:SourceAccount": accountID}},
 	})
-	if err != nil {
-		return err
-	}
-	_, err = client.SetTopicAttributes(ctx, &sns.SetTopicAttributesInput{
-		TopicArn:       &topicARN,
-		AttributeName:  awssdk.String("Policy"),
-		AttributeValue: awssdk.String(string(policy)),
-	})
-	if err != nil {
-		return failure("sns:SetTopicAttributes", err)
-	}
-
-	return nil
 }
 
 func (a *AWS) ActiveRuleSet(ctx context.Context, target aws.Target) (string, error) {

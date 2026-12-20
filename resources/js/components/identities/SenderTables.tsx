@@ -54,15 +54,7 @@ function Sends({ status, kind }: { status: Identity['status']; kind: Identity['k
     return <Pill tone="warn">{kind === 'domain' ? 'Waiting for DNS' : 'Waiting for click'}</Pill>;
 }
 
-export function AddressesTable({
-    addresses,
-    canManage,
-    actions,
-}: {
-    addresses: AddressRow[];
-    canManage: boolean;
-    actions: SenderActions;
-}) {
+export function AddressesTable({ addresses, actions }: { addresses: AddressRow[]; actions: SenderActions }) {
     const { base } = useWorkspace();
 
     if (addresses.length === 0) {
@@ -132,47 +124,44 @@ export function AddressesTable({
                                 )}
                             </td>
                             <td onClick={(event) => event.stopPropagation()}>
-                                {canManage && (
-                                    <Menu
-                                        label={`Actions for ${address.address}`}
-                                        items={[
-                                            {
-                                                label: address.kind === 'domain' ? 'View domain' : 'View details',
-                                                onSelect: () => router.visit(href, { preserveScroll: true }),
-                                            },
-                                            ...(address.inbox
-                                                ? [
-                                                      {
-                                                          label: 'Inbox settings',
-                                                          onSelect: () =>
-                                                              router.visit(`${base}/inboxes/${address.inbox?.id}/edit`),
-                                                      },
-                                                  ]
-                                                : []),
-                                            ...(address.kind === 'email' && actions.canAddRegion(address.address)
-                                                ? [
-                                                      {
-                                                          label: 'Send from another region',
-                                                          onSelect: () =>
-                                                              actions.addToRegion(address.address, 'address'),
-                                                      },
-                                                  ]
-                                                : []),
-                                            ...(address.kind === 'email'
-                                                ? [
-                                                      {
-                                                          label: 'Delete address',
-                                                          onSelect: () =>
-                                                              router.visit(`${href}?delete=1`, {
-                                                                  preserveScroll: true,
-                                                              }),
-                                                          danger: true,
-                                                      },
-                                                  ]
-                                                : []),
-                                        ]}
-                                    />
-                                )}
+                                <Menu
+                                    label={`Actions for ${address.address}`}
+                                    items={[
+                                        {
+                                            label: address.kind === 'domain' ? 'View domain' : 'View details',
+                                            onSelect: () => router.visit(href, { preserveScroll: true }),
+                                        },
+                                        ...(address.inbox
+                                            ? [
+                                                  {
+                                                      label: 'Inbox settings',
+                                                      onSelect: () =>
+                                                          router.visit(`${base}/inboxes/${address.inbox?.id}/edit`),
+                                                  },
+                                              ]
+                                            : []),
+                                        ...(address.kind === 'email' && actions.canAddRegion(address.address)
+                                            ? [
+                                                  {
+                                                      label: 'Send from another region',
+                                                      onSelect: () => actions.addToRegion(address.address, 'address'),
+                                                  },
+                                              ]
+                                            : []),
+                                        ...(address.kind === 'email'
+                                            ? [
+                                                  {
+                                                      label: 'Delete address',
+                                                      onSelect: () =>
+                                                          router.visit(`${href}?delete=1`, {
+                                                              preserveScroll: true,
+                                                          }),
+                                                      danger: true,
+                                                  },
+                                              ]
+                                            : []),
+                                    ]}
+                                />
                             </td>
                         </tr>
                     );
@@ -186,14 +175,12 @@ export function DomainsTable({
     domains,
     receiving,
     sent,
-    canManage,
     onReceiving,
     actions,
 }: {
     domains: IdentityRow[];
     receiving: Record<string, ReceivingDomain>;
     sent: Record<string, number>;
-    canManage: boolean;
     onReceiving: (id: string) => void;
     actions: SenderActions;
 }) {
@@ -263,7 +250,7 @@ export function DomainsTable({
                                             <Sends status={receives.status} kind="domain" />
                                         </button>
                                     )
-                                ) : canManage && identityReady(domain.status) && !domain.imported ? (
+                                ) : identityReady(domain.status) && !domain.imported ? (
                                     <Button variant="secondary" size="sm" onClick={setUp}>
                                         <Icon name="inbox" className="size-3.5" />
                                         Set up receiving
@@ -273,41 +260,39 @@ export function DomainsTable({
                                 )}
                             </td>
                             <td onClick={(event) => event.stopPropagation()}>
-                                {canManage && (
-                                    <Menu
-                                        label={`Actions for ${domain.name}`}
-                                        items={[
-                                            {
-                                                label: 'View details',
-                                                onSelect: () => router.visit(href, { preserveScroll: true }),
-                                            },
-                                            ...(identityReady(domain.status)
-                                                ? [
-                                                      {
-                                                          label: `Add an address @${domain.name}`,
-                                                          onSelect: () => actions.addAddressAt(domain.name),
-                                                      },
-                                                  ]
-                                                : []),
-                                            ...(actions.canAddRegion(domain.name)
-                                                ? [
-                                                      {
-                                                          label: 'Send from another region',
-                                                          onSelect: () => actions.addToRegion(domain.name, 'domain'),
-                                                      },
-                                                  ]
-                                                : []),
-                                            {
-                                                label: 'Delete domain',
-                                                onSelect: () =>
-                                                    router.visit(`${href}?delete=1`, {
-                                                        preserveScroll: true,
-                                                    }),
-                                                danger: true,
-                                            },
-                                        ]}
-                                    />
-                                )}
+                                <Menu
+                                    label={`Actions for ${domain.name}`}
+                                    items={[
+                                        {
+                                            label: 'View details',
+                                            onSelect: () => router.visit(href, { preserveScroll: true }),
+                                        },
+                                        ...(identityReady(domain.status)
+                                            ? [
+                                                  {
+                                                      label: `Add an address @${domain.name}`,
+                                                      onSelect: () => actions.addAddressAt(domain.name),
+                                                  },
+                                              ]
+                                            : []),
+                                        ...(actions.canAddRegion(domain.name)
+                                            ? [
+                                                  {
+                                                      label: 'Send from another region',
+                                                      onSelect: () => actions.addToRegion(domain.name, 'domain'),
+                                                  },
+                                              ]
+                                            : []),
+                                        {
+                                            label: 'Delete domain',
+                                            onSelect: () =>
+                                                router.visit(`${href}?delete=1`, {
+                                                    preserveScroll: true,
+                                                }),
+                                            danger: true,
+                                        },
+                                    ]}
+                                />
                             </td>
                         </tr>
                     );

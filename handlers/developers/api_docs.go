@@ -17,7 +17,7 @@ type APIDocs struct{}
 func (APIDocs) Show(r *web.Request) *web.Response {
 	const (
 		title       = "API reference · Sesame Mail"
-		description = "REST API reference for Sesame Mail: send transactional email, manage domains, templates, contacts, lists, and suppressions via OpenAPI."
+		description = "REST API reference for Sesame Mail: send transactional email and manage lists and contacts via OpenAPI."
 	)
 	root := site.AppRoot(r)
 	pageURL := root + r.URL.EscapedPath()

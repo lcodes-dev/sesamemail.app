@@ -28,11 +28,6 @@ import (
 	"app/services"
 )
 
-// DefaultTopic names the topic customers' stacks report to, in Sesame's own account, unless AWS_ONBOARDING_TOPIC
-// names another: installations that share an AWS account and region need a topic each, or every stack's callback
-// reaches all of them.
-const DefaultTopic = "sesame-onboarding"
-
 const (
 	expired = "This link has expired. Start again from Sesame."
 	// propagationGrace is how long a new role may fail to assume before the stack is failed: IAM takes a while to
@@ -40,7 +35,7 @@ const (
 	propagationGrace = 2 * time.Minute
 )
 
-// errNotAssumableYet leaves a stack's request in the queue, to try the role again when SQS redelivers it.
+// errNotAssumableYet triggers a short delayed retry while IAM finishes propagating the new role.
 var errNotAssumableYet = errors.New("the role can't be assumed yet")
 
 // Onboarding is only offered once the template is published (AWS_TEMPLATE_BUCKET) and the server has AWS
@@ -120,28 +115,10 @@ func UpdatePermissionsURL(ctx context.Context, connection *models.AwsConnection)
 	if err != nil || setup == nil {
 		return nil, err
 	}
-	if link := setup.UpdatePermissionsURL(connection); link != "" {
-		return &link, nil
-	}
+	query := url.Values{"stackId": {*connection.StackID}, "templateURL": {setup.TemplateURL}}
+	link := console(stackRegion(*connection.StackID)) + "#/stacks/update/template?" + query.Encode()
 
-	return nil, nil
-}
-
-// UpdatePermissionsURL is where to give a role made from an older template the permissions newer features need,
-// or "" when it doesn't need them.
-func (o *Onboarding) UpdatePermissionsURL(connection *models.AwsConnection) string {
-	if connection.StackID == nil || !connection.PermissionsOutdated() {
-		return ""
-	}
-
-	return o.UpdateURL(*connection.StackID)
-}
-
-// UpdateURL is the console's "Update stack" page with the current template, for roles made from an older one.
-func (o *Onboarding) UpdateURL(stackID string) string {
-	query := url.Values{"stackId": {stackID}, "templateURL": {o.TemplateURL}}
-
-	return console(stackRegion(stackID)) + "#/stacks/update/template?" + query.Encode()
+	return &link, nil
 }
 
 func console(region string) string {

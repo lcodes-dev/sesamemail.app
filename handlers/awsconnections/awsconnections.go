@@ -2,7 +2,6 @@ package awsconnections
 
 import (
 	"context"
-	"net/http"
 	"strings"
 
 	"go.laravel.com/auth"
@@ -49,15 +48,10 @@ type methods struct {
 
 // stack is the one-click way in, when this server offers it.
 type stack struct {
-	// Links has the console link for each region the stack can go in; it goes where the customer sends from.
-	Links       []stackLink `json:"links"`
-	Region      string      `json:"region"`
-	LinkExpired bool        `json:"link_expired"`
-}
-
-type stackLink struct {
-	Region    string `json:"region"`
-	LaunchURL string `json:"launch_url"`
+	Regions     []string `json:"regions"`
+	LaunchURL   string   `json:"launch_url"`
+	Region      string   `json:"region"`
+	LinkExpired bool     `json:"link_expired"`
 }
 
 type regionView struct {
@@ -101,14 +95,15 @@ func Create(r *web.Request) *web.Response {
 	}
 	var quickCreate *stack
 	if setup != nil {
-		quickCreate = &stack{Region: workspace.HomeRegion, LinkExpired: existing != nil && existing.LinkExpired(r)}
-		if !setup.Offers(workspace.HomeRegion) && len(setup.Regions) > 0 {
-			quickCreate.Region = setup.Regions[0]
+		region := workspace.HomeRegion
+		if !setup.Offers(region) && len(setup.Regions) > 0 {
+			region = setup.Regions[0]
 		}
-		name := stackName(&workspace, externalID)
-		launchURL := setup.LaunchURL(name, externalID)
-		for _, region := range setup.Regions {
-			quickCreate.Links = append(quickCreate.Links, stackLink{Region: region, LaunchURL: launchURL})
+		quickCreate = &stack{
+			Regions:     setup.Regions,
+			LaunchURL:   setup.LaunchURL(stackName(&workspace, externalID), externalID),
+			Region:      region,
+			LinkExpired: existing != nil && existing.LinkExpired(r),
 		}
 	}
 
@@ -291,16 +286,9 @@ func connectionProblemFromLastError(connection *models.AwsConnection) *Problem {
 
 // Destroy disconnects the workspace's AWS account, unsubscribing its SNS webhooks so another account can be connected.
 func Destroy(r *web.Request) *web.Response {
-	workspace := access.Workspace(r)
-	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {
-		return web.Fail(err)
-	}
-	connection, err := model.FromRoute[models.AwsConnection](r, "aws_connection")
+	workspace, connection, err := managedFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
-	}
-	if connection.WorkspaceID != workspace.ID {
-		return web.Abort(http.StatusNotFound)
 	}
 	if err := actions.DisconnectAws(r, &connection, models.CurrentUser(r)); err != nil {
 		return web.Fail(err)

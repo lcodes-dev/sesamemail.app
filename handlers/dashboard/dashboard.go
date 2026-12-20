@@ -56,10 +56,6 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	works, err := auth.Can(r, models.WorkConversations(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
 	var paused *string
 	if workspace.SendingStatus == models.Paused {
 		paused = cmp.Or(workspace.StatusNote, new(""))
@@ -105,9 +101,6 @@ func Show(r *web.Request) *web.Response {
 			return models.AIDraftsOf(ctx, workspace.ID)
 		}),
 		"unanswered": inertia.Lazy(func(ctx context.Context) ([]unanswered, error) {
-			if !works {
-				return []unanswered{}, nil
-			}
 			return oldestUnanswered(ctx, &workspace)
 		}),
 		"inboxes": inertia.Lazy(func(ctx context.Context) ([]models.InboxSummary, error) {

@@ -100,7 +100,10 @@ func hold(ctx context.Context, region *models.ConnectionRegion, receipt inboundR
 		if err != nil {
 			return err
 		}
-		addressed = addressed || inbox != nil
+		if inbox != nil {
+			addressed = true
+			break
+		}
 	}
 	if !addressed {
 		return models.CountDrop(ctx, "inbound_unknown_address")
@@ -313,15 +316,10 @@ func confirmsForward(ctx context.Context, inbox *models.Inbox, parsed *email.Par
 		return false, nil
 	}
 
-	values := db.Values{"forward_code": nil, "forward_link": nil}
-	if code != "" {
-		values["forward_code"] = code
-	}
-	if link != "" {
-		values["forward_link"] = link
-	}
-
-	return true, model.Update(ctx, inbox, values)
+	return true, model.Update(ctx, inbox, db.Values{
+		"forward_code": models.OptionalString(code),
+		"forward_link": models.OptionalString(link),
+	})
 }
 
 // storeInboundMessage files the email, and returns the conversation when it opened a new one that isn't spam.
@@ -433,7 +431,7 @@ func openConversation(ctx context.Context, inbox *models.Inbox, token models.Rep
 		WorkspaceID:   inbox.WorkspaceID,
 		InboxID:       inbox.ID,
 		Number:        number,
-		Subject:       parsed.Subject(),
+		Subject:       cmp.Or(parsed.Subject(), "(no subject)"),
 		Status:        models.ConversationOpen,
 		Priority:      models.NoPriority,
 		CustomerEmail: fromEmail,
@@ -442,9 +440,6 @@ func openConversation(ctx context.Context, inbox *models.Inbox, token models.Rep
 		Unread:        true,
 		LastMessageAt: receivedAt,
 		CreatedAt:     receivedAt,
-	}
-	if conversation.Subject == "" {
-		conversation.Subject = "(no subject)"
 	}
 	if verdicts.Spam {
 		conversation.Status = models.ConversationSpam

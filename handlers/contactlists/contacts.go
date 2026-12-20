@@ -1,7 +1,6 @@
 package contactlists
 
 import (
-	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -32,9 +31,6 @@ func (Contacts) Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
-		return web.Fail(err)
-	}
 	form, err := r.Validate[AddContact]()
 	if err != nil {
 		return web.Fail(err)
@@ -61,9 +57,6 @@ func (Contacts) Destroy(r *web.Request) *web.Response {
 	}
 	contact, err := model.Related[models.Contact](&list, "contacts").FromRoute(r, "contact")
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 

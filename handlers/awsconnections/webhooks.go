@@ -25,36 +25,14 @@ import (
 type EventsWebhook struct{}
 
 func (EventsWebhook) Store(r *web.Request) *web.Response {
-	region, found, resp := findWebhookRegion(r)
-	if resp != nil {
-		return resp
-	}
-	msg, driver, resp := parseVerifiedSNS(r)
-	if resp != nil {
-		return resp
-	}
-	if !found || region.ArchivedAt != nil || (msg.Type == "Notification" && region.WiringStatus == models.WiringFailed) {
-		return selfUnsubscribe(r, driver, msg)
-	}
-	if region.TopicARN == nil || *region.TopicARN != msg.TopicARN {
-		return web.Abort(http.StatusForbidden)
-	}
-	if msg.Type == "Notification" && region.WiringStatus != models.WiringReady {
-		return web.Text("")
-	}
-
-	switch msg.Type {
-	case "SubscriptionConfirmation":
-		if err := driver.ConfirmSubscription(r, msg.SubscribeURL); err != nil {
-			return web.Fail(err)
-		}
-	case "Notification":
-		if err := ingest.Ingest(r, &region, msg); err != nil {
-			return web.Fail(err)
-		}
-	}
-
-	return web.Text("")
+	return handleRegionWebhook(r,
+		func(region *models.ConnectionRegion) (*string, *models.WiringStatus) {
+			return region.TopicARN, &region.WiringStatus
+		},
+		func(region *models.ConnectionRegion, msg aws.SNSMessage) error {
+			return ingest.Ingest(r, region, msg)
+		},
+	)
 }
 
 // InboundWebhook receives Amazon SNS HTTPS notifications for a region's inbound SES emails.
@@ -63,38 +41,14 @@ func (EventsWebhook) Store(r *web.Request) *web.Response {
 type InboundWebhook struct{}
 
 func (InboundWebhook) Store(r *web.Request) *web.Response {
-	region, found, resp := findWebhookRegion(r)
-	if resp != nil {
-		return resp
-	}
-	msg, driver, resp := parseVerifiedSNS(r)
-	if resp != nil {
-		return resp
-	}
-	inactive := !found || region.ArchivedAt != nil ||
-		(msg.Type == "Notification" && (region.ReceivingStatus == nil || *region.ReceivingStatus == models.WiringFailed))
-	if inactive {
-		return selfUnsubscribe(r, driver, msg)
-	}
-	if region.InboundTopicARN == nil || *region.InboundTopicARN != msg.TopicARN {
-		return web.Abort(http.StatusForbidden)
-	}
-	if msg.Type == "Notification" && *region.ReceivingStatus != models.WiringReady {
-		return web.Text("")
-	}
-
-	switch msg.Type {
-	case "SubscriptionConfirmation":
-		if err := driver.ConfirmSubscription(r, msg.SubscribeURL); err != nil {
-			return web.Fail(err)
-		}
-	case "Notification":
-		if err := inbound.Receive(r, &region, msg); err != nil {
-			return web.Fail(err)
-		}
-	}
-
-	return web.Text("")
+	return handleRegionWebhook(r,
+		func(region *models.ConnectionRegion) (*string, *models.WiringStatus) {
+			return region.InboundTopicARN, region.ReceivingStatus
+		},
+		func(region *models.ConnectionRegion, msg aws.SNSMessage) error {
+			return inbound.Receive(r, region, msg)
+		},
+	)
 }
 
 // OnboardingWebhook receives Amazon SNS HTTPS notifications for CloudFormation one-click onboarding callbacks.
@@ -116,13 +70,50 @@ func (OnboardingWebhook) Store(r *web.Request) *web.Response {
 		return web.Abort(http.StatusForbidden)
 	}
 
+	return dispatchSNS(r, driver, msg, func() error {
+		return onboarding.HandleNotification(r, msg)
+	})
+}
+
+func handleRegionWebhook(
+	r *web.Request,
+	channel func(*models.ConnectionRegion) (topicARN *string, status *models.WiringStatus),
+	onNotification func(*models.ConnectionRegion, aws.SNSMessage) error,
+) *web.Response {
+	region, found, resp := findWebhookRegion(r)
+	if resp != nil {
+		return resp
+	}
+	msg, driver, resp := parseVerifiedSNS(r)
+	if resp != nil {
+		return resp
+	}
+	topicARN, status := channel(&region)
+	inactive := !found || region.ArchivedAt != nil ||
+		(msg.Type == "Notification" && (status == nil || *status == models.WiringFailed))
+	if inactive {
+		return selfUnsubscribe(r, driver, msg)
+	}
+	if topicARN == nil || *topicARN != msg.TopicARN {
+		return web.Abort(http.StatusForbidden)
+	}
+	if msg.Type == "Notification" && *status != models.WiringReady {
+		return web.Text("")
+	}
+
+	return dispatchSNS(r, driver, msg, func() error {
+		return onNotification(&region, msg)
+	})
+}
+
+func dispatchSNS(r *web.Request, driver aws.Driver, msg aws.SNSMessage, onNotification func() error) *web.Response {
 	switch msg.Type {
 	case "SubscriptionConfirmation":
 		if err := driver.ConfirmSubscription(r, msg.SubscribeURL); err != nil {
 			return web.Fail(err)
 		}
 	case "Notification":
-		if err := onboarding.HandleNotification(r, msg); err != nil {
+		if err := onNotification(); err != nil {
 			return web.Fail(err)
 		}
 	}

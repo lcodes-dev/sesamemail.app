@@ -9,7 +9,6 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
-	"uuid"
 )
 
 // PolicyKey names a platform-wide policy parameter stored in policy_parameters.
@@ -24,6 +23,7 @@ const (
 	PolicySendAccountRateFraction     PolicyKey = "send.account_rate_fraction"
 	PolicyAWSControlPlaneRPS          PolicyKey = "aws.control_plane_rps"
 	PolicyIdentitySESPollHours        PolicyKey = "identity.ses_poll_hours"
+	PolicyIdentityVerifyDeadlineHours PolicyKey = "identity.verify_deadline_hours"
 	PolicyAudienceUnengagedDays       PolicyKey = "audience.unengaged_days"
 	PolicyAudienceUnengagedMinSends   PolicyKey = "audience.unengaged_min_sends"
 	PolicyWarmupEnabled               PolicyKey = "warmup.enabled"
@@ -45,7 +45,6 @@ type PolicyParameter struct {
 	Value       db.JSON[json.RawMessage] `json:"value"`
 	Description string                   `json:"description"`
 	UpdatedAt   *time.Time               `json:"updated_at"`
-	UpdatedBy   *uuid.UUID               `json:"updated_by"`
 }
 
 var storedParameter = laravel.OnceFor(func(ctx context.Context, key PolicyKey) (json.RawMessage, error) {

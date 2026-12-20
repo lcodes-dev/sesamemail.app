@@ -23,8 +23,7 @@ type ProductionAccessDraft struct {
 
 func DraftProductionAccess(ctx context.Context, workspace *models.Workspace) (ProductionAccessDraft, error) {
 	domains, err := model.Related[models.Identity](workspace, "identities").
-		WhereEq("kind", models.DomainIdentity).
-		WhereEq("status", models.IdentityVerified).
+		Scope(models.VerifiedSendingDomains).
 		OrderBy("created_at").
 		Limit(1).
 		Pluck[string](ctx, "name")

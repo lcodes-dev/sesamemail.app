@@ -28,7 +28,6 @@ interface Props {
     tabs: AudienceCounts;
     suppressions: { data: Suppression[] };
     account: { region: string; addresses: { email: string; reason: string }[] }[];
-    can_manage: boolean;
 }
 
 const reasons = {
@@ -37,7 +36,7 @@ const reasons = {
     manual: { label: 'Added by hand', tone: 'neutral' },
 } as const;
 
-export default function Index({ tabs, suppressions, account, can_manage }: Props) {
+export default function Index({ tabs, suppressions, account }: Props) {
     const { base } = useWorkspace();
     const [adding, setAdding] = useState(false);
 
@@ -46,7 +45,7 @@ export default function Index({ tabs, suppressions, account, can_manage }: Props
             <PageHeader
                 title="Audience"
                 description="Sesame never sends to suppressed addresses. Hard bounces and complaints are added automatically."
-                actions={can_manage && <Button onClick={() => setAdding(true)}>Add address</Button>}
+                actions={<Button onClick={() => setAdding(true)}>Add address</Button>}
             />
             <AudienceTabs current="suppressed" counts={tabs} />
 
@@ -60,7 +59,7 @@ export default function Index({ tabs, suppressions, account, can_manage }: Props
                                     <th>Why</th>
                                     <th className="max-md:hidden">How it got here</th>
                                     <th className="max-sm:hidden">Added</th>
-                                    {can_manage && <th aria-label="Actions" />}
+                                    <th aria-label="Actions" />
                                 </tr>
                             </thead>
                             <tbody>
@@ -76,21 +75,19 @@ export default function Index({ tabs, suppressions, account, can_manage }: Props
                                         <td className="whitespace-nowrap text-ink-muted max-sm:hidden">
                                             {day(suppression.created_at)}, {clock(suppression.created_at)}
                                         </td>
-                                        {can_manage && (
-                                            <td className="text-right">
-                                                <Button
-                                                    variant="secondary"
-                                                    size="sm"
-                                                    onClick={() =>
-                                                        router.delete(`${base}/suppressions/${suppression.id}`, {
-                                                            preserveScroll: true,
-                                                        })
-                                                    }
-                                                >
-                                                    Remove
-                                                </Button>
-                                            </td>
-                                        )}
+                                        <td className="text-right">
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                onClick={() =>
+                                                    router.delete(`${base}/suppressions/${suppression.id}`, {
+                                                        preserveScroll: true,
+                                                    })
+                                                }
+                                            >
+                                                Remove
+                                            </Button>
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>

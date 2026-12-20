@@ -72,10 +72,6 @@ const (
 	Uncertain MessageState = "uncertain"
 )
 
-func (m *Message) RecipientCount() int {
-	return int(m.ToCount + m.CcCount + m.BccCount)
-}
-
 type SendAttempt struct {
 	ID           uuid.UUID       `json:"id"`
 	MessageID    uuid.UUID       `json:"message_id"`

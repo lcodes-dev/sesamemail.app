@@ -16,6 +16,7 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
+	"app/access"
 	"app/actions"
 	"app/audience"
 	"app/models"
@@ -119,16 +120,12 @@ func Show(r *web.Request) *web.Response {
 // Update creates or updates the contact the path names, and sets their place on each list the request names. Lists
 // it leaves out stay as they are, so the same request may be sent again.
 func Update(r *web.Request) *web.Response {
-	key := r.User[models.ApiKey]()
+	workspace := access.Workspace(r)
 	email := strings.ToLower(r.PathValue("email"))
 	if address, err := mail.ParseAddress(email); err != nil || address.Address != email || len(email) > 254 {
 		return web.Fail(actions.Invalid("email", "The email in the path isn't a valid address."))
 	}
 	form, err := r.Validate[SaveContact]()
-	if err != nil {
-		return web.Fail(err)
-	}
-	workspace, err := model.Find[models.Workspace](r, key.WorkspaceID)
 	if err != nil {
 		return web.Fail(err)
 	}

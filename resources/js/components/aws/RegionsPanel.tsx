@@ -163,7 +163,7 @@ function RegionBlock({
                     <span className={`${label} ${region.wiring_error ? 'text-bad' : ''}`}>
                         {region.wiring_error ??
                             (region.wiring_status === 'pending'
-                                ? 'Creating queue and topic'
+                                ? 'Creating SNS topic and webhook'
                                 : region.last_event_at
                                   ? `Last event ${clock(region.last_event_at)}`
                                   : 'No events yet')}

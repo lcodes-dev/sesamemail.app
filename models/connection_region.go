@@ -22,8 +22,6 @@ type ConnectionRegion struct {
 	WiringStatus      WiringStatus `json:"wiring_status"`
 	WiringError       *string      `json:"wiring_error"`
 	TopicARN          *string      `json:"topic_arn" db:"topic_arn"`
-	QueueURL          *string      `json:"queue_url" db:"queue_url"`
-	QueueARN          *string      `json:"queue_arn" db:"queue_arn"`
 	SubscriptionARN   *string      `json:"subscription_arn" db:"subscription_arn"`
 	ConfigSet         *string      `json:"config_set"`
 	MktgConfigSet     *string      `json:"mktg_config_set"`
@@ -48,7 +46,6 @@ type ConnectionRegion struct {
 	ReceivingError  *string           `json:"receiving_error"`
 	InboundBucket   *string           `json:"inbound_bucket"`
 	InboundTopicARN *string           `json:"inbound_topic_arn" db:"inbound_topic_arn"`
-	InboundQueueURL *string           `json:"inbound_queue_url" db:"inbound_queue_url"`
 	InboundRuleSet  *string           `json:"inbound_rule_set"`
 	ArchivedAt      *time.Time        `json:"archived_at"`
 	CreatedAt       time.Time         `json:"created_at"`
@@ -61,11 +58,9 @@ type ConnectionRegion struct {
 type RegionStatus string
 
 const (
-	RegionEnabling   RegionStatus = "enabling"
 	RegionSandbox    RegionStatus = "sandbox"
 	RegionReview     RegionStatus = "review"
 	RegionProduction RegionStatus = "production"
-	RegionFailed     RegionStatus = "failed"
 )
 
 type WiringStatus string

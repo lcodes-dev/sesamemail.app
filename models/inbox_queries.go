@@ -102,7 +102,7 @@ type InboxRow struct {
 }
 
 func InboxRowsOf(ctx context.Context, workspace *Workspace) ([]InboxRow, error) {
-	unreadIn, err := UnreadPerInbox(ctx, workspace.ID)
+	unreadIn, err := unreadPerInbox(ctx, workspace.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -127,9 +127,7 @@ type DomainChoice struct {
 // VerifiedDomainsOf lists the verified domains an inbox's address can be at.
 func VerifiedDomainsOf(ctx context.Context, workspace *Workspace) ([]DomainChoice, error) {
 	domains, err := model.Related[Identity](workspace, "identities").
-		WhereEq("kind", DomainIdentity).
-		WhereEq("receiving", false).
-		WhereEq("status", IdentityVerified).
+		Scope(VerifiedSendingDomains).
 		OrderBy("name").
 		Get(ctx)
 	choices := make([]DomainChoice, len(domains))
@@ -146,7 +144,7 @@ func ReceivingAt(ctx context.Context, workspace *Workspace, domain *Identity) (*
 	if err != nil || subDomain == nil {
 		return nil, err
 	}
-	receiving, err := ReceivingOf(ctx, subDomain)
+	receiving, err := receivingOf(ctx, subDomain)
 
 	return &receiving, err
 }

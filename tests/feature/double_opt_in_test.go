@@ -30,7 +30,7 @@ func joined(client *laraveltest.Client, list *models.ContactList, email string, 
 }
 
 func statusOf(client *laraveltest.Client, list *models.ContactList, contact *models.Contact) models.MemberStatus {
-	return must(audience.MemberStatusOf(client.Context(), list, contact.ID))
+	return must(models.MemberStatusOf(client.Context(), list, contact.ID))
 }
 
 func TestPendingMembersGetAConfirmationEmailFromTheListSender(t *testing.T) {
@@ -75,7 +75,7 @@ func TestTheSignedLinkConfirmsWithAClickNotAVisit(t *testing.T) {
 	_, workspace := tests.Member(client, models.Owner)
 	list := optInList(client, &workspace, "News")
 	contact := joined(client, &list, "ana@example.com", false)
-	link := must(audience.ConfirmationURL(client.Context(), &contact, &list))
+	link := must(jobs.ConfirmationURL(client.Context(), &contact, &list))
 
 	client.Get(link).AssertInertia("public/Confirmation").AssertProp("status", "pending")
 	if status := statusOf(client, &list, &contact); status != models.MemberPending {
@@ -100,7 +100,7 @@ func TestConfirmationLinksExpireAfterAWeek(t *testing.T) {
 	_, workspace := tests.Member(client, models.Owner)
 	list := optInList(client, &workspace, "News")
 	contact := joined(client, &list, "ana@example.com", false)
-	link := must(audience.ConfirmationURL(client.Context(), &contact, &list))
+	link := must(jobs.ConfirmationURL(client.Context(), &contact, &list))
 
 	client.Travel(8 * 24 * time.Hour)
 

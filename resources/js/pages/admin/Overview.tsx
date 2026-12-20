@@ -1,13 +1,13 @@
 import { Link } from '@inertiajs/react';
 
 import Card from '@/components/ui/Card';
-import { Counted, type Need, NeedRow } from '@/components/Needs';
+import { type Need, NeedRow } from '@/components/Needs';
 import PageHeader from '@/components/ui/PageHeader';
+import { Counted } from '@/components/ui/primitives';
 import { Limit, Stat, type Stats, countChange, percent, rate, rateChange, ratios } from '@/components/Stats';
 import AdminLayout from '@/layouts/AdminLayout';
 import { number } from '@/lib/format';
-import type { RegionHealth } from '@/lib/ingest';
-import type { WorkspaceTraffic } from '@/types';
+import type { RegionHealth, WorkspaceTraffic } from '@/types';
 
 interface Props {
     stats: Stats;

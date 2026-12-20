@@ -2,8 +2,6 @@ import CopyField from '@/components/ui/CopyField';
 import Pill from '@/components/ui/Pill';
 import type { DnsRecord } from '@/types';
 
-export type { DnsRecord };
-
 export default function RecordTable({ records }: { records: DnsRecord[] }) {
     return (
         <div className="overflow-x-auto rounded-control border border-line bg-surface">

@@ -1,11 +1,9 @@
 package workspaces
 
 import (
-	"context"
 	"net/http"
 
 	"go.laravel.com/auth"
-	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -75,20 +73,7 @@ func (Memberships) Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	err = withLockedMembership(r, &workspace, membership.ID, func(ctx context.Context, current *models.Membership) error {
-		if form.Role != models.Owner {
-			last, err := isLastActiveOwner(ctx, &workspace, current)
-			if err != nil {
-				return err
-			}
-			if last {
-				return actions.Invalid("role", "The workspace needs at least one owner.")
-			}
-		}
-
-		return model.Update(ctx, current, db.Values{"role": form.Role})
-	})
-	if err != nil {
+	if err := actions.ChangeMemberRole(r, &workspace, membership.ID, form.Role); err != nil {
 		return web.Fail(err)
 	}
 
@@ -104,50 +89,12 @@ func (Memberships) Destroy(r *web.Request) *web.Response {
 		return web.Abortf(http.StatusForbidden, "You can't remove yourself from the workspace.")
 	}
 
-	err = withLockedMembership(r, &workspace, membership.ID, func(ctx context.Context, current *models.Membership) error {
-		last, err := isLastActiveOwner(ctx, &workspace, current)
-		if err != nil {
-			return err
-		}
-		if last {
-			return auth.Deny("The last owner can't be removed.")
-		}
-
-		return model.Delete(ctx, current)
-	})
-	if err != nil {
+	if err := actions.RemoveMember(r, &workspace, membership.ID); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", "Removed from the team.")
 
 	return web.RedirectRoute("settings.show", "workspace", &workspace)
-}
-
-func withLockedMembership(r *web.Request, workspace *models.Workspace, membershipID any, fn func(context.Context, *models.Membership) error) error {
-	return db.Transaction(r, func(ctx context.Context) error {
-		if _, err := model.Query[models.Workspace]().WhereEq("id", workspace.ID).LockForUpdate().First(ctx); err != nil {
-			return err
-		}
-		current, err := model.Find[models.Membership](ctx, membershipID)
-		if err != nil {
-			return err
-		}
-
-		return fn(ctx, &current)
-	})
-}
-
-func isLastActiveOwner(ctx context.Context, workspace *models.Workspace, membership *models.Membership) (bool, error) {
-	if membership.Role != models.Owner || membership.Status != models.MembershipActive {
-		return false, nil
-	}
-	owners, err := model.Query[models.Membership]().
-		WhereEq("workspace_id", workspace.ID).
-		WhereEq("role", models.Owner).
-		WhereEq("status", models.MembershipActive).
-		Count(ctx)
-
-	return owners <= 1, err
 }
 
 func authorized(r *web.Request) (models.Workspace, error) {

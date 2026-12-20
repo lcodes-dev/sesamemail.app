@@ -94,7 +94,7 @@ func TestMembersCreateAndManageInboxes(t *testing.T) {
 	inbox := supportInbox(client, &workspace, true)
 	as := client.ActingAs(&user)
 
-	as.Get(inboxesPath(&workspace)).AssertOK().AssertProp("can_manage", true)
+	as.Get(inboxesPath(&workspace)).AssertOK()
 	as.PostJSON(inboxesPath(&workspace), map[string]any{
 		"name": "Hello", "local_part": "hello", "identity_id": inbox.IdentityID, "forwarded": true, "auto_reply": false,
 	}).AssertRedirectContains(inboxesPath(&workspace) + "/")

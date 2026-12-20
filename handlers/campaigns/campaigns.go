@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -60,10 +59,6 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canManage, err := auth.Can(r, models.ManageMarketing(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
 	inboxes, err := replyInboxes(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
@@ -83,7 +78,6 @@ func Index(r *web.Request) *web.Response {
 		"lists":          lists,
 		"senders":        senders,
 		"emails":         emails,
-		"can_manage":     canManage,
 	})
 }
 
@@ -121,10 +115,6 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canManage, err := auth.Can(r, models.ManageMarketing(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
 
 	return inertia.Render("campaigns/Show", inertia.Props{
 		"list":       list,
@@ -134,15 +124,11 @@ func Show(r *web.Request) *web.Response {
 		"failures":   failures,
 		"send_rate":  rate,
 		"campaign":   campaign,
-		"can_manage": canManage,
 	})
 }
 
 func Store(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
-		return web.Fail(err)
-	}
 	var form NewCampaign
 	ourLists := model.Exists[models.ContactList]().Where("workspace_id", workspace.ID)
 	err := r.ValidateInto(&form,
@@ -170,7 +156,7 @@ func Store(r *web.Request) *web.Response {
 
 // Update sets how many emails a second the campaign sends.
 func Update(r *web.Request) *web.Response {
-	workspace, campaign, err := managedFromRoute(r)
+	workspace, campaign, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -187,7 +173,7 @@ func Update(r *web.Request) *web.Response {
 }
 
 func Destroy(r *web.Request) *web.Response {
-	workspace, campaign, err := managedFromRoute(r)
+	workspace, campaign, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -208,15 +194,6 @@ func fromRoute(r *web.Request) (models.Workspace, models.Campaign, error) {
 	campaign, err := model.Related[models.Campaign](&workspace, "campaigns").FromRoute(r, "campaign")
 
 	return workspace, campaign, err
-}
-
-func managedFromRoute(r *web.Request) (models.Workspace, models.Campaign, error) {
-	workspace, campaign, err := fromRoute(r)
-	if err != nil {
-		return workspace, campaign, err
-	}
-
-	return workspace, campaign, auth.Authorize(r, models.ManageMarketing(&workspace))
 }
 
 // sendRate is how many emails a second the campaign's region sends in all, shared with transactional mail.

@@ -32,10 +32,9 @@ interface Props {
     emails: ApprovedEmail[];
     inboxes: { id: string; name: string }[];
     reply_inbox_id: string | null;
-    can_manage: boolean;
 }
 
-export default function Index({ campaigns, lists, senders, emails, inboxes, reply_inbox_id, can_manage }: Props) {
+export default function Index({ campaigns, lists, senders, emails, inboxes, reply_inbox_id }: Props) {
     const { base } = useWorkspace();
     const [creating, setCreating] = useState(useQuery().has('new'));
 
@@ -44,7 +43,7 @@ export default function Index({ campaigns, lists, senders, emails, inboxes, repl
             <PageHeader
                 title="Campaigns"
                 description="Paced sends to your lists. Only approved templates can be used."
-                actions={can_manage && <Button onClick={() => setCreating(true)}>New campaign</Button>}
+                actions={<Button onClick={() => setCreating(true)}>New campaign</Button>}
             />
 
             <Card flush>

@@ -23,7 +23,6 @@ interface Props {
     counts: MemberCounts | null;
     import: ContactImport | null;
     senders: SenderOption[];
-    can_manage: boolean;
 }
 
 const statusLabels: Record<MemberStatus, string> = {
@@ -32,7 +31,7 @@ const statusLabels: Record<MemberStatus, string> = {
     unsubscribed: 'Unsubscribed',
 };
 
-export default function Show({ list, members, counts, import: latest, senders, can_manage }: Props) {
+export default function Show({ list, members, counts, import: latest, senders }: Props) {
     const { base } = useWorkspace();
     const [drawer, setDrawer] = useState<'add' | 'import' | 'settings' | null>(null);
     const path = `${base}/contact-lists/${list.id}`;
@@ -44,17 +43,15 @@ export default function Show({ list, members, counts, import: latest, senders, c
                 title={list.name}
                 description={list.description}
                 actions={
-                    can_manage && (
-                        <>
-                            <Button variant="secondary" onClick={() => setDrawer('settings')}>
-                                Settings
-                            </Button>
-                            <Button variant="secondary" onClick={() => setDrawer('import')}>
-                                Import CSV
-                            </Button>
-                            <Button onClick={() => setDrawer('add')}>Add contact</Button>
-                        </>
-                    )
+                    <>
+                        <Button variant="secondary" onClick={() => setDrawer('settings')}>
+                            Settings
+                        </Button>
+                        <Button variant="secondary" onClick={() => setDrawer('import')}>
+                            Import CSV
+                        </Button>
+                        <Button onClick={() => setDrawer('add')}>Add contact</Button>
+                    </>
                 }
             />
 
@@ -82,7 +79,7 @@ export default function Show({ list, members, counts, import: latest, senders, c
                                     <th>Contact</th>
                                     <th>Status</th>
                                     <th className="max-sm:hidden">Added</th>
-                                    {can_manage && <th />}
+                                    <th />
                                 </tr>
                             </thead>
                             <tbody>
@@ -105,20 +102,18 @@ export default function Show({ list, members, counts, import: latest, senders, c
                                         <td className="whitespace-nowrap text-ink-muted max-sm:hidden">
                                             {dateTime(member.join.created_at)}
                                         </td>
-                                        {can_manage && (
-                                            <td className="text-right">
-                                                <Button
-                                                    variant="danger"
-                                                    onClick={() =>
-                                                        router.delete(`${path}/contacts/${member.id}`, {
-                                                            preserveScroll: true,
-                                                        })
-                                                    }
-                                                >
-                                                    Remove
-                                                </Button>
-                                            </td>
-                                        )}
+                                        <td className="text-right">
+                                            <Button
+                                                variant="danger"
+                                                onClick={() =>
+                                                    router.delete(`${path}/contacts/${member.id}`, {
+                                                        preserveScroll: true,
+                                                    })
+                                                }
+                                            >
+                                                Remove
+                                            </Button>
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -135,13 +130,11 @@ export default function Show({ list, members, counts, import: latest, senders, c
                     </p>
                 </Card>
 
-                {can_manage && (
-                    <div>
-                        <Button variant="danger" onClick={() => router.delete(path)}>
-                            Delete list
-                        </Button>
-                    </div>
-                )}
+                <div>
+                    <Button variant="danger" onClick={() => router.delete(path)}>
+                        Delete list
+                    </Button>
+                </div>
             </div>
 
             {drawer === 'add' && <AddContact path={path} list={list} onClose={() => setDrawer(null)} />}

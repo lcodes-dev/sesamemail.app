@@ -6,7 +6,6 @@ import (
 	"maps"
 	"reflect"
 	"strings"
-	"time"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -46,7 +45,7 @@ func Subscribe(ctx context.Context, list *models.ContactList, member NewMember, 
 
 // Join puts an existing contact on the list, with the same rules as Subscribe.
 func Join(ctx context.Context, list *models.ContactList, contact *models.Contact, consent Consent) (models.MemberStatus, error) {
-	current, err := MemberStatusOf(ctx, list, contact.ID)
+	current, err := models.MemberStatusOf(ctx, list, contact.ID)
 	if err != nil {
 		return "", err
 	}
@@ -70,12 +69,12 @@ func Join(ctx context.Context, list *models.ContactList, contact *models.Contact
 		return "", err
 	}
 
-	return models.MemberSubscribed, RecordConsent(ctx, contact, &list.ID, consent)
+	return models.MemberSubscribed, recordConsent(ctx, contact, &list.ID, consent)
 }
 
 // Confirm subscribes a pending member. Anyone already subscribed or unsubscribed stays as they are.
 func Confirm(ctx context.Context, list *models.ContactList, contact *models.Contact, consent Consent) (bool, error) {
-	status, err := MemberStatusOf(ctx, list, contact.ID)
+	status, err := models.MemberStatusOf(ctx, list, contact.ID)
 	if err != nil || status != models.MemberPending {
 		return false, err
 	}
@@ -84,7 +83,7 @@ func Confirm(ctx context.Context, list *models.ContactList, contact *models.Cont
 		return false, err
 	}
 
-	return true, RecordConsent(ctx, contact, &list.ID, consent)
+	return true, recordConsent(ctx, contact, &list.ID, consent)
 }
 
 // Resubscribe puts a contact who left back on the list, at their own request from the preference page.
@@ -93,13 +92,13 @@ func Resubscribe(ctx context.Context, list *models.ContactList, contact *models.
 		return err
 	}
 
-	return RecordConsent(ctx, contact, &list.ID, consent)
+	return recordConsent(ctx, contact, &list.ID, consent)
 }
 
 // Unsubscribe takes the contact off the list for good, keeping the row so nothing re-adds them by accident. Repeats
 // are no-ops.
 func Unsubscribe(ctx context.Context, list *models.ContactList, contact *models.Contact, consent Consent) error {
-	status, err := MemberStatusOf(ctx, list, contact.ID)
+	status, err := models.MemberStatusOf(ctx, list, contact.ID)
 	if err != nil || status == "" || status == models.MemberUnsubscribed {
 		return err
 	}
@@ -112,7 +111,7 @@ func Unsubscribe(ctx context.Context, list *models.ContactList, contact *models.
 		return err
 	}
 
-	return RecordConsent(ctx, contact, &list.ID, consent)
+	return recordConsent(ctx, contact, &list.ID, consent)
 }
 
 // UnsubscribeURL takes a contact off one list. It never expires: old emails must keep working.
@@ -124,16 +123,7 @@ func PreferencesURL(ctx context.Context, contact *models.Contact) (string, error
 	return urls.SignedRoute(ctx, "preferences.show", "contact", contact.ID.String())
 }
 
-func ConfirmationURL(ctx context.Context, contact *models.Contact, list *models.ContactList) (string, error) {
-	return urls.TemporarySignedRoute(ctx, "confirmations.show", 7*24*time.Hour, "contact", contact.ID.String(), "contact_list", list.ID.String())
-}
-
-// MemberStatusOf is the contact's status on the list, or empty when they aren't on it.
-func MemberStatusOf(ctx context.Context, list *models.ContactList, contactID uuid.UUID) (models.MemberStatus, error) {
-	return models.MemberStatusOf(ctx, list, contactID)
-}
-
-func RecordConsent(ctx context.Context, contact *models.Contact, listID *uuid.UUID, consent Consent) error {
+func recordConsent(ctx context.Context, contact *models.Contact, listID *uuid.UUID, consent Consent) error {
 	record := models.ConsentRecord{
 		WorkspaceID: contact.WorkspaceID,
 		ContactID:   contact.ID,

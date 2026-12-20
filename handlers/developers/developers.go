@@ -4,7 +4,6 @@ package developers
 import (
 	"context"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
@@ -39,22 +38,11 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canEditTemplates, err := auth.Can(r, models.EditTemplates(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
-	canManage, err := auth.Can(r, models.ManageSending(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
-
 	return inertia.Render("developers/Show", inertia.Props{
-		"keys":               keys,
-		"regions":            regions,
-		"connections":        connections,
-		"ai":                 ai,
-		"can_edit_templates": canEditTemplates,
-		"can_manage":         canManage,
+		"keys":        keys,
+		"regions":     regions,
+		"connections": connections,
+		"ai":          ai,
 	})
 }
 

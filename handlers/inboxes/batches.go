@@ -1,7 +1,6 @@
 package inboxes
 
 import (
-	"go.laravel.com/auth"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -30,9 +29,6 @@ func (f *Batch) Rules() validation.Rules {
 
 func (Batches) Store(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	if err := auth.Authorize(r, models.WorkConversations(&workspace)); err != nil {
-		return web.Fail(err)
-	}
 	form, err := r.Validate[Batch]()
 	if err != nil {
 		return web.Fail(err)

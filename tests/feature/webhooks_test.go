@@ -306,7 +306,12 @@ func TestLapsedWorkspacesUnsubscribeAfterGraceAndResubscribeOnRenewal(t *testing
 	started := workflowtest.New(client)
 	_, workspace, region := sendingMember(client, models.Owner)
 	subARN := "arn:aws:sns:eu-west-1:123456789012:sesame-events:sub-lapsed"
-	check(model.Update(client.Context(), &region, db.Values{"subscription_arn": subARN}))
+	check(model.Update(client.Context(), &region, db.Values{
+		"subscription_arn": subARN,
+		"receiving_status": models.WiringReady,
+	}))
+	receiving := tests.Identity(client, &region, models.DomainIdentity, "in.acme.io")
+	check(model.Update(client.Context(), &receiving, db.Values{"receiving": true, "status": models.IdentityVerified}))
 
 	// Expired 10 days ago: still within 30-day grace period, untouched.
 	recent := time.Now().UTC().Add(-10 * 24 * time.Hour)
@@ -325,22 +330,26 @@ func TestLapsedWorkspacesUnsubscribeAfterGraceAndResubscribeOnRenewal(t *testing
 	if updated.WiringStatus != models.WiringPending || updated.SubscriptionARN != nil {
 		t.Fatalf("after grace: status = %s, sub = %v; want pending, nil", updated.WiringStatus, updated.SubscriptionARN)
 	}
+	if updated.ReceivingStatus == nil || *updated.ReceivingStatus != models.WiringPending {
+		t.Fatalf("after grace: receiving_status = %v; want pending", updated.ReceivingStatus)
+	}
 	if got := tests.FakeAWS(client).UnsubscribedARNs(); len(got) != 1 || got[0] != subARN {
 		t.Errorf("unsubscribed ARNs = %v; want [%s]", got, subARN)
 	}
 
-	// Once the workspace subscribes again, ResubscribeActiveWorkspaces starts WireRegion.
+	// Once the workspace subscribes again, ResubscribeActiveWorkspaces starts WireRegion and EnableReceiving.
 	future := time.Now().UTC().Add(30 * 24 * time.Hour)
 	sub := models.BillingSubscription{
 		WorkspaceID:      workspace.ID,
-		Plan:             models.PlanSend,
+		Plan:             models.PlanSendInbox,
 		Interval:         models.Monthly,
 		Status:           models.SubscriptionActive,
-		ProductID:        "prod_send_monthly",
+		ProductID:        "prod_send_inbox_monthly",
 		CurrentPeriodEnd: &future,
 	}
 	check(model.Create(client.Context(), &sub))
 	check(actions.ResubscribeActiveWorkspaces(client.Context()))
 
 	started.AssertStarted(func(w workflows.WireRegion) bool { return w.ConnectionRegionID == region.ID })
+	started.AssertStarted(func(w workflows.EnableReceiving) bool { return w.IdentityID == receiving.ID })
 }

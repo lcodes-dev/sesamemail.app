@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
@@ -174,7 +175,7 @@ func (a *Admission) Send(ctx context.Context, email Message) (models.Message, er
 		if err := model.Create(ctx, &content); err != nil {
 			return err
 		}
-		if err := countAccepted(ctx, &message, len(recipients)); err != nil {
+		if err := models.CountUsage(ctx, message.WorkspaceID, message.Region, models.UsageAccepted, len(recipients)); err != nil {
 			return err
 		}
 		_, err = queue.DelayUntil(slot).Dispatch(ctx, services.From(ctx).SendMessageJob(message.ID))
@@ -412,10 +413,6 @@ func checkNoSuppressedRecipients(ctx context.Context, workspace *models.Workspac
 	return refused
 }
 
-func countAccepted(ctx context.Context, message *models.Message, sends int) error {
-	return models.CountUsage(ctx, message.WorkspaceID, message.Region, models.UsageAccepted, sends)
-}
-
 // bareEmailAddress is the bare address of a From value such as `Acme <hello@acme.io>`.
 func bareEmailAddress(from string) (string, error) {
 	parsed, err := mail.ParseAddress(from)
@@ -440,4 +437,30 @@ func preview(recipients []string) string {
 	}
 
 	return fmt.Sprintf("%s and %d more", recipients[0], len(recipients)-1)
+}
+
+// SendTestEmail admits a test email from identity to recipient, returning why it was refused or "" once accepted.
+func SendTestEmail(ctx context.Context, workspace *models.Workspace, identity *models.Identity, to, subject string, html, text *string) (string, error) {
+	from := identity.Name
+	if identity.Kind == models.DomainIdentity {
+		from = "test@" + identity.Name
+	}
+	outgoing := Outgoing{
+		Payload: models.Payload{
+			From:    from,
+			To:      []string{to},
+			Subject: subject,
+			HTML:    html,
+			Text:    text,
+		},
+		Region: identity.Region,
+	}
+	if _, _, err := Admit(ctx, workspace, TestSend, outgoing, ""); err != nil {
+		if refused, ok := errors.AsType[*SendError](err); ok {
+			return refused.Message, nil
+		}
+		return "", err
+	}
+
+	return "", nil
 }

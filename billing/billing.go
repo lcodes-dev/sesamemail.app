@@ -22,7 +22,6 @@ import (
 	"go.laravel.com/httpclient"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
-	"go.laravel.com/urls"
 	"uuid"
 
 	"app/models"
@@ -319,7 +318,7 @@ func RemindTrials(ctx context.Context) error {
 }
 
 func remind(ctx context.Context, workspace *models.Workspace) error {
-	overview, err := urls.Route(ctx, "dashboard.show", "workspace", workspace.Slug)
+	overview, err := notifications.WorkspaceURL(ctx, workspace)
 	if err != nil {
 		return err
 	}

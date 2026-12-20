@@ -141,8 +141,8 @@ func ConversationCountsOf(ctx context.Context, workspaceID uuid.UUID, inbox *uui
 	return rows[0], nil
 }
 
-// UnreadPerInbox counts each inbox's unread conversations, spam aside.
-func UnreadPerInbox(ctx context.Context, workspaceID uuid.UUID) (map[uuid.UUID]int64, error) {
+// unreadPerInbox counts each inbox's unread conversations, spam aside.
+func unreadPerInbox(ctx context.Context, workspaceID uuid.UUID) (map[uuid.UUID]int64, error) {
 	type unreadCount struct {
 		InboxID uuid.UUID
 		Unread  int64

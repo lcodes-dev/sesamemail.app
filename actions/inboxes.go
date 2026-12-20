@@ -113,7 +113,7 @@ func ChangeInboxDelivery(ctx context.Context, user *models.User, workspace *mode
 		}
 	case mode != DeliveryDirect:
 		if domain.ReceivesDirectly {
-			if err := StopReceivingDirectly(ctx, domain); err != nil {
+			if err := stopReceivingDirectly(ctx, domain); err != nil {
 				return err
 			}
 		}

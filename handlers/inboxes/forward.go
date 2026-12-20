@@ -1,14 +1,10 @@
 package inboxes
 
 import (
-	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
-
-	"app/access"
-	"app/models"
 )
 
 // Forward records the forward someone set up in their current email.
@@ -25,12 +21,8 @@ func (Forward) Destroy(r *web.Request) *web.Response {
 }
 
 func change(r *web.Request, values db.Values) *web.Response {
-	workspace := access.Workspace(r)
-	inbox, err := model.Related[models.Inbox](&workspace, "inboxes").FromRoute(r, "inbox")
+	workspace, inbox, err := inboxFromRoute(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageInboxes(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	if err := model.Update(r, &inbox, values); err != nil {

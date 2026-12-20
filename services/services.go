@@ -63,6 +63,10 @@ type Sesame struct {
 	SupportEmail string
 }
 
+// DefaultOnboardingTopic names the topic customers' stacks report to, in Sesame's own account, unless
+// AWS_ONBOARDING_TOPIC names another: installations that share an AWS account and region need a topic each.
+const DefaultOnboardingTopic = "sesame-onboarding"
+
 // New builds the application's services from environment settings.
 func New(env *config.Env, app *laravel.App) Services {
 	s := Services{
@@ -78,7 +82,7 @@ func New(env *config.Env, app *laravel.App) Services {
 			AllowFakeAws:       env.Bool("ALLOW_FAKE_AWS", false),
 			AllowStaticKeys:    env.Bool("ALLOW_STATIC_KEYS", true),
 			AwsTemplateBucket:  env.String("AWS_TEMPLATE_BUCKET", ""),
-			AwsOnboardingTopic: env.String("AWS_ONBOARDING_TOPIC", "sesame-onboarding"),
+			AwsOnboardingTopic: env.String("AWS_ONBOARDING_TOPIC", DefaultOnboardingTopic),
 			AdminEmail:         env.String("ADMIN_EMAIL", ""),
 			AdminPassword:      env.String("ADMIN_PASSWORD", ""),
 			AdminWorkspace:     env.String("ADMIN_WORKSPACE", ""),

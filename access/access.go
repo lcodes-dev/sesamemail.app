@@ -169,7 +169,16 @@ func (OAuthChallenge) Handle(r *web.Request, next web.Next) *web.Response {
 type Marketing struct{}
 
 func (Marketing) Handle(r *web.Request, next web.Next) *web.Response {
-	return requireFeature(r, next, models.Marketing)
+	workspace := Workspace(r)
+	gate, err := billing.GateOf(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if gate.Has(models.Marketing) {
+		return next(r)
+	}
+
+	return renderPlanRequired(r, &workspace, models.Marketing)
 }
 
 // Mailboxes keeps inboxes to plans with the Inbox add-on. A workspace that had inboxes can still read them: they turn
@@ -196,19 +205,6 @@ func (Mailboxes) Handle(r *web.Request, next web.Next) *web.Response {
 	}
 
 	return renderPlanRequired(r, &workspace, models.Mailboxes)
-}
-
-func requireFeature(r *web.Request, next web.Next, feature models.Feature) *web.Response {
-	workspace := Workspace(r)
-	gate, err := billing.GateOf(r, &workspace)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if gate.Has(feature) {
-		return next(r)
-	}
-
-	return renderPlanRequired(r, &workspace, feature)
 }
 
 func renderPlanRequired(r *web.Request, workspace *models.Workspace, feature models.Feature) *web.Response {
@@ -242,7 +238,8 @@ func (MarketingAPI) Handle(r *web.Request, next web.Next) *web.Response {
 		return web.Fail(err)
 	}
 	if gate.Has(models.Marketing) {
-		return next(r)
+		ctx := context.WithValue(r.Context(), workspaceKey{}, workspace)
+		return next(r.WithContext(ctx))
 	}
 
 	return web.Fail(&actions.SendError{

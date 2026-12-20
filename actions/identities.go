@@ -83,9 +83,9 @@ func ReceiveDirectly(ctx context.Context, domain *models.Identity) error {
 	return EnableReceiving(ctx, domain)
 }
 
-// StopReceivingDirectly goes back to receiving through the in. sub-domain. The domain's MX is the customer's to
+// stopReceivingDirectly goes back to receiving through the in. sub-domain. The domain's MX is the customer's to
 // change back.
-func StopReceivingDirectly(ctx context.Context, domain *models.Identity) error {
+func stopReceivingDirectly(ctx context.Context, domain *models.Identity) error {
 	if err := removeReceiptRule(ctx, domain); err != nil {
 		return err
 	}
@@ -111,8 +111,13 @@ func RetryReceiving(ctx context.Context, connection *models.AwsConnection) error
 	if err != nil || len(failed) == 0 {
 		return err
 	}
+
+	return enableReceivingForRegions(ctx, failed)
+}
+
+func enableReceivingForRegions(ctx context.Context, regionIDs []uuid.UUID) error {
 	receiving, err := model.Query[models.Identity]().
-		WhereIn("connection_region_id", failed).
+		WhereIn("connection_region_id", regionIDs).
 		WhereGroup(func(q *model.Builder[models.Identity]) *model.Builder[models.Identity] {
 			return q.WhereEq("receiving", true).OrWhereEq("receives_directly", true)
 		}).
@@ -188,7 +193,7 @@ func addIdentity(ctx context.Context, user *models.User, workspace *models.Works
 		return identity, err
 	}
 
-	return identity, Verify(ctx, &identity)
+	return identity, verifyIdentity(ctx, &identity)
 }
 
 func taken(ours bool, name, region string) error {
@@ -199,9 +204,12 @@ func taken(ours bool, name, region string) error {
 	return Invalid("name", message)
 }
 
-// Verify starts the identity's verification run, unless one is already going.
-func Verify(ctx context.Context, identity *models.Identity) error {
-	_, err := startVerifying(ctx, identity)
+// verifyIdentity starts the identity's verification run, unless one is already going.
+func verifyIdentity(ctx context.Context, identity *models.Identity) error {
+	verify := workflows.VerifyIdentity{IdentityID: identity.ID}
+	_, err := workflow.ClaimToken(workflows.CheckNow(identity.ID)).
+		Attribute("identity_id", identity.ID.String()).
+		StartOnce(ctx, verify.Key(), verify)
 
 	return err
 }
@@ -223,13 +231,13 @@ func RestartVerification(ctx context.Context, identity *models.Identity) error {
 		return err
 	}
 
-	return Verify(ctx, identity)
+	return verifyIdentity(ctx, identity)
 }
 
 // ResendVerification sends a fresh verification link. SES can't resend one, but creating the identity again
 // sends a new link. An imported identity is only checked again.
 func ResendVerification(ctx context.Context, identity *models.Identity) error {
-	if err := DeleteFromSES(ctx, identity); err != nil {
+	if err := deleteFromSES(ctx, identity); err != nil {
 		return err
 	}
 	if err := cancelVerifying(ctx, identity, "resending the verification email"); err != nil {
@@ -265,8 +273,8 @@ func cancelVerifying(ctx context.Context, identity *models.Identity, reason stri
 	return nil
 }
 
-// DeleteFromSES removes the identity from SES, unless it was imported: that one isn't Sesame's to delete.
-func DeleteFromSES(ctx context.Context, identity *models.Identity) error {
+// deleteFromSES removes the identity from SES, unless it was imported: that one isn't Sesame's to delete.
+func deleteFromSES(ctx context.Context, identity *models.Identity) error {
 	if identity.Imported {
 		return nil
 	}
@@ -276,14 +284,6 @@ func DeleteFromSES(ctx context.Context, identity *models.Identity) error {
 	}
 
 	return ses.DeleteEmailIdentity(ctx, identity.Target(), identity.Name)
-}
-
-func startVerifying(ctx context.Context, identity *models.Identity) (workflow.Started, error) {
-	verify := workflows.VerifyIdentity{IdentityID: identity.ID}
-
-	return workflow.ClaimToken(workflows.CheckNow(identity.ID)).
-		Attribute("identity_id", identity.ID.String()).
-		StartOnce(ctx, verify.Key(), verify)
 }
 
 // IdentityInUse refuses to delete a domain that still has inboxes: deleting it would take their conversations with it.
@@ -315,7 +315,7 @@ func DeleteIdentity(ctx context.Context, user *models.User, identity *models.Ide
 		return &IdentityInUse{Name: identity.Name, Inboxes: len(inboxIDs), Conversations: conversations}
 	}
 
-	if err := DeleteFromSES(ctx, identity); err != nil {
+	if err := deleteFromSES(ctx, identity); err != nil {
 		return err
 	}
 

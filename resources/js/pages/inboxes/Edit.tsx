@@ -9,6 +9,7 @@ import Dialog from '@/components/ui/Dialog';
 import Field, { TextareaField } from '@/components/ui/Field';
 import InboxKindChoice from '@/components/inboxes/InboxKindChoice';
 import PageHeader from '@/components/ui/PageHeader';
+import { useInboxReadOnly } from '@/components/inboxes/ReadOnly';
 import ReceivingRecords from '@/components/inboxes/ReceivingRecords';
 import AppLayout from '@/layouts/AppLayout';
 import { ago } from '@/lib/format';
@@ -23,7 +24,6 @@ interface Props {
     receiving: ReceivingDomain | null;
     inbound_mx: DnsRecord | null;
     saved_replies: number;
-    can_manage: boolean;
 }
 
 const closeEmailText =
@@ -37,8 +37,8 @@ export default function Edit({
     receiving,
     inbound_mx,
     saved_replies,
-    can_manage,
 }: Props) {
+    const canManage = !useInboxReadOnly();
     const { base } = useWorkspace();
     const path = `${base}/inboxes/${inbox.id}`;
     const domain = address.split('@')[1];
@@ -110,7 +110,7 @@ export default function Edit({
                         <Field
                             label="Name"
                             value={form.data.name}
-                            disabled={!can_manage}
+                            disabled={!canManage}
                             onChange={(event) => form.setData('name', event.target.value)}
                             error={form.errors.name}
                         />
@@ -119,7 +119,7 @@ export default function Edit({
                     <div className={field}>
                         <InboxKindChoice
                             value={form.data.kind}
-                            onChange={(kind) => can_manage && form.setData('kind', kind)}
+                            onChange={(kind) => canManage && form.setData('kind', kind)}
                         />
                         {form.errors.kind && <span className="text-ui text-bad">{form.errors.kind}</span>}
                     </div>
@@ -141,7 +141,7 @@ export default function Edit({
                         <TextareaField
                             label="Signature"
                             value={form.data.signature}
-                            disabled={!can_manage}
+                            disabled={!canManage}
                             rows={2}
                             placeholder={`${inbox.name} · ${domain}`}
                             onChange={(event) => form.setData('signature', event.target.value)}
@@ -155,7 +155,7 @@ export default function Edit({
                                 <AutoReply
                                     enabled={form.data.auto_reply}
                                     text={form.data.auto_reply_text}
-                                    onToggle={(enabled) => can_manage && form.setData('auto_reply', enabled)}
+                                    onToggle={(enabled) => canManage && form.setData('auto_reply', enabled)}
                                     onText={(text) => form.setData('auto_reply_text', text)}
                                 />
                             </div>
@@ -167,7 +167,7 @@ export default function Edit({
                                     enabled={form.data.close_email}
                                     text={form.data.close_email_text}
                                     onToggle={(enabled) => {
-                                        if (!can_manage) {
+                                        if (!canManage) {
                                             return;
                                         }
                                         form.setData((data) => ({
@@ -192,7 +192,7 @@ export default function Edit({
                         </Link>
                     </div>
 
-                    {can_manage && (
+                    {canManage && (
                         <footer className="flex justify-end bg-subtle px-4 py-3">
                             <Button type="submit" disabled={form.processing || !form.isDirty}>
                                 Save
@@ -201,7 +201,7 @@ export default function Edit({
                     )}
                 </form>
 
-                {can_manage && (
+                {canManage && (
                     <Delivery
                         path={path}
                         address={address}
@@ -210,7 +210,7 @@ export default function Edit({
                     />
                 )}
 
-                {can_manage && (
+                {canManage && (
                     <button
                         type="button"
                         onClick={() => setDeleting(true)}

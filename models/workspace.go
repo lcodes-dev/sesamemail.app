@@ -74,7 +74,7 @@ func (w *Workspace) Regions() *model.Builder[ConnectionRegion] {
 // WorkspacesOf lists the workspaces the user is an active member of, by name.
 func WorkspacesOf(user *User) *model.Builder[Workspace] {
 	return model.Query[Workspace]().
-		HasWhere("memberships", ActiveFor(user)).
+		HasWhere("memberships", activeFor(user)).
 		OrderBy("name")
 }
 

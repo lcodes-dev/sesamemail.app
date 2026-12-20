@@ -3,7 +3,6 @@ package developers
 import (
 	"context"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -30,9 +29,6 @@ func (f *CreateApiKey) Rules() validation.Rules {
 
 func (APIKeys) Store(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	if err := auth.Authorize(r, models.ManageSending(&workspace)); err != nil {
-		return web.Fail(err)
-	}
 	form, err := r.Validate[CreateApiKey]()
 	if err != nil {
 		return web.Fail(err)
@@ -55,9 +51,6 @@ func (APIKeys) Destroy(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
 	key, err := model.Related[models.ApiKey](&workspace, "api_keys").FromRoute(r, "api_key")
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageSending(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 

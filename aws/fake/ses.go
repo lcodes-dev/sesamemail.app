@@ -2,7 +2,6 @@ package fake
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -391,14 +390,5 @@ func notification(now time.Time, target aws.Target, email aws.OutgoingEmail, mes
 		event[name] = value
 	}
 
-	return aws.SNSMessage{
-		Type:             "Notification",
-		MessageID:        str.UUID7(),
-		TopicARN:         TopicARN(target.Region, events),
-		Message:          string(must(json.Marshal(event))),
-		Timestamp:        timestampOf(now),
-		SignatureVersion: "2",
-		Signature:        "fake-signature",
-		SigningCertURL:   fmt.Sprintf("https://sns.%s.amazonaws.com/fake.pem", target.Region),
-	}
+	return fakeNotification(target.Region, events, timestampOf(now), event)
 }

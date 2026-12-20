@@ -1,12 +1,11 @@
 import { router } from '@inertiajs/react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
-import { Avatar } from '@/components/ui/primitives';
 import Button from '@/components/ui/Button';
 import Icon from '@/components/ui/Icon';
-import { Kbd } from '@/components/ui/primitives';
 import Menu from '@/components/ui/Menu';
 import Pill from '@/components/ui/Pill';
+import { Avatar, Kbd } from '@/components/ui/primitives';
 import PriorityBars from '@/components/inboxes/PriorityBars';
 import MessageCard, { type Delivery, deliveryLabels } from '@/components/inboxes/MessageCard';
 import { ReadOnlyNotice, useInboxReadOnly } from '@/components/inboxes/ReadOnly';

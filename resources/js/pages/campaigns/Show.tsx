@@ -25,10 +25,9 @@ interface Props {
         updated_at: string;
     }[];
     send_rate: number | null;
-    can_manage: boolean;
 }
 
-export default function Show({ campaign, list, version, recipients, events, failures, send_rate, can_manage }: Props) {
+export default function Show({ campaign, list, version, recipients, events, failures, send_rate }: Props) {
     const { base } = useWorkspace();
     const { errors } = usePage().props;
     const path = `${base}/campaigns/${campaign.id}`;
@@ -43,27 +42,27 @@ export default function Show({ campaign, list, version, recipients, events, fail
                 badge={<Pill status={campaign.status}>{campaign.status}</Pill>}
                 actions={
                     <>
-                        {can_manage && unsent && (
+                        {unsent && (
                             <Button variant="danger" onClick={() => router.delete(path)}>
                                 Delete
                             </Button>
                         )}
-                        {can_manage && live && (
+                        {live && (
                             <Button variant="danger" onClick={() => post('cancellations')}>
                                 Cancel remaining
                             </Button>
                         )}
-                        {can_manage && (campaign.status === 'sending' || campaign.status === 'scheduled') && (
+                        {(campaign.status === 'sending' || campaign.status === 'scheduled') && (
                             <Button variant="secondary" onClick={() => post('pause')}>
                                 Pause
                             </Button>
                         )}
-                        {can_manage && campaign.status === 'paused' && (
+                        {campaign.status === 'paused' && (
                             <Button onClick={() => router.delete(`${path}/pause`, { preserveScroll: true })}>
                                 Resume
                             </Button>
                         )}
-                        {can_manage && campaign.status === 'draft' && (
+                        {campaign.status === 'draft' && (
                             <Button onClick={() => post('launches')}>
                                 {campaign.scheduled_at ? 'Schedule' : 'Launch'}
                             </Button>
@@ -117,7 +116,7 @@ export default function Show({ campaign, list, version, recipients, events, fail
                     />
                 </Card>
 
-                {can_manage && live && <Throttle path={path} rate={campaign.rate} sendRate={send_rate} />}
+                {live && <Throttle path={path} rate={campaign.rate} sendRate={send_rate} />}
 
                 {!unsent && (
                     <Card title="Recipients" flush>
@@ -161,14 +160,12 @@ export default function Show({ campaign, list, version, recipients, events, fail
                         title="Didn’t go out"
                         description="SES turned these down or kept throttling them."
                         actions={
-                            can_manage && (
-                                <>
-                                    <Button variant="secondary" onClick={() => post('discards')}>
-                                        Discard
-                                    </Button>
-                                    <Button onClick={() => post('retries')}>Retry all</Button>
-                                </>
-                            )
+                            <>
+                                <Button variant="secondary" onClick={() => post('discards')}>
+                                    Discard
+                                </Button>
+                                <Button onClick={() => post('retries')}>Retry all</Button>
+                            </>
                         }
                         flush
                     >

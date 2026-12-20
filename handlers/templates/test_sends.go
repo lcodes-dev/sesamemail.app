@@ -2,9 +2,7 @@ package templates
 
 import (
 	"context"
-	"errors"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -20,9 +18,6 @@ type TestSends struct{}
 func (TestSends) Store(r *web.Request) *web.Response {
 	workspace, template, err := templateFromRoute(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 
@@ -63,26 +58,5 @@ func send(ctx context.Context, workspace *models.Workspace, template *models.Tem
 		return err.Error(), nil
 	}
 
-	from := identity.Name
-	if identity.Kind == models.DomainIdentity {
-		from = "test@" + identity.Name
-	}
-	outgoing := actions.Outgoing{
-		Payload: models.Payload{
-			From:    from,
-			To:      []string{user.Email},
-			Subject: "[Test] " + rendered.Subject,
-			HTML:    &rendered.HTML,
-			Text:    rendered.Text,
-		},
-		Region: identity.Region,
-	}
-	if _, _, err := actions.Admit(ctx, workspace, actions.TestSend, outgoing, ""); err != nil {
-		if refused, ok := errors.AsType[*actions.SendError](err); ok {
-			return refused.Message, nil
-		}
-		return "", err
-	}
-
-	return "", nil
+	return actions.SendTestEmail(ctx, workspace, &identity, user.Email, "[Test] "+rendered.Subject, &rendered.HTML, rendered.Text)
 }

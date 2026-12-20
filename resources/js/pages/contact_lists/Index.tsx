@@ -18,10 +18,9 @@ interface Props {
     lists: ContactList[];
     counts: MemberCounts[];
     senders: SenderOption[];
-    can_manage: boolean;
 }
 
-export default function Index({ tabs, lists, counts, senders, can_manage }: Props) {
+export default function Index({ tabs, lists, counts, senders }: Props) {
     const { base } = useWorkspace();
     const [drawer, setDrawer] = useState<'list' | 'import' | null>(null);
     const countsOf = (id: string) => counts.find((count) => count.list_id === id);
@@ -37,18 +36,16 @@ export default function Index({ tabs, lists, counts, senders, can_manage }: Prop
                         : 'Your lists and who’s on them. Campaigns go to subscribed contacts only.'
                 }
                 actions={
-                    can_manage && (
-                        <>
-                            {lists.length > 0 && (
-                                <Button variant="secondary" onClick={() => setDrawer('list')}>
-                                    New list
-                                </Button>
-                            )}
-                            <Button onClick={() => setDrawer(lists.length > 0 ? 'import' : 'list')}>
-                                {lists.length > 0 ? 'Import contacts' : 'New list'}
+                    <>
+                        {lists.length > 0 && (
+                            <Button variant="secondary" onClick={() => setDrawer('list')}>
+                                New list
                             </Button>
-                        </>
-                    )
+                        )}
+                        <Button onClick={() => setDrawer(lists.length > 0 ? 'import' : 'list')}>
+                            {lists.length > 0 ? 'Import contacts' : 'New list'}
+                        </Button>
+                    </>
                 }
             />
             <AudienceTabs current="lists" counts={tabs} />

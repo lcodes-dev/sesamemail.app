@@ -100,6 +100,15 @@ export function regionGroup(region: string): string {
     return 'Other';
 }
 
+export function regionOptions(regions: string[]) {
+    return regions.map((region) => ({
+        value: region,
+        label: regionName(region),
+        detail: region,
+        group: regionGroup(region),
+    }));
+}
+
 const dayFormat = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
 
 export function day(value: string) {

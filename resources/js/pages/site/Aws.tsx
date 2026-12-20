@@ -520,7 +520,7 @@ export default function Aws() {
                                 <div>
                                     <b>Set up event tracking</b>
                                     <span className="t">
-                                        SES configuration sets, plus an SNS topic and SQS queue named{' '}
+                                        SES configuration sets, plus an SNS topic and webhook named{' '}
                                         <code>sesame-*</code>.
                                     </span>
                                 </div>

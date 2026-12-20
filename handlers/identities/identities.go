@@ -72,9 +72,6 @@ func Show(r *web.Request) *web.Response {
 
 func Store(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	if err := auth.Authorize(r, models.ManageSending(&workspace)); err != nil {
-		return web.Fail(err)
-	}
 	var form AddSender
 	err := r.ValidateInto(&form,
 		rule.Field(&form.Name, rule.Required, rule.Max(254),
@@ -101,7 +98,7 @@ func Store(r *web.Request) *web.Response {
 }
 
 func Destroy(r *web.Request) *web.Response {
-	workspace, identity, err := managedFromRoute(r)
+	workspace, identity, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -122,15 +119,6 @@ func fromRoute(r *web.Request) (models.Workspace, models.Identity, error) {
 	identity, err := model.Related[models.Identity](&workspace, "identities").FromRoute(r, "identity")
 
 	return workspace, identity, err
-}
-
-func managedFromRoute(r *web.Request) (models.Workspace, models.Identity, error) {
-	workspace, identity, err := fromRoute(r)
-	if err != nil {
-		return workspace, identity, err
-	}
-
-	return workspace, identity, auth.Authorize(r, models.ManageSending(&workspace))
 }
 
 func addressesPage(ctx context.Context, workspace *models.Workspace) (inertia.Props, error) {
@@ -161,10 +149,6 @@ func addressesPage(ctx context.Context, workspace *models.Workspace) (inertia.Pr
 		return nil, err
 	}
 	receiving, err := models.ReceivingByDomain(ctx, identities)
-	if err != nil {
-		return nil, err
-	}
-	canManage, err := auth.Can(ctx, models.ManageSending(workspace))
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +184,6 @@ func addressesPage(ctx context.Context, workspace *models.Workspace) (inertia.Pr
 		"regions":        regions,
 		"available":      available,
 		"account":        account,
-		"can_manage":     canManage,
 		"can_manage_aws": canManageAws,
 	}, nil
 }

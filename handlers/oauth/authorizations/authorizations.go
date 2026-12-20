@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -77,11 +76,9 @@ func Create(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	workspaces := []workspaceOption{}
+	workspaces := make([]workspaceOption, len(member))
 	for i := range member {
-		if models.EditTemplates(&member[i])(r, user) == nil {
-			workspaces = append(workspaces, workspaceOption{Slug: member[i].Slug, Name: member[i].Name})
-		}
+		workspaces[i] = workspaceOption{Slug: member[i].Slug, Name: member[i].Name}
 	}
 
 	return inertia.Render("oauth/Authorize", inertia.Props{
@@ -113,9 +110,6 @@ func Store(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 	workspace, err := models.WorkspacesOf(user).WhereEq("slug", decision.Workspace).First(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 

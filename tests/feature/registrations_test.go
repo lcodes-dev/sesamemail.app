@@ -115,13 +115,9 @@ func TestDefaultOfferedRegionsIncludeAllCommercialSesRegions(t *testing.T) {
 	user, workspace := tests.Member(client, models.Owner)
 
 	response := client.ActingAs(&user).Get("/w/" + workspace.Slug + "/aws-connections/create").AssertOK()
-	links := response.Prop[[]map[string]string]("stack.links")
-	if len(links) != 34 {
-		t.Fatalf("stack.links count = %d, want 34", len(links))
-	}
-	regions := make([]string, len(links))
-	for i, link := range links {
-		regions[i] = link["region"]
+	regions := response.Prop[[]string]("stack.regions")
+	if len(regions) != 34 {
+		t.Fatalf("stack.regions count = %d, want 34", len(regions))
 	}
 	for _, want := range []string{"us-east-1", "eu-south-1", "af-south-1", "me-central-1", "ap-southeast-6", "mx-central-1"} {
 		if !slices.Contains(regions, want) {

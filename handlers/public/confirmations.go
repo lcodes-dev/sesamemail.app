@@ -26,7 +26,7 @@ func (Confirmations) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if _, err := audience.Confirm(r, &list, &contact, consentFrom(r, models.ConsentConfirmed)); err != nil {
+	if _, err := audience.Confirm(r, &list, &contact, audience.Consent{Kind: models.ConsentConfirmed, Attested: true}); err != nil {
 		return web.Fail(err)
 	}
 

@@ -251,7 +251,7 @@ func createTemplate(ctx context.Context, token *models.PersonalAccessToken, in n
 	if in.Kind != models.TemplateMarketing && in.Kind != models.TemplateTransactional {
 		return nil, refusal(`kind is "marketing" or "transactional".`)
 	}
-	workspace, err := editable(ctx, token, in.Workspace)
+	workspace, err := workspaceFor(ctx, token, in.Workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +271,7 @@ func createTemplate(ctx context.Context, token *models.PersonalAccessToken, in n
 }
 
 func updateTemplate(ctx context.Context, token *models.PersonalAccessToken, in edit) (any, error) {
-	workspace, err := editable(ctx, token, in.Workspace)
+	workspace, err := workspaceFor(ctx, token, in.Workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +365,7 @@ func lintTemplate(ctx context.Context, token *models.PersonalAccessToken, in lin
 }
 
 func uploadAsset(ctx context.Context, token *models.PersonalAccessToken, in upload) (any, error) {
-	workspace, err := editable(ctx, token, in.Workspace)
+	workspace, err := workspaceFor(ctx, token, in.Workspace)
 	if err != nil {
 		return nil, err
 	}

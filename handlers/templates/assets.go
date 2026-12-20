@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/storage"
@@ -42,9 +41,6 @@ func (f *UploadImage) Rules() validation.Rules {
 
 func (Assets) Store(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
-		return web.Fail(err)
-	}
 	form, err := r.Validate[UploadImage]()
 	if err != nil {
 		return web.Fail(err)
@@ -75,9 +71,6 @@ func read(upload *web.Upload) ([]byte, error) {
 
 func (Assets) Destroy(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
-		return web.Fail(err)
-	}
 	asset, err := model.Related[models.TemplateAsset](&workspace, "template_assets").FromRoute(r, "template_asset")
 	if err != nil {
 		return web.Fail(err)

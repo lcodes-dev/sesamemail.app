@@ -7,7 +7,6 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
-	"app/audience"
 	"app/models"
 	"app/tests"
 )
@@ -26,7 +25,7 @@ func statusOn(client *laraveltest.Client, list *models.ContactList, email string
 	}
 	check(err)
 
-	return must(audience.MemberStatusOf(client.Context(), list, contact.ID))
+	return must(models.MemberStatusOf(client.Context(), list, contact.ID))
 }
 
 func listsPath(workspace *models.Workspace) string {
@@ -115,8 +114,7 @@ func TestMembersSeeAndManageLists(t *testing.T) {
 
 	as.Get(listsPath(&workspace)).
 		AssertInertia("contact_lists/Index").
-		AssertProp("lists.0.name", "News").
-		AssertProp("can_manage", true)
+		AssertProp("lists.0.name", "News")
 	as.Get(listPath(&workspace, &list)).AssertInertia("contact_lists/Show")
 	as.PostJSON(listPath(&workspace, &list)+"/contacts", map[string]any{"email": "a@example.com"}).
 		AssertRedirectContains(listPath(&workspace, &list))

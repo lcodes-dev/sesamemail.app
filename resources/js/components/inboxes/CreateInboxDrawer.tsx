@@ -9,6 +9,33 @@ import { UpdatePermissionsNotice } from '@/components/ui/Notice';
 import { useWorkspace } from '@/lib/hooks';
 import type { InboxKind } from '@/types';
 
+export function InboxPrerequisites({ updateUrl }: { updateUrl: string | null }) {
+    const { base } = useWorkspace();
+
+    if (updateUrl) {
+        return (
+            <UpdatePermissionsNotice
+                url={updateUrl}
+                title="First, let Sesame receive email in your AWS account."
+                actionLabel="Update the Sesame stack ↗"
+                stacked
+            >
+                Update the Sesame stack in the AWS console, then come back here. It takes about a minute.
+            </UpdatePermissionsNotice>
+        );
+    }
+
+    return (
+        <p className="m-0 text-ui">
+            An inbox needs a verified domain.{' '}
+            <Link href={`${base}/identities?add=domain`} className="font-semibold text-ink">
+                Add a domain
+            </Link>{' '}
+            first.
+        </p>
+    );
+}
+
 export default function CreateInboxDrawer({
     domains,
     updateUrl,
@@ -39,24 +66,7 @@ export default function CreateInboxDrawer({
     if (updateUrl || domains.length === 0) {
         return (
             <Drawer title="Create inbox" onClose={onClose}>
-                {updateUrl ? (
-                    <UpdatePermissionsNotice
-                        url={updateUrl}
-                        title="First, let Sesame receive email in your AWS account."
-                        actionLabel="Update the Sesame stack ↗"
-                        stacked
-                    >
-                        Update the Sesame stack in the AWS console, then come back here. It takes about a minute.
-                    </UpdatePermissionsNotice>
-                ) : (
-                    <p className="m-0">
-                        An inbox needs a verified domain.{' '}
-                        <Link href={`${base}/identities?add=domain`} className="font-semibold text-ink">
-                            Add a domain
-                        </Link>{' '}
-                        first.
-                    </p>
-                )}
+                <InboxPrerequisites updateUrl={updateUrl} />
             </Drawer>
         );
     }

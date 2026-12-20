@@ -3,7 +3,6 @@ package lists
 import (
 	"context"
 	"net/http"
-	"strings"
 	"time"
 
 	"go.laravel.com/db"
@@ -13,6 +12,7 @@ import (
 	"go.laravel.com/web"
 	"uuid"
 
+	"app/access"
 	"app/actions"
 	"app/models"
 )
@@ -82,11 +82,7 @@ type List struct {
 }
 
 func Index(r *web.Request) *web.Response {
-	workspace, err := workspaceOf(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-
+	workspace := access.Workspace(r)
 	lists, err := model.Related[models.ContactList](&workspace, "contact_lists").OrderBy("name").Get(r)
 	if err != nil {
 		return web.Fail(err)
@@ -100,16 +96,10 @@ func Index(r *web.Request) *web.Response {
 }
 
 func Store(r *web.Request) *web.Response {
-	workspace, err := workspaceOf(r)
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	form := CreateList{workspace: &workspace}
 	if err := r.ValidateInto(&form); err != nil {
 		return web.Fail(err)
-	}
-	if form.FromAddress != nil {
-		form.FromAddress = new(strings.ToLower(*form.FromAddress))
 	}
 
 	list := models.ContactList{
@@ -150,10 +140,6 @@ func Update(r *web.Request) *web.Response {
 		doubleOptIn = value
 	}
 	if value, sent := form.FromAddress.Get(); sent {
-		if value != nil {
-			value = new(strings.ToLower(*value))
-			form.FromAddress.Value = value
-		}
 		from = value
 	}
 	if doubleOptIn && from == nil {
@@ -199,28 +185,15 @@ func Destroy(r *web.Request) *web.Response {
 	return web.NoContent()
 }
 
-// Find is the list the route names, when it belongs to the key's workspace.
-func Find(ctx context.Context, workspace *models.Workspace, id string) (models.ContactList, error) {
-	parsed, err := uuid.Parse(id)
-	if err != nil {
-		return models.ContactList{}, &db.NotFoundError{Table: "contact_lists"}
-	}
-
-	return model.Related[models.ContactList](workspace, "contact_lists").WhereEq("id", parsed).First(ctx)
-}
-
 func find(r *web.Request) (models.Workspace, models.ContactList, error) {
-	workspace, err := workspaceOf(r)
+	workspace := access.Workspace(r)
+	parsed, err := uuid.Parse(r.PathValue("list"))
 	if err != nil {
-		return workspace, models.ContactList{}, err
+		return workspace, models.ContactList{}, &db.NotFoundError{Table: "contact_lists"}
 	}
-	list, err := Find(r, &workspace, r.PathValue("list"))
+	list, err := model.Related[models.ContactList](&workspace, "contact_lists").WhereEq("id", parsed).First(r)
 
 	return workspace, list, err
-}
-
-func workspaceOf(r *web.Request) (models.Workspace, error) {
-	return model.Find[models.Workspace](r, r.User[models.ApiKey]().WorkspaceID)
 }
 
 func showList(r *web.Request, workspaceID uuid.UUID, list models.ContactList) *web.Response {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/url"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -64,17 +63,11 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canManage, err := auth.Can(r, models.ManageMarketing(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
-
 	return inertia.Render("contact_lists/Index", inertia.Props{
-		"tabs":       tabs,
-		"lists":      lists,
-		"counts":     counts,
-		"senders":    senders,
-		"can_manage": canManage,
+		"tabs":    tabs,
+		"lists":   lists,
+		"counts":  counts,
+		"senders": senders,
 	})
 }
 
@@ -127,15 +120,12 @@ func Show(r *web.Request) *web.Response {
 		"senders": inertia.Lazy(func(ctx context.Context) ([]models.SenderOption, error) {
 			return models.SenderOptions(ctx, &workspace)
 		}),
-		"can_manage": inertia.Lazy(func(ctx context.Context) (bool, error) {
-			return auth.Can(ctx, models.ManageMarketing(&workspace))
-		}),
 	})
 }
 
 func Store(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	form, err := validated(r, &workspace)
+	form, err := r.Validate[SaveList]()
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -160,7 +150,7 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	form, err := validated(r, &workspace)
+	form, err := r.Validate[SaveList]()
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -184,9 +174,6 @@ func Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
-		return web.Fail(err)
-	}
 
 	if err := model.Delete(r, &list); err != nil {
 		return web.Fail(err)
@@ -201,14 +188,4 @@ func listFromRoute(r *web.Request) (models.Workspace, models.ContactList, error)
 	list, err := model.Related[models.ContactList](&workspace, "contact_lists").FromRoute(r, "contact_list")
 
 	return workspace, list, err
-}
-
-// validated authorizes the user and validates the list input.
-func validated(r *web.Request, workspace *models.Workspace) (SaveList, error) {
-	var form SaveList
-	if err := auth.Authorize(r, models.ManageMarketing(workspace)); err != nil {
-		return form, err
-	}
-
-	return form, r.ValidateInto(&form)
 }

@@ -13,7 +13,6 @@ import (
 	"go.laravel.com/queuetest"
 	"go.laravel.com/str"
 
-	"app/audience"
 	"app/database/factories"
 	"app/jobs"
 	"app/mails"
@@ -45,7 +44,7 @@ func newsStatus(client *laraveltest.Client, list *models.ContactList, email stri
 		return ""
 	}
 
-	return must(audience.MemberStatusOf(client.Context(), list, contact.ID))
+	return must(models.MemberStatusOf(client.Context(), list, contact.ID))
 }
 
 func TestGuestsSeeThePublicSite(t *testing.T) {

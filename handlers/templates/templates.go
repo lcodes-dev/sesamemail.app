@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -60,17 +59,12 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canEdit, err := auth.Can(r, models.EditTemplates(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
-
 	ai, err := mcp.Panel(r, models.CurrentUser(r), &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return inertia.Render("templates/Index", inertia.Props{"templates": templates, "can_edit": canEdit, "ai": ai})
+	return inertia.Render("templates/Index", inertia.Props{"templates": templates, "ai": ai})
 }
 
 func Show(r *web.Request) *web.Response {
@@ -93,10 +87,6 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canEdit, err := auth.Can(r, models.EditTemplates(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
 
 	ai, err := mcp.Panel(r, models.CurrentUser(r), &workspace)
 	if err != nil {
@@ -116,7 +106,6 @@ func Show(r *web.Request) *web.Response {
 		"preview":  draft.preview,
 		"sample":   options.Sample,
 		"missing":  draft.missing,
-		"can_edit": canEdit,
 		"ai":       ai,
 	})
 }
@@ -166,9 +155,6 @@ func draftPreview(ctx context.Context, workspace *models.Workspace, template *mo
 
 func Store(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
-		return web.Fail(err)
-	}
 	form, err := r.Validate[NewTemplate]()
 	if err != nil {
 		return web.Fail(err)
@@ -191,9 +177,6 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
-		return web.Fail(err)
-	}
 	form, err := r.Validate[SaveVersion]()
 	if err != nil {
 		return web.Fail(err)
@@ -212,9 +195,6 @@ func Update(r *web.Request) *web.Response {
 func Destroy(r *web.Request) *web.Response {
 	workspace, template, err := templateFromRoute(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 

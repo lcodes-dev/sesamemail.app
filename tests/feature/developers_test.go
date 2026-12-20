@@ -17,8 +17,7 @@ func TestKeysAndDirectSendingShareOnePage(t *testing.T) {
 		AssertInertia("developers/Show").
 		AssertProp("keys.0.name", "Production app").
 		AssertProp("regions.0.smtp_host", "email-smtp.eu-west-1.amazonaws.com").
-		AssertProp("regions.0.configuration_set", "sesame-"+workspace.Slug).
-		AssertProp("can_manage", true)
+		AssertProp("regions.0.configuration_set", "sesame-"+workspace.Slug)
 }
 
 func TestTheOldPagesRedirect(t *testing.T) {

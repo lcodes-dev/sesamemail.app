@@ -56,7 +56,6 @@ type VersionSource string
 const (
 	SourceUI  VersionSource = "ui"
 	SourceMCP VersionSource = "mcp"
-	SourceAPI VersionSource = "api"
 )
 
 type LintIssue struct {

@@ -1,7 +1,7 @@
 import IngestCard, { type DroppedEvents } from '@/components/aws/IngestCard';
 import PageHeader from '@/components/ui/PageHeader';
 import AdminLayout from '@/layouts/AdminLayout';
-import type { RegionHealth } from '@/lib/ingest';
+import type { RegionHealth } from '@/types';
 
 interface Props {
     regions: RegionHealth[];

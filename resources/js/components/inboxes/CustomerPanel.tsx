@@ -2,7 +2,7 @@ import { Link } from '@inertiajs/react';
 
 import { Avatar } from '@/components/ui/primitives';
 import Button from '@/components/ui/Button';
-import { eventLabel } from '@/components/EventPill';
+import EventPill from '@/components/EventPill';
 import Icon from '@/components/ui/Icon';
 import Pill from '@/components/ui/Pill';
 import { useToast } from '@/components/ui/Toast';
@@ -112,9 +112,7 @@ export default function CustomerPanel({ pane, onClose }: { pane: Pane; onClose: 
                                 .filter((event) => shown.includes(event))
                                 .slice(-1)
                                 .map((event) => (
-                                    <Pill key={event} status={event === 'bounce' ? 'bounced' : event}>
-                                        {eventLabel(event)}
-                                    </Pill>
+                                    <EventPill key={event} type={event} />
                                 ))}
                         </div>
                     ))}

@@ -53,7 +53,7 @@ func (EmailVerifications) Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if user.MarketingConsentAt != nil {
-		if err := audience.FollowConsent(r, user, newsConsent(r, models.ConsentForm, "sign_up")); err != nil {
+		if err := audience.FollowConsent(r, user, newsConsent(models.ConsentForm, "sign_up")); err != nil {
 			return web.Fail(err)
 		}
 	}

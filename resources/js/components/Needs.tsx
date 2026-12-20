@@ -1,14 +1,11 @@
 import { Link } from '@inertiajs/react';
 
 import Button, { buttonClass } from '@/components/ui/Button';
-import { Counted } from '@/components/ui/primitives';
 import Icon, { type IconName } from '@/components/ui/Icon';
-
-export { Counted };
 
 export type Tone = 'bad' | 'warn' | 'info' | 'ok';
 
-export type NeedAction =
+type NeedAction =
     | { label: string; href: string; method?: 'delete' | 'post'; primary?: boolean }
     | { label: string; onClick: () => void; primary?: boolean };
 
@@ -30,16 +27,7 @@ export function NeedRow({ need, buttons = false }: { need: Need; buttons?: boole
 
     const body = (
         <>
-            {need.icon ? (
-                <span
-                    className="grid size-7 flex-none place-items-center rounded-full bg-(--section)"
-                    style={{ '--section': `var(--section-${need.icon})` } as React.CSSProperties}
-                >
-                    <Icon name={need.icon} className="size-4" />
-                </span>
-            ) : (
-                <span className={`size-2 flex-none rounded-full ${dots[need.tone]}`} />
-            )}
+            <span className={`size-2 flex-none rounded-full ${dots[need.tone]}`} />
             <span className="min-w-0">
                 <b className="block font-semibold">{need.title}</b>
                 <small className="block text-xs text-ink-muted">{need.detail}</small>
@@ -53,20 +41,8 @@ export function NeedRow({ need, buttons = false }: { need: Need; buttons?: boole
     );
     const row = 'group flex min-h-11 items-center gap-2.5 border-b border-line px-3.5 py-2 text-ink last:border-b-0';
 
-    if (!need.action) {
+    if (!need.action || 'onClick' in need.action) {
         return <div className={row}>{body}</div>;
-    }
-
-    if ('onClick' in need.action) {
-        return (
-            <button
-                type="button"
-                onClick={need.action.onClick}
-                className={`${row} w-full cursor-pointer border-0 bg-transparent text-left hover:bg-fill`}
-            >
-                {body}
-            </button>
-        );
     }
 
     return (

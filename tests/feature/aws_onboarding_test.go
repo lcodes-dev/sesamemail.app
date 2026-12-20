@@ -18,6 +18,7 @@ import (
 	"app/aws/iam"
 	"app/models"
 	"app/onboarding"
+	"app/services"
 	"app/tests"
 	"app/workflows"
 )
@@ -59,7 +60,7 @@ func stackRequest(requestType, externalID string) map[string]any {
 }
 
 func postStack(client *laraveltest.Client, request map[string]any) {
-	tests.FakeAWS(client).Deliver("us-east-1", onboarding.DefaultTopic, request)
+	tests.FakeAWS(client).Deliver("us-east-1", services.DefaultOnboardingTopic, request)
 	deliverOnboarding(client)
 }
 
@@ -101,11 +102,11 @@ func TestTheConsoleLinkPrefillsTheStack(t *testing.T) {
 	user, workspace := tests.Member(client, models.Owner)
 
 	response := client.ActingAs(&user).Get("/w/"+workspace.Slug+"/aws-connections/create").AssertProp("stack.region", "eu-west-1")
-	links := response.Prop[[]map[string]string]("stack.links")
-	if len(links) == 0 {
-		t.Fatalf("links = %v", links)
+	regions := response.Prop[[]string]("stack.regions")
+	if len(regions) == 0 {
+		t.Fatalf("regions = %v", regions)
 	}
-	link := links[0]["launch_url"]
+	link := response.Prop[string]("stack.launch_url")
 	externalID := response.Prop[string]("external_id")
 
 	console, review, _ := strings.Cut(link, "#/stacks/create/review?")
@@ -461,12 +462,12 @@ func TestEachInstallationListensOnItsOwnOnboardingTopic(t *testing.T) {
 	user, workspace := tests.Member(client, models.Owner)
 
 	response := client.ActingAs(&user).Get("/w/" + workspace.Slug + "/aws-connections/create")
-	link := response.Prop[[]map[string]string]("stack.links")[0]["launch_url"]
+	link := response.Prop[string]("stack.launch_url")
 	_, review, _ := strings.Cut(link, "#/stacks/create/review?")
 	if got := must(url.ParseQuery(review)).Get("param_CallbackTopic"); got != "arn:aws:sns:us-east-1:123456789012:sesame-onboarding-dev" {
 		t.Errorf("callback topic = %q", got)
 	}
 
-	other := tests.FakeAWS(client).Deliver("us-east-1", onboarding.DefaultTopic, stackRequest("Create", "unknown"))
+	other := tests.FakeAWS(client).Deliver("us-east-1", services.DefaultOnboardingTopic, stackRequest("Create", "unknown"))
 	client.PostJSON("/webhooks/aws/onboarding", other).AssertForbidden()
 }
