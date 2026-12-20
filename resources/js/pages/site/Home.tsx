@@ -16,7 +16,9 @@ export default function Home() {
                         <span className="pip" />
                         <span className="os-tag">Open source</span>
                         <span className="dot" />
-                        Email on your own Amazon SES
+                        <span>
+                            Email on your own <span className="os-amazon">Amazon </span>SES
+                        </span>
                     </span>
                     <h1 className="ps-h1">
                         Open-source email, on <em>your own AWS.</em>

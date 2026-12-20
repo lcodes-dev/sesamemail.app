@@ -7880,3 +7880,18 @@ html .site #ps-hero {
         content: 'Default: ';
     }
 }
+
+/* Phones: keep the open-source pill on one line */
+@media (max-width: 640px) {
+    .site.pg-home #ps-hero .eyebrow {
+        white-space: nowrap;
+        gap: 7px;
+        padding: 0 12px 0 10px;
+        font-size: 13px;
+    }
+}
+@media (max-width: 420px) {
+    .site.pg-home #ps-hero .eyebrow .os-amazon {
+        display: none;
+    }
+}
