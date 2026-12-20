@@ -1,8 +1,8 @@
 name: Release
 
 # Pushing a version tag, such as v1.2.0, on a commit of main releases that version everywhere: the container image on
-# ghcr.io (and Docker Hub once DOCKERHUB_IMAGE is set), the hosted app on Laravel Cloud, and a GitHub release with the
-# matching deploy/compose.yml. See docs/releasing.md.
+# ghcr.io, the hosted app on Laravel Cloud, and a GitHub release with the matching deploy/compose.yml.
+# See docs/releasing.md.
 on:
     push:
         tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -33,8 +33,6 @@ jobs:
         permissions:
             contents: read
             packages: write
-        env:
-            DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
         steps:
             - uses: actions/checkout@v7
 
@@ -46,19 +44,10 @@ jobs:
                   username: ${{ github.actor }}
                   password: ${{ github.token }}
 
-            - if: env.DOCKERHUB_IMAGE != ''
-              uses: docker/login-action@v4
-              with:
-                  username: ${{ secrets.DOCKERHUB_USERNAME }}
-                  password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-            - id: images
-              run: echo "list=ghcr.io/lcodes-dev/sesamemail${DOCKERHUB_IMAGE:+,docker.io/$DOCKERHUB_IMAGE}" >> "$GITHUB_OUTPUT"
-
             - id: meta
               uses: docker/metadata-action@v6
               with:
-                  images: ${{ steps.images.outputs.list }}
+                  images: ghcr.io/lcodes-dev/sesamemail
                   tags: |
                       type=semver,pattern={{version}}
                       type=semver,pattern={{major}}.{{minor}}

@@ -11,7 +11,7 @@ git push origin v1.2.0
 The tag runs `.github/workflows/release.yml`, which:
 
 1. Checks that the tag is on `main` and runs CI on it.
-2. Builds the image for amd64 and arm64 and pushes `1.2.0`, `1.2` and `latest` to `ghcr.io/lcodes-dev/sesamemail`, and to Docker Hub when the `DOCKERHUB_IMAGE` variable is set.
+2. Builds the image for amd64 and arm64 and pushes `1.2.0`, `1.2` and `latest` to `ghcr.io/lcodes-dev/sesamemail`.
 3. Deploys the same commit to Laravel Cloud through its deploy hook. Cloud builds that commit from source with its own build commands, as before. The image is only for self-hosting, and Cloud never uses it.
 4. Publishes a GitHub release with `deploy/compose.yml` attached, after the image is out.
 
@@ -23,4 +23,3 @@ Only `vX.Y.Z` tags release. Merging into `main` deploys nothing.
 
 **GitHub Container Registry.** After the first release, open the `sesamemail` package under the organization's Packages, and in Package settings set its visibility to Public.
 
-**Docker Hub (optional).** Add the repository variable `DOCKERHUB_IMAGE` (such as `sesamemail/sesame`), and the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`, a Docker Hub access token with Read & Write access.
