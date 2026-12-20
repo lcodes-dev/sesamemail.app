@@ -75,6 +75,7 @@ Everything except `APP_DOMAIN` is optional. Put settings in `.env` next to `comp
 | --- | --- | --- |
 | `APP_DOMAIN` | none, required | The domain Sesame answers on |
 | `SESAME_VERSION` | `latest` | The version to run, such as `1.2.0` |
+| `SESAME_IMAGE` | `ghcr.io/lcodes-dev/sesamemail` | Where to pull the image from. The same image is on Docker Hub as `sesamemail/sesame`. |
 | `AWS_REGION` | `eu-west-1` | The region picked by default on the setup page |
 | `SESAME_AWS_ACCESS_KEY_ID`, `SESAME_AWS_SECRET_ACCESS_KEY` | none | AWS keys that the setup page connects automatically |
 | `MAIL_FROM_ADDRESS` | `sesame@` your first verified domain | Sender of Sesame's own mail. It must be a verified sender in your workspace. |

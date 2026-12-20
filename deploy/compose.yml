@@ -8,7 +8,7 @@
 # Every other setting is optional and goes in the same .env file.
 services:
     sesame:
-        image: ghcr.io/lcodes-dev/sesamemail:${SESAME_VERSION:-latest}
+        image: ${SESAME_IMAGE:-ghcr.io/lcodes-dev/sesamemail}:${SESAME_VERSION:-latest}
         restart: unless-stopped
         env_file:
             - path: .env
