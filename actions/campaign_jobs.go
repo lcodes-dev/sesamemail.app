@@ -2,7 +2,6 @@ package actions
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
 	"go.laravel.com/date"
@@ -38,14 +37,5 @@ func (j LaunchScheduledCampaign) Handle(ctx context.Context) error {
 		return nil
 	}
 
-	sender, reason, err := CampaignReady(ctx, &campaign)
-	if err != nil {
-		return err
-	}
-	if reason != "" {
-		slog.WarnContext(ctx, "scheduled campaign couldn't start", "campaign", campaign.ID, "reason", reason)
-		return model.Update(ctx, &campaign, db.Values{"status": models.CampaignPaused})
-	}
-
-	return StartCampaign(ctx, &campaign, &sender)
+	return startScheduledCampaign(ctx, &campaign)
 }

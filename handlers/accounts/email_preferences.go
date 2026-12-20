@@ -41,7 +41,7 @@ func (EmailPreferences) Update(r *web.Request) *web.Response {
 			return err
 		}
 
-		return audience.FollowConsent(ctx, user, newsConsent(r, kind, "settings"))
+		return audience.FollowConsent(ctx, user, newsConsent(kind, "settings"))
 	})
 	if err != nil {
 		return web.Fail(err)
@@ -52,7 +52,7 @@ func (EmailPreferences) Update(r *web.Request) *web.Response {
 }
 
 // newsConsent is the consent record for a user's own product-news choice, made in the app.
-func newsConsent(r *web.Request, kind models.ConsentKind, source string) audience.Consent {
+func newsConsent(kind models.ConsentKind, source string) audience.Consent {
 	return audience.Consent{
 		Kind:   kind,
 		Detail: map[string]any{"source": source},

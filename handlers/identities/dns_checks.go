@@ -16,7 +16,7 @@ import (
 type DNSChecks struct{}
 
 func (DNSChecks) Store(r *web.Request) *web.Response {
-	_, identity, err := managedFromRoute(r)
+	_, identity, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}

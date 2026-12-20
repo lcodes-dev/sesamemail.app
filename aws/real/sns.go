@@ -25,19 +25,23 @@ func (a *AWS) CreateTopic(ctx context.Context, target aws.Target, name string) (
 }
 
 func (a *AWS) OpenTopic(ctx context.Context, target aws.Target, topicARN string) error {
+	return a.setTopicPolicy(ctx, target, topicARN, map[string]any{
+		"Sid":       "AnyStackMayReport",
+		"Effect":    "Allow",
+		"Principal": "*",
+		"Action":    "sns:Publish",
+		"Resource":  topicARN,
+	})
+}
+
+func (a *AWS) setTopicPolicy(ctx context.Context, target aws.Target, topicARN string, statement map[string]any) error {
 	client, err := a.sns(ctx, target)
 	if err != nil {
 		return err
 	}
 	policy, err := json.Marshal(map[string]any{
-		"Version": "2012-10-17",
-		"Statement": []map[string]any{{
-			"Sid":       "AnyStackMayReport",
-			"Effect":    "Allow",
-			"Principal": "*",
-			"Action":    "sns:Publish",
-			"Resource":  topicARN,
-		}},
+		"Version":   "2012-10-17",
+		"Statement": []map[string]any{statement},
 	})
 	if err != nil {
 		return err

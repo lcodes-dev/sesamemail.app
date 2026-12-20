@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
@@ -31,9 +30,6 @@ type regionIdentities struct {
 
 func (Imports) Index(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	if err := auth.Authorize(r, models.ManageSending(&workspace)); err != nil {
-		return web.Fail(err)
-	}
 	connection, err := models.ConnectionOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)

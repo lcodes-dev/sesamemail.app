@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Button, { ButtonLink } from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import CopyField from '@/components/ui/CopyField';
-import { Counted } from '@/components/ui/primitives';
+import { Counted, RowAction } from '@/components/ui/primitives';
 import Dialog from '@/components/ui/Dialog';
 import Drawer, { FormDrawer } from '@/components/ui/Drawer';
 import { type AiPanel, ConnectDrawer } from '@/components/EditWithAI';
@@ -13,7 +13,6 @@ import KeyValueList from '@/components/ui/KeyValueList';
 import Notice from '@/components/ui/Notice';
 import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
-import { RowAction } from '@/components/ui/primitives';
 import AppLayout from '@/layouts/AppLayout';
 import { ago, dateTime, keyHint } from '@/lib/format';
 import { useQuery, useWorkspace } from '@/lib/hooks';
@@ -32,15 +31,14 @@ interface Props {
     regions: { region: string; smtp_host: string; configuration_set: string | null }[];
     connections: Connection[];
     ai: AiPanel;
-    can_manage: boolean;
 }
 
 export default function Show(props: Props) {
-    const { keys, regions, connections, ai, can_manage } = props;
+    const { keys, regions, connections, ai } = props;
     const { base, name } = useWorkspace();
     const page = usePage();
     const query = useQuery();
-    const [creating, setCreating] = useState(can_manage && query.has('create'));
+    const [creating, setCreating] = useState(query.has('create'));
     const [revoking, setRevoking] = useState<ApiKey | null>(null);
     const [connecting, setConnecting] = useState(false);
     const [revealed, setRevealed] = useState<string | null>(null);
@@ -56,7 +54,7 @@ export default function Show(props: Props) {
                         <ButtonLink href="/docs/api" variant="secondary">
                             API docs
                         </ButtonLink>
-                        {can_manage && <Button onClick={() => setCreating(true)}>Create key</Button>}
+                        <Button onClick={() => setCreating(true)}>Create key</Button>
                     </>
                 }
             />
@@ -77,7 +75,7 @@ export default function Show(props: Props) {
                                 <th>Name</th>
                                 <th>Key</th>
                                 <th>Last used</th>
-                                {can_manage && <th />}
+                                <th />
                             </tr>
                         </thead>
                         <tbody>
@@ -90,11 +88,9 @@ export default function Show(props: Props) {
                                     <td className="text-ink-muted">
                                         {key.last_used_at ? ago(key.last_used_at) : 'Never'}
                                     </td>
-                                    {can_manage && (
-                                        <td className="w-0 text-right">
-                                            <RowAction label="Revoke" onClick={() => setRevoking(key)} />
-                                        </td>
-                                    )}
+                                    <td className="w-0 text-right">
+                                        <RowAction label="Revoke" onClick={() => setRevoking(key)} />
+                                    </td>
                                 </tr>
                             ))}
                         </tbody>

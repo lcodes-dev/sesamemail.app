@@ -56,7 +56,7 @@ func (w WireRegion) Handle(run *workflow.Run) error {
 	if err != nil {
 		return err
 	}
-	if err := run.Do("save pipeline", func(ctx context.Context) error { return w.savePipeline(ctx, wired) }); err != nil {
+	if err := run.Do("save subscription", func(ctx context.Context) error { return w.saveSubscription(ctx, wired.SubscriptionARN) }); err != nil {
 		return err
 	}
 	throttled := workflow.Tries(aws.ThrottledStepTries)
@@ -86,7 +86,7 @@ func (w WireRegion) Handle(run *workflow.Run) error {
 }
 
 func (w WireRegion) Failed(ctx context.Context, err error) error {
-	region, connection, findErr := w.find(ctx)
+	region, connection, findErr := findRegion(ctx, w.ConnectionRegionID)
 	if findErr != nil || connection.CredentialVersion != w.CredentialVersion {
 		return ignoreNotFound(findErr)
 	}
@@ -109,16 +109,13 @@ func (w WireRegion) saveTopic(ctx context.Context, topicARN string) error {
 	return model.Update(ctx, &region, db.Values{"topic_arn": topicARN})
 }
 
-func (w WireRegion) savePipeline(ctx context.Context, wired wiredPipeline) error {
+func (w WireRegion) saveSubscription(ctx context.Context, subscriptionARN string) error {
 	region, _, _, err := w.load(ctx)
 	if err != nil {
 		return err
 	}
 
-	return model.Update(ctx, &region, db.Values{
-		"topic_arn":        wired.TopicARN,
-		"subscription_arn": wired.SubscriptionARN,
-	})
+	return model.Update(ctx, &region, db.Values{"subscription_arn": subscriptionARN})
 }
 
 func (w WireRegion) enableSuppression(ctx context.Context) error {
@@ -147,15 +144,10 @@ func (w WireRegion) markWired(ctx context.Context) error {
 }
 
 func (w WireRegion) createConfigurationSet(ctx context.Context, stream stream) error {
-	region, connection, driver, err := w.load(ctx)
+	region, connection, driver, name, err := w.loadStream(ctx, stream)
 	if err != nil {
 		return err
 	}
-	workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	name := stream.configurationSet(&workspace)
 
 	_, err = RecordAWSCall(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSet %s · %s", name, region.Region),
 		func() (struct{}, error) {
@@ -171,15 +163,10 @@ func (w WireRegion) createConfigurationSet(ctx context.Context, stream stream) e
 }
 
 func (w WireRegion) putEventDestination(ctx context.Context, stream stream, topicARN string) error {
-	region, connection, driver, err := w.load(ctx)
+	region, connection, driver, name, err := w.loadStream(ctx, stream)
 	if err != nil {
 		return err
 	}
-	workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	name := stream.configurationSet(&workspace)
 	destination := aws.EventDestination{Name: events, TopicARN: topicARN, EventTypes: stream.events}
 
 	_, err = RecordAWSCall(ctx, connection.Subject(), fmt.Sprintf("ses:CreateConfigurationSetEventDestination %s · %s", name, region.Region),
@@ -192,8 +179,21 @@ func (w WireRegion) putEventDestination(ctx context.Context, stream stream, topi
 	return err
 }
 
-func (w WireRegion) find(ctx context.Context) (models.ConnectionRegion, models.AwsConnection, error) {
-	region, err := model.Find[models.ConnectionRegion](ctx, w.ConnectionRegionID)
+func (w WireRegion) loadStream(ctx context.Context, stream stream) (models.ConnectionRegion, models.AwsConnection, aws.Driver, string, error) {
+	region, connection, driver, err := w.load(ctx)
+	if err != nil {
+		return region, connection, nil, "", err
+	}
+	workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
+	if err != nil {
+		return region, connection, nil, "", err
+	}
+
+	return region, connection, driver, stream.configurationSet(&workspace), nil
+}
+
+func findRegion(ctx context.Context, id uuid.UUID) (models.ConnectionRegion, models.AwsConnection, error) {
+	region, err := model.Find[models.ConnectionRegion](ctx, id)
 	if err != nil {
 		return region, models.AwsConnection{}, err
 	}

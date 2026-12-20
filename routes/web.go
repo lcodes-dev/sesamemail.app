@@ -113,7 +113,6 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Get("/", overview.Show).Name("overview")
 			route.Singleton("ingest", routing.Singleton{Show: ingest.Show})
 			route.Redirect("/settings", "/admin/ingest")
-			route.Redirect("/platform-connection", "/admin/ingest")
 		})
 	})
 

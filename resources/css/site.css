@@ -2695,16 +2695,6 @@ html .site #ps-hero {
     flex: 1;
     min-width: 0;
 }
-.site.pg-inbox .row .av {
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    flex: none;
-    object-fit: cover;
-}
-.site.pg-inbox .row .av.none {
-    border: 1px dashed var(--color-field);
-}
 .site.pg-inbox .row.unread .who,
 .site.pg-inbox .row.unread .subj {
     font-weight: 700;
@@ -2770,38 +2760,6 @@ html .site #ps-hero {
     background: currentColor;
     opacity: 0.8;
     border-radius: 50%/62% 62% 38% 38%;
-}
-.site.pg-inbox .acts {
-    position: absolute;
-    top: 7px;
-    right: 10px;
-    display: flex;
-    gap: 1px;
-    padding: 2px;
-    background: var(--color-surface);
-    border: 1px solid var(--color-line);
-    border-radius: 9px;
-    box-shadow: 0 2px 0 var(--color-line);
-}
-.site.pg-inbox .acts b {
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    border-radius: 7px;
-    color: var(--color-ink-muted);
-    cursor: pointer;
-}
-.site.pg-inbox .acts b svg {
-    width: 15px;
-    height: 15px;
-}
-.site.pg-inbox .acts b.h {
-    background: var(--color-fill);
-    color: var(--color-ink);
-}
-.site.pg-inbox .acts {
-    z-index: 2;
 }
 .site.pg-inbox .c-head {
     padding: 14px 24px 12px;
@@ -3338,10 +3296,6 @@ html .site #ps-hero {
 .site.pg-inbox .tag.neutral {
     background: var(--color-neutral-bg, #f3ebe1);
     color: var(--color-neutral, #7c6a6a);
-}
-.site.pg-inbox .tag.bad {
-    background: #fbe4df;
-    color: #b23b2a;
 }
 .site.pg-inbox {
     background: var(--page);
@@ -4421,24 +4375,6 @@ html .site #ps-hero {
     font-size: 12px;
     color: var(--muted);
 }
-.site.pg-marketing .chip {
-    position: absolute;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 11px;
-    border-radius: 999px;
-    background: var(--surf);
-    border: 1px solid var(--line);
-    box-shadow: 0 2px 0 rgb(46 32 37 / 0.08);
-    font-size: 12.5px;
-    font-weight: 600;
-}
-.site.pg-marketing .chip svg {
-    width: 14px;
-    height: 14px;
-    color: #2f8f5b;
-}
 .site.pg-marketing .warm {
     padding: 14px 16px 6px;
 }
@@ -4563,9 +4499,6 @@ html .site #ps-hero {
     padding: 18px 22px;
     color: #f4ece3;
     white-space: pre;
-}
-.site.pg-marketing .code .c {
-    color: #a8968e;
 }
 .site.pg-marketing #final-cta {
     padding: 60px 0 70px;
@@ -6344,33 +6277,6 @@ html .site #ps-hero {
     height: 13px;
     border-radius: 50% / 62% 62% 38% 38%;
     rotate: -24deg;
-}
-.site.pg-privacy .callout {
-    margin-top: 16px;
-    display: flex;
-    gap: 14px;
-    background: #eef4fb;
-    border: 1px solid #d5e2f2;
-    border-radius: 14px;
-    padding: 16px 20px;
-    font-size: 15.5px;
-    line-height: 1.55;
-    color: var(--ink);
-}
-.site.pg-privacy .callout .tile {
-    flex: none;
-    width: 30px;
-    height: 34px;
-    border-radius: 50% / 58% 58% 42% 42%;
-    rotate: -18deg;
-    background: var(--p-blue);
-    display: grid;
-    place-items: center;
-}
-.site.pg-privacy .callout .tile svg {
-    width: 16px;
-    height: 16px;
-    rotate: 18deg;
 }
 /* Chrome the designs imply: the Product menu, the phone menu, the newsletter's field and states. */
 .site {

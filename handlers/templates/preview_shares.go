@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/urls"
@@ -20,9 +19,6 @@ type PreviewShares struct{}
 func (PreviewShares) Store(r *web.Request) *web.Response {
 	workspace, template, err := templateFromRoute(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	if template.DraftVersionID == nil {

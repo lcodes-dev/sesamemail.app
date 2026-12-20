@@ -76,7 +76,12 @@ export default function PlanRequired({ feature, billing, can_manage_billing }: P
         );
     const interval = subscription?.interval ?? 'monthly';
     const delta = subscription && next ? upgradeDelta(subscription.plan, next, interval) : addOnPrice(key, interval);
-    const title = feature === 'mailboxes' ? 'Inbox' : url.includes('/audience') ? 'Audience' : 'Campaigns';
+    const title =
+        feature === 'mailboxes'
+            ? 'Inbox'
+            : url.includes('/contact-lists') || url.includes('/suppressions')
+              ? 'Audience'
+              : 'Campaigns';
     const pitch = pitches[feature];
 
     const add = () => {

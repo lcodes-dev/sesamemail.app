@@ -12,7 +12,7 @@ import (
 type Discards struct{}
 
 func (Discards) Store(r *web.Request) *web.Response {
-	workspace, campaign, err := managedFromRoute(r)
+	workspace, campaign, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}

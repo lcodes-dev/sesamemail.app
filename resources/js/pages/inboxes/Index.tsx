@@ -28,15 +28,13 @@ interface Props {
     domains: { id: string; name: string }[];
     held_emails: number;
     update_permissions_url: string | null;
-    can_manage: boolean;
 }
 
 const emptySet = new Set<string>();
 
 export default function Index(props: Props) {
-    const { inboxes, domains, update_permissions_url, can_manage } = props;
-    const readOnly = useInboxReadOnly();
-    const canManage = can_manage && !readOnly;
+    const { inboxes, domains, update_permissions_url } = props;
+    const canManage = !useInboxReadOnly();
     const query = useQuery();
     const [creating, setCreating] = useState(canManage && query.get('add') !== null);
     const create = () => canManage && setCreating(true);
@@ -48,7 +46,7 @@ export default function Index(props: Props) {
         return (
             <AppLayout title="Inbox">
                 <PageHeader title="Inbox" description="Email people send you, in one place" />
-                <Empty domains={domains} updateUrl={update_permissions_url} canManage={canManage} onCreate={create} />
+                <Empty domains={domains} updateUrl={update_permissions_url} onCreate={create} />
                 {drawer}
             </AppLayout>
         );
@@ -56,7 +54,7 @@ export default function Index(props: Props) {
 
     return (
         <AppLayout title={props.open ? props.open.conversation.subject : 'Inbox'} bleed>
-            <Workspace {...props} can_manage={canManage} onCreate={create} />
+            <Workspace {...props} onCreate={create} />
             {drawer}
         </AppLayout>
     );
@@ -69,7 +67,6 @@ function Workspace({
     counts,
     members,
     open,
-    can_manage,
     held_emails,
     onCreate,
 }: Props & { onCreate: () => void }) {
@@ -173,7 +170,7 @@ function Workspace({
                     inboxes={inboxes}
                     view={view}
                     counts={counts}
-                    canManage={can_manage}
+                    canManage={!readOnly}
                     searching={searching}
                     onSearch={setSearching}
                     onCreate={onCreate}

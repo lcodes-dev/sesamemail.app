@@ -20,7 +20,7 @@ type NewSender struct {
 }
 
 func (Senders) Store(r *web.Request) *web.Response {
-	workspace, identity, err := managedFromRoute(r)
+	workspace, identity, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -50,7 +50,7 @@ func (Senders) Store(r *web.Request) *web.Response {
 }
 
 func (Senders) Destroy(r *web.Request) *web.Response {
-	_, identity, err := managedFromRoute(r)
+	_, identity, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}

@@ -1,7 +1,6 @@
 package inboxes
 
 import (
-	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -29,10 +28,7 @@ func (f *SaveReply) Rules() validation.Rules {
 }
 
 func (SavedReplies) Index(r *web.Request) *web.Response {
-	workspace, err := workspaceFromRoute(r)
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	savedReplies, err := model.Related[models.SavedReply](&workspace, "saved_replies").OrderBy("name").Get(r)
 	if err != nil {
 		return web.Fail(err)
@@ -42,10 +38,7 @@ func (SavedReplies) Index(r *web.Request) *web.Response {
 }
 
 func (SavedReplies) Store(r *web.Request) *web.Response {
-	workspace, err := workspaceFromRoute(r)
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	form, err := r.Validate[SaveReply]()
 	if err != nil {
 		return web.Fail(err)
@@ -59,10 +52,7 @@ func (SavedReplies) Store(r *web.Request) *web.Response {
 }
 
 func (SavedReplies) Update(r *web.Request) *web.Response {
-	workspace, err := workspaceFromRoute(r)
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	saved, err := model.Related[models.SavedReply](&workspace, "saved_replies").FromRoute(r, "saved_reply")
 	if err != nil {
 		return web.Fail(err)
@@ -80,10 +70,7 @@ func (SavedReplies) Update(r *web.Request) *web.Response {
 }
 
 func (SavedReplies) Destroy(r *web.Request) *web.Response {
-	workspace, err := workspaceFromRoute(r)
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	saved, err := model.Related[models.SavedReply](&workspace, "saved_replies").FromRoute(r, "saved_reply")
 	if err != nil {
 		return web.Fail(err)
@@ -94,10 +81,4 @@ func (SavedReplies) Destroy(r *web.Request) *web.Response {
 	}
 
 	return web.Back()
-}
-
-func workspaceFromRoute(r *web.Request) (models.Workspace, error) {
-	workspace := access.Workspace(r)
-
-	return workspace, auth.Authorize(r, models.WorkConversations(&workspace))
 }

@@ -11,7 +11,7 @@ import (
 type Pause struct{}
 
 func (Pause) Store(r *web.Request) *web.Response {
-	workspace, campaign, err := managedFromRoute(r)
+	workspace, campaign, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -28,7 +28,7 @@ func (Pause) Store(r *web.Request) *web.Response {
 }
 
 func (Pause) Destroy(r *web.Request) *web.Response {
-	workspace, campaign, err := managedFromRoute(r)
+	workspace, campaign, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}

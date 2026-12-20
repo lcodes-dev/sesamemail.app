@@ -11,7 +11,7 @@ import (
 type Receiving struct{}
 
 func (Receiving) Store(r *web.Request) *web.Response {
-	workspace, identity, err := managedFromRoute(r)
+	workspace, identity, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}

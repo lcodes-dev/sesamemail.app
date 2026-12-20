@@ -32,11 +32,7 @@ func (r RequestProductionAccess) Handle(run *workflow.Run) error {
 }
 
 func (r RequestProductionAccess) Failed(ctx context.Context, _ error) error {
-	region, err := model.Find[models.ConnectionRegion](ctx, r.ConnectionRegionID)
-	if err != nil {
-		return ignoreNotFound(err)
-	}
-	connection, err := model.Find[models.AwsConnection](ctx, region.AwsConnectionID)
+	region, connection, err := findRegion(ctx, r.ConnectionRegionID)
 	if err != nil {
 		return ignoreNotFound(err)
 	}

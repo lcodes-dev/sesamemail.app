@@ -215,27 +215,6 @@ func AutoReply(ctx context.Context, conversation *models.Conversation, inbox *mo
 	return err
 }
 
-// Close closes the conversation and, if the inbox says so, tells the customer. Closing one already closed sends
-// nothing again.
-func Close(ctx context.Context, conversation *models.Conversation) error {
-	if conversation.Status == models.ConversationClosed {
-		return nil
-	}
-
-	return db.Transaction(ctx, func(ctx context.Context) error {
-		if err := model.Update(ctx, conversation, db.Values{"status": models.ConversationClosed}); err != nil {
-			return err
-		}
-		inbox, err := model.Find[models.Inbox](ctx, conversation.InboxID)
-		if err != nil || !inbox.ForSupport() || !inbox.CloseEmail || inbox.CloseEmailText == nil || strings.TrimSpace(*inbox.CloseEmailText) == "" {
-			return err
-		}
-		_, err = reply(ctx, conversation, nil, withNumber(*inbox.CloseEmailText, conversation))
-
-		return err
-	})
-}
-
 func withNumber(text string, conversation *models.Conversation) string {
 	return strings.ReplaceAll(text, "{{conversation.number}}", strconv.Itoa(int(conversation.Number)))
 }
@@ -288,7 +267,7 @@ func ApplyConversationChange(ctx context.Context, workspace *models.Workspace, c
 	}
 
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		return applyConversationChange(ctx, conversation, change)
+		return applyConversationChange(ctx, conversation, inbox, change)
 	})
 }
 
@@ -312,7 +291,7 @@ func ApplyConversationBatch(ctx context.Context, workspace *models.Workspace, id
 
 	return db.Transaction(ctx, func(ctx context.Context) error {
 		for i := range picked {
-			if err := applyConversationChange(ctx, &picked[i], change); err != nil {
+			if err := applyConversationChange(ctx, &picked[i], picked[i].Inbox, change); err != nil {
 				return err
 			}
 		}
@@ -351,13 +330,10 @@ func validateAssignee(ctx context.Context, workspaceID uuid.UUID, change Convers
 	return nil
 }
 
-func applyConversationChange(ctx context.Context, conversation *models.Conversation, change ConversationChange) error {
+func applyConversationChange(ctx context.Context, conversation *models.Conversation, inbox *models.Inbox, change ConversationChange) error {
+	closing := change.Status != nil && *change.Status == models.ConversationClosed && conversation.Status != models.ConversationClosed
 	values := db.Values{}
-	if change.Status != nil && *change.Status == models.ConversationClosed {
-		if err := Close(ctx, conversation); err != nil {
-			return err
-		}
-	} else if change.Status != nil {
+	if change.Status != nil && (*change.Status != models.ConversationClosed || closing) {
 		values["status"] = *change.Status
 	}
 	if change.Priority != nil {
@@ -372,11 +348,17 @@ func applyConversationChange(ctx context.Context, conversation *models.Conversat
 	case change.AssigneeID != nil:
 		values["assignee_id"] = *change.AssigneeID
 	}
-	if len(values) == 0 {
+	if len(values) > 0 {
+		if err := model.Update(ctx, conversation, values); err != nil {
+			return err
+		}
+	}
+	if !closing || !inbox.ForSupport() || !inbox.CloseEmail || inbox.CloseEmailText == nil || strings.TrimSpace(*inbox.CloseEmailText) == "" {
 		return nil
 	}
+	_, err := reply(ctx, conversation, nil, withNumber(*inbox.CloseEmailText, conversation))
 
-	return model.Update(ctx, conversation, values)
+	return err
 }
 
 // MarkConversationRead marks the workspace's conversation read, as opening it does.

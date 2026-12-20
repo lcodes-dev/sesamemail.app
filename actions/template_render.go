@@ -161,12 +161,6 @@ func RenderApprovedTemplate(ctx context.Context, workspace *models.Workspace, sl
 	return rendered, nil
 }
 
-func compiles(subject, html string, text *string) error {
-	_, err := CompileTemplate(subject, html, text)
-
-	return err
-}
-
 // SampleVars fills a preview with the workspace's newest contact, or a made-up one before there are any.
 func SampleVars(ctx context.Context, workspace *models.Workspace) (map[string]any, error) {
 	contact, err := model.Related[models.Contact](workspace, "contacts").Latest("created_at").First(ctx)
@@ -202,10 +196,13 @@ func MissingFields(ctx context.Context, workspace *models.Workspace, version *mo
 		source += " " + *version.Text
 	}
 	variables := []string{}
-	for _, name := range TemplateVariables(source) {
+	for _, name := range templateVariables(source) {
 		if name != "email" && name != "unsubscribe_url" && name != "preferences_url" {
 			variables = append(variables, name)
 		}
+	}
+	if len(variables) == 0 {
+		return []MissingField{}, nil
 	}
 	encoded, err := json.Marshal(variables)
 	if err != nil {
@@ -252,7 +249,7 @@ func Lint(ctx context.Context, template *models.Template, subject, html string, 
 		issues = append(issues, models.LintIssue{Level: level, Message: message})
 	}
 
-	if err := compiles(subject, html, text); err != nil {
+	if _, err := CompileTemplate(subject, html, text); err != nil {
 		flag(models.LintError, "The template doesn't compile. "+err.Error())
 	}
 
@@ -265,11 +262,11 @@ func Lint(ctx context.Context, template *models.Template, subject, html string, 
 		if err != nil {
 			return nil, err
 		}
-		sources := subject + html
+		sources := subject + " " + html
 		if text != nil {
-			sources += *text
+			sources += " " + *text
 		}
-		for _, name := range TemplateVariables(sources) {
+		for _, name := range templateVariables(sources) {
 			if !slices.Contains(BuiltIn, name) && !slices.Contains(known, name) {
 				flag(models.LintWarning, fmt.Sprintf("No contact has %s, so {{ %s }} renders empty.", name, name))
 			}
@@ -334,8 +331,8 @@ func AttributeKeys(ctx context.Context, workspaceID uuid.UUID) ([]string, error)
 	return keys, nil
 }
 
-// TemplateVariables lists the names a template reads in {{ … }}, minus the ones it binds itself with for or set.
-func TemplateVariables(source string) []string {
+// templateVariables lists the names a template reads in {{ … }}, minus the ones it binds itself with for or set.
+func templateVariables(source string) []string {
 	after := func(marker string) []string {
 		var names []string
 		for rest := source; ; {

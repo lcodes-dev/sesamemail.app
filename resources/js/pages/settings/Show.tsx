@@ -12,15 +12,15 @@ import Menu from '@/components/ui/Menu';
 import { UpdatePermissionsNotice } from '@/components/ui/Notice';
 import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
+import Meter from '@/components/ui/Meter';
 import Switch from '@/components/ui/Switch';
-import ProgressBar from '@/components/ui/ProgressBar';
 import RadioCards from '@/components/ui/RadioCards';
 import RegionStatus from '@/components/aws/RegionStatus';
 import AppLayout from '@/layouts/AppLayout';
 import { connectionPills, credentialModes } from '@/lib/aws';
 import { checked, longDay, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
-import { type InvitableRole, invitableRoles, roleNames } from '@/lib/roles';
+import { invitableRoles, roleNames } from '@/lib/roles';
 import type { AwsConnection, Billing, ConnectionRegion, WorkspaceRole } from '@/types';
 
 interface Member {
@@ -132,9 +132,7 @@ export default function Show({
                                         <span className="font-mono text-xs tabular-nums">
                                             {number(region.sent_24h)} / {number(region.max_24h)}
                                         </span>
-                                        <ProgressBar
-                                            percent={region.max_24h ? (region.sent_24h / region.max_24h) * 100 : 0}
-                                        />
+                                        <Meter used={region.sent_24h} max={region.max_24h} warn />
                                     </span>
                                 </li>
                             ))}
@@ -265,7 +263,7 @@ function TeamRow({ member, canManage, activeOwners }: { member: Member; canManag
 
 function InviteTeammate({ onClose }: { onClose: () => void }) {
     const { base, name } = useWorkspace();
-    const form = useForm<{ email: string; role: InvitableRole }>({ email: '', role: 'member' });
+    const form = useForm<{ email: string; role: WorkspaceRole }>({ email: '', role: 'member' });
     const submit = () => form.post(`${base}/memberships`, { onSuccess: onClose, preserveScroll: true });
 
     return (

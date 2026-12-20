@@ -34,17 +34,12 @@ func CheckWorkspace(ctx context.Context, workspaceID uuid.UUID) error {
 	if err != nil || !enabled {
 		return err
 	}
-	weeks, err := models.LastWeekOfSending(ctx)
+	week, err := models.LastWeekOfSendingFor(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
-	for _, week := range weeks {
-		if week.WorkspaceID == workspaceID {
-			if reason := limits.breach(week); reason != "" {
-				return pauseWorkspace(ctx, week.WorkspaceID, reason)
-			}
-			return nil
-		}
+	if reason := limits.breach(week); reason != "" {
+		return pauseWorkspace(ctx, week.WorkspaceID, reason)
 	}
 
 	return nil

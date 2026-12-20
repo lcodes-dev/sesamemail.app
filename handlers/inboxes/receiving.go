@@ -1,7 +1,6 @@
 package inboxes
 
 import (
-	"go.laravel.com/auth"
 	"go.laravel.com/web"
 
 	"app/actions"
@@ -12,11 +11,8 @@ import (
 type Receiving struct{}
 
 func (Receiving) Store(r *web.Request) *web.Response {
-	workspace, inbox, domain, err := inboxFromRoute(r)
+	workspace, inbox, domain, err := inboxWithDomain(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageInboxes(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 

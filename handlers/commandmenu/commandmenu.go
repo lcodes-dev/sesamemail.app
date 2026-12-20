@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/model"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -52,10 +51,6 @@ type menu struct {
 // Show is the menu as JSON. With no q it's the suggestions; with q, what matches it.
 func Show(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	works, err := auth.Can(r, models.WorkConversations(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
 	var query struct {
 		Q string `json:"q"`
 	}
@@ -64,10 +59,11 @@ func Show(r *web.Request) *web.Response {
 	}
 
 	var m menu
+	var err error
 	if query.Q != "" {
-		err = m.search(r, &workspace, query.Q, works)
+		err = m.search(r, &workspace, query.Q)
 	} else {
-		err = m.suggest(r, &workspace, works)
+		err = m.suggest(r, &workspace)
 	}
 	if err != nil {
 		return web.Fail(err)
@@ -76,37 +72,35 @@ func Show(r *web.Request) *web.Response {
 	return web.JSON(m)
 }
 
-func (m *menu) suggest(ctx context.Context, workspace *models.Workspace, works bool) error {
-	if works {
-		waiting, err := model.Related[models.Conversation](workspace, "conversations").
-			With("inbox").
-			WhereEq("status", models.ConversationOpen).
-			WhereNull("assignee_id").
-			WhereIn("inbox_id", model.Related[models.Inbox](workspace, "inboxes").WhereEq("kind", models.SupportInbox).Select("id")).
-			OrderBy("last_message_at").
-			Limit(100).
-			Get(ctx)
-		if err != nil {
-			return err
+func (m *menu) suggest(ctx context.Context, workspace *models.Workspace) error {
+	waiting, err := model.Related[models.Conversation](workspace, "conversations").
+		With("inbox").
+		WhereEq("status", models.ConversationOpen).
+		WhereNull("assignee_id").
+		WhereIn("inbox_id", model.Related[models.Inbox](workspace, "inboxes").WhereEq("kind", models.SupportInbox).Select("id")).
+		OrderBy("last_message_at").
+		Limit(100).
+		Get(ctx)
+	if err != nil {
+		return err
+	}
+	if len(waiting) > 0 {
+		m.Unassigned = &unassigned{Inbox: waiting[0].Inbox.Name, Oldest: waiting[0].LastMessageAt}
+		for _, conversation := range waiting {
+			m.Unassigned.IDs = append(m.Unassigned.IDs, conversation.ID)
 		}
-		if len(waiting) > 0 {
-			m.Unassigned = &unassigned{Inbox: waiting[0].Inbox.Name, Oldest: waiting[0].LastMessageAt}
-			for _, conversation := range waiting {
-				m.Unassigned.IDs = append(m.Unassigned.IDs, conversation.ID)
-			}
-		}
+	}
 
-		oldest, err := models.OldestUnanswered(workspace).Limit(1).Get(ctx)
-		if err != nil {
-			return err
-		}
-		if len(oldest) > 0 {
-			m.Unanswered = &oldest[0]
-		}
+	oldest, err := models.OldestUnanswered(workspace).Limit(1).Get(ctx)
+	if err != nil {
+		return err
+	}
+	if len(oldest) > 0 {
+		m.Unanswered = &oldest[0]
+	}
 
-		if m.Members, err = actions.WorkspaceMembers(ctx, workspace); err != nil {
-			return err
-		}
+	if m.Members, err = actions.WorkspaceMembers(ctx, workspace); err != nil {
+		return err
 	}
 
 	domains, err := model.Related[models.Identity](workspace, "identities").
@@ -128,10 +122,10 @@ func (m *menu) suggest(ctx context.Context, workspace *models.Workspace, works b
 	return err
 }
 
-func (m *menu) search(ctx context.Context, workspace *models.Workspace, q string, works bool) error {
+func (m *menu) search(ctx context.Context, workspace *models.Workspace, q string) error {
 	like := "%" + strings.TrimLeft(q, "#@") + "%"
 
-	if works && !strings.HasPrefix(q, "@") {
+	if !strings.HasPrefix(q, "@") {
 		query := model.Related[models.Conversation](workspace, "conversations").With("inbox")
 		if number, err := strconv.Atoi(strings.TrimPrefix(q, "#")); err == nil {
 			query = query.WhereEq("number", number)

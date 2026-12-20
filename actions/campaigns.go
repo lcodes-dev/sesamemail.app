@@ -71,6 +71,14 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 		}
 	}
 
+	if input.Launch {
+		if reason, err := launchReady(ctx, workspace, &sender, input.FromAddress); err != nil {
+			return models.Campaign{}, err
+		} else if reason != "" {
+			return models.Campaign{}, Invalid("campaign", reason)
+		}
+	}
+
 	subjectOverride := input.SubjectOverride
 	if subjectOverride != nil && strings.TrimSpace(*subjectOverride) == "" {
 		subjectOverride = nil
@@ -96,7 +104,7 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 			return campaign, err
 		}
 		if input.Launch {
-			if err := LaunchDraft(ctx, &campaign); err != nil {
+			if err := LaunchCampaign(ctx, &campaign, &sender); err != nil {
 				return campaign, err
 			}
 		}
@@ -105,24 +113,12 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 	})
 }
 
-// CampaignReady checks what a campaign needs to start, at launch and again when a scheduled one comes due. A
+// campaignReady checks what a campaign needs to start, at launch and again when a scheduled one comes due. A
 // non-empty reason means it can't start.
-func CampaignReady(ctx context.Context, campaign *models.Campaign) (sender models.Identity, reason string, err error) {
-	if !publicAppURL(config.From(ctx).App.URL) {
-		return sender, "Sesame needs a public https address (APP_URL) so unsubscribe links work.", nil
-	}
+func campaignReady(ctx context.Context, campaign *models.Campaign) (sender models.Identity, reason string, err error) {
 	workspace, err := model.Find[models.Workspace](ctx, campaign.WorkspaceID)
 	if err != nil {
 		return sender, "", err
-	}
-	gate, err := billing.GateOf(ctx, &workspace)
-	switch {
-	case err != nil:
-		return sender, "", err
-	case !gate.CanSend():
-		return sender, billing.Required, nil
-	case !gate.Has(models.Marketing):
-		return sender, billing.MarketingRequired, nil
 	}
 	sender, err = model.Related[models.Identity](&workspace, "identities").Scope(models.SendsAs(campaign.FromAddress)).First(ctx)
 	if db.IsNotFound(err) {
@@ -130,7 +126,7 @@ func CampaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	} else if err != nil {
 		return sender, "", err
 	}
-	if reason, err := authenticationGap(ctx, &workspace, &sender, campaign.FromAddress); err != nil || reason != "" {
+	if reason, err := launchReady(ctx, &workspace, &sender, campaign.FromAddress); err != nil || reason != "" {
 		return sender, reason, err
 	}
 	approved, err := model.Query[models.TemplateApproval]().WhereEq("template_version_id", campaign.TemplateVersionID).Exists(ctx)
@@ -142,6 +138,23 @@ func CampaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	}
 
 	return sender, "", nil
+}
+
+func launchReady(ctx context.Context, workspace *models.Workspace, sender *models.Identity, from string) (string, error) {
+	if !publicAppURL(config.From(ctx).App.URL) {
+		return "Sesame needs a public https address (APP_URL) so unsubscribe links work.", nil
+	}
+	gate, err := billing.GateOf(ctx, workspace)
+	switch {
+	case err != nil:
+		return "", err
+	case !gate.CanSend():
+		return billing.Required, nil
+	case !gate.Has(models.Marketing):
+		return billing.MarketingRequired, nil
+	}
+
+	return authenticationGap(ctx, workspace, sender, from)
 }
 
 // authenticationGap is why the campaign's mail would fail DMARC, or "". Gmail, Yahoo and Microsoft reject bulk mail
@@ -180,9 +193,6 @@ func authenticationGap(ctx context.Context, workspace *models.Workspace, sender 
 }
 
 func publicAppURL(raw string) bool {
-	if IsPublicHTTPS(raw) {
-		return true
-	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
 		return false
@@ -193,7 +203,7 @@ func publicAppURL(raw string) bool {
 
 // LaunchDraft schedules the draft, or starts it when it has no time set, once its sender can still send.
 func LaunchDraft(ctx context.Context, campaign *models.Campaign) error {
-	sender, reason, err := CampaignReady(ctx, campaign)
+	sender, reason, err := campaignReady(ctx, campaign)
 	if err != nil {
 		return err
 	}
@@ -274,19 +284,21 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 		if err != nil {
 			return 0, err
 		}
-		_, err = model.Query[models.Campaign]().WhereEq("id", campaign.ID).Update(ctx, db.Values{"total": total})
+		values := db.Values{"total": total}
+		if total == 0 {
+			values["status"] = models.CampaignCompleted
+			values["completed_at"] = now
+		}
+		_, err = model.Query[models.Campaign]().WhereEq("id", campaign.ID).Update(ctx, values)
 
 		return total, err
 	})
-	if err != nil {
+	if err != nil || total < 0 {
 		return err
 	}
 
 	if *campaign, err = model.Find[models.Campaign](ctx, campaign.ID); err != nil {
 		return err
-	}
-	if total == 0 {
-		return model.Update(ctx, campaign, db.Values{"status": models.CampaignCompleted, "completed_at": now})
 	}
 	if total > 0 {
 		return dispatchCampaignFeed(ctx, campaign.ID)
@@ -329,23 +341,25 @@ func LaunchDueCampaigns(ctx context.Context) error {
 	}
 
 	for i := range due {
-		campaign := &due[i]
-		sender, reason, err := CampaignReady(ctx, campaign)
-		if err != nil {
-			return err
-		}
-		if reason != "" {
-			slog.WarnContext(ctx, "scheduled campaign couldn't start", "campaign", campaign.ID, "reason", reason)
-			err = model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused})
-		} else {
-			err = StartCampaign(ctx, campaign, &sender)
-		}
-		if err != nil {
+		if err := startScheduledCampaign(ctx, &due[i]); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func startScheduledCampaign(ctx context.Context, campaign *models.Campaign) error {
+	sender, reason, err := campaignReady(ctx, campaign)
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		slog.WarnContext(ctx, "scheduled campaign couldn't start", "campaign", campaign.ID, "reason", reason)
+		return model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused})
+	}
+
+	return StartCampaign(ctx, campaign, &sender)
 }
 
 // PauseCampaign stops sending until someone resumes it; queued recipients stay queued.
@@ -363,7 +377,7 @@ func ResumeCampaign(ctx context.Context, campaign *models.Campaign) (string, err
 	if campaign.Status != models.CampaignPaused {
 		return "This campaign isn't paused.", nil
 	}
-	sender, reason, err := CampaignReady(ctx, campaign)
+	sender, reason, err := campaignReady(ctx, campaign)
 	if err != nil || reason != "" {
 		return reason, err
 	}

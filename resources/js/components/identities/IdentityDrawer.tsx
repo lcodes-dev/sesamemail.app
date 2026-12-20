@@ -25,7 +25,6 @@ export interface Selected {
 interface Props extends Selected {
     inboxes: { local_part: string; inbox: string }[];
     receives: Identity['status'] | null;
-    canManage: boolean;
 }
 
 const purposes = {
@@ -35,10 +34,10 @@ const purposes = {
     dmarc: 'DMARC',
 };
 
-export default function IdentityDrawer({ identity, records, senders, campaigns, inboxes, receives, canManage }: Props) {
+export default function IdentityDrawer({ identity, records, senders, campaigns, inboxes, receives }: Props) {
     const { base } = useWorkspace();
     const requested = useQuery().has('delete');
-    const [deleting, setDeleting] = useState(canManage && requested);
+    const [deleting, setDeleting] = useState(requested);
     const waiting = identity.status === 'pending' || identity.status === 'verifying';
     const isDomain = identity.kind === 'domain';
     const href = `${base}/identities/${identity.id}`;
@@ -55,34 +54,32 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
             badge={<IdentityStatus status={identity.status} />}
             onClose={close}
             footer={
-                canManage && (
-                    <>
-                        <Button variant="danger" onClick={() => setDeleting(true)}>
-                            Delete {isDomain ? 'domain' : 'address'}
+                <>
+                    <Button variant="danger" onClick={() => setDeleting(true)}>
+                        Delete {isDomain ? 'domain' : 'address'}
+                    </Button>
+                    {!isDomain && !identity.imported && identity.status !== 'verified' && (
+                        <Button variant="secondary" onClick={() => post('resends')}>
+                            Resend email
                         </Button>
-                        {!isDomain && !identity.imported && identity.status !== 'verified' && (
-                            <Button variant="secondary" onClick={() => post('resends')}>
-                                Resend email
-                            </Button>
-                        )}
-                        {!isDomain && identity.status === 'verified' && (
-                            <ButtonLink href={`${base}/identities?add=${domain}`} variant="secondary">
-                                Add {domain} as a domain
-                            </ButtonLink>
-                        )}
-                        {identity.status === 'verified' ? (
-                            <Button onClick={() => post('test-sends')}>Send a test</Button>
-                        ) : (
-                            <Button onClick={() => post('dns-checks')}>
-                                {identity.status === 'failed'
-                                    ? 'Check again'
-                                    : isDomain
-                                      ? 'Add records and verify'
-                                      : 'I clicked the link'}
-                            </Button>
-                        )}
-                    </>
-                )
+                    )}
+                    {!isDomain && identity.status === 'verified' && (
+                        <ButtonLink href={`${base}/identities?add=${domain}`} variant="secondary">
+                            Add {domain} as a domain
+                        </ButtonLink>
+                    )}
+                    {identity.status === 'verified' ? (
+                        <Button onClick={() => post('test-sends')}>Send a test</Button>
+                    ) : (
+                        <Button onClick={() => post('dns-checks')}>
+                            {identity.status === 'failed'
+                                ? 'Check again'
+                                : isDomain
+                                  ? 'Add records and verify'
+                                  : 'I clicked the link'}
+                        </Button>
+                    )}
+                </>
             }
         >
             <p className="m-0 text-ink-muted">{lead(identity, records.length, inboxes)}</p>
@@ -100,7 +97,7 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
                 ]}
             />
 
-            {isDomain && <Senders href={href} domain={identity.name} senders={senders} canManage={canManage} />}
+            {isDomain && <Senders href={href} domain={identity.name} senders={senders} />}
 
             {isDomain && !identity.imported && records.length > 0 && (
                 <section className="flex flex-col gap-2">
@@ -204,17 +201,7 @@ function receiving(isDomain: boolean, inboxes: Props['inboxes'], receives: Props
     return receives ? 'Waiting for DNS' : 'Not set up';
 }
 
-function Senders({
-    href,
-    domain,
-    senders,
-    canManage,
-}: {
-    href: string;
-    domain: string;
-    senders: Selected['senders'];
-    canManage: boolean;
-}) {
+function Senders({ href, domain, senders }: { href: string; domain: string; senders: Selected['senders'] }) {
     return (
         <section className="flex flex-col gap-2">
             <h3 className="m-0 text-ui font-semibold text-ink-muted">Addresses in use</h3>
@@ -226,53 +213,49 @@ function Senders({
                             className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface pr-1.5 pl-3 text-ui font-semibold"
                         >
                             {sender.local_part}@{domain}
-                            {canManage && (
-                                <button
-                                    type="button"
-                                    aria-label={`Remove ${sender.local_part}@${domain}`}
-                                    className="grid size-5 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-ink-muted hover:bg-fill hover:text-bad"
-                                    onClick={() =>
-                                        router.delete(`${href}/senders/${sender.id}`, {
-                                            preserveScroll: true,
-                                        })
-                                    }
-                                >
-                                    ×
-                                </button>
-                            )}
+                            <button
+                                type="button"
+                                aria-label={`Remove ${sender.local_part}@${domain}`}
+                                className="grid size-5 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-ink-muted hover:bg-fill hover:text-bad"
+                                onClick={() =>
+                                    router.delete(`${href}/senders/${sender.id}`, {
+                                        preserveScroll: true,
+                                    })
+                                }
+                            >
+                                ×
+                            </button>
                         </span>
                     ))}
                 </div>
             )}
-            {canManage && (
-                <Form
-                    action={`${href}/senders`}
-                    method="post"
-                    resetOnSuccess
-                    options={{ preserveScroll: true }}
-                    className="flex flex-wrap items-start gap-2"
-                >
-                    {({ errors, processing }) => (
-                        <>
-                            <div className="flex min-w-[200px] flex-1 flex-col gap-1">
-                                <div className="flex h-9 items-center rounded-lg border border-line bg-surface pr-2.5 font-mono text-ui">
-                                    <input
-                                        name="local_part"
-                                        aria-label="New address"
-                                        className="h-full min-w-0 flex-1 border-0 bg-transparent px-2.5 font-mono outline-none"
-                                        placeholder="support"
-                                    />
-                                    <span className="text-ink-muted">@{domain}</span>
-                                </div>
-                                {errors.local_part && <span className="text-xs text-bad">{errors.local_part}</span>}
+            <Form
+                action={`${href}/senders`}
+                method="post"
+                resetOnSuccess
+                options={{ preserveScroll: true }}
+                className="flex flex-wrap items-start gap-2"
+            >
+                {({ errors, processing }) => (
+                    <>
+                        <div className="flex min-w-[200px] flex-1 flex-col gap-1">
+                            <div className="flex h-9 items-center rounded-lg border border-line bg-surface pr-2.5 font-mono text-ui">
+                                <input
+                                    name="local_part"
+                                    aria-label="New address"
+                                    className="h-full min-w-0 flex-1 border-0 bg-transparent px-2.5 font-mono outline-none"
+                                    placeholder="support"
+                                />
+                                <span className="text-ink-muted">@{domain}</span>
                             </div>
-                            <Button type="submit" variant="secondary" disabled={processing}>
-                                Add
-                            </Button>
-                        </>
-                    )}
-                </Form>
-            )}
+                            {errors.local_part && <span className="text-xs text-bad">{errors.local_part}</span>}
+                        </div>
+                        <Button type="submit" variant="secondary" disabled={processing}>
+                            Add
+                        </Button>
+                    </>
+                )}
+            </Form>
         </section>
     );
 }

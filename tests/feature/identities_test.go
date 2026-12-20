@@ -55,7 +55,7 @@ func TestMembersAddDomains(t *testing.T) {
 		t.Errorf("identity = %s %s %s", identity.Name, identity.Kind, identity.Status)
 	}
 	started.AssertStarted(func(w workflows.VerifyIdentity) bool { return w.IdentityID == identity.ID })
-	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/identities").AssertOK().AssertProp("can_manage", true)
+	client.ActingAs(&user).Get("/w/" + workspace.Slug + "/identities").AssertOK()
 }
 
 func TestIdentitiesNeedARegionThatHasFinishedSettingUp(t *testing.T) {

@@ -1,7 +1,7 @@
 import Card from '@/components/ui/Card';
 import Pill from '@/components/ui/Pill';
 import { ago, clock, number } from '@/lib/format';
-import type { RegionHealth } from '@/lib/ingest';
+import type { RegionHealth } from '@/types';
 
 export interface DroppedEvents {
     reason: string;

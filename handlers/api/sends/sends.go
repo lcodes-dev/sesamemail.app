@@ -51,11 +51,7 @@ func Store(r *web.Request) *web.Response {
 	}
 	idempotencyKey := r.Header.Get("Idempotency-Key")
 	if len(idempotencyKey) > 255 {
-		return web.Fail(&actions.SendError{
-			Status:  http.StatusUnprocessableEntity,
-			Code:    "validation",
-			Message: "The Idempotency-Key header can be at most 255 characters.",
-		})
+		return web.Fail(invalid("The Idempotency-Key header can be at most 255 characters."))
 	}
 
 	workspace, err := model.Find[models.Workspace](r, key.WorkspaceID)

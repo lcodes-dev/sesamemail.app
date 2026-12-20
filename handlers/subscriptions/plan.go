@@ -1,13 +1,9 @@
 package subscriptions
 
 import (
-	"net/http"
-
-	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
-	"app/access"
 	"app/billing"
 	"app/models"
 )
@@ -16,12 +12,9 @@ import (
 type Plan struct{}
 
 func (Plan) Update(r *web.Request) *web.Response {
-	if !billing.Enabled(r) {
-		return web.Abort(http.StatusNotFound)
-	}
-	workspace := access.Workspace(r)
-	if err := auth.Authorize(r, models.ManageBilling(&workspace)); err != nil {
-		return web.Fail(err)
+	workspace, resp := billingWorkspace(r)
+	if resp != nil {
+		return resp
 	}
 	form, err := r.Validate[ChosenPlan]()
 	if err != nil {

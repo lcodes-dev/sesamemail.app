@@ -106,20 +106,19 @@ func VerifySNSMessageWithCert(msg SNSMessage, cert *x509.Certificate) error {
 
 // ConfirmSNSSubscription confirms an SNS HTTPS subscription by fetching its SubscribeURL.
 func ConfirmSNSSubscription(ctx context.Context, subscribeURL string) error {
-	if !ValidSNSURL(subscribeURL) {
-		return errors.New("invalid SNS SubscribeURL")
-	}
-	_, err := httpclient.EnsureSuccessful().Get(ctx, subscribeURL)
-
-	return err
+	return fetchSNSURL(ctx, subscribeURL, "SubscribeURL")
 }
 
 // UnsubscribeSNS unsubscribes an SNS HTTPS endpoint by fetching the UnsubscribeURL carried on a notification.
 func UnsubscribeSNS(ctx context.Context, unsubscribeURL string) error {
-	if !ValidSNSURL(unsubscribeURL) {
-		return errors.New("invalid SNS UnsubscribeURL")
+	return fetchSNSURL(ctx, unsubscribeURL, "UnsubscribeURL")
+}
+
+func fetchSNSURL(ctx context.Context, rawURL, field string) error {
+	if !ValidSNSURL(rawURL) {
+		return fmt.Errorf("invalid SNS %s", field)
 	}
-	_, err := httpclient.EnsureSuccessful().Get(ctx, unsubscribeURL)
+	_, err := httpclient.EnsureSuccessful().Get(ctx, rawURL)
 
 	return err
 }

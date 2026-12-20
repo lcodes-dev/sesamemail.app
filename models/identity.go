@@ -165,7 +165,7 @@ func (i *Identity) Target() aws.Target {
 }
 
 func VerifyDeadline(ctx context.Context) (time.Time, error) {
-	hours, err := Policy[int](ctx, "identity.verify_deadline_hours")
+	hours, err := Policy[int](ctx, PolicyIdentityVerifyDeadlineHours)
 
 	return date.Now(ctx).Add(time.Duration(hours) * time.Hour), err
 }
@@ -188,7 +188,7 @@ type Receiving struct {
 	Records []DnsRecord    `json:"records"`
 }
 
-func ReceivingOf(ctx context.Context, subDomain *Identity) (Receiving, error) {
+func receivingOf(ctx context.Context, subDomain *Identity) (Receiving, error) {
 	records, err := model.Related[DnsRecord](subDomain, "dns_records").OrderByDesc("purpose").OrderBy("host").Get(ctx)
 
 	return Receiving{subDomain.ID, subDomain.Name, subDomain.Status, records}, err
@@ -352,6 +352,11 @@ func boolRank(b bool) int {
 	}
 
 	return 0
+}
+
+// VerifiedSendingDomains keeps verified top-level domains (excluding in. receiving sub-domains).
+func VerifiedSendingDomains(q *model.Builder[Identity]) *model.Builder[Identity] {
+	return q.WhereEq("kind", DomainIdentity).WhereEq("receiving", false).WhereEq("status", IdentityVerified)
 }
 
 // ReceivingDomain is a verified domain of the workspace that an inbox's address can be at.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"slices"
 	"time"
 
 	laravel "go.laravel.com"
@@ -46,7 +45,7 @@ const (
 
 const InvitationLifetime = 7 * 24 * time.Hour
 
-func ActiveFor(user *User) func(*model.Builder[Membership]) *model.Builder[Membership] {
+func activeFor(user *User) func(*model.Builder[Membership]) *model.Builder[Membership] {
 	return func(q *model.Builder[Membership]) *model.Builder[Membership] {
 		return q.WhereEq("user_id", user.ID).WhereEq("status", MembershipActive)
 	}
@@ -92,28 +91,13 @@ func HashToken(token string) string {
 	return HashBytes([]byte(token))
 }
 
-// ManageSending covers senders and API keys: the day-to-day sending setup. Every member may.
-func ManageSending(workspace *Workspace) auth.Ability[User] {
-	return ViewWorkspace(workspace)
-}
-
-// EditTemplates covers editing and approving templates, and connecting AI apps that edit them. Every member may.
-func EditTemplates(workspace *Workspace) auth.Ability[User] {
-	return ViewWorkspace(workspace)
-}
-
-// ManageMarketing covers campaigns and the audience they go to: lists, contacts, imports and suppressions. Every member may.
-func ManageMarketing(workspace *Workspace) auth.Ability[User] {
-	return ViewWorkspace(workspace)
-}
-
 // ManageTeam covers inviting teammates, changing their roles and removing them.
 func ManageTeam(workspace *Workspace) auth.Ability[User] {
-	return roleAbility(workspace, "Only owners can manage the team.", Owner)
+	return ownerOnly(workspace, "Only owners can manage the team.")
 }
 
-// roleAbility allows the given roles, denies other members with message, and hides the workspace from everyone else.
-func roleAbility(workspace *Workspace, message string, allowed ...Role) auth.Ability[User] {
+// ownerOnly allows workspace owners, denies other members with message, and hides the workspace from everyone else.
+func ownerOnly(workspace *Workspace, message string) auth.Ability[User] {
 	return func(ctx context.Context, user *User) error {
 		role, err := RoleOf(ctx, workspace.ID, user.ID)
 		if err != nil {
@@ -123,7 +107,7 @@ func roleAbility(workspace *Workspace, message string, allowed ...Role) auth.Abi
 		switch {
 		case role == "":
 			return auth.DenyAsNotFound()
-		case !slices.Contains(allowed, role):
+		case role != Owner:
 			return auth.Deny(message)
 		}
 

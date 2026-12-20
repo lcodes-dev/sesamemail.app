@@ -64,9 +64,9 @@ type AwsCredentials struct {
 	SecretAccessKey string
 }
 
-// SaveAwsConnection stores the workspace's credentials, replacing any it had. The new credential version makes
+// saveAwsConnection stores the workspace's credentials, replacing any it had. The new credential version makes
 // runs of the old credentials stop.
-func SaveAwsConnection(ctx context.Context, workspace *models.Workspace, form AwsCredentials, externalID string) (models.AwsConnection, error) {
+func saveAwsConnection(ctx context.Context, workspace *models.Workspace, form AwsCredentials, externalID string) (models.AwsConnection, error) {
 	if _, err := model.Query[models.Workspace]().WhereEq("id", workspace.ID).LockForUpdate().First(ctx); err != nil {
 		return models.AwsConnection{}, err
 	}
@@ -111,7 +111,7 @@ func SaveAwsConnection(ctx context.Context, workspace *models.Workspace, form Aw
 // SaveAndConnectAws saves the workspace's AWS credentials, audits the change, and starts connecting it.
 func SaveAndConnectAws(ctx context.Context, workspace *models.Workspace, user *models.User, credentials AwsCredentials, externalID string) (models.AwsConnection, error) {
 	connection, err := db.TransactionValue(ctx, func(ctx context.Context) (models.AwsConnection, error) {
-		connection, err := SaveAwsConnection(ctx, workspace, credentials, externalID)
+		connection, err := saveAwsConnection(ctx, workspace, credentials, externalID)
 		if err != nil {
 			return connection, err
 		}
@@ -135,6 +135,10 @@ func SaveAndConnectAws(ctx context.Context, workspace *models.Workspace, user *m
 		return connection, err
 	}
 
+	if len(regions) == 0 {
+		regions = []string{workspace.HomeRegion}
+	}
+
 	return connection, ConnectAws(ctx, &connection, regions)
 }
 
@@ -146,7 +150,7 @@ func LaunchAwsStack(ctx context.Context, workspace *models.Workspace, region, ex
 			return models.AwsConnection{}, err
 		}
 
-		return SaveAwsConnection(ctx, workspace, AwsCredentials{Method: models.AssumeRole}, externalID)
+		return saveAwsConnection(ctx, workspace, AwsCredentials{Method: models.AssumeRole}, externalID)
 	})
 }
 
@@ -201,11 +205,14 @@ func RetryAwsConnection(ctx context.Context, workspace *models.Workspace, connec
 		return false, err
 	}
 
+	if len(regions) == 0 {
+		regions = []string{workspace.HomeRegion}
+	}
+
 	return true, ConnectAws(ctx, connection, regions)
 }
 
-// DegradeConnection marks the connection degraded by problem and, the first time, tells its workspace's owners and
-// admins.
+// DegradeConnection marks the connection degraded by problem and, the first time, tells its workspace's owners.
 func DegradeConnection(ctx context.Context, connectionID uuid.UUID, problem, detail string) error {
 	connection, newly, err := models.DegradeConnection(ctx, connectionID, problem, detail)
 	if err != nil || !newly {
@@ -241,10 +248,7 @@ func RegionsNotConnected(ctx context.Context, connected []models.ConnectionRegio
 // scheduled campaigns, removes the connection so another AWS account can be connected, and records an audit entry.
 // The customer's SES identities, S3 bucket, configuration sets, and SNS topics in AWS are left untouched.
 func DisconnectAws(ctx context.Context, connection *models.AwsConnection, actor *models.User) error {
-	regions, err := model.Query[models.ConnectionRegion]().
-		WhereEq("aws_connection_id", connection.ID).
-		Scope(models.ActiveRegions).
-		Get(ctx)
+	regions, err := connection.Regions().Get(ctx)
 	if err != nil {
 		return err
 	}
@@ -321,10 +325,7 @@ func UnsubscribeLapsedWorkspaces(ctx context.Context) error {
 		if err != nil || !lapsed {
 			continue
 		}
-		regions, err := model.Query[models.ConnectionRegion]().
-			WhereEq("workspace_id", workspace.ID).
-			Scope(models.ActiveRegions).
-			Get(ctx)
+		regions, err := workspace.Regions().Get(ctx)
 		if err != nil {
 			return err
 		}
@@ -357,6 +358,7 @@ func ResubscribeActiveWorkspaces(ctx context.Context) error {
 		WhereEq("wiring_status", models.WiringPending).
 		WhereNotNull("topic_arn").
 		WhereNull("subscription_arn").
+		With("workspace", "aws_connection").
 		Get(ctx)
 	if err != nil || len(regions) == 0 {
 		return err
@@ -364,28 +366,19 @@ func ResubscribeActiveWorkspaces(ctx context.Context) error {
 
 	for i := range regions {
 		region := &regions[i]
-		workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
-		if db.IsNotFound(err) {
+		if region.Workspace == nil || region.AwsConnection == nil {
 			continue
-		} else if err != nil {
-			return err
 		}
-		gate, err := billing.GateOf(ctx, &workspace)
+		gate, err := billing.GateOf(ctx, region.Workspace)
 		if err != nil || !gate.CanSend() {
 			continue
 		}
-		connection, err := model.Find[models.AwsConnection](ctx, region.AwsConnectionID)
-		if db.IsNotFound(err) {
-			continue
-		} else if err != nil {
-			return err
-		}
-		wire := workflows.WireRegion{ConnectionRegionID: region.ID, CredentialVersion: connection.CredentialVersion}
+		wire := workflows.WireRegion{ConnectionRegionID: region.ID, CredentialVersion: region.AwsConnection.CredentialVersion}
 		if _, err := workflow.StartOnce(ctx, wire.Key(), wire); err != nil {
 			return err
 		}
-		if gate.Has(models.Mailboxes) && region.ReceivingStatus != nil && *region.ReceivingStatus == models.WiringPending {
-			if err := RetryReceiving(ctx, &connection); err != nil {
+		if gate.Has(models.Mailboxes) && region.ReceivingStatus != nil && *region.ReceivingStatus == models.WiringPending && !region.AwsConnection.PermissionsOutdated() {
+			if err := enableReceivingForRegions(ctx, []uuid.UUID{region.ID}); err != nil {
 				return err
 			}
 		}
@@ -395,12 +388,11 @@ func ResubscribeActiveWorkspaces(ctx context.Context) error {
 }
 
 func isPastLapsedGrace(ctx context.Context, workspace *models.Workspace, now time.Time) (bool, error) {
-	gate, err := billing.GateOf(ctx, workspace)
-	if err != nil || gate.CanSend() {
-		return false, err
+	if billing.PlansSoon(ctx) || workspace.InTrial(ctx) {
+		return false, nil
 	}
 	sub, err := models.SubscriptionOf(ctx, workspace.ID)
-	if err != nil {
+	if err != nil || (sub != nil && sub.AllowsSending(ctx)) {
 		return false, err
 	}
 	var endedAt time.Time

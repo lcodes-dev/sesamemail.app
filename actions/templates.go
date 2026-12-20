@@ -67,7 +67,7 @@ func StarterDraft(kind models.TemplateKind) Draft {
 // CreateTemplate creates a template and saves its first draft version in one transaction.
 func CreateTemplate(ctx context.Context, workspace *models.Workspace, author Author, input NewTemplate) (template models.Template, version models.TemplateVersion, err error) {
 	err = db.Transaction(ctx, func(ctx context.Context) error {
-		slug, err := UniqueTemplateSlug(ctx, workspace, input.Name)
+		slug, err := uniqueTemplateSlug(ctx, workspace, input.Name)
 		if err != nil {
 			return err
 		}
@@ -80,7 +80,7 @@ func CreateTemplate(ctx context.Context, workspace *models.Workspace, author Aut
 		if err := model.Create(ctx, &template); err != nil {
 			return err
 		}
-		version, err = SaveVersion(ctx, &template, input.Draft, author)
+		version, err = saveVersion(ctx, &template, input.Draft, author)
 
 		return err
 	})
@@ -223,7 +223,7 @@ func StoreAsset(ctx context.Context, workspace *models.Workspace, filename, cont
 }
 
 // UniqueTemplateSlug is the name /v1/send uses for the template: its name, numbered when another template has it.
-func UniqueTemplateSlug(ctx context.Context, workspace *models.Workspace, name string) (string, error) {
+func uniqueTemplateSlug(ctx context.Context, workspace *models.Workspace, name string) (string, error) {
 	base := str.Slug(name)
 	if base == "" {
 		base = "template"

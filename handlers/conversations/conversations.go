@@ -4,7 +4,6 @@ package conversations
 import (
 	"net/url"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -73,13 +72,10 @@ func Update(r *web.Request) *web.Response {
 	return web.Back()
 }
 
-// fromRoute is the conversation the route names, for a member who may work it.
+// fromRoute is the conversation the route names.
 func fromRoute(r *web.Request) (models.Workspace, models.Conversation, error) {
 	workspace := access.Workspace(r)
 	conversation, err := model.Related[models.Conversation](&workspace, "conversations").FromRoute(r, "conversation")
-	if err != nil {
-		return workspace, conversation, err
-	}
 
-	return workspace, conversation, auth.Authorize(r, models.WorkConversations(&workspace))
+	return workspace, conversation, err
 }

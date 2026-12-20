@@ -1,7 +1,6 @@
 package inboxes
 
 import (
-	"go.laravel.com/auth"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -25,11 +24,8 @@ func (f *ChangeDelivery) Rules() validation.Rules {
 type Delivery struct{}
 
 func (Delivery) Update(r *web.Request) *web.Response {
-	workspace, inbox, domain, err := inboxFromRoute(r)
+	workspace, inbox, domain, err := inboxWithDomain(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageInboxes(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	form, err := r.Validate[ChangeDelivery]()

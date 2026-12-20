@@ -34,7 +34,7 @@ func (n CampaignPaused) Messages(*models.User) (notification.Messages, error) {
 	return notification.Messages{Mail: mails.CampaignPaused{Workspace: n.Workspace, Campaign: n.Campaign, Reason: n.Reason, URL: n.URL}}, nil
 }
 
-// ConnectionNeedsAttention is an AWS connection Sesame can no longer fully use, such as a queue it may not read.
+// ConnectionNeedsAttention is an AWS connection Sesame can no longer fully use, such as received mail it may not read.
 type ConnectionNeedsAttention struct {
 	Workspace string
 	Problem   string

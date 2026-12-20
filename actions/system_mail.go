@@ -75,9 +75,7 @@ func (s *SystemMail) sender(ctx context.Context, workspace *models.Workspace) (s
 		return s.From, nil
 	}
 	domain, err := model.Related[models.Identity](workspace, "identities").
-		WhereEq("kind", models.DomainIdentity).
-		WhereEq("status", models.IdentityVerified).
-		WhereEq("receiving", false).
+		Scope(models.VerifiedSendingDomains).
 		OrderBy("verified_at").
 		First(ctx)
 	if db.IsNotFound(err) {

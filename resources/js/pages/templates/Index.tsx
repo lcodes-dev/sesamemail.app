@@ -22,7 +22,7 @@ interface Row {
     approved_number: number | null;
 }
 
-export default function Index({ templates, can_edit, ai }: { templates: Row[]; can_edit: boolean; ai: AiPanel }) {
+export default function Index({ templates, ai }: { templates: Row[]; ai: AiPanel }) {
     const { base } = useWorkspace();
     const [creating, setCreating] = useState(useQuery().has('new'));
     const [connecting, setConnecting] = useState(false);
@@ -37,7 +37,7 @@ export default function Index({ templates, can_edit, ai }: { templates: Row[]; c
                         <Button variant="secondary" onClick={() => setConnecting(true)}>
                             ✦ Edit with Claude or Codex
                         </Button>
-                        {can_edit && <Button onClick={() => setCreating(true)}>+ New template</Button>}
+                        <Button onClick={() => setCreating(true)}>+ New template</Button>
                     </>
                 }
             />

@@ -45,9 +45,9 @@ func Health(ctx context.Context) ([]RegionHealth, error) {
 }
 
 // HealthForConnection lists one connection's regions and their webhook ingest status.
-func HealthForConnection(_ context.Context, connection *models.AwsConnection, regions []models.ConnectionRegion) ([]RegionHealth, error) {
+func HealthForConnection(connection *models.AwsConnection, regions []models.ConnectionRegion) []RegionHealth {
 	if connection == nil || len(regions) == 0 {
-		return []RegionHealth{}, nil
+		return []RegionHealth{}
 	}
 
 	result := make([]RegionHealth, len(regions))
@@ -55,7 +55,7 @@ func HealthForConnection(_ context.Context, connection *models.AwsConnection, re
 		result[i] = regionHealth(connection, &regions[i])
 	}
 
-	return result, nil
+	return result
 }
 
 func regionHealth(connection *models.AwsConnection, region *models.ConnectionRegion) RegionHealth {

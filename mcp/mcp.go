@@ -70,38 +70,19 @@ func reachable(ctx context.Context, token *models.PersonalAccessToken) (models.U
 
 // workspaceFor is the workspace a call is about: the one named, among those the token reaches.
 func workspaceFor(ctx context.Context, token *models.PersonalAccessToken, slug string) (models.Workspace, error) {
-	workspace, _, err := workspaceAndOwner(ctx, token, slug)
-
-	return workspace, err
-}
-
-func workspaceAndOwner(ctx context.Context, token *models.PersonalAccessToken, slug string) (models.Workspace, models.User, error) {
-	owner, query, err := reachable(ctx, token)
+	_, query, err := reachable(ctx, token)
 	if err != nil {
-		return models.Workspace{}, owner, err
+		return models.Workspace{}, err
 	}
 	if slug != "" {
 		query = query.WhereEq("slug", slug)
 	}
 	workspace, err := query.First(ctx)
 	if db.IsNotFound(err) {
-		return workspace, owner, refusal("That workspace doesn't exist or this token can't reach it.")
+		return workspace, refusal("That workspace doesn't exist or this token can't reach it.")
 	}
 
-	return workspace, owner, err
-}
-
-// editable is a workspace the token may change templates in: its owner may edit marketing there.
-func editable(ctx context.Context, token *models.PersonalAccessToken, slug string) (models.Workspace, error) {
-	workspace, owner, err := workspaceAndOwner(ctx, token, slug)
-	if err != nil {
-		return workspace, err
-	}
-	if err := models.EditTemplates(&workspace)(ctx, &owner); err != nil {
-		return workspace, refusal("Your role in this workspace can't change templates.")
-	}
-
-	return workspace, nil
+	return workspace, err
 }
 
 func find(ctx context.Context, workspace *models.Workspace, slug string) (models.Template, error) {

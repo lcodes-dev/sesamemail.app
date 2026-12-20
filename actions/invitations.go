@@ -4,12 +4,14 @@ import (
 	"context"
 	"strings"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/mail"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
 	"go.laravel.com/urls"
+	"uuid"
 
 	"app/mails"
 	"app/models"
@@ -93,4 +95,63 @@ func invitee(ctx context.Context, email string) (models.User, error) {
 	user = models.User{Name: name, Email: email, Password: str.Random(40)}
 
 	return user, model.Create(ctx, &user)
+}
+
+// ChangeMemberRole updates a teammate's role while ensuring the workspace keeps at least one active owner.
+func ChangeMemberRole(ctx context.Context, workspace *models.Workspace, membershipID uuid.UUID, role models.Role) error {
+	return withLockedMembership(ctx, workspace, membershipID, func(ctx context.Context, current *models.Membership) error {
+		if role != models.Owner {
+			last, err := isLastActiveOwner(ctx, workspace, current)
+			if err != nil {
+				return err
+			}
+			if last {
+				return Invalid("role", "The workspace needs at least one owner.")
+			}
+		}
+
+		return model.Update(ctx, current, db.Values{"role": role})
+	})
+}
+
+// RemoveMember removes a teammate from the workspace while ensuring the last active owner stays.
+func RemoveMember(ctx context.Context, workspace *models.Workspace, membershipID uuid.UUID) error {
+	return withLockedMembership(ctx, workspace, membershipID, func(ctx context.Context, current *models.Membership) error {
+		last, err := isLastActiveOwner(ctx, workspace, current)
+		if err != nil {
+			return err
+		}
+		if last {
+			return auth.Deny("The last owner can't be removed.")
+		}
+
+		return model.Delete(ctx, current)
+	})
+}
+
+func withLockedMembership(ctx context.Context, workspace *models.Workspace, membershipID uuid.UUID, fn func(context.Context, *models.Membership) error) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if _, err := model.Query[models.Workspace]().WhereEq("id", workspace.ID).LockForUpdate().First(ctx); err != nil {
+			return err
+		}
+		current, err := model.Find[models.Membership](ctx, membershipID)
+		if err != nil {
+			return err
+		}
+
+		return fn(ctx, &current)
+	})
+}
+
+func isLastActiveOwner(ctx context.Context, workspace *models.Workspace, membership *models.Membership) (bool, error) {
+	if membership.Role != models.Owner || membership.Status != models.MembershipActive {
+		return false, nil
+	}
+	owners, err := model.Query[models.Membership]().
+		WhereEq("workspace_id", workspace.ID).
+		WhereEq("role", models.Owner).
+		WhereEq("status", models.MembershipActive).
+		Count(ctx)
+
+	return owners <= 1, err
 }

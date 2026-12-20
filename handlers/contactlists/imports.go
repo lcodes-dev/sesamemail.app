@@ -1,7 +1,6 @@
 package contactlists
 
 import (
-	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
@@ -30,9 +29,6 @@ func (f *UploadContacts) Rules() validation.Rules {
 func (Imports) Store(r *web.Request) *web.Response {
 	workspace, list, err := listFromRoute(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	form, err := r.Validate[UploadContacts]()

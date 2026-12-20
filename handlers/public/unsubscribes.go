@@ -36,7 +36,7 @@ func (Unsubscribes) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if err := audience.Unsubscribe(r, &list, &contact, consentFrom(r, models.ConsentUnsubscribed)); err != nil {
+	if err := audience.Unsubscribe(r, &list, &contact, audience.Consent{Kind: models.ConsentUnsubscribed, Attested: true}); err != nil {
 		return web.Fail(err)
 	}
 

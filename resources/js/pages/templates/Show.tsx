@@ -34,11 +34,10 @@ interface Props {
     preview: Preview | null;
     sample: Sample;
     missing: { variable: string; contacts: number }[];
-    can_edit: boolean;
     ai: AiPanel;
 }
 
-const sources = { ui: 'Sesame editor', mcp: 'MCP', api: 'API' };
+const sources: Record<TemplateVersion['source'], string> = { ui: 'Sesame editor', mcp: 'MCP' };
 
 function source(version: TemplateVersion) {
     const app = version.token?.oauth_client?.name ?? version.token?.name;
@@ -48,7 +47,7 @@ function source(version: TemplateVersion) {
 const live = ['draft', 'preview', 'versions', 'missing', 'ai'];
 
 export default function Show(props: Props) {
-    const { template, assets, draft, versions, can_edit, ai } = props;
+    const { template, assets, draft, versions, ai } = props;
     const { base } = useWorkspace();
     const path = `${base}/templates/${template.id}`;
     const [editing, setEditing] = useState(false);
@@ -64,7 +63,6 @@ export default function Show(props: Props) {
                 title={template.name}
                 description={`${template.kind === 'marketing' ? 'Marketing' : 'Transactional'} · send it as "${template.slug}"${approved ? ` · v${approved.number} approved` : ''}`}
                 actions={
-                    can_edit &&
                     draft &&
                     draft.id !== template.approved_version_id && (
                         <div className="flex flex-col items-end gap-1">
@@ -80,9 +78,7 @@ export default function Show(props: Props) {
             <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
                 <div className="flex flex-col gap-3">
                     <PreviewCard {...props} path={path} />
-                    {can_edit && draft && (
-                        <Editor key={draft.id} path={path} draft={draft} onDirtyChange={setEditing} />
-                    )}
+                    {draft && <Editor key={draft.id} path={path} draft={draft} onDirtyChange={setEditing} />}
                 </div>
 
                 <div className="flex flex-col gap-3">
@@ -135,14 +131,12 @@ export default function Show(props: Props) {
                             </ul>
                         )}
                     </Card>
-                    <Images assets={assets} can_edit={can_edit} />
-                    {can_edit && (
-                        <div>
-                            <Button variant="danger" onClick={() => router.delete(path)}>
-                                Delete template
-                            </Button>
-                        </div>
-                    )}
+                    <Images assets={assets} />
+                    <div>
+                        <Button variant="danger" onClick={() => router.delete(path)}>
+                            Delete template
+                        </Button>
+                    </div>
                 </div>
             </div>
         </AppLayout>
@@ -151,7 +145,7 @@ export default function Show(props: Props) {
 
 const tabs = ['Desktop', 'Mobile', 'Text'] as const;
 
-function PreviewCard({ path, draft, preview, sample, missing, can_edit }: Props & { path: string }) {
+function PreviewCard({ path, draft, preview, sample, missing }: Props & { path: string }) {
     const [tab, setTab] = useState<(typeof tabs)[number]>('Desktop');
     const shareUrl = usePage().flash.share_url;
     const choose = (next: Sample) =>
@@ -168,14 +162,12 @@ function PreviewCard({ path, draft, preview, sample, missing, can_edit }: Props 
             footer={
                 draft && (
                     <div className="flex flex-wrap items-center gap-2">
-                        {can_edit && (
-                            <Button
-                                variant="secondary"
-                                onClick={() => router.post(`${path}/test-sends`, {}, { preserveScroll: true })}
-                            >
-                                Send test to me
-                            </Button>
-                        )}
+                        <Button
+                            variant="secondary"
+                            onClick={() => router.post(`${path}/test-sends`, {}, { preserveScroll: true })}
+                        >
+                            Send test to me
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => router.post(`${path}/preview-shares`, {}, { preserveScroll: true })}
@@ -298,7 +290,7 @@ function Editor({
     );
 }
 
-function Images({ assets, can_edit }: { assets: Asset[]; can_edit: boolean }) {
+function Images({ assets }: { assets: Asset[] }) {
     const { base } = useWorkspace();
     const upload = (image: File | undefined) =>
         image && router.post(`${base}/template-assets`, { image }, { forceFormData: true, preserveScroll: true });
@@ -310,28 +302,24 @@ function Images({ assets, can_edit }: { assets: Asset[]; can_edit: boolean }) {
                     <div key={asset.id} className="flex flex-col gap-1">
                         <span className="flex items-center gap-2 text-ui">
                             <b className="min-w-0 truncate font-semibold">{asset.filename}</b>
-                            {can_edit && (
-                                <RowAction
-                                    label="Delete"
-                                    className="ml-auto text-xs"
-                                    onClick={() =>
-                                        router.delete(`${base}/template-assets/${asset.id}`, { preserveScroll: true })
-                                    }
-                                />
-                            )}
+                            <RowAction
+                                label="Delete"
+                                className="ml-auto text-xs"
+                                onClick={() =>
+                                    router.delete(`${base}/template-assets/${asset.id}`, { preserveScroll: true })
+                                }
+                            />
                         </span>
                         <CopyField value={asset.url} />
                     </div>
                 ))}
                 {assets.length === 0 && <p className="m-0 text-ui text-ink-muted">No images yet.</p>}
-                {can_edit && (
-                    <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/gif,image/webp"
-                        className="text-ui"
-                        onChange={(event) => upload(event.target.files?.[0])}
-                    />
-                )}
+                <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/gif,image/webp"
+                    className="text-ui"
+                    onChange={(event) => upload(event.target.files?.[0])}
+                />
             </div>
         </Card>
     );

@@ -86,3 +86,19 @@ func LastWeekOfSending(ctx context.Context) ([]WeekOfSending, error) {
 		from usage_daily where day >= ? group by workspace_id`,
 		UsageSent, UsageBounced, UsageComplained, date.Of(date.Now(ctx)).AddDays(-6))
 }
+
+// LastWeekOfSendingFor is one workspace's WeekOfSending, from the daily usage counts.
+func LastWeekOfSendingFor(ctx context.Context, workspaceID uuid.UUID) (WeekOfSending, error) {
+	rows, err := db.Select[WeekOfSending](ctx, `
+		select workspace_id,
+			coalesce(sum(count) filter (where metric = ?), 0)::bigint as sent,
+			coalesce(sum(count) filter (where metric = ?), 0)::bigint as bounced,
+			coalesce(sum(count) filter (where metric = ?), 0)::bigint as complained
+		from usage_daily where workspace_id = ? and day >= ? group by workspace_id`,
+		UsageSent, UsageBounced, UsageComplained, workspaceID, date.Of(date.Now(ctx)).AddDays(-6))
+	if err != nil || len(rows) == 0 {
+		return WeekOfSending{WorkspaceID: workspaceID}, err
+	}
+
+	return rows[0], nil
+}

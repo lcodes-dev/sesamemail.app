@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -174,8 +173,6 @@ const (
 	InboundMessage  MessageKind = "inbound"
 	OutboundMessage MessageKind = "outbound"
 	NoteMessage     MessageKind = "note"
-	// DraftMessage is a reply an AI app wrote, waiting for a person to send it.
-	DraftMessage MessageKind = "draft"
 )
 
 // Verdicts are the checks SES ran on a received email: only failures are worth showing.
@@ -238,16 +235,6 @@ func OldestUnanswered(workspace *Workspace) *model.Builder[Conversation] {
 		WhereEq("status", ConversationOpen).
 		WhereEq("last_from_us", false).
 		OrderBy("last_message_at")
-}
-
-// ManageInboxes covers creating and changing inboxes. Every member may.
-func ManageInboxes(workspace *Workspace) auth.Ability[User] {
-	return ViewWorkspace(workspace)
-}
-
-// WorkConversations is for every member.
-func WorkConversations(workspace *Workspace) auth.Ability[User] {
-	return ViewWorkspace(workspace)
 }
 
 // ReplyToken is what a plus address points at: replies carry their conversation, campaign sends their campaign.

@@ -10,7 +10,6 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
 
-	"app/audience"
 	"app/aws"
 	"app/campaigns"
 	"app/jobs"
@@ -50,8 +49,8 @@ func TestACampaignToAConfirmedListCompletesAndItsFalloutIsReflected(t *testing.T
 	for _, email := range people {
 		client.ActingAs(&owner).PostJSON("/w/"+workspace.Slug+"/contact-lists/"+list.ID.String()+"/contacts", map[string]any{"email": email}).AssertRedirectContains("/contact-lists/")
 		contact := must(model.Related[models.Contact](&workspace, "contacts").WhereEq("email", email).First(ctx))
-		client.Post(must(audience.ConfirmationURL(ctx, &contact, &list)), nil).AssertStatus(302)
-		if status := must(audience.MemberStatusOf(ctx, &list, contact.ID)); status != models.MemberSubscribed {
+		client.Post(must(jobs.ConfirmationURL(ctx, &contact, &list)), nil).AssertStatus(302)
+		if status := must(models.MemberStatusOf(ctx, &list, contact.ID)); status != models.MemberSubscribed {
 			t.Errorf("%s = %s", email, status)
 		}
 	}

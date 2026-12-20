@@ -164,7 +164,6 @@ func TestCampaignManagersEditAndApproveTemplates(t *testing.T) {
 
 	page := as.Get(templatePath(&workspace, &template)).
 		AssertInertia("templates/Show").
-		AssertProp("can_edit", true).
 		AssertProp("preview.subject", "Hi Ana")
 	if versions := page.Prop[[]any]("versions"); len(versions) != 1 {
 		t.Errorf("versions = %d", len(versions))

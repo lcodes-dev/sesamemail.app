@@ -138,15 +138,13 @@ func TestMembersDraftAndLaunchCampaigns(t *testing.T) {
 	index := client.ActingAs(&member).Get(campaignsPath(&s.workspace)).
 		AssertInertia("campaigns/Index").
 		AssertProp("campaigns.0.total", 2).
-		AssertProp("lists.0.subscribed", 2).
-		AssertProp("can_manage", true)
+		AssertProp("lists.0.subscribed", 2)
 	if len(index.Prop[[]any]("campaigns")) != 1 || len(index.Prop[[]any]("emails")) != 1 {
 		t.Error("index lists the wrong campaigns or emails")
 	}
 	client.ActingAs(&member).Get(campaignPath(&s.workspace, &campaign)).
 		AssertInertia("campaigns/Show").
-		AssertProp("recipients.0.count", 2).
-		AssertProp("can_manage", true)
+		AssertProp("recipients.0.count", 2)
 
 	client.ActingAs(&s.owner).PostJSON(campaignPath(&s.workspace, &campaign)+"/launches", map[string]any{}).AssertInvalid("campaign")
 	again := campaign

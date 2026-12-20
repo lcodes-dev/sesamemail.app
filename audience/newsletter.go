@@ -23,13 +23,8 @@ func Newsletter(ctx context.Context) (*models.ContactList, error) {
 		return nil, err
 	}
 	sesame := services.From(ctx).Sesame
-	list, err := findNewsletterList(ctx, workspace.ID, sesame.NewsletterList)
+	list, err := findNewsletterList(ctx, workspace.ID, sesame)
 	if err == nil {
-		if list.FromAddress == nil {
-			if err := model.Update(ctx, &list, db.Values{"from_address": sesame.NewsletterFrom}); err != nil {
-				return nil, err
-			}
-		}
 		return &list, nil
 	}
 	if !db.IsNotFound(err) {
@@ -39,13 +34,8 @@ func Newsletter(ctx context.Context) (*models.ContactList, error) {
 	var resolved models.ContactList
 	err = cache.Lock("newsletter-list:"+workspace.ID.String(), 10*time.Second).
 		BlockRun(ctx, 5*time.Second, func(ctx context.Context) error {
-			list, err := findNewsletterList(ctx, workspace.ID, sesame.NewsletterList)
+			list, err := findNewsletterList(ctx, workspace.ID, sesame)
 			if err == nil {
-				if list.FromAddress == nil {
-					if err := model.Update(ctx, &list, db.Values{"from_address": sesame.NewsletterFrom}); err != nil {
-						return err
-					}
-				}
 				resolved = list
 				return nil
 			}
@@ -67,13 +57,23 @@ func Newsletter(ctx context.Context) (*models.ContactList, error) {
 	return &resolved, nil
 }
 
-func findNewsletterList(ctx context.Context, workspaceID uuid.UUID, name string) (models.ContactList, error) {
-	return model.Query[models.ContactList]().
+func findNewsletterList(ctx context.Context, workspaceID uuid.UUID, sesame services.Sesame) (models.ContactList, error) {
+	list, err := model.Query[models.ContactList]().
 		WhereEq("workspace_id", workspaceID).
-		WhereEq("name", name).
+		WhereEq("name", sesame.NewsletterList).
 		OrderBy("created_at").
 		OrderBy("id").
 		First(ctx)
+	if err != nil {
+		return list, err
+	}
+	if list.FromAddress == nil {
+		if err := model.Update(ctx, &list, db.Values{"from_address": sesame.NewsletterFrom}); err != nil {
+			return list, err
+		}
+	}
+
+	return list, nil
 }
 
 // FollowConsent keeps the user on the newsletter list in step with their product-news consent. A user who agreed

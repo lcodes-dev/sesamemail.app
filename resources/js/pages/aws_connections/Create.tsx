@@ -10,7 +10,7 @@ import Select from '@/components/ui/Select';
 import Step from '@/components/ui/Step';
 import { Waiting } from '@/components/ui/primitives';
 import AuthLayout from '@/layouts/AuthLayout';
-import { regionGroup, regionName } from '@/lib/format';
+import { regionOptions } from '@/lib/format';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
 import type { AwsConnection, ConnectionRegion } from '@/types';
 
@@ -20,7 +20,7 @@ interface Props {
     external_id: string;
     workload_account: string | null;
     methods: Record<Method, boolean>;
-    stack: { links: { region: string; launch_url: string }[]; region: string; link_expired: boolean } | null;
+    stack: { regions: string[]; launch_url: string; region: string; link_expired: boolean } | null;
     connection: AwsConnection | null;
     problem: { title: string; detail: string; code: string | null } | null;
     regions: ConnectionRegion[];
@@ -43,7 +43,7 @@ export default function Create({
     const waiting = awaitingStack && !stack?.link_expired;
     const quickCreate = methods.assume_role && stack !== null;
     const [region, setRegion] = useState(stack?.region ?? '');
-    const launchUrl = stack?.links.find((link) => link.region === region)?.launch_url;
+    const launchUrl = stack?.launch_url;
     const onlyKeys = methods.static && !methods.assume_role && !methods.workload;
 
     const form = useForm({
@@ -220,12 +220,7 @@ export default function Create({
                                         value={region}
                                         onChange={setRegion}
                                         hint="Sesame sends from here first. You can add regions later."
-                                        options={stack.links.map((link) => ({
-                                            value: link.region,
-                                            label: regionName(link.region),
-                                            detail: link.region,
-                                            group: regionGroup(link.region),
-                                        }))}
+                                        options={regionOptions(stack.regions)}
                                     />
                                 </div>
                                 <Button

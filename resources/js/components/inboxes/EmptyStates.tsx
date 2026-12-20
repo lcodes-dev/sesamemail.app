@@ -1,13 +1,10 @@
-import { Link } from '@inertiajs/react';
-
 import Button from '@/components/ui/Button';
 import Icon from '@/components/ui/Icon';
 import { Kbd } from '@/components/ui/primitives';
-import { UpdatePermissionsNotice } from '@/components/ui/Notice';
+import { InboxPrerequisites } from '@/components/inboxes/CreateInboxDrawer';
 import PriorityBars from '@/components/inboxes/PriorityBars';
 import type { CountedView, InboxRow } from '@/components/inboxes/InboxSelector';
 import { number, when } from '@/lib/format';
-import { useWorkspace } from '@/lib/hooks';
 import type { Conversation, Priority } from '@/types';
 
 const rank: Record<Priority, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
@@ -95,15 +92,12 @@ export function UpNext({
 export function Empty({
     domains,
     updateUrl,
-    canManage,
     onCreate,
 }: {
     domains: { id: string; name: string }[];
     updateUrl: string | null;
-    canManage: boolean;
     onCreate: () => void;
 }) {
-    const { base } = useWorkspace();
     const domain = domains[0]?.name ?? 'acme.io';
 
     return (
@@ -134,29 +128,12 @@ export function Empty({
                         </div>
                     ))}
                 </div>
-                {!canManage ? (
-                    <p className="m-0 text-ui">Ask an owner, admin or developer to create an inbox.</p>
-                ) : domains.length > 0 && updateUrl ? (
-                    <UpdatePermissionsNotice
-                        url={updateUrl}
-                        title="First, let Sesame receive email in your AWS account."
-                        actionLabel="Update the Sesame stack ↗"
-                        stacked
-                    >
-                        Update the Sesame stack in the AWS console, then come back here. It takes about a minute.
-                    </UpdatePermissionsNotice>
-                ) : domains.length > 0 ? (
+                {domains.length > 0 && !updateUrl ? (
                     <span>
                         <Button onClick={onCreate}>Create inbox</Button>
                     </span>
                 ) : (
-                    <p className="m-0 text-ui">
-                        An inbox needs a verified domain.{' '}
-                        <Link href={`${base}/identities?add=domain`} className="font-semibold text-ink">
-                            Add a domain
-                        </Link>{' '}
-                        first.
-                    </p>
+                    <InboxPrerequisites updateUrl={domains.length > 0 ? updateUrl : null} />
                 )}
             </div>
             <footer className="border-t border-line px-3.5 py-2.5 text-xs text-ink-muted">

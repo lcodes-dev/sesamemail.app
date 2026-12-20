@@ -5,7 +5,6 @@ import (
 	"context"
 	"net/url"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -116,9 +115,6 @@ func Index(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 	// Before counting, so the counts already leave out the conversation being opened.
 	if filters.Conversation != nil {
-		if err := auth.Authorize(r, models.WorkConversations(&workspace)); err != nil {
-			return web.Fail(err)
-		}
 		if err := actions.MarkConversationRead(r, &workspace, *filters.Conversation); err != nil {
 			return web.Fail(err)
 		}
@@ -182,17 +178,11 @@ func Index(r *web.Request) *web.Response {
 
 			return onboarding.UpdatePermissionsURL(ctx, connection)
 		}),
-		"can_manage": inertia.Lazy(func(ctx context.Context) (bool, error) {
-			return auth.Can(ctx, models.ManageInboxes(&workspace))
-		}),
 	})
 }
 
 func Store(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	if err := auth.Authorize(r, models.ManageInboxes(&workspace)); err != nil {
-		return web.Fail(err)
-	}
 	var form CreateInbox
 	err := r.ValidateInto(&form,
 		rule.Field(&form.Name, rule.Required, rule.Max(80)),
@@ -209,16 +199,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	inbox, err := actions.CreateInbox(r, models.CurrentUser(r), &workspace, actions.NewInbox{
-		Name:          form.Name,
-		LocalPart:     form.LocalPart,
-		IdentityID:    form.IdentityID,
-		Kind:          form.Kind,
-		Forwarded:     form.Forwarded,
-		Direct:        form.Direct,
-		AutoReply:     form.AutoReply,
-		AutoReplyText: form.AutoReplyText,
-	})
+	inbox, err := actions.CreateInbox(r, models.CurrentUser(r), &workspace, actions.NewInbox(form))
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -228,7 +209,11 @@ func Store(r *web.Request) *web.Response {
 
 // Show is setting the inbox up: point mail at Sesame, then send a test.
 func Show(r *web.Request) *web.Response {
-	workspace, inbox, domain, err := inboxFromRoute(r)
+	workspace, inbox, domain, err := inboxWithDomain(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	props, err := inboxDomainProps(r, &workspace, &inbox, &domain)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -236,33 +221,22 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	receiving, err := models.ReceivingAt(r, &workspace, &domain)
-	if err != nil {
-		return web.Fail(err)
-	}
-	inboundMx, err := actions.CheckInboundMx(r, &domain)
-	if err != nil {
-		return web.Fail(err)
-	}
 	receivingError, err := models.ReceivingErrorOf(r, &domain)
 	if err != nil {
 		return web.Fail(err)
 	}
+	props["receiving_error"] = receivingError
+	props["first_email"] = firstEmail
 
-	return inertia.Render("inboxes/Show", inertia.Props{
-		"address":           inbox.Address(domain.Name),
-		"receiving_address": inbox.ReceivingAddress(&domain),
-		"receiving":         receiving,
-		"receiving_error":   receivingError,
-		"direct":            domain.ReceivesDirectly,
-		"inbound_mx":        inboundMx,
-		"first_email":       firstEmail,
-		"inbox":             inbox,
-	})
+	return inertia.Render("inboxes/Show", props)
 }
 
 func Edit(r *web.Request) *web.Response {
-	workspace, inbox, domain, err := inboxFromRoute(r)
+	workspace, inbox, domain, err := inboxWithDomain(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	props, err := inboxDomainProps(r, &workspace, &inbox, &domain)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -270,37 +244,34 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	canManage, err := auth.Can(r, models.ManageInboxes(&workspace))
+	props["saved_replies"] = savedReplies
+
+	return inertia.Render("inboxes/Edit", props)
+}
+
+func inboxDomainProps(ctx context.Context, workspace *models.Workspace, inbox *models.Inbox, domain *models.Identity) (inertia.Props, error) {
+	receiving, err := models.ReceivingAt(ctx, workspace, domain)
 	if err != nil {
-		return web.Fail(err)
+		return nil, err
 	}
-	receiving, err := models.ReceivingAt(r, &workspace, &domain)
+	inboundMx, err := actions.CheckInboundMx(ctx, domain)
 	if err != nil {
-		return web.Fail(err)
-	}
-	inboundMx, err := actions.CheckInboundMx(r, &domain)
-	if err != nil {
-		return web.Fail(err)
+		return nil, err
 	}
 
-	return inertia.Render("inboxes/Edit", inertia.Props{
+	return inertia.Props{
 		"address":           inbox.Address(domain.Name),
-		"receiving_address": inbox.ReceivingAddress(&domain),
+		"receiving_address": inbox.ReceivingAddress(domain),
 		"direct":            domain.ReceivesDirectly,
 		"receiving":         receiving,
 		"inbound_mx":        inboundMx,
-		"saved_replies":     savedReplies,
-		"can_manage":        canManage,
-		"inbox":             inbox,
-	})
+		"inbox":             *inbox,
+	}, nil
 }
 
 func Update(r *web.Request) *web.Response {
-	workspace, inbox, _, err := inboxFromRoute(r)
+	workspace, inbox, err := inboxFromRoute(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageInboxes(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	form, err := r.Validate[UpdateInbox]()
@@ -326,11 +297,8 @@ func Update(r *web.Request) *web.Response {
 }
 
 func Destroy(r *web.Request) *web.Response {
-	workspace, inbox, _, err := inboxFromRoute(r)
+	workspace, inbox, err := inboxFromRoute(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageInboxes(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 
@@ -342,9 +310,15 @@ func Destroy(r *web.Request) *web.Response {
 	return web.RedirectRoute("inboxes.index", "workspace", &workspace)
 }
 
-func inboxFromRoute(r *web.Request) (models.Workspace, models.Inbox, models.Identity, error) {
+func inboxFromRoute(r *web.Request) (models.Workspace, models.Inbox, error) {
 	workspace := access.Workspace(r)
 	inbox, err := model.Related[models.Inbox](&workspace, "inboxes").FromRoute(r, "inbox")
+
+	return workspace, inbox, err
+}
+
+func inboxWithDomain(r *web.Request) (models.Workspace, models.Inbox, models.Identity, error) {
+	workspace, inbox, err := inboxFromRoute(r)
 	if err != nil {
 		return workspace, inbox, models.Identity{}, err
 	}

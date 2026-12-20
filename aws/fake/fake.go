@@ -32,8 +32,7 @@ type AWS struct {
 	mu                  sync.Mutex
 	calls               []string
 	denied              map[string]bool
-	deniedIn            map[key]bool // keyed by region and operation, as broken is
-	broken              map[key]bool // operations that fail in one region, keyed by region and operation
+	deniedIn            map[key]bool // keyed by region and operation
 	disabledRegions     map[string]bool
 	failNext            map[string]int
 	withoutWorkload     bool
@@ -41,7 +40,6 @@ type AWS struct {
 	identities          map[key]*identity
 	configurationSets   map[key]map[string]aws.EventDestination
 	notifications       map[key][]aws.SNSMessage
-	subscriptions       []Subscription
 	confirmedURLs       []string
 	unsubscribedARNs    []string
 	unsubscribedURLs    []string
@@ -65,7 +63,6 @@ func New(productionRegion string, throttle func(ctx context.Context, target aws.
 		throttle:            throttle,
 		denied:              map[string]bool{},
 		deniedIn:            map[key]bool{},
-		broken:              map[key]bool{},
 		disabledRegions:     map[string]bool{},
 		failNext:            map[string]int{},
 		identities:          map[key]*identity{},
@@ -118,27 +115,12 @@ func (f *AWS) Deny(operation string) {
 	f.denied[operation] = true
 }
 
-// DenyIn denies an operation in one region only, as a policy scoped to regions would; AllowIn lifts it.
+// DenyIn denies an operation in one region only, as a policy scoped to regions would.
 func (f *AWS) DenyIn(region, operation string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.deniedIn[key{region, operation}] = true
-}
-
-func (f *AWS) AllowIn(region, operation string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	delete(f.deniedIn, key{region, operation})
-}
-
-// BreakIn makes every call to operation in region fail, as an outage in that one region would.
-func (f *AWS) BreakIn(region, operation string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	f.broken[key{region, operation}] = true
 }
 
 // DisableRegion marks an opt-in AWS region as disabled in the account.
@@ -211,9 +193,6 @@ func (f *AWS) call(ctx context.Context, operation string, target aws.Target) err
 	f.calls = append(f.calls, operation)
 	if f.denied[operation] || f.deniedIn[key{target.Region, operation}] {
 		return &aws.AccessDenied{Action: operation}
-	}
-	if f.broken[key{target.Region, operation}] {
-		return fmt.Errorf("%s in %s: service unavailable", operation, target.Region)
 	}
 	if f.failNext[operation] > 0 {
 		f.failNext[operation]--

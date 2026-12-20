@@ -19,9 +19,8 @@ type ContactList struct {
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 
-	Workspace     *Workspace      `json:"workspace,omitzero" model:"belongs_to"`
-	Contacts      []ListedContact `json:"contacts,omitzero" model:"belongs_to_many,table=list_members,parent_column=list_id,related_column=contact_id"`
-	ContactsCount *int            `json:"contacts_count,omitzero" model:"count"`
+	Workspace *Workspace      `json:"workspace,omitzero" model:"belongs_to"`
+	Contacts  []ListedContact `json:"contacts,omitzero" model:"belongs_to_many,table=list_members,parent_column=list_id,related_column=contact_id"`
 }
 
 // ListMember is a contact's place on a list.

@@ -5,7 +5,7 @@ import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
 import Select from '@/components/ui/Select';
 import AuthLayout from '@/layouts/AuthLayout';
-import { regionGroup, regionName } from '@/lib/format';
+import { regionOptions } from '@/lib/format';
 
 interface Props {
     regions?: string[];
@@ -79,12 +79,7 @@ export default function Setup({ regions = [], region: defaultRegion = '', aws_ac
                                     onChange={setRegion}
                                     error={errors.region}
                                     hint="Pick the one closest to your recipients. You can add regions later."
-                                    options={regions.map((name) => ({
-                                        value: name,
-                                        label: regionName(name),
-                                        detail: name,
-                                        group: regionGroup(name),
-                                    }))}
+                                    options={regionOptions(regions)}
                                 />
                                 {aws_account && (
                                     <p className="m-0 text-xs text-ink-muted">

@@ -53,9 +53,9 @@ func (Preferences) Update(r *web.Request) *web.Response {
 		subscribed := list.Join.Status == models.MemberSubscribed
 		switch {
 		case ok && wanted && !subscribed:
-			err = audience.Resubscribe(r, &list.ContactList, &contact, consentFrom(r, models.ConsentForm))
+			err = audience.Resubscribe(r, &list.ContactList, &contact, audience.Consent{Kind: models.ConsentForm, Attested: true})
 		case ok && !wanted && subscribed:
-			err = audience.Unsubscribe(r, &list.ContactList, &contact, consentFrom(r, models.ConsentUnsubscribed))
+			err = audience.Unsubscribe(r, &list.ContactList, &contact, audience.Consent{Kind: models.ConsentUnsubscribed, Attested: true})
 		}
 		if err != nil {
 			return web.Fail(err)

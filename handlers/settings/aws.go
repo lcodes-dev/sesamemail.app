@@ -76,9 +76,7 @@ func (AWS) Show(r *web.Request) *web.Response {
 		"update_permissions_url": updatePermissionsURL,
 		"regions":                regions,
 		"available":              actions.RegionsNotConnected(r, regions),
-		"ingest": inertia.Lazy(func(ctx context.Context) ([]ingest.RegionHealth, error) {
-			return ingest.HealthForConnection(ctx, connection, regions)
-		}),
+		"ingest":                 ingest.HealthForConnection(connection, regions),
 		"drops": inertia.Lazy(func(ctx context.Context) (any, error) {
 			if services.From(ctx).Sesame.SaasEnabled {
 				return nil, nil

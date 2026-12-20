@@ -3,7 +3,6 @@ package suppressions
 import (
 	"context"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -41,17 +40,11 @@ func Index(r *web.Request) *web.Response {
 		"account": inertia.Lazy(func(ctx context.Context) ([]accountList, error) {
 			return accountLists(ctx, &workspace)
 		}),
-		"can_manage": inertia.Lazy(func(ctx context.Context) (bool, error) {
-			return auth.Can(ctx, models.ManageMarketing(&workspace))
-		}),
 	})
 }
 
 func Store(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
-		return web.Fail(err)
-	}
 	form, err := r.Validate[SuppressAddress]()
 	if err != nil {
 		return web.Fail(err)
@@ -70,9 +63,6 @@ func Destroy(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
 	suppression, err := model.Related[models.Suppression](&workspace, "suppressions").FromRoute(r, "suppression")
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.ManageMarketing(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 

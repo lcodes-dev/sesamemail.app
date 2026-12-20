@@ -3,7 +3,6 @@ package templates
 import (
 	"fmt"
 
-	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -29,9 +28,6 @@ func (f *Approve) Rules() validation.Rules {
 func (Approvals) Store(r *web.Request) *web.Response {
 	workspace, template, err := templateFromRoute(r)
 	if err != nil {
-		return web.Fail(err)
-	}
-	if err := auth.Authorize(r, models.EditTemplates(&workspace)); err != nil {
 		return web.Fail(err)
 	}
 	form, err := r.Validate[Approve]()

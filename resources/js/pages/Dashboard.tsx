@@ -1,4 +1,4 @@
-import { router, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
 import { CardLinks, RegionsCard, type SendingNow, SendingNowCard } from '@/components/DashboardCards';
@@ -13,11 +13,10 @@ import Icon, { type IconName } from '@/components/ui/Icon';
 import PageHeader from '@/components/ui/PageHeader';
 import { Avatar, Counted } from '@/components/ui/primitives';
 import AppLayout from '@/layouts/AppLayout';
-import { type DashboardInboxSummary, type DashboardNeedsInput, needsOf } from '@/lib/dashboardNeeds';
+import { type DashboardNeedsInput, needsOf } from '@/lib/dashboardNeeds';
 import { clock, number, since } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import type { InboxKind } from '@/types';
-import { Link } from '@inertiajs/react';
 
 interface Unanswered {
     id: string;
@@ -33,7 +32,6 @@ interface Unanswered {
 }
 
 interface Props extends DashboardNeedsInput {
-    inboxes: DashboardInboxSummary[];
     unanswered: Unanswered[];
     stats: Stats;
     latest_events: { id: string; event_type: string; recipient: string; email: string | null; occurred_at: string }[];

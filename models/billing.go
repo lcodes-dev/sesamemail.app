@@ -159,5 +159,5 @@ func (s *BillingSubscription) AllowsSending(ctx context.Context) bool {
 
 // ManageBilling is subscribing, and opening Creem's portal to change the card or cancel.
 func ManageBilling(workspace *Workspace) auth.Ability[User] {
-	return roleAbility(workspace, "Only owners can manage billing.", Owner)
+	return ownerOnly(workspace, "Only owners can manage billing.")
 }

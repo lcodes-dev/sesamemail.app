@@ -68,8 +68,7 @@ func TestMembersSuppressAndReleaseAddresses(t *testing.T) {
 	as.Get(suppressions).
 		AssertProp("tabs.suppressed", 1).
 		AssertProp("suppressions.data.0.added_by", user.Name).
-		AssertProp("suppressions.data.0.note", "Asked not to be emailed").
-		AssertProp("can_manage", true)
+		AssertProp("suppressions.data.0.note", "Asked not to be emailed")
 
 	as.Delete(suppressions + "/" + suppression.ID.String()).AssertRedirect(suppressions)
 	client.AssertDatabaseEmpty("suppressions")

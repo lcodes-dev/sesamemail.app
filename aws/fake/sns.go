@@ -12,29 +12,28 @@ import (
 	"app/aws"
 )
 
-// Subscription records one SNS HTTPS subscription created against the fake.
-type Subscription struct {
-	TopicARN    string
-	EndpointURL string
-}
-
 // TopicARN is the ARN the fake gives a topic in a region.
 func TopicARN(region, name string) string {
 	return fmt.Sprintf("arn:aws:sns:%s:%s:%s", region, AccountID, name)
 }
 
-// Deliver stands in for SNS publishing a notification to a topic, such as CloudFormation posting a custom-resource
-// request to Sesame's onboarding topic or SES emitting an inbound receipt.
-func (f *AWS) Deliver(region, topic string, message any) aws.SNSMessage {
-	msg := aws.SNSMessage{
+func fakeNotification(region, topic, timestamp string, message any) aws.SNSMessage {
+	return aws.SNSMessage{
 		Type:             "Notification",
 		MessageID:        str.UUID7(),
 		TopicARN:         TopicARN(region, topic),
 		Message:          string(must(json.Marshal(message))),
+		Timestamp:        timestamp,
 		SignatureVersion: "2",
 		Signature:        "fake-signature",
 		SigningCertURL:   fmt.Sprintf("https://sns.%s.amazonaws.com/fake.pem", region),
 	}
+}
+
+// Deliver stands in for SNS publishing a notification to a topic, such as CloudFormation posting a custom-resource
+// request to Sesame's onboarding topic or SES emitting an inbound receipt.
+func (f *AWS) Deliver(region, topic string, message any) aws.SNSMessage {
+	msg := fakeNotification(region, topic, "", message)
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -64,14 +63,6 @@ func (f *AWS) RequeueNotification(region, topic string, msg aws.SNSMessage) {
 
 	k := key{region, topic}
 	f.notifications[k] = append(f.notifications[k], msg)
-}
-
-// Subscriptions returns all HTTPS subscriptions created against the fake.
-func (f *AWS) Subscriptions() []Subscription {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	return slices.Clone(f.subscriptions)
 }
 
 // ConfirmedURLs returns the SubscribeURLs confirmed via ConfirmSubscription.
@@ -106,14 +97,10 @@ func (f *AWS) OpenTopic(ctx context.Context, target aws.Target, _ string) error 
 	return f.call(ctx, "sns:SetTopicAttributes", target)
 }
 
-func (f *AWS) SubscribeHTTPS(ctx context.Context, target aws.Target, topicARN, endpointURL string) (string, error) {
+func (f *AWS) SubscribeHTTPS(ctx context.Context, target aws.Target, topicARN, _ string) (string, error) {
 	if err := f.call(ctx, "sns:Subscribe", target); err != nil {
 		return "", err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	f.subscriptions = append(f.subscriptions, Subscription{TopicARN: topicARN, EndpointURL: endpointURL})
 
 	return topicARN + ":" + str.UUID7(), nil
 }

@@ -17,11 +17,11 @@ import (
 )
 
 const (
-	Inbound = "sesame-inbound"
+	inbound = "sesame-inbound"
 	ruleSet = "sesame"
 )
 
-var inboundPipeline = pipeline{topic: Inbound, route: "webhooks.ses.inbound"}
+var inboundPipeline = pipeline{topic: inbound, route: "webhooks.ses.inbound"}
 
 // EnableReceiving receives email for a receiving sub-domain: it wires the region for receiving once (bucket,
 // SNS topic subscribed to Sesame's HTTPS webhook, and an active rule set), then adds the sub-domain's receipt rule.
@@ -73,10 +73,9 @@ func (e EnableReceiving) wireRegion(run *workflow.Run) error {
 			return err
 		}
 		return model.Update(ctx, &region, db.Values{
-			"receiving_status":  models.WiringReady,
-			"inbound_bucket":    bucket,
-			"inbound_rule_set":  ruleSet,
-			"inbound_topic_arn": wired.TopicARN,
+			"receiving_status": models.WiringReady,
+			"inbound_bucket":   bucket,
+			"inbound_rule_set": ruleSet,
 		})
 	})
 }
@@ -139,7 +138,7 @@ func (e EnableReceiving) createBucket(ctx context.Context) (string, error) {
 }
 
 func (e EnableReceiving) allowSesPublish(ctx context.Context, topicARN string) error {
-	_, err := recordRegionCall(ctx, e.loadTarget, "sns:SetTopicAttributes "+Inbound, func(at regionTarget) (struct{}, error) {
+	_, err := recordRegionCall(ctx, e.loadTarget, "sns:SetTopicAttributes "+inbound, func(at regionTarget) (struct{}, error) {
 		return withoutResult(at.driver.AllowSesPublish(ctx, at.target(), topicARN, accountIDOf(&at.connection)))
 	})
 

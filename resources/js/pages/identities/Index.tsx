@@ -13,8 +13,7 @@ import {
     type SenderActions,
     identityReady,
 } from '@/components/identities/SenderTables';
-import Button from '@/components/ui/Button';
-import { ButtonLink } from '@/components/ui/Button';
+import Button, { ButtonLink } from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import Icon from '@/components/ui/Icon';
 import PageHeader from '@/components/ui/PageHeader';
@@ -31,7 +30,6 @@ interface Props {
     regions: SenderRegion[];
     available: string[];
     account: string | null;
-    can_manage: boolean;
     can_manage_aws: boolean;
     selected?: Selected;
 }
@@ -47,14 +45,13 @@ export default function Index({
     regions,
     available,
     account,
-    can_manage,
     can_manage_aws,
     selected,
 }: Props) {
     const workspace = useWorkspace();
     const query = useQuery();
     const requested = query.get('add');
-    const canAdd = can_manage && regions.length > 0;
+    const canAdd = regions.length > 0;
     const [adding, setAdding] = useState<Adding>(
         !canAdd || requested === null
             ? null
@@ -62,7 +59,7 @@ export default function Index({
               ? { kind: 'address', initial: '' }
               : { kind: 'domain', initial: domainPattern.test(requested) ? requested : '' },
     );
-    const [enabling, setEnabling] = useState(query.get('region') !== null && can_manage_aws);
+    const [enabling, setEnabling] = useState(false);
     const otherRegions = (name: string) =>
         regions.filter(
             ({ region }) => !identities.some((identity) => identity.name === name && identity.region === region),
@@ -101,14 +98,12 @@ export default function Index({
             />
 
             <div className="flex flex-col gap-3">
-                {can_manage && (
-                    <NeedsYou
-                        identities={identities}
-                        domains={domains}
-                        receiving={receiving}
-                        onReceiving={setReceivingFor}
-                    />
-                )}
+                <NeedsYou
+                    identities={identities}
+                    domains={domains}
+                    receiving={receiving}
+                    onReceiving={setReceivingFor}
+                />
 
                 <Card
                     title="Every address"
@@ -122,7 +117,7 @@ export default function Index({
                     }
                     flush
                 >
-                    <AddressesTable addresses={addresses} canManage={can_manage} actions={actions} />
+                    <AddressesTable addresses={addresses} actions={actions} />
                 </Card>
 
                 <Card
@@ -139,7 +134,6 @@ export default function Index({
                         domains={domains}
                         receiving={receiving}
                         sent={sent}
-                        canManage={can_manage}
                         onReceiving={setReceivingFor}
                         actions={actions}
                     />
@@ -187,7 +181,6 @@ export default function Index({
                             inbox: address.inbox?.name ?? '',
                         }))}
                     receives={receiving[selected.identity.id]?.status ?? null}
-                    canManage={can_manage}
                 />
             )}
         </AppLayout>
