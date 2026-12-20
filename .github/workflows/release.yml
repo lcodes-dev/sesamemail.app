@@ -73,6 +73,7 @@ jobs:
                   cache-from: type=gha
                   cache-to: type=gha,mode=max
 
+    # Cloud builds this commit from source itself; the image above is only for self-hosting.
     cloud:
         name: Deploy to Laravel Cloud
         needs: [on-main, ci]
