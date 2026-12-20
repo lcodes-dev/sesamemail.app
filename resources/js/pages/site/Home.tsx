@@ -3,6 +3,7 @@ import { Link } from '@inertiajs/react';
 import { CopyButton } from '@/components/site/CopyButton';
 import CtaSection from '@/components/site/CtaSection';
 import DashboardShot from '@/components/site/DashboardShot';
+import { GitHubMark, githubUrl } from '@/components/site/GitHub';
 import HeroIcon from '@/components/site/HeroIcon';
 import SiteLayout from '@/layouts/SiteLayout';
 
@@ -13,26 +14,35 @@ export default function Home() {
                 <div className="wrap hero-c">
                     <span className="eyebrow">
                         <span className="pip" />
+                        <span className="os-tag">Open source</span>
+                        <span className="dot" />
                         Email on your own Amazon SES
                     </span>
                     <h1 className="ps-h1">
-                        All your email, on <em>your own AWS.</em>
+                        Open-source email, on <em>your own AWS.</em>
                     </h1>
                     <p className="ps-sub">
                         Transactional email, a shared inbox and marketing campaigns, sent through your Amazon SES
-                        account. You pay AWS for sending and Sesame one flat fee.
+                        account. We run it for a flat fee, or you run it yourself, free.
                     </p>
                     <div className="ps-ctas">
                         <Link href="/register" className="btn honey lg">
                             Start free trial <HeroIcon name="arrow-right" variant="mini" />
                         </Link>{' '}
-                        <Link href="/pricing" className="btn ghost lg">
-                            See pricing
+                        <Link href="/self-hosting" className="btn ink lg self-host">
+                            <GitHubMark />
+                            Self-host it
                         </Link>
                     </div>
-                    <div className="hero-note">
-                        <HeroIcon name="check-circle" variant="mini" />
-                        7-day free trial, no card needed
+                    <div className="hero-notes">
+                        <div className="hero-note">
+                            <HeroIcon name="check-circle" variant="mini" />
+                            Cloud: 7-day free trial, no card needed
+                        </div>
+                        <div className="hero-note">
+                            <HeroIcon name="check-circle" variant="mini" />
+                            Self-hosted: free, everything unlocked
+                        </div>
                     </div>
                 </div>
             </section>
@@ -403,7 +413,8 @@ export default function Home() {
                             <h2 className="sec-title">Your AWS, your reputation, your bill.</h2>
                             <p className="sec-lead" style={{ color: '#5b4317' }}>
                                 Sesame sends through your own Amazon SES account. Your domains and sending reputation
-                                stay yours, and nothing sits between you and AWS's price.
+                                stay yours, and nothing sits between you and AWS's price. And Sesame is open source, so
+                                it can run on your servers as well.
                             </p>
                         </div>
                         <div className="receipts" id="cost-receipts">
@@ -727,7 +738,9 @@ export default function Home() {
                                 </div>
                             </div>
                         </div>
-                        <p className="dev-foot">Built on Laravel for Go. Self-hosting is also possible.</p>
+                        <p className="dev-foot">
+                            Built on Laravel for Go. Open source, with the code on <a href={githubUrl}>GitHub</a>.
+                        </p>
                     </div>
                     <div className="put-row" id="put-contact-example">
                         <div>
@@ -759,6 +772,47 @@ export default function Home() {
                                 <span className="s">
                                     {'\'{"name": "Maria Rossi", "lists": {"lst_product_news": "subscribed"}}\''}
                                 </span>
+                            </pre>
+                        </div>
+                    </div>
+                    <div id="selfhost-row">
+                        <div>
+                            <span className="kicker">
+                                <span className="pip" />
+                                Open source
+                            </span>
+                            <h3>Run Sesame on your own servers</h3>
+                            <p>
+                                The whole app is open source. Self-hosted, it has no billing and no plans, so Send,
+                                Inbox and Marketing are all unlocked, and it still sends through your own AWS SES
+                                account.
+                            </p>
+                            <div className="acts">
+                                <Link className="btn ink" href="/self-hosting">
+                                    Read the self-hosting guide <HeroIcon name="arrow-right" variant="mini" />
+                                </Link>
+                                <a className="btn ghost" href={githubUrl}>
+                                    <GitHubMark />
+                                    View on GitHub
+                                </a>
+                            </div>
+                        </div>
+                        <div className="code">
+                            <div className="code-tabs">
+                                <span className="on">shell</span>
+                                <CopyButton />
+                            </div>
+                            <pre>
+                                <span className="y">mkdir</span>
+                                {' sesame && '}
+                                <span className="y">cd</span>
+                                {' sesame\n'}
+                                <span className="y">nano</span>
+                                {' compose.yml   '}
+                                <span className="c"># paste the file from the guide</span>
+                                {'\n'}
+                                <span className="y">docker</span>
+                                {' compose up -d'}
                             </pre>
                         </div>
                     </div>
@@ -896,6 +950,28 @@ export default function Home() {
                             </Link>
                         </div>
                     </div>
+                    <div id="plan-selfhost" className="os-strip">
+                        <span className="os-seed">
+                            <GitHubMark className="" />
+                        </span>
+                        <div>
+                            <h3>
+                                Self-hosted <span className="free">Free</span>
+                            </h3>
+                            <p>
+                                Open source, on your own servers. No billing and no plans: Send, Inbox and Marketing are
+                                all unlocked. AWS still bills sending, as always.
+                            </p>
+                        </div>
+                        <div className="acts">
+                            <Link className="btn ink" href="/self-hosting">
+                                Self-host it
+                            </Link>
+                            <a className="btn ghost" href={githubUrl}>
+                                GitHub
+                            </a>
+                        </div>
+                    </div>
                     <div className="note-stks" style={{ '--c': 'var(--p-green)' } as React.CSSProperties}>
                         <span className="chip">7-day free trial, everything unlocked</span>
                         <span className="chip">No card needed to start</span>
@@ -1005,7 +1081,10 @@ export default function Home() {
                             <div>
                                 <b>Can I self-host Sesame?</b>
                                 <p>
-                                    Yes, with one Docker Compose file. <Link href="/self-hosting">See how</Link>
+                                    Yes. Sesame is open source, with the code on <a href={githubUrl}>GitHub</a>.
+                                    Self-hosted, there's no billing and no plans, so everything is unlocked, and it
+                                    still sends through your own AWS SES. The{' '}
+                                    <Link href="/self-hosting">self-hosting guide</Link> walks you through it.
                                 </p>
                             </div>
                         </div>
@@ -1015,7 +1094,12 @@ export default function Home() {
                     </p>
                 </div>
             </section>
-            <CtaSection />
+            <CtaSection
+                description="Let us run it, with everything unlocked for 7 days and no card needed. Or run the open-source code yourself, free."
+                secondaryHref="/self-hosting"
+                secondaryLabel="Self-host it"
+                secondaryIcon={<GitHubMark />}
+            />
         </SiteLayout>
     );
 }

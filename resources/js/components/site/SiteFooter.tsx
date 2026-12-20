@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 
+import { githubUrl } from '@/components/site/GitHub';
 import Wordmark from '@/components/site/Wordmark';
 
 export default function SiteFooter() {
@@ -10,7 +11,7 @@ export default function SiteFooter() {
                     <div>
                         <Wordmark />
                         <p className="foot-tag">
-                            Transactional email, a shared inbox and campaigns, on your own Amazon SES.
+                            Open-source transactional email, a shared inbox and campaigns, on your own Amazon SES.
                         </p>
                     </div>
                     <div className="foot-col">
@@ -44,6 +45,9 @@ export default function SiteFooter() {
                             </li>
                             <li>
                                 <Link href="/self-hosting">Self-hosting</Link>
+                            </li>
+                            <li>
+                                <a href={githubUrl}>GitHub</a>
                             </li>
                         </ul>
                     </div>

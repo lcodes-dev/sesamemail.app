@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
+import { GitHubMark, githubUrl } from '@/components/site/GitHub';
 import HeroIcon from '@/components/site/HeroIcon';
 import Wordmark from '@/components/site/Wordmark';
 import type { SharedProps } from '@/types';
@@ -70,9 +71,21 @@ export default function SiteHeader() {
                     <Link href="/developers" className={url.startsWith('/developers') ? 'on' : ''}>
                         Developers
                     </Link>
+                    <Link href="/self-hosting" className={url.startsWith('/self-hosting') ? 'on' : ''}>
+                        Self-host
+                    </Link>
                     <Link href="/docs/api">Docs</Link>
                 </nav>
                 <div className="head-actions">
+                    <a className="gh-chip" href={githubUrl} aria-label="Sesame on GitHub">
+                        <span className="gh-l">
+                            <GitHubMark />
+                            GitHub
+                        </span>
+                        <span className="gh-r">
+                            <span className="star">★</span>Star
+                        </span>
+                    </a>
                     {user ? (
                         <Link className="btn honey sm" href="/overview">
                             Open Sesame
@@ -107,7 +120,9 @@ export default function SiteHeader() {
                     ))}
                     <Link href="/pricing">Pricing</Link>
                     <Link href="/developers">Developers</Link>
+                    <Link href="/self-hosting">Self-host</Link>
                     <Link href="/docs/api">Docs</Link>
+                    <a href={githubUrl}>GitHub</a>
                     {!user && <Link href="/login">Log in</Link>}
                 </nav>
             )}
