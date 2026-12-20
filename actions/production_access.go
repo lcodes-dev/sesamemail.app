@@ -68,7 +68,7 @@ func DraftProductionAccess(ctx context.Context, workspace *models.Workspace) (Pr
 
 // RequestProductionAccess asks AWS to take the region out of the sandbox, puts the region in review and records who
 // asked, all or nothing.
-func RequestProductionAccess(ctx context.Context, workspace *models.Workspace, connection *models.AwsConnection, region *models.ConnectionRegion, request aws.ProductionAccessRequest, ip string) error {
+func RequestProductionAccess(ctx context.Context, workspace *models.Workspace, connection *models.AwsConnection, region *models.ConnectionRegion, request aws.ProductionAccessRequest) error {
 	run := workflows.RequestProductionAccess{
 		ConnectionRegionID: region.ID,
 		CredentialVersion:  connection.CredentialVersion,
@@ -95,7 +95,6 @@ func RequestProductionAccess(ctx context.Context, workspace *models.Workspace, c
 			WorkspaceID: &workspace.ID,
 			TargetType:  "connection_region",
 			TargetID:    region.ID.String(),
-			IP:          ip,
 			Summary:     map[string]any{"region": region.Region, "mail_type": request.MailType},
 		}.Record(ctx)
 		if err != nil {

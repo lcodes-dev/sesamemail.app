@@ -81,7 +81,7 @@ func (Setup) Store(r *web.Request) *web.Response {
 	if err != nil || workspace == nil {
 		return web.RedirectRoute("overview")
 	}
-	connected, err := actions.ConnectServerAws(r, workspace, user, r.IP())
+	connected, err := actions.ConnectServerAws(r, workspace, user)
 	if err != nil {
 		slog.WarnContext(r, "couldn't connect the server's own AWS credentials", "error", err)
 	}

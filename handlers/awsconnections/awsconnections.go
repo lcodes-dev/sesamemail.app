@@ -152,7 +152,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	externalID := externalIDFor(r, &workspace, existing)
-	if _, err := actions.SaveAndConnectAws(r, &workspace, models.CurrentUser(r), r.IP(), actions.AwsCredentials(form), externalID); err != nil {
+	if _, err := actions.SaveAndConnectAws(r, &workspace, models.CurrentUser(r), actions.AwsCredentials(form), externalID); err != nil {
 		return web.Fail(err)
 	}
 	forgetExternalID(r, &workspace)

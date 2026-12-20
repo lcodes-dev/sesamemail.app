@@ -17,7 +17,7 @@ func (Verifications) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	retried, err := actions.RetryAwsConnection(r, &workspace, &connection, models.CurrentUser(r), r.IP())
+	retried, err := actions.RetryAwsConnection(r, &workspace, &connection, models.CurrentUser(r))
 	if err != nil {
 		return web.Fail(err)
 	}

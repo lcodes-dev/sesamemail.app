@@ -44,8 +44,6 @@ type ConsentRecord struct {
 	ContactID   uuid.UUID                `json:"contact_id"`
 	ListID      *uuid.UUID               `json:"list_id"`
 	Kind        ConsentKind              `json:"kind"`
-	IP          *string                  `json:"ip" db:"ip"`
-	UserAgent   *string                  `json:"user_agent"`
 	Detail      *db.JSON[map[string]any] `json:"detail"`
 	CreatedAt   time.Time                `json:"created_at"`
 }

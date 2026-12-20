@@ -82,13 +82,13 @@ func TestTheSignedLinkConfirmsWithAClickNotAVisit(t *testing.T) {
 		t.Errorf("status = %s", status)
 	}
 
-	client.WithHeader("User-Agent", "Mail/1.0").Post(link, nil).AssertRedirectContains("/c/")
+	client.Post(link, nil).AssertRedirectContains("/c/")
 	if status := statusOf(client, &list, &contact); status != models.MemberSubscribed {
 		t.Errorf("status = %s", status)
 	}
 	consent := must(model.Query[models.ConsentRecord]().First(client.Context()))
-	if consent.Kind != models.ConsentConfirmed || consent.UserAgent == nil || *consent.UserAgent != "Mail/1.0" {
-		t.Errorf("consent = %s %v", consent.Kind, consent.UserAgent)
+	if consent.Kind != models.ConsentConfirmed {
+		t.Errorf("consent = %s", consent.Kind)
 	}
 
 	client.Post("/c/"+contact.ID.String()+"/"+list.ID.String(), nil).AssertForbidden()

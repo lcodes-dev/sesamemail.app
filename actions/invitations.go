@@ -65,7 +65,7 @@ func Invite(ctx context.Context, workspace *models.Workspace, email string, role
 	return membership, url, mail.To(user).Queue(ctx, mails.Invitation{Workspace: workspace.Name, Inviter: inviter.Name, URL: url})
 }
 
-func AcceptInvitation(ctx context.Context, membership *models.Membership, ip string) error {
+func AcceptInvitation(ctx context.Context, membership *models.Membership) error {
 	err := model.Update(ctx, membership, db.Values{"status": models.MembershipActive, "invite_token_hash": nil})
 	if err != nil {
 		return err
@@ -78,7 +78,6 @@ func AcceptInvitation(ctx context.Context, membership *models.Membership, ip str
 		WorkspaceID: &membership.WorkspaceID,
 		TargetType:  "membership",
 		TargetID:    membership.ID.String(),
-		IP:          ip,
 	}.Record(ctx)
 
 	return err

@@ -2,7 +2,6 @@ package models
 
 import (
 	"context"
-	"net/netip"
 	"strings"
 	"time"
 
@@ -20,7 +19,6 @@ type AuditLog struct {
 	Action      string                  `json:"action"`
 	TargetType  *string                 `json:"target_type"`
 	TargetID    *string                 `json:"target_id"`
-	IP          *netip.Addr             `json:"ip"`
 	Summary     db.JSON[map[string]any] `json:"summary"`
 	CreatedAt   time.Time               `json:"created_at"`
 }
@@ -40,7 +38,6 @@ type Audit struct {
 	WorkspaceID *uuid.UUID
 	TargetType  string
 	TargetID    string
-	IP          string
 	Summary     map[string]any
 }
 
@@ -52,7 +49,6 @@ func (a Audit) Record(ctx context.Context) (AuditLog, error) {
 		Action:      a.Action,
 		TargetType:  OptionalString(a.TargetType),
 		TargetID:    OptionalString(a.TargetID),
-		IP:          ParseIP(a.IP),
 		Summary:     db.NewJSON(redact(a.Summary)),
 		CreatedAt:   date.Now(ctx),
 	}
@@ -90,15 +86,6 @@ func redactValue(key string, value any) any {
 	}
 
 	return value
-}
-
-func ParseIP(ip string) *netip.Addr {
-	addr, err := netip.ParseAddr(ip)
-	if err != nil {
-		return nil
-	}
-
-	return &addr
 }
 
 func OptionalString(value string) *string {

@@ -131,12 +131,12 @@ func ServerAwsAccount(ctx context.Context) (string, error) {
 
 // ConnectServerAws connects a self-hosted workspace with the server's own AWS credentials, when it has some, so the
 // owner who just set Sesame up has nothing to paste. It reports whether it did.
-func ConnectServerAws(ctx context.Context, workspace *models.Workspace, user *models.User, ip string) (bool, error) {
+func ConnectServerAws(ctx context.Context, workspace *models.Workspace, user *models.User) (bool, error) {
 	account, err := ServerAwsAccount(ctx)
 	if err != nil || account == "" {
 		return false, err
 	}
-	_, err = SaveAndConnectAws(ctx, workspace, user, ip, AwsCredentials{Method: models.Workload}, models.NewExternalID())
+	_, err = SaveAndConnectAws(ctx, workspace, user, AwsCredentials{Method: models.Workload}, models.NewExternalID())
 
 	return err == nil, err
 }

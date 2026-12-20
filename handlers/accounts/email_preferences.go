@@ -54,9 +54,7 @@ func (EmailPreferences) Update(r *web.Request) *web.Response {
 // newsConsent is the consent record for a user's own product-news choice, made in the app.
 func newsConsent(r *web.Request, kind models.ConsentKind, source string) audience.Consent {
 	return audience.Consent{
-		Kind:      kind,
-		IP:        new(r.IP()),
-		UserAgent: models.OptionalString(r.Header.Get("User-Agent")),
-		Detail:    map[string]any{"source": source},
+		Kind:   kind,
+		Detail: map[string]any{"source": source},
 	}
 }

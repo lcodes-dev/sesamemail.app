@@ -90,8 +90,8 @@ func TestTheAPIUpsertsContactsByEmail(t *testing.T) {
 	api.Get(path).AssertOK().AssertJSONCount("lists", 2)
 
 	consent := must(model.Query[models.ConsentRecord]().WhereEq("list_id", news.ID).First(client.Context()))
-	if consent.Kind != models.ConsentAPI || consent.IP == nil || *consent.IP != "203.0.113.9" {
-		t.Errorf("consent = %s %v", consent.Kind, consent.IP)
+	if consent.Kind != models.ConsentAPI || consent.Detail == nil || consent.Detail.V["source"] != "signup" {
+		t.Errorf("consent = %s %v", consent.Kind, consent.Detail)
 	}
 }
 

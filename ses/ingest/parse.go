@@ -134,7 +134,6 @@ func detail(event map[string]any, kind models.EventType) string {
 		models.BounceEvent:        {"bounceType", "bounceSubType", "bouncedRecipients.0.diagnosticCode"},
 		models.ComplaintEvent:     {"complaintSubType", "complaintFeedbackType"},
 		models.DeliveryDelayEvent: {"delayType", "delayedRecipients.0.status"},
-		models.OpenEvent:          {"userAgent"},
 		models.ClickEvent:         {"link"},
 		models.RejectEvent:        {"reason"},
 	}[kind]
@@ -149,7 +148,8 @@ func detail(event map[string]any, kind models.EventType) string {
 	return strings.Join(parts, " · ")
 }
 
-// sanitised keeps what helps explain a delivery and drops what identifies people beyond the recipient: headers and IPs.
+// sanitised keeps what helps explain a delivery and drops what identifies people beyond the recipient: headers, and
+// the IP address and user agent of whoever opened or clicked.
 func sanitised(event map[string]any) map[string]any {
 	if mail, ok := event["mail"].(map[string]any); ok {
 		delete(mail, "headers")
@@ -163,21 +163,22 @@ func sanitised(event map[string]any) map[string]any {
 			}
 		}
 	}
-	stripIPAddresses(event)
+	stripReaders(event)
 
 	return event
 }
 
-func stripIPAddresses(value any) {
+func stripReaders(value any) {
 	switch value := value.(type) {
 	case map[string]any:
 		delete(value, "ipAddress")
+		delete(value, "userAgent")
 		for _, child := range value {
-			stripIPAddresses(child)
+			stripReaders(child)
 		}
 	case []any:
 		for _, item := range value {
-			stripIPAddresses(item)
+			stripReaders(item)
 		}
 	}
 }
