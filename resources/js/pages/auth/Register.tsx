@@ -1,10 +1,14 @@
 import { Form, Link } from '@inertiajs/react';
+import { useState } from 'react';
 
+import Turnstile from '@/components/Turnstile';
 import Button from '@/components/ui/Button';
 import Field, { CheckboxField } from '@/components/ui/Field';
 import AuthLayout from '@/layouts/AuthLayout';
 
-export default function Register() {
+export default function Register({ turnstile_site_key }: { turnstile_site_key: string }) {
+    const [attempt, setAttempt] = useState(0);
+
     return (
         <AuthLayout
             title="Create your account"
@@ -15,7 +19,13 @@ export default function Register() {
                 </>
             }
         >
-            <Form action="/register" method="post" resetOnError={['password']} className="flex flex-col gap-3">
+            <Form
+                action="/register"
+                method="post"
+                resetOnError={['password']}
+                onFinish={() => setAttempt((n) => n + 1)}
+                className="flex flex-col gap-3"
+            >
                 {({ errors, processing }) => (
                     <>
                         <Field
@@ -57,6 +67,13 @@ export default function Register() {
                             }
                             className="pt-0.5"
                         />
+                        {turnstile_site_key && (
+                            <Turnstile
+                                siteKey={turnstile_site_key}
+                                attempt={attempt}
+                                error={errors['cf-turnstile-response']}
+                            />
+                        )}
                         <Button type="submit" disabled={processing} className="mt-1 w-full">
                             Create account
                         </Button>

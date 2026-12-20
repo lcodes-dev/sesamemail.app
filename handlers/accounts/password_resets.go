@@ -50,7 +50,12 @@ func (PasswordResets) Store(r *web.Request) *web.Response {
 	}
 
 	err = auth.SendResetLinkWith(r, form.Email, func(ctx context.Context, user *models.User, link string) error {
-		return mail.To(user).Queue(ctx, mails.ResetPassword{Name: user.Name, URL: link})
+		reset := mails.ResetPassword{URL: link}
+		if user.HasVerifiedEmail() {
+			reset.Name = user.Name
+		}
+
+		return mail.To(user).Queue(ctx, reset)
 	})
 	if err != nil {
 		return web.Fail(err)

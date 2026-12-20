@@ -91,6 +91,6 @@ func afterVerification(r *web.Request, user *models.User) *web.Response {
 // sendVerification emails the user a link that confirms their address.
 func sendVerification(r *web.Request, user *models.User) error {
 	return auth.SendVerificationLinkWith(r, user, func(ctx context.Context, user *models.User, link string) error {
-		return mail.To(user).Queue(ctx, mails.VerifyEmail{Name: user.Name, URL: link})
+		return mail.To(user).Queue(ctx, mails.VerifyEmail{URL: link})
 	})
 }

@@ -27,7 +27,7 @@ type NewAccount struct {
 
 func (f *NewAccount) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Name, rule.Required, rule.Max(255)),
+		rule.Field(&f.Name, rule.Required, models.PersonName),
 		rule.Field(&f.Password, rule.Required, rule.Password, hash.Password),
 	)
 }

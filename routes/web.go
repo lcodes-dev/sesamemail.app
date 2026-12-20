@@ -61,7 +61,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Robots:        "noindex, follow",
 			})
 			route.Post("/register", accounts.Registrations{}.Store).
-				Middleware(middleware.Throttle{Limit: rate.PerHour(10), Bucket: "registrations"})
+				Middleware(middleware.Throttle{Limit: rate.PerHour(10), And: []rate.Limit{rate.PerDay(20)}, Bucket: "registrations"})
 		})
 	})
 
@@ -89,7 +89,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		route.Get("/verify-email", accounts.EmailVerifications{}.Create).Name("verification.notice")
 		route.Post("/verify-email", accounts.EmailVerifications{}.Store).
-			Middleware(middleware.Throttle{Limit: rate.PerMinute(6), Bucket: "verification-resend"})
+			Middleware(middleware.Throttle{Limit: rate.PerMinute(1), And: []rate.Limit{rate.PerDay(5)}, Bucket: "verification-resend"})
 		route.Get("/verify-email/{id}/{hash}", accounts.EmailVerifications{}.Show).Name("verification.verify").
 			Middleware(middleware.Throttle{Limit: rate.PerMinute(6), Bucket: "verification-verify"})
 
