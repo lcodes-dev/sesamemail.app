@@ -73,6 +73,12 @@ func siteRoutes(route *routing.Router) {
 		"Send email, sync contacts and manage lists over a plain REST API with Bearer API keys, or let Claude and Codex do it through the MCP server.",
 		"Developers",
 	))
+	route.Get("/self-hosting", site.Page(
+		"site/SelfHosting",
+		"Self-host Sesame with Docker Compose · Sesame Mail",
+		"Run Sesame Mail on your own server with one Docker Compose file, behind Coolify, nginx or any HTTPS reverse proxy.",
+		"Self-hosting",
+	))
 	route.Get("/terms", site.Page(
 		"site/Terms",
 		"Terms of service · Sesame Mail",

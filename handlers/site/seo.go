@@ -19,6 +19,7 @@ var sitemapPaths = []string{
 	"/aws",
 	"/developers",
 	"/docs/api",
+	"/self-hosting",
 	"/terms",
 	"/privacy",
 }

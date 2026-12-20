@@ -12,4 +12,3 @@ docs
 !.env.example
 *.md
 Dockerfile
-deploy

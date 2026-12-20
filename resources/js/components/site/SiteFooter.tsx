@@ -42,6 +42,9 @@ export default function SiteFooter() {
                             <li>
                                 <Link href="/docs/api">Docs</Link>
                             </li>
+                            <li>
+                                <Link href="/self-hosting">Self-hosting</Link>
+                            </li>
                         </ul>
                     </div>
                     <div className="foot-col">

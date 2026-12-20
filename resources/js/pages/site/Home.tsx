@@ -1004,7 +1004,9 @@ export default function Home() {
                             </span>
                             <div>
                                 <b>Can I self-host Sesame?</b>
-                                <p>Yes, self-hosting is also possible.</p>
+                                <p>
+                                    Yes, with one Docker Compose file. <Link href="/self-hosting">See how</Link>
+                                </p>
                             </div>
                         </div>
                     </div>

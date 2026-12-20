@@ -6880,3 +6880,130 @@ html .site #ps-hero {
         font-size: 34px;
     }
 }
+/* Self-hosting */
+.site.pg-selfhosting {
+    font-family: var(--body);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+}
+.site.pg-selfhosting #sh {
+    width: 760px;
+    max-width: calc(100% - 40px);
+    margin: 0 auto;
+    padding: 72px 0 120px;
+}
+.site.pg-selfhosting .sh-label {
+    display: block;
+    margin-bottom: 14px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--deep);
+    letter-spacing: 0.02em;
+}
+.site.pg-selfhosting h1 {
+    font-family: var(--disp);
+    font-weight: 800;
+    font-size: 56px;
+    line-height: 1.02;
+    letter-spacing: -0.045em;
+}
+.site.pg-selfhosting .sh-lead {
+    margin-top: 18px;
+    font-size: 18px;
+    line-height: 1.6;
+    color: #4a3a3e;
+}
+.site.pg-selfhosting #sh-needs {
+    margin-top: 32px;
+    padding: 22px 24px;
+    background: var(--surf);
+    border: 1px solid var(--line);
+    box-shadow: 0 2px 0 var(--line);
+    border-radius: 14px;
+}
+.site.pg-selfhosting #sh-needs h2 {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+}
+.site.pg-selfhosting #sh-needs ul {
+    list-style: none;
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+.site.pg-selfhosting #sh-needs li {
+    display: flex;
+    gap: 11px;
+    font-size: 16px;
+    line-height: 1.5;
+}
+.site.pg-selfhosting #sh-needs .pip {
+    flex: none;
+    width: 8px;
+    height: 11px;
+    margin-top: 7px;
+    background: var(--deep);
+    rotate: -24deg;
+}
+.site.pg-selfhosting ol.steps {
+    list-style: none;
+    margin-top: 40px;
+    counter-reset: s;
+}
+.site.pg-selfhosting .steps > li {
+    counter-increment: s;
+    padding: 36px 0;
+    border-top: 1px solid var(--line);
+}
+.site.pg-selfhosting .steps h2 {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    font-family: var(--disp);
+    font-weight: 800;
+    font-size: 25px;
+    line-height: 1.2;
+    letter-spacing: -0.03em;
+}
+.site.pg-selfhosting .steps h2::before {
+    content: counter(s, decimal-leading-zero);
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--deep);
+    letter-spacing: 0;
+    min-width: 22px;
+}
+.site.pg-selfhosting .steps p,
+.site.pg-selfhosting .sh-more {
+    margin-top: 12px;
+    font-size: 16.5px;
+    line-height: 1.65;
+    color: #4a3a3e;
+}
+.site.pg-selfhosting .steps p code {
+    font-family: var(--mono);
+    font-size: 14px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--surf);
+    border: 1px solid var(--line);
+}
+.site.pg-selfhosting .steps .code {
+    margin-top: 18px;
+}
+.site.pg-selfhosting .steps .code pre {
+    overflow-x: auto;
+    font-size: 13px;
+}
+.site.pg-selfhosting .sh-more a {
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--deep);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+}

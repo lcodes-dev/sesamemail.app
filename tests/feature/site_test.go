@@ -56,6 +56,7 @@ func TestGuestsSeeThePublicSite(t *testing.T) {
 	pages := map[string]string{
 		"/send": "site/Send", "/inbox": "site/Inbox", "/marketing": "site/Marketing", "/pricing": "site/Pricing",
 		"/aws": "site/Aws", "/developers": "site/Developers", "/terms": "site/Terms", "/privacy": "site/Privacy",
+		"/self-hosting": "site/SelfHosting",
 	}
 	for path, component := range pages {
 		client.Get(path).AssertOK().AssertInertia(component).AssertProp("newsletter", false)
@@ -76,7 +77,7 @@ func TestSelfHostedSesameHasNoPublicSite(t *testing.T) {
 	client := tests.New(t)
 
 	client.Get("/").AssertRedirect("/login")
-	for _, path := range []string{"/send", "/pricing", "/terms", "/privacy"} {
+	for _, path := range []string{"/send", "/pricing", "/terms", "/privacy", "/self-hosting"} {
 		client.Get(path).AssertNotFound()
 	}
 	client.Post("/newsletter-subscriptions", url.Values{"email": {"ana@example.com"}}).AssertNotFound()
@@ -256,6 +257,7 @@ func TestPublicAndMarketingPagesHaveFullSEOMetadata(t *testing.T) {
 		{"/aws", "Bring your own AWS · Sesame Mail", []string{"WebPage", "BreadcrumbList"}},
 		{"/developers", "Developers: REST API and MCP server · Sesame Mail", []string{"WebPage", "BreadcrumbList"}},
 		{"/docs/api", "API reference · Sesame Mail", []string{"WebPage", "BreadcrumbList"}},
+		{"/self-hosting", "Self-host Sesame with Docker Compose · Sesame Mail", []string{"WebPage", "BreadcrumbList"}},
 		{"/terms", "Terms of service · Sesame Mail", []string{"WebPage", "BreadcrumbList"}},
 		{"/privacy", "Privacy policy · Sesame Mail", []string{"WebPage", "BreadcrumbList"}},
 	}
@@ -300,14 +302,15 @@ func TestRobotsAndSitemapInSaasMode(t *testing.T) {
 		} `xml:"url"`
 	}
 	check(xml.Unmarshal([]byte(sitemap.Body), &parsed))
-	if len(parsed.URLs) != 10 {
-		t.Fatalf("sitemap URL count = %d, want 10", len(parsed.URLs))
+	if len(parsed.URLs) != 11 {
+		t.Fatalf("sitemap URL count = %d, want 11", len(parsed.URLs))
 	}
 	for _, want := range []string{
 		"http://example.com/",
 		"http://example.com/send",
 		"http://example.com/pricing",
 		"http://example.com/docs/api",
+		"http://example.com/self-hosting",
 		"http://example.com/privacy",
 	} {
 		if !strings.Contains(sitemap.Body, "<loc>"+want+"</loc>") {
