@@ -7753,3 +7753,130 @@ html .site #ps-hero {
         overflow-x: auto;
     }
 }
+/* Phones: small fixes found by checking every public page at 360 and 390 wide. */
+@media (max-width: 640px) {
+    /* The closing call to action grows with its text instead of spilling its buttons past the seed. */
+    html .site .cta-stage {
+        height: auto;
+        padding: 64px 0 72px;
+    }
+    html .site .cta-seed {
+        width: calc(100% + 56px);
+        height: 100%;
+    }
+    html .site .cta-seed i {
+        right: 36px;
+        width: 56px;
+        height: 72px;
+    }
+    html .site .cta-in {
+        max-width: 300px;
+        padding-top: 0;
+    }
+    html .site .save-seed {
+        right: 8px;
+        top: -34px;
+        width: 70px;
+        height: 86px;
+        font-size: 14px;
+    }
+    .site .hero-note {
+        flex-wrap: wrap;
+        justify-content: center;
+        text-align: center;
+    }
+    .site.pg-pricing #ps-hero .blob {
+        opacity: 0.35;
+    }
+    .site #selfhost-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 28px;
+        padding: 24px 20px;
+    }
+    .site #selfhost-row .acts {
+        flex-wrap: wrap;
+    }
+    .site #selfhost-row .code {
+        rotate: 0deg;
+    }
+    .site .os-strip {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+        padding: 22px 20px;
+    }
+    .site .os-strip .os-seed {
+        width: 44px;
+        height: 56px;
+    }
+    .site .os-strip .os-seed svg {
+        width: 22px;
+        height: 22px;
+    }
+    .site .os-strip .acts {
+        grid-column: auto;
+    }
+    .site.pg-marketing .pc-name {
+        white-space: normal;
+    }
+    .site.pg-marketing .put-row ul li {
+        flex-wrap: wrap;
+        white-space: normal;
+        gap: 4px 10px;
+    }
+    .site.pg-marketing .shot-stage .browser {
+        overflow: hidden;
+    }
+    .site.pg-marketing .shot-view {
+        width: 1128px;
+        height: 720px;
+        zoom: 0.5;
+    }
+    .site.pg-aws .role-band {
+        padding: 44px 18px 18px;
+        border-radius: 28px;
+        gap: 28px;
+    }
+    .site.pg-developers .docs-in {
+        flex-wrap: wrap;
+        gap: 14px;
+        padding: 20px 18px 18px;
+    }
+    .site.pg-developers .docs-in > div {
+        flex: 1 1 200px;
+    }
+    .site.pg-selfhosting .ds h2 {
+        flex-wrap: wrap;
+        row-gap: 4px;
+    }
+    .site.pg-selfhosting .code pre {
+        white-space: pre;
+        overflow-wrap: normal;
+        overflow-x: auto;
+    }
+    .site.pg-selfhosting #cost-table th {
+        width: auto !important;
+    }
+    .site.pg-selfhosting .tbl td.k {
+        white-space: normal;
+    }
+    .site.pg-selfhosting #settings-table thead {
+        display: none;
+    }
+    .site.pg-selfhosting #settings-table tr {
+        display: block;
+        padding: 10px 0;
+        border-top: 1px solid var(--line);
+    }
+    .site.pg-selfhosting #settings-table tr:first-child {
+        border-top: 0;
+    }
+    .site.pg-selfhosting #settings-table td {
+        display: block;
+        width: auto;
+        border-top: 0;
+        padding: 2px 16px;
+    }
+    .site.pg-selfhosting #settings-table td.d::before {
+        content: 'Default: ';
+    }
+}
