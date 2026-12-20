@@ -13,7 +13,7 @@ The tag runs `.github/workflows/release.yml`, which:
 1. Checks that the tag is on `main` and runs CI on it.
 2. Builds the image for amd64 and arm64 and pushes `1.2.0`, `1.2` and `latest` to `ghcr.io/lcodes-dev/sesamemail`.
 3. Deploys the same commit to Laravel Cloud through its deploy hook. Cloud builds that commit from source with its own build commands, as before. The image is only for self-hosting, and Cloud never uses it.
-4. Publishes a GitHub release with `deploy/compose.yml` attached, after the image is out.
+4. Publishes a GitHub release with `deploy/compose.yml` attached (the same file the docs show), after the image is out.
 
 Only `vX.Y.Z` tags release. Merging into `main` deploys nothing.
 

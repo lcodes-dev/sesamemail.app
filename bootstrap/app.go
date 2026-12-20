@@ -98,7 +98,7 @@ func Options() laravel.Options {
 		},
 		Password: rule.Password.Min(8),
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
-			// Laravel Cloud trusts its own proxies; the Compose file trusts its Caddy with TRUSTED_PROXIES.
+			// Laravel Cloud trusts its own proxies; the Compose file trusts the reverse proxy in front with TRUSTED_PROXIES.
 			if len(proxies) > 0 {
 				m.Proxies = proxies
 			}

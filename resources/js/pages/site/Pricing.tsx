@@ -362,7 +362,7 @@ export default function Pricing() {
                     </article>
                     <p className="selfhost">
                         Prefer to run it yourself? Sesame can also be self-hosted.{' '}
-                        <Link href="/docs/api">Read the docs</Link>
+                        <Link href="/self-hosting">Read the docs</Link>
                     </p>
                 </div>
             </section>

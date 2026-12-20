@@ -1,26 +1,28 @@
-# Sesame Mail, self-hosted: the app, PostgreSQL, and Caddy for HTTPS. See docs/self-hosting.md.
+# Sesame Mail, self-hosted: the app and PostgreSQL. See docs/self-hosting.md.
 #
-#   1. Point your domain's DNS A record at this server.
-#   2. Next to this file, make a .env file with your domain:  echo "APP_DOMAIN=mail.example.com" > .env
-#   3. docker compose up -d
-#   4. Open https://mail.example.com and create your account.
-#
-# Every other setting is optional and goes in the same .env file.
+# Sesame answers on port 8000, behind a reverse proxy for HTTPS (Coolify, Dokploy, nginx, Caddy).
+# Set APP_URL to your https address, then run: docker compose up -d
 services:
     sesame:
-        image: ghcr.io/lcodes-dev/sesamemail:${SESAME_VERSION:-latest}
+        image: ghcr.io/lcodes-dev/sesamemail:latest # Or pin a version, such as :1.0.0
         restart: unless-stopped
-        env_file:
-            - path: .env
-              required: false
         environment:
-            APP_URL: https://${APP_DOMAIN:?Put your domain in .env, such as APP_DOMAIN=mail.example.com}
-            # PostgreSQL listens only on its socket, which the two containers share, so there's no password to set.
+            # Your domain. It must be https, or AWS sends no delivery events.
+            APP_URL: https://mail.yourdomain.com
+            # PostgreSQL listens only on a socket the two containers share: no password to set.
             DATABASE_URL: postgres://sesame@/sesame?host=/run/postgresql
-            # Only Caddy can reach Sesame, so the visitor's address and HTTPS it passes on are trusted.
+            # Only your proxy can reach Sesame, so the headers it passes on are trusted.
             TRUSTED_PROXIES: '*'
-            # The server's AWS keys come from SESAME_AWS_* in .env, not from EC2 instance metadata.
+            # AWS keys come from SESAME_AWS_* below, not from EC2 instance metadata.
             AWS_EC2_METADATA_DISABLED: 'true'
+            # Optional settings, explained in the self-hosting guide:
+            # AWS_REGION: eu-west-1
+            # SESAME_AWS_ACCESS_KEY_ID: AKIA...
+            # SESAME_AWS_SECRET_ACCESS_KEY: ...
+            # MAIL_FROM_ADDRESS: sesame@yourdomain.com
+        ports:
+            # For a proxy on this server. On Coolify or Dokploy, remove these two lines.
+            - '127.0.0.1:8000:8000'
         volumes:
             - storage:/app/storage
             - postgres-socket:/run/postgresql
@@ -45,19 +47,7 @@ services:
             interval: 5s
             retries: 10
 
-    caddy:
-        image: caddy:2
-        restart: unless-stopped
-        command: caddy reverse-proxy --from ${APP_DOMAIN:?Put your domain in .env, such as APP_DOMAIN=mail.example.com} --to sesame:8000
-        ports:
-            - '80:80'
-            - '443:443'
-            - '443:443/udp'
-        volumes:
-            - caddy:/data
-
 volumes:
     storage: {}
     postgres: {}
     postgres-socket: {}
-    caddy: {}

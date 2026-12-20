@@ -15,7 +15,7 @@ Sesame Mail is an open-source email platform for transactional email, shared tea
 - **Marketing campaigns & audiences** — Manage contact lists with CSV imports, double opt-in, hosted unsubscribe and preference pages, scheduled campaigns, warm-up caps, and campaign health checks.
 - **Templates & AI (MCP)** — Build versioned Jinja HTML and plain-text templates with live previews. Includes an OAuth-protected [Model Context Protocol](https://modelcontextprotocol.io) endpoint (`/mcp`) so AI assistants can draft, lint, and preview templates.
 - **Guided AWS SES setup** — Connect your AWS account with a single CloudShell command, check DNS records, manage multiple SES regions, and let Sesame wire up SNS delivery events and S3 inbound mail for you.
-- **Built for self-hosting** — One Docker Compose file, automatic HTTPS, no billing or public sign-up page in self-hosted mode, team invitations from Settings, and a built-in `sesame doctor` command to check your setup.
+- **Built for self-hosting** — One Docker Compose file to copy and paste, works behind any reverse proxy, no billing or public sign-up page in self-hosted mode, team invitations from Settings, and a built-in `sesame doctor` command to check your setup.
 
 ---
 
@@ -24,27 +24,83 @@ Sesame Mail is an open-source email platform for transactional email, shared tea
 You need:
 
 - **An AWS account** for Amazon SES.
-- **A Linux server with Docker** reachable from the internet on ports `80` and `443` (1 GB of RAM is enough).
-- **A domain name** (such as `mail.example.com`) with its DNS `A` record pointing to your server.
+- **A Linux server with [Docker](https://docs.docker.com/engine/install/)** (1 GB of RAM is enough).
+- **A domain name**, such as `mail.yourdomain.com` or `yourdomain.com` itself, served over HTTPS by a reverse proxy: Coolify, Dokploy, nginx, a hosting panel, or Caddy. AWS only sends delivery events to an `https` address.
 
 ### Quick start
 
-On your server:
+On your server, create a `compose.yml` file with this content, and set `APP_URL` to your domain:
+
+```yaml
+# Sesame Mail, self-hosted: the app and PostgreSQL. See docs/self-hosting.md.
+#
+# Sesame answers on port 8000, behind a reverse proxy for HTTPS (Coolify, Dokploy, nginx, Caddy).
+# Set APP_URL to your https address, then run: docker compose up -d
+services:
+    sesame:
+        image: ghcr.io/lcodes-dev/sesamemail:latest # Or pin a version, such as :1.0.0
+        restart: unless-stopped
+        environment:
+            # Your domain. It must be https, or AWS sends no delivery events.
+            APP_URL: https://mail.yourdomain.com
+            # PostgreSQL listens only on a socket the two containers share: no password to set.
+            DATABASE_URL: postgres://sesame@/sesame?host=/run/postgresql
+            # Only your proxy can reach Sesame, so the headers it passes on are trusted.
+            TRUSTED_PROXIES: '*'
+            # AWS keys come from SESAME_AWS_* below, not from EC2 instance metadata.
+            AWS_EC2_METADATA_DISABLED: 'true'
+            # Optional settings, explained in the self-hosting guide:
+            # AWS_REGION: eu-west-1
+            # SESAME_AWS_ACCESS_KEY_ID: AKIA...
+            # SESAME_AWS_SECRET_ACCESS_KEY: ...
+            # MAIL_FROM_ADDRESS: sesame@yourdomain.com
+        ports:
+            # For a proxy on this server. On Coolify or Dokploy, remove these two lines.
+            - '127.0.0.1:8000:8000'
+        volumes:
+            - storage:/app/storage
+            - postgres-socket:/run/postgresql
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+    postgres:
+        image: postgres:18
+        restart: unless-stopped
+        command: ['postgres', '-c', 'listen_addresses=']
+        environment:
+            POSTGRES_USER: sesame
+            POSTGRES_DB: sesame
+            # With no network port, only containers that share the socket can connect.
+            POSTGRES_HOST_AUTH_METHOD: trust
+        volumes:
+            - postgres:/var/lib/postgresql
+            - postgres-socket:/var/run/postgresql
+        healthcheck:
+            test: ['CMD', 'pg_isready', '-U', 'sesame']
+            interval: 5s
+            retries: 10
+
+volumes:
+    storage: {}
+    postgres: {}
+    postgres-socket: {}
+```
+
+Then start it, and point your proxy at `http://127.0.0.1:8000`:
 
 ```sh
-mkdir sesame && cd sesame
-curl -fsSLO https://github.com/lcodes-dev/sesamemail.app/releases/latest/download/compose.yml
-echo "APP_DOMAIN=mail.example.com" > .env
 docker compose up -d
 ```
 
-This starts three containers:
+This starts two containers:
 
 - **`sesame`** — generates its encryption key on first run, migrates the database, and runs the web app, queue worker, and scheduler in a single process.
 - **`postgres`** — PostgreSQL 18, connected to Sesame over a shared Unix socket (no exposed port or password to manage).
-- **`caddy`** — automatically obtains and renews HTTPS certificates for your domain.
 
-Next, open `https://mail.example.com` in your browser to create your owner account, connect AWS, and verify your first sending domain.
+Next, open `https://mail.yourdomain.com` in your browser to create your owner account, connect AWS, and verify your first sending domain.
+
+No reverse proxy yet, or deploying with Coolify? The [self-hosting guide](docs/self-hosting.md#2-start-sesame) shows the Caddy service to add for automatic HTTPS, and the Coolify setup.
 
 ### Useful commands
 
@@ -59,7 +115,7 @@ docker compose pull && docker compose up -d
 docker compose logs -f sesame
 ```
 
-For the full walkthrough—including preparing AWS, cost estimates, optional `.env` settings, using an existing reverse proxy, backups, and troubleshooting—see **[docs/self-hosting.md](docs/self-hosting.md)**.
+For the full walkthrough—including preparing AWS, cost estimates, optional settings, reverse proxies and Caddy, backups, and troubleshooting—see **[docs/self-hosting.md](docs/self-hosting.md)**.
 
 ### Running outside Docker
 

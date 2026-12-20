@@ -7,7 +7,15 @@ import SiteFooter from '@/components/site/SiteFooter';
 import SiteHeader from '@/components/site/SiteHeader';
 
 /** The public site's frame. Its pages are designed in light only, so the app's dark mode waits until you leave. */
-export default function SiteLayout({ page, children }: { page: string; children: React.ReactNode }) {
+export default function SiteLayout({
+    page,
+    newsletter = true,
+    children,
+}: {
+    page: string;
+    newsletter?: boolean;
+    children: React.ReactNode;
+}) {
     useEffect(() => {
         const root = document.documentElement;
         const mode = root.dataset.mode;
@@ -26,7 +34,7 @@ export default function SiteLayout({ page, children }: { page: string; children:
         <div className={`site pg-${page}`}>
             <SiteHeader />
             <main>{children}</main>
-            <Newsletter />
+            {newsletter && <Newsletter />}
             <SiteFooter />
         </div>
     );

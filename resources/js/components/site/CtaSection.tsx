@@ -7,6 +7,7 @@ interface Props {
     description?: React.ReactNode;
     secondaryHref?: string;
     secondaryLabel?: string;
+    secondaryIcon?: React.ReactNode;
     id?: string;
     blobColors?: [string, string, string, string];
     ctasClassName?: string;
@@ -32,6 +33,7 @@ export default function CtaSection({
     description = 'Everything unlocked for 7 days. No card needed to start.',
     secondaryHref = '/pricing',
     secondaryLabel = 'See pricing',
+    secondaryIcon,
     id = 'ps-cta',
     blobColors = defaultBlobs,
     ctasClassName = 'ps-ctas',
@@ -59,6 +61,7 @@ export default function CtaSection({
                                 Start free trial <HeroIcon name="arrow-right" variant="mini" />
                             </Link>{' '}
                             <Link href={secondaryHref} className="btn ghost lg">
+                                {secondaryIcon}
                                 {secondaryLabel}
                             </Link>
                         </div>

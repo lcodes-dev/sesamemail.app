@@ -3,6 +3,7 @@
 .agents
 node_modules
 public/build
+public/hot
 bootstrap/ssr
 storage
 tests
@@ -12,4 +13,3 @@ docs
 !.env.example
 *.md
 Dockerfile
-deploy

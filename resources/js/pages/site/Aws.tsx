@@ -656,9 +656,9 @@ export default function Aws() {
                                     For teams that want Sesame on their own servers, self-hosting is an option too. Same
                                     app, on your own infrastructure.
                                 </p>
-                                <a className="btn ghost pc-cta" href="https://github.com/lcodes-dev/sesamemail.app">
+                                <Link className="btn ghost pc-cta" href="/self-hosting">
                                     Self-hosting docs <HeroIcon name="arrow-right" variant="mini" />
-                                </a>
+                                </Link>
                             </div>
                         </article>
                     </div>
