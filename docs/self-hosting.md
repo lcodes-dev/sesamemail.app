@@ -5,20 +5,20 @@ Sesame sends email through Amazon SES in your own AWS account. A self-hosted ins
 You need:
 
 - **An AWS account.** Step 1 covers it.
-- **A Linux server with Docker.** 1 GB of RAM is enough. To install Docker on Debian or Ubuntu, run `curl -fsSL https://get.docker.com | sudo sh`.
-- **A domain for Sesame,** such as `mail.example.com`, served over **HTTPS** by a reverse proxy. AWS only sends delivery events to an `https` address. Coolify, Dokploy, your hosting panel, nginx, or a Cloudflare Tunnel all work. If you have none, [add Caddy](#no-proxy-yet-add-caddy) to the Compose file and it gets the certificate for you.
+- **A Linux server with Docker.** 1 GB of RAM is enough. To install Docker, follow [Docker's install guide](https://docs.docker.com/engine/install/).
+- **A domain for Sesame,** such as `mail.yourdomain.com`. It can also be your domain itself, such as `yourdomain.com`. It must be served over **HTTPS** by a reverse proxy. AWS only sends delivery events to an `https` address. Coolify, Dokploy, your hosting panel, nginx, or a Cloudflare Tunnel all work. If you have none, [add Caddy](#no-proxy-yet-add-caddy) to the Compose file and it gets the certificate for you.
 
 ## 1. Prepare AWS (once, about 15 minutes)
 
 1. **Create the account** at [aws.amazon.com](https://aws.amazon.com). You need a card and a phone number.
    - Choose the **Paid plan**. A Free plan account closes by itself 6 months after sign-up, or sooner when its credits run out, and your email stops with it. New-customer credits still apply on the Paid plan.
    - Turn on MFA for the root user, and don't create access keys for it.
-2. **Set a budget alert.** Go to Billing and Cost Management → Budgets → Create budget → Use a template → Monthly cost budget. Set it to, for example, $10, with your email address. Budgets are free.
+2. **Optional: set a budget alert.** Go to Billing and Cost Management → Budgets → Create budget → Use a template → Monthly cost budget. Set it to, for example, $10, with your email address. Budgets are free.
 3. **Optional: switch the SES pricing plan.** SES accounts created from July 21, 2026 start on the Essentials plan, at $0.16 per 1,000 emails. Sesame already tracks deliveries, bounces and complaints itself, so you can switch to the $0.10 à la carte price in the SES console under **Pricing plan**.
 
 You don't create anything else in AWS by hand. Sesame's setup page connects the account and wires up SES for you.
 
-**What it costs:**
+**What it costs.** These are AWS's prices on December 20, 2026, and they may change:
 
 | Item | Price |
 | --- | --- |
@@ -51,7 +51,7 @@ services:
         restart: unless-stopped
         environment:
             # Your domain. It must be https, or AWS sends no delivery events.
-            APP_URL: https://mail.example.com
+            APP_URL: https://mail.yourdomain.com
             # PostgreSQL listens only on a socket the two containers share: no password to set.
             DATABASE_URL: postgres://sesame@/sesame?host=/run/postgresql
             # Only your proxy can reach Sesame, so the headers it passes on are trusted.
@@ -62,7 +62,7 @@ services:
             # AWS_REGION: eu-west-1
             # SESAME_AWS_ACCESS_KEY_ID: AKIA...
             # SESAME_AWS_SECRET_ACCESS_KEY: ...
-            # MAIL_FROM_ADDRESS: sesame@example.com
+            # MAIL_FROM_ADDRESS: sesame@yourdomain.com
         ports:
             # For a proxy on this server. On Coolify or Dokploy, remove these two lines.
             - '127.0.0.1:8000:8000'
@@ -122,7 +122,7 @@ Now point your proxy at Sesame:
     caddy:
         image: caddy:2
         restart: unless-stopped
-        command: caddy reverse-proxy --from mail.example.com --to sesame:8000
+        command: caddy reverse-proxy --from mail.yourdomain.com --to sesame:8000
         ports:
             - '80:80'
             - '443:443'
@@ -135,7 +135,7 @@ and `caddy: {}` under `volumes:` at the bottom. Run `docker compose up -d` again
 
 ## 3. Create your account
 
-Open `https://mail.example.com`. Until someone has an account, Sesame sends every visitor to its setup page, so do this right after starting it. On the setup page:
+Open `https://mail.yourdomain.com`. Until someone has an account, Sesame sends every visitor to its setup page, so do this right after starting it. On the setup page:
 
 1. **Create your account and workspace,** and pick the AWS region you'll send from. Choose the one closest to your recipients.
 2. **Connect AWS.** Sesame shows a command to paste into [AWS CloudShell](https://console.aws.amazon.com/cloudshell/home). It creates a `sesame` IAM user with only the permissions Sesame needs and prints a key, which you paste back. If you put `SESAME_AWS_ACCESS_KEY_ID` and `SESAME_AWS_SECRET_ACCESS_KEY` in `compose.yml` beforehand, Sesame connects with them and skips this step.

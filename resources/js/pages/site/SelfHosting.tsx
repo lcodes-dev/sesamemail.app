@@ -10,7 +10,7 @@ import SiteLayout from '@/layouts/SiteLayout';
 const caddy = `    caddy:
         image: caddy:2
         restart: unless-stopped
-        command: caddy reverse-proxy --from mail.example.com --to sesame:8000
+        command: caddy reverse-proxy --from mail.yourdomain.com --to sesame:8000
         ports:
             - '80:80'
             - '443:443'
@@ -44,7 +44,7 @@ function yamlLine(line: string) {
     const [, indent, dash, key, rest] = line.match(/^(\s*)(- )?(?:([\w-]+:)(?=\s|$))?(.*)$/) ?? [];
     const hash = rest.indexOf(' # ');
     const value = hash >= 0 ? rest.slice(0, hash) : rest;
-    const parts = value.split(/('[^']*'|https:\/\/mail\.example\.com|mail\.example\.com)/);
+    const parts = value.split(/('[^']*'|https:\/\/mail\.yourdomain\.com|mail\.yourdomain\.com)/);
 
     return (
         <>
@@ -56,7 +56,7 @@ function yamlLine(line: string) {
                     <span key={i} className="s">
                         {part}
                     </span>
-                ) : part.includes('mail.example.com') ? (
+                ) : part.includes('mail.yourdomain.com') ? (
                     <span key={i} className="p">
                         {part}
                     </span>
@@ -238,12 +238,18 @@ export default function SelfHosting() {
                                             <i style={{ background: '#9ccb8a' }} />A domain for Sesame
                                         </h4>
                                         <p>
-                                            Such as <code>mail.example.com</code>, served over HTTPS by a reverse proxy.
+                                            Such as <code>mail.yourdomain.com</code>, or <code>yourdomain.com</code>{' '}
+                                            itself, served over HTTPS by a reverse proxy.
                                         </p>
                                     </div>
                                 </div>
-                                <p>To install Docker on Debian or Ubuntu, run:</p>
-                                <Code lang="sh">curl -fsSL https://get.docker.com | sudo sh</Code>
+                                <p>
+                                    To install Docker, follow{' '}
+                                    <a className="ln" href="https://docs.docker.com/engine/install/">
+                                        Docker's install guide
+                                    </a>
+                                    .
+                                </p>
                                 <p>
                                     AWS only sends delivery events to an <code>https</code> address. Coolify, Dokploy,
                                     your hosting panel, nginx, or a Cloudflare Tunnel all work. If you have none,{' '}
@@ -284,7 +290,7 @@ export default function SelfHosting() {
                                     </ul>
                                 </li>
                                 <li>
-                                    <strong>Set a budget alert.</strong> Go to{' '}
+                                    <strong>Optional: set a budget alert.</strong> Go to{' '}
                                     <strong>
                                         Billing and Cost Management → Budgets → Create budget → Use a template → Monthly
                                         cost budget
@@ -305,6 +311,7 @@ export default function SelfHosting() {
                                 </p>
                             </Callout>
                             <h3>What it costs</h3>
+                            <p>These are AWS's prices on December 20, 2026, and they may change.</p>
                             <div className="tbl" id="cost-table">
                                 <table>
                                     <thead>
@@ -434,7 +441,7 @@ export default function SelfHosting() {
 
                         <Section id="s3" n="3" title="Create your account">
                             <p>
-                                Open <code>https://mail.example.com</code>.
+                                Open <code>https://mail.yourdomain.com</code>.
                             </p>
                             <Callout kind="imp" icon="clock">
                                 <p>

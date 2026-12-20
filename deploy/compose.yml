@@ -8,7 +8,7 @@ services:
         restart: unless-stopped
         environment:
             # Your domain. It must be https, or AWS sends no delivery events.
-            APP_URL: https://mail.example.com
+            APP_URL: https://mail.yourdomain.com
             # PostgreSQL listens only on a socket the two containers share: no password to set.
             DATABASE_URL: postgres://sesame@/sesame?host=/run/postgresql
             # Only your proxy can reach Sesame, so the headers it passes on are trusted.
@@ -19,7 +19,7 @@ services:
             # AWS_REGION: eu-west-1
             # SESAME_AWS_ACCESS_KEY_ID: AKIA...
             # SESAME_AWS_SECRET_ACCESS_KEY: ...
-            # MAIL_FROM_ADDRESS: sesame@example.com
+            # MAIL_FROM_ADDRESS: sesame@yourdomain.com
         ports:
             # For a proxy on this server. On Coolify or Dokploy, remove these two lines.
             - '127.0.0.1:8000:8000'

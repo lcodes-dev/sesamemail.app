@@ -24,8 +24,8 @@ Sesame Mail is an open-source email platform for transactional email, shared tea
 You need:
 
 - **An AWS account** for Amazon SES.
-- **A Linux server with Docker** (1 GB of RAM is enough).
-- **A domain name** (such as `mail.example.com`) served over HTTPS by a reverse proxy: Coolify, Dokploy, nginx, a hosting panel, or Caddy. AWS only sends delivery events to an `https` address.
+- **A Linux server with [Docker](https://docs.docker.com/engine/install/)** (1 GB of RAM is enough).
+- **A domain name**, such as `mail.yourdomain.com` or `yourdomain.com` itself, served over HTTPS by a reverse proxy: Coolify, Dokploy, nginx, a hosting panel, or Caddy. AWS only sends delivery events to an `https` address.
 
 ### Quick start
 
@@ -42,7 +42,7 @@ services:
         restart: unless-stopped
         environment:
             # Your domain. It must be https, or AWS sends no delivery events.
-            APP_URL: https://mail.example.com
+            APP_URL: https://mail.yourdomain.com
             # PostgreSQL listens only on a socket the two containers share: no password to set.
             DATABASE_URL: postgres://sesame@/sesame?host=/run/postgresql
             # Only your proxy can reach Sesame, so the headers it passes on are trusted.
@@ -53,7 +53,7 @@ services:
             # AWS_REGION: eu-west-1
             # SESAME_AWS_ACCESS_KEY_ID: AKIA...
             # SESAME_AWS_SECRET_ACCESS_KEY: ...
-            # MAIL_FROM_ADDRESS: sesame@example.com
+            # MAIL_FROM_ADDRESS: sesame@yourdomain.com
         ports:
             # For a proxy on this server. On Coolify or Dokploy, remove these two lines.
             - '127.0.0.1:8000:8000'
@@ -98,7 +98,7 @@ This starts two containers:
 - **`sesame`** — generates its encryption key on first run, migrates the database, and runs the web app, queue worker, and scheduler in a single process.
 - **`postgres`** — PostgreSQL 18, connected to Sesame over a shared Unix socket (no exposed port or password to manage).
 
-Next, open `https://mail.example.com` in your browser to create your owner account, connect AWS, and verify your first sending domain.
+Next, open `https://mail.yourdomain.com` in your browser to create your owner account, connect AWS, and verify your first sending domain.
 
 No reverse proxy yet, or deploying with Coolify? The [self-hosting guide](docs/self-hosting.md#2-start-sesame) shows the Caddy service to add for automatic HTTPS, and the Coolify setup.
 
