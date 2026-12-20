@@ -90,7 +90,7 @@ func (Invitations) Store(r *web.Request) *web.Response {
 		if err := logIn(r, user); err != nil {
 			return web.Fail(err)
 		}
-		if err := actions.AcceptInvitation(r, &membership, r.IP()); err != nil {
+		if err := actions.AcceptInvitation(r, &membership); err != nil {
 			return web.Fail(err)
 		}
 	}
@@ -107,13 +107,12 @@ func acceptNewAccount(r *web.Request, membership *models.Membership, user *model
 	if err != nil {
 		return err
 	}
-	ip := r.IP()
 	err = db.Transaction(r, func(ctx context.Context) error {
 		if err := model.Update(ctx, user, db.Values{"name": form.Name, "password": password, "email_verified_at": date.Now(ctx)}); err != nil {
 			return err
 		}
 
-		return actions.AcceptInvitation(ctx, membership, ip)
+		return actions.AcceptInvitation(ctx, membership)
 	})
 	if err != nil {
 		return err

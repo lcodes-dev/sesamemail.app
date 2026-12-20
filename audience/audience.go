@@ -27,11 +27,9 @@ type NewMember struct {
 
 // Consent is how someone came to be on a list. Attested means the workspace vouches they already agreed.
 type Consent struct {
-	Kind      models.ConsentKind
-	Attested  bool
-	IP        *string
-	UserAgent *string
-	Detail    map[string]any
+	Kind     models.ConsentKind
+	Attested bool
+	Detail   map[string]any
 }
 
 // Subscribe adds the contact to the list, or leaves them where they are if already subscribed. A double opt-in list
@@ -141,8 +139,6 @@ func RecordConsent(ctx context.Context, contact *models.Contact, listID *uuid.UU
 		ContactID:   contact.ID,
 		ListID:      listID,
 		Kind:        consent.Kind,
-		IP:          consent.IP,
-		UserAgent:   consent.UserAgent,
 	}
 	if consent.Detail != nil {
 		record.Detail = &db.JSON[map[string]any]{V: consent.Detail}

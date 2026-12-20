@@ -34,10 +34,5 @@ func fromLink(r *web.Request) (models.Contact, models.ContactList, models.Member
 
 // consentFrom records the subscriber's own action, with where it came from.
 func consentFrom(r *web.Request, kind models.ConsentKind) audience.Consent {
-	return audience.Consent{
-		Kind:      kind,
-		Attested:  true,
-		IP:        new(r.IP()),
-		UserAgent: new(r.Header.Get("User-Agent")),
-	}
+	return audience.Consent{Kind: kind, Attested: true}
 }

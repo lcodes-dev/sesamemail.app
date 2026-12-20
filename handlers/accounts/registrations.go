@@ -76,7 +76,6 @@ func (Registrations) Store(r *web.Request) *web.Response {
 			ActorID:     &user.ID,
 			Action:      "user.signed_up",
 			WorkspaceID: &workspace.ID,
-			IP:          r.IP(),
 		}
 		_, err = audit.Record(ctx)
 

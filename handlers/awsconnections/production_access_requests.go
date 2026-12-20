@@ -62,7 +62,7 @@ func (ProductionAccessRequests) Store(r *web.Request) *web.Response {
 		WebsiteURL: form.WebsiteURL,
 		UseCase:    form.UseCase,
 		Contacts:   form.Contacts,
-	}, r.IP())
+	})
 	if err != nil {
 		return web.Fail(err)
 	}

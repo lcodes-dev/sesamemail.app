@@ -109,7 +109,7 @@ func SaveAwsConnection(ctx context.Context, workspace *models.Workspace, form Aw
 }
 
 // SaveAndConnectAws saves the workspace's AWS credentials, audits the change, and starts connecting it.
-func SaveAndConnectAws(ctx context.Context, workspace *models.Workspace, user *models.User, ip string, credentials AwsCredentials, externalID string) (models.AwsConnection, error) {
+func SaveAndConnectAws(ctx context.Context, workspace *models.Workspace, user *models.User, credentials AwsCredentials, externalID string) (models.AwsConnection, error) {
 	connection, err := db.TransactionValue(ctx, func(ctx context.Context) (models.AwsConnection, error) {
 		connection, err := SaveAwsConnection(ctx, workspace, credentials, externalID)
 		if err != nil {
@@ -122,7 +122,6 @@ func SaveAndConnectAws(ctx context.Context, workspace *models.Workspace, user *m
 			WorkspaceID: &workspace.ID,
 			TargetType:  "aws_connection",
 			TargetID:    connection.ID.String(),
-			IP:          ip,
 			Summary:     map[string]any{"credential_mode": credentials.Method},
 		}.Record(ctx)
 
@@ -175,7 +174,7 @@ func StartOverAwsStack(ctx context.Context, workspace *models.Workspace) error {
 
 // RetryAwsConnection resets a non-pending connection to pending, audits the retry, and starts ConnectAws again.
 // It returns false when the connection is already pending.
-func RetryAwsConnection(ctx context.Context, workspace *models.Workspace, connection *models.AwsConnection, user *models.User, ip string) (bool, error) {
+func RetryAwsConnection(ctx context.Context, workspace *models.Workspace, connection *models.AwsConnection, user *models.User) (bool, error) {
 	if connection.Status == models.ConnectionPending {
 		return false, nil
 	}
@@ -194,7 +193,6 @@ func RetryAwsConnection(ctx context.Context, workspace *models.Workspace, connec
 			WorkspaceID: &workspace.ID,
 			TargetType:  "aws_connection",
 			TargetID:    connection.ID.String(),
-			IP:          ip,
 		}.Record(ctx)
 
 		return err

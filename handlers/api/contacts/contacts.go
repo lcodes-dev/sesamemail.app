@@ -30,18 +30,14 @@ type SaveContact struct {
 
 // ConsentProof is what the customer's site knows about how the contact agreed. Attested vouches that they did.
 type ConsentProof struct {
-	Attested  bool    `json:"attested"`
-	IP        *string `json:"ip"`
-	UserAgent *string `json:"user_agent"`
-	Source    *string `json:"source"`
+	Attested bool    `json:"attested"`
+	Source   *string `json:"source"`
 }
 
 func (f *SaveContact) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Max(255)),
 		rule.Field(&f.Lists, rule.Max(100)),
-		rule.Field(&f.Consent.IP, rule.Max(64)),
-		rule.Field(&f.Consent.UserAgent, rule.Max(1000)),
 		rule.Field(&f.Consent.Source, rule.Max(255)),
 	)
 }
@@ -289,7 +285,7 @@ func consentOf(kind models.ConsentKind, proof ConsentProof) audience.Consent {
 		detail["source"] = *proof.Source
 	}
 
-	return audience.Consent{Kind: kind, Attested: proof.Attested, IP: proof.IP, UserAgent: proof.UserAgent, Detail: detail}
+	return audience.Consent{Kind: kind, Attested: proof.Attested, Detail: detail}
 }
 
 func find(r *web.Request) (models.Contact, error) {

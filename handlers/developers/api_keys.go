@@ -43,7 +43,7 @@ func (APIKeys) Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := auditKey(r, user, &key, "api_key.created", r.IP()); err != nil {
+	if err := auditKey(r, user, &key, "api_key.created"); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "api_key", plaintext)
@@ -65,7 +65,7 @@ func (APIKeys) Destroy(r *web.Request) *web.Response {
 	if err := model.Update(r, &key, db.Values{"revoked_at": date.Now(r)}); err != nil {
 		return web.Fail(err)
 	}
-	if err := auditKey(r, user, &key, "api_key.revoked", r.IP()); err != nil {
+	if err := auditKey(r, user, &key, "api_key.revoked"); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", key.Name+" was revoked.")
@@ -73,7 +73,7 @@ func (APIKeys) Destroy(r *web.Request) *web.Response {
 	return web.RedirectRoute("developers.show", "workspace", &workspace)
 }
 
-func auditKey(ctx context.Context, user *models.User, key *models.ApiKey, action, ip string) error {
+func auditKey(ctx context.Context, user *models.User, key *models.ApiKey, action string) error {
 	_, err := models.Audit{
 		ActorType:   models.ActorUser,
 		ActorID:     &user.ID,
@@ -81,7 +81,6 @@ func auditKey(ctx context.Context, user *models.User, key *models.ApiKey, action
 		WorkspaceID: &key.WorkspaceID,
 		TargetType:  "api_key",
 		TargetID:    key.ID.String(),
-		IP:          ip,
 		Summary:     map[string]any{"name": key.Name},
 	}.Record(ctx)
 

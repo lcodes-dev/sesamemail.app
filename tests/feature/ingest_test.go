@@ -98,6 +98,31 @@ func TestEventsWithoutAKnownMessageAreExternalAndSanitised(t *testing.T) {
 	}
 }
 
+func TestOpensAndClicksKeepNoIPAddressOrUserAgent(t *testing.T) {
+	client := tests.New(t)
+	s, region := ingestible(client)
+	open := map[string]any{
+		"eventType": "Open",
+		"mail": map[string]any{
+			"timestamp":   "2026-12-03T10:00:00Z",
+			"messageId":   "ses-elsewhere",
+			"destination": []string{"reader@example.com"},
+			"tags":        map[string]any{"ses:configuration-set": []string{*s.region.ConfigSet}},
+		},
+		"open": map[string]any{"ipAddress": "198.51.100.7", "userAgent": "Mozilla/5.0 (Reader)", "timestamp": "2026-12-03T10:05:00Z"},
+	}
+
+	check(ingest.Ingest(client.Context(), &region, notification(topic, open)))
+
+	event := events(client, &s.workspace)[0]
+	if event.EventType != models.OpenEvent || event.Detail != nil {
+		t.Errorf("event = %s %v", event.EventType, event.Detail)
+	}
+	if payload := string(event.Payload.V); strings.Contains(payload, "198.51.100.7") || strings.Contains(payload, "Reader") {
+		t.Errorf("payload kept the reader: %s", payload)
+	}
+}
+
 func TestARepeatedSNSDeliveryIsStoredOnce(t *testing.T) {
 	client := tests.New(t)
 	s, region := ingestible(client)

@@ -28,7 +28,6 @@ func (SendingPause) Destroy(r *web.Request) *web.Response {
 		ActorID:     &user.ID,
 		Action:      "workspace.resumed",
 		WorkspaceID: &workspace.ID,
-		IP:          r.IP(),
 	}.Record(r)
 	if err != nil {
 		return web.Fail(err)

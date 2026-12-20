@@ -35,7 +35,6 @@ func (AIConnections) Destroy(r *web.Request) *web.Response {
 		WorkspaceID: &workspace.ID,
 		TargetType:  "oauth_client",
 		TargetID:    client.ID.String(),
-		IP:          r.IP(),
 		Summary:     map[string]any{"name": client.Name},
 	}.Record(r)
 	if err != nil {

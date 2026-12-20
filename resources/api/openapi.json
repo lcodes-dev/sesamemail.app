@@ -419,8 +419,6 @@
                                 },
                                 "consent": {
                                     "attested": true,
-                                    "ip": "203.0.113.9",
-                                    "user_agent": "Mozilla/5.0",
                                     "source": "account settings"
                                 }
                             }
@@ -719,18 +717,10 @@
                     },
                     "consent": {
                         "type": "object",
-                        "description": "How the contact agreed: attested (you vouch they opted in), ip, user_agent and source, kept with the consent record.",
+                        "description": "How the contact agreed: attested (you vouch they opted in) and source, kept with the consent record. Sesame stores no IP address or user agent.",
                         "properties": {
                             "attested": {
                                 "type": "boolean"
-                            },
-                            "ip": {
-                                "type": "string",
-                                "maxLength": 64
-                            },
-                            "user_agent": {
-                                "type": "string",
-                                "maxLength": 1000
                             },
                             "source": {
                                 "type": "string",
