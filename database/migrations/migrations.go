@@ -58,4 +58,5 @@ var All = []db.Migration{
 	{Name: "2026_12_16_100000_simplify_workspace_roles", Run: simplifyWorkspaceRoles},
 	{Name: "2026_12_20_100000_forget_ip_addresses_and_user_agents", Run: forgetIPAddressesAndUserAgents},
 	{Name: "2026_12_20_200000_dns_setup", Run: dnsSetup},
+	{Name: "2026_12_21_100000_dns_found", Run: dnsFound},
 }

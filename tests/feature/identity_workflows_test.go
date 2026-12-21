@@ -259,3 +259,20 @@ func TestAskingToCheckStartsTheQuickChecksOver(t *testing.T) {
 		t.Errorf("next check at %v; want within 30 s again", next)
 	}
 }
+
+func TestRecordsSesameSeesBeforeAWSAreNotedAsFound(t *testing.T) {
+	client := tests.New(t)
+	domain := pendingIdentity(client, models.DomainIdentity, "slow-acme.io")
+	run := workflowtest.Start(client, workflows.VerifyIdentity{IdentityID: domain.ID})
+	if found := identityNow(client, domain).DnsFoundAt; found != nil {
+		t.Fatalf("dns found at %v before the records were published", found)
+	}
+
+	client.Travel(31 * time.Second)
+	run.Advance().AssertWaitingFor(workflows.CheckNow(domain.ID))
+
+	waiting := identityNow(client, domain)
+	if waiting.DnsFoundAt == nil || waiting.Status != models.IdentityVerifying {
+		t.Errorf("identity = %s, dns found at %v", waiting.Status, waiting.DnsFoundAt)
+	}
+}

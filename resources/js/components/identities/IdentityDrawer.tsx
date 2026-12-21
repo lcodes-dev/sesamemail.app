@@ -53,8 +53,9 @@ export default function IdentityDrawer({
     const isDomain = identity.kind === 'domain';
     const href = `${base}/identities/${identity.id}`;
     const domain = isDomain ? identity.name : identity.name.split('@')[1];
+    const found = isDomain && identity.status !== 'verified' && identity.dns_found_at !== null;
     const provider =
-        isDomain && !identity.imported && identity.status !== 'verified' && records.length > 0
+        isDomain && !identity.imported && identity.status !== 'verified' && records.length > 0 && !found
             ? identity.dns_provider
             : null;
 
@@ -89,7 +90,7 @@ export default function IdentityDrawer({
                         <Button variant={provider ? 'secondary' : 'primary'} onClick={() => post('dns-checks')}>
                             {identity.status === 'failed'
                                 ? 'Check again'
-                                : provider
+                                : provider || found
                                   ? 'Check DNS now'
                                   : isDomain
                                     ? 'Add records and verify'
@@ -302,6 +303,9 @@ function lead(identity: Identity, records: number, inboxes: Props['inboxes'], pr
             : 'We emailed a confirmation link to this address. Once someone clicks it, it can send. The link expires 24 hours after it was sent.';
     }
     if (identity.status !== 'verified') {
+        if (identity.dns_found_at) {
+            return `${identity.name}’s records are in place. AWS confirms them on its own schedule, usually within minutes, and Sesame keeps checking. Receiving can be set up once it sends.`;
+        }
         if (records > 0 && provider) {
             return identity.dns_setup_started_at
                 ? `${identity.name} can’t send yet. Once you approve the records at ${provider}, Sesame verifies it on its own. Receiving can be set up once it sends.`
@@ -327,6 +331,10 @@ function sends(identity: Identity) {
     }
     if (identity.status === 'failed') {
         return 'Failed';
+    }
+
+    if (identity.kind === 'domain' && identity.dns_found_at) {
+        return 'Records found, waiting for AWS';
     }
 
     return identity.kind === 'domain' ? 'Waiting for DNS' : 'Waiting for click';

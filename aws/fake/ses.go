@@ -306,7 +306,8 @@ func (f *AWS) identity(now time.Time, target aws.Target, name string) *aws.Email
 		return nil
 	}
 
-	verified := stored.published(now, name)
+	// "slow" domains have their records in DNS, but SES never gets round to seeing them.
+	verified := stored.published(now, name) && !strings.Contains(name, "slow")
 	dkim, mailFrom := aws.DkimPending, aws.MailFromPending
 	switch {
 	case verified:

@@ -315,8 +315,14 @@ func checkRecords(ctx context.Context, identity *models.Identity, now time.Time)
 			return false, err
 		}
 	}
+	switch {
+	case !ready && identity.DnsFoundAt != nil:
+		err = model.Update(ctx, identity, db.Values{"dns_found_at": nil})
+	case ready && identity.DnsFoundAt == nil && len(records) > 0:
+		err = model.Update(ctx, identity, db.Values{"dns_found_at": now})
+	}
 
-	return ready, nil
+	return ready, err
 }
 
 // sesPollDue says whether to ask SES even though DNS doesn't look right yet: the customer's resolver may lag.

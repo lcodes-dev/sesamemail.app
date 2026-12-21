@@ -129,6 +129,17 @@ export function needsOf(workspace: SharedWorkspace & { base: string }, props: Da
                 detail: identity.last_error ?? 'Check it and try again.',
                 action,
             });
+        } else if (identity.kind === 'domain' && identity.dns_found_at) {
+            needs.push({
+                tone: 'info',
+                title: `${identity.name}’s records are in place`,
+                detail: 'Waiting for AWS to confirm them. That usually takes minutes, now and then a few hours.',
+                action: {
+                    label: 'Check DNS now',
+                    href: `${base}/identities/${identity.id}/dns-checks`,
+                    method: 'post',
+                },
+            });
         } else if (identity.kind === 'domain') {
             needs.push({
                 tone: 'warn',

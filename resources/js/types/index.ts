@@ -45,6 +45,7 @@ export interface Identity {
     last_error: string | null;
     dns_provider: string | null;
     dns_setup_started_at: string | null;
+    dns_found_at: string | null;
     next_check_at: string | null;
     verified_at: string | null;
     created_at: string;
