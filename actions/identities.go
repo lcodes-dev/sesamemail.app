@@ -115,6 +115,36 @@ func RetryReceiving(ctx context.Context, connection *models.AwsConnection) error
 	return enableReceivingForRegions(ctx, failed)
 }
 
+// FindDnsProviders looks again for the DNS host of the connection's unverified domains, since a stack update may
+// have granted what the run's own lookup was denied.
+func FindDnsProviders(ctx context.Context, connection *models.AwsConnection) error {
+	if connection.PermissionsOutdated() {
+		return nil
+	}
+	unverified, err := model.Query[models.Identity]().
+		WhereEq("aws_connection_id", connection.ID).
+		WhereEq("kind", models.DomainIdentity).
+		WhereEq("imported", false).
+		WhereEq("receiving", false).
+		WhereIn("status", []models.IdentityStatus{models.IdentityPending, models.IdentityVerifying}).
+		WhereNull("dns_provider").
+		Get(ctx)
+	if err != nil || len(unverified) == 0 {
+		return err
+	}
+	driver, err := services.From(ctx).AWS()
+	if err != nil {
+		return err
+	}
+	for _, identity := range unverified {
+		if err := workflows.FindDnsProvider(ctx, &identity, driver); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func enableReceivingForRegions(ctx context.Context, regionIDs []uuid.UUID) error {
 	receiving, err := model.Query[models.Identity]().
 		WhereIn("connection_region_id", regionIDs).

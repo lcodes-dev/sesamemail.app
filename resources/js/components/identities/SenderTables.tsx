@@ -38,7 +38,15 @@ function RegionCell({ region }: { region: string }) {
     );
 }
 
-function Sends({ status, kind }: { status: Identity['status']; kind: Identity['kind'] }) {
+function Sends({
+    status,
+    kind,
+    found = false,
+}: {
+    status: Identity['status'];
+    kind: Identity['kind'];
+    found?: boolean;
+}) {
     if (identityReady(status)) {
         return (
             <span className="inline-flex items-center gap-1.5 text-ink-muted">
@@ -49,6 +57,10 @@ function Sends({ status, kind }: { status: Identity['status']; kind: Identity['k
     }
     if (status === 'failed') {
         return <Pill tone="bad">Failed</Pill>;
+    }
+
+    if (found) {
+        return <Pill tone="neutral">Waiting for AWS</Pill>;
     }
 
     return <Pill tone="warn">{kind === 'domain' ? 'Waiting for DNS' : 'Waiting for click'}</Pill>;
@@ -235,7 +247,7 @@ export function DomainsTable({
                                 <RegionCell region={domain.region} />
                             </td>
                             <td>
-                                <Sends status={domain.status} kind="domain" />
+                                <Sends status={domain.status} kind="domain" found={domain.dns_found_at !== null} />
                             </td>
                             <td className="max-sm:hidden" onClick={(event) => event.stopPropagation()}>
                                 {receives ? (

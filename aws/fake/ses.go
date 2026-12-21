@@ -20,9 +20,10 @@ type identity struct {
 	mailFromDomain   string
 }
 
-// published stands in for the customer publishing the records and SES seeing them.
+// published stands in for the customer publishing the records and SES seeing them. Names with "fail" fail, and
+// names with "pending" never get their records.
 func (i *identity) published(now time.Time, name string) bool {
-	return !strings.Contains(name, "fail") && now.Sub(i.created) >= verificationDelay
+	return !strings.Contains(name, "fail") && !strings.Contains(name, "pending") && now.Sub(i.created) >= verificationDelay
 }
 
 type review struct {
@@ -193,6 +194,28 @@ func (f *AWS) PutMailFrom(ctx context.Context, target aws.Target, name, mailFrom
 	})
 }
 
+// DnsSetup stands in for Domain Connect: domains with "cloudflare" or "godaddy" in their name are hosted there,
+// and every other provider is unsupported.
+func (f *AWS) DnsSetup(ctx context.Context, target aws.Target, name string) (aws.DnsSetup, error) {
+	if err := f.call(ctx, "ses:CreateDnsSetupUrl", target); err != nil {
+		return aws.DnsSetup{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	name = strings.ToLower(name)
+	if _, ok := f.identities[key{target.Region, name}]; !ok {
+		return aws.DnsSetup{}, fmt.Errorf("NotFoundException: %s", name)
+	}
+	for _, provider := range []string{"Cloudflare", "GoDaddy"} {
+		if strings.Contains(name, strings.ToLower(provider)) {
+			return aws.DnsSetup{Provider: provider, URL: "https://example.com/domain-connect/" + strings.ToLower(provider) + "?domain=" + name}, nil
+		}
+	}
+
+	return aws.DnsSetup{}, aws.ErrDnsSetupUnsupported
+}
+
 func (f *AWS) PutIdentityConfigurationSet(ctx context.Context, target aws.Target, name, configurationSet string) error {
 	return f.updateIdentity(ctx, "ses:PutEmailIdentityConfigurationSetAttributes", target, name, func(identity *identity) {
 		identity.configurationSet = configurationSet
@@ -283,7 +306,8 @@ func (f *AWS) identity(now time.Time, target aws.Target, name string) *aws.Email
 		return nil
 	}
 
-	verified := stored.published(now, name)
+	// "slow" domains have their records in DNS, but SES never gets round to seeing them.
+	verified := stored.published(now, name) && !strings.Contains(name, "slow")
 	dkim, mailFrom := aws.DkimPending, aws.MailFromPending
 	switch {
 	case verified:

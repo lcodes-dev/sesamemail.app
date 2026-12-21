@@ -35,6 +35,8 @@ export interface DashboardNeedsInput {
     billing: Billing | null;
     paused: string | null;
     can_resume: boolean;
+    permissions_outdated: boolean;
+    update_permissions_url: string | null;
 }
 
 const severity: Record<Tone, number> = { bad: 0, warn: 1, info: 2, ok: 3 };
@@ -105,6 +107,18 @@ export function needsOf(workspace: SharedWorkspace & { base: string }, props: Da
         });
     }
 
+    if (connection && props.permissions_outdated) {
+        const url = props.update_permissions_url;
+        needs.push({
+            tone: 'warn',
+            title: 'Update your AWS permissions',
+            detail: url
+                ? 'This version of Sesame needs a few more permissions in your AWS account. It takes a minute in CloudFormation.'
+                : 'This version of Sesame needs a few more permissions in your AWS account. Ask an owner to update them.',
+            action: url ? { label: 'Update permissions ↗', href: url, external: true, primary: true } : undefined,
+        });
+    }
+
     for (const identity of identities.filter((identity) => identity.status !== 'verified')) {
         const action = { label: 'Open', href: `${base}/identities/${identity.id}` };
 
@@ -114,6 +128,17 @@ export function needsOf(workspace: SharedWorkspace & { base: string }, props: Da
                 title: `${identity.name} couldn’t be verified`,
                 detail: identity.last_error ?? 'Check it and try again.',
                 action,
+            });
+        } else if (identity.kind === 'domain' && identity.dns_found_at) {
+            needs.push({
+                tone: 'info',
+                title: `${identity.name}’s records are in place`,
+                detail: 'Waiting for AWS to confirm them. That usually takes minutes, now and then a few hours.',
+                action: {
+                    label: 'Check DNS now',
+                    href: `${base}/identities/${identity.id}/dns-checks`,
+                    method: 'post',
+                },
             });
         } else if (identity.kind === 'domain') {
             needs.push({

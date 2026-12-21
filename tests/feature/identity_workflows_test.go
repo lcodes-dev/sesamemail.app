@@ -239,3 +239,40 @@ func TestDNSIsCheckedEveryThirtySecondsAtFirst(t *testing.T) {
 		t.Errorf("next check at %v; want within 30 s of %v", next, started)
 	}
 }
+
+func TestAskingToCheckStartsTheQuickChecksOver(t *testing.T) {
+	client := tests.New(t)
+	domain := pendingIdentity(client, models.DomainIdentity, "pending-acme.io")
+	token := workflows.CheckNow(domain.ID)
+	run := workflowtest.Start(client, workflows.VerifyIdentity{IdentityID: domain.ID})
+	for range 64 {
+		client.Travel(5 * time.Minute)
+		run.Advance()
+	}
+	if next := identityNow(client, domain).NextCheckAt; next == nil || next.Sub(date.Now(client.Context())) <= 31*time.Second {
+		t.Fatalf("next check at %v; want the checks to have backed off", next)
+	}
+
+	run.Resume(token, struct{}{}).AssertWaitingFor(token)
+
+	if next := identityNow(client, domain).NextCheckAt; next == nil || next.Sub(date.Now(client.Context())) > 31*time.Second {
+		t.Errorf("next check at %v; want within 30 s again", next)
+	}
+}
+
+func TestRecordsSesameSeesBeforeAWSAreNotedAsFound(t *testing.T) {
+	client := tests.New(t)
+	domain := pendingIdentity(client, models.DomainIdentity, "slow-acme.io")
+	run := workflowtest.Start(client, workflows.VerifyIdentity{IdentityID: domain.ID})
+	if found := identityNow(client, domain).DnsFoundAt; found != nil {
+		t.Fatalf("dns found at %v before the records were published", found)
+	}
+
+	client.Travel(31 * time.Second)
+	run.Advance().AssertWaitingFor(workflows.CheckNow(domain.ID))
+
+	waiting := identityNow(client, domain)
+	if waiting.DnsFoundAt == nil || waiting.Status != models.IdentityVerifying {
+		t.Errorf("identity = %s, dns found at %v", waiting.Status, waiting.DnsFoundAt)
+	}
+}

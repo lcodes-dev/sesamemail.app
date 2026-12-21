@@ -1,19 +1,15 @@
 package dashboard
 
 import (
-	"cmp"
 	"context"
-	"sync"
 	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
-	"go.laravel.com/model"
 	"go.laravel.com/web"
 	"uuid"
 
 	"app/access"
-	"app/billing"
 	"app/models"
 )
 
@@ -41,53 +37,35 @@ type unanswered struct {
 	LastMessageAt time.Time        `json:"last_message_at"`
 }
 
-// Show is the workspace's overview. Each query is a lazy prop, so a partial reload runs only the ones it asks for.
+// Show is the workspace's overview.
 func Show(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	connection, err := models.ConnectionOf(r, &workspace)
-	if err != nil {
-		return web.Fail(err)
-	}
-	canResume, err := auth.Can(r, models.ManageAwsConnection(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
 	canManageBilling, err := auth.Can(r, models.ManageBilling(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}
-	var paused *string
-	if workspace.SendingStatus == models.Paused {
-		paused = cmp.Or(workspace.StatusNote, new(""))
-	}
-
-	var (
-		regionsOnce   sync.Once
-		loadedRegions []models.ConnectionRegion
-		regionsErr    error
-	)
-	regions := func(ctx context.Context) ([]models.ConnectionRegion, error) {
-		regionsOnce.Do(func() {
-			if connection == nil {
-				return
-			}
-			loadedRegions, regionsErr = connection.SortedRegions(ctx)
-		})
-
-		return loadedRegions, regionsErr
+	needs, err := NeedsOf(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
 	}
 
 	return inertia.Render("Dashboard", inertia.Props{
-		"connection": connection,
-		"problems": inertia.Lazy(func(ctx context.Context) ([]string, error) {
-			loaded, err := regions(ctx)
-			return wiringProblems(loaded), err
-		}),
-		"regions": inertia.Lazy(func(ctx context.Context) ([]regionCard, error) {
-			loaded, err := regions(ctx)
-			return cards(loaded), err
-		}),
-		"identities": inertia.Lazy(model.Related[models.Identity](&workspace, "identities").OrderBy("created_at").Get),
+		"connection":             needs.Connection,
+		"problems":               needs.Problems,
+		"regions":                needs.Regions,
+		"identities":             needs.Identities,
+		"inboxes":                needs.Inboxes,
+		"ai_drafts":              needs.AIDrafts,
+		"first_run":              needs.FirstRun,
+		"has_templates":          needs.HasTemplates,
+		"has_keys":               needs.HasKeys,
+		"billing":                needs.Billing,
+		"paused":                 needs.Paused,
+		"can_resume":             needs.CanResume,
+		"permissions_outdated":   needs.PermissionsOutdated,
+		"update_permissions_url": needs.UpdatePermissionsURL,
+		// The page counts its own list, so the sidebar doesn't load it a second time.
+		"needs": nil,
 		"stats": inertia.Lazy(func(ctx context.Context) (models.Stats, error) {
 			return models.StatsOf(ctx, &workspace.ID)
 		}),
@@ -97,25 +75,10 @@ func Show(r *web.Request) *web.Response {
 		"latest_events": inertia.Lazy(func(ctx context.Context) ([]models.LatestEvent, error) {
 			return models.LatestEventsOf(ctx, workspace.ID, 4)
 		}),
-		"ai_drafts": inertia.Lazy(func(ctx context.Context) ([]models.AIDraft, error) {
-			return models.AIDraftsOf(ctx, workspace.ID)
-		}),
 		"unanswered": inertia.Lazy(func(ctx context.Context) ([]unanswered, error) {
 			return oldestUnanswered(ctx, &workspace)
 		}),
-		"inboxes": inertia.Lazy(func(ctx context.Context) ([]models.InboxSummary, error) {
-			return models.InboxSummariesOf(ctx, workspace.ID)
-		}),
-		"first_run": inertia.Lazy(func(ctx context.Context) (bool, error) {
-			hasEvents, err := model.Related[models.EmailEvent](&workspace, "email_events").Exists(ctx)
-			return !hasEvents, err
-		}),
-		"has_templates":      inertia.Lazy(model.Related[models.Template](&workspace, "templates").Exists),
-		"has_keys":           inertia.Lazy(model.Related[models.ApiKey](&workspace, "api_keys").WhereNull("revoked_at").Exists),
-		"billing":            inertia.Lazy(func(ctx context.Context) (*billing.Summary, error) { return billing.SummaryOf(ctx, &workspace) }),
 		"can_manage_billing": canManageBilling,
-		"paused":             paused,
-		"can_resume":         canResume,
 	})
 }
 

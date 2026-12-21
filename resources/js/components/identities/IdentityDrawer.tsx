@@ -7,7 +7,7 @@ import Drawer from '@/components/ui/Drawer';
 import Field from '@/components/ui/Field';
 import IdentityStatus from '@/components/identities/IdentityStatus';
 import KeyValueList from '@/components/ui/KeyValueList';
-import Notice from '@/components/ui/Notice';
+import Notice, { UpdatePermissionsNotice } from '@/components/ui/Notice';
 import RecordTable from '@/components/ui/RecordTable';
 import { dateTime, day } from '@/lib/format';
 import { usePollWhile, useQuery, useWorkspace } from '@/lib/hooks';
@@ -20,6 +20,8 @@ export interface Selected {
     })[];
     senders: { id: string; local_part: string; reply_to: string | null }[];
     campaigns: { id: string; name: string; scheduled_at: string | null }[];
+    permissions_outdated: boolean;
+    update_permissions_url: string | null;
 }
 
 interface Props extends Selected {
@@ -34,7 +36,16 @@ const purposes = {
     dmarc: 'DMARC',
 };
 
-export default function IdentityDrawer({ identity, records, senders, campaigns, inboxes, receives }: Props) {
+export default function IdentityDrawer({
+    identity,
+    records,
+    senders,
+    campaigns,
+    inboxes,
+    receives,
+    permissions_outdated,
+    update_permissions_url,
+}: Props) {
     const { base } = useWorkspace();
     const requested = useQuery().has('delete');
     const [deleting, setDeleting] = useState(requested);
@@ -42,6 +53,10 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
     const isDomain = identity.kind === 'domain';
     const href = `${base}/identities/${identity.id}`;
     const domain = isDomain ? identity.name : identity.name.split('@')[1];
+    const found = isDomain && waiting && identity.dns_found_at !== null;
+    const needsDns = isDomain && !identity.imported && identity.status !== 'verified' && records.length > 0 && !found;
+    const provider = needsDns ? identity.dns_provider : null;
+    const verifiedRecords = records.filter((record) => record.status === 'verified').length;
 
     usePollWhile(waiting, 5000, ['selected', 'identities', 'addresses']);
 
@@ -51,7 +66,7 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
     return (
         <Drawer
             title={identity.name}
-            badge={<IdentityStatus status={identity.status} />}
+            badge={<IdentityStatus status={identity.status} found={found} />}
             onClose={close}
             footer={
                 <>
@@ -71,18 +86,39 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
                     {identity.status === 'verified' ? (
                         <Button onClick={() => post('test-sends')}>Send a test</Button>
                     ) : (
-                        <Button onClick={() => post('dns-checks')}>
-                            {identity.status === 'failed'
-                                ? 'Check again'
-                                : isDomain
-                                  ? 'Add records and verify'
-                                  : 'I clicked the link'}
+                        <Button variant={provider ? 'secondary' : 'primary'} onClick={() => post('dns-checks')}>
+                            {checkLabel(identity.status, isDomain, Boolean(provider || found))}
                         </Button>
                     )}
                 </>
             }
         >
-            <p className="m-0 text-ink-muted">{lead(identity, records.length, inboxes)}</p>
+            <p className="m-0 text-ink-muted">{lead(identity, records.length, inboxes, provider, found)}</p>
+
+            {found && (
+                <Notice tone="info" icon="clock">
+                    We detected the required DNS records for {identity.name}. We’re waiting on AWS to confirm them
+                    before the domain is accepted — this usually takes a few minutes, occasionally longer, and Sesame
+                    keeps checking.
+                </Notice>
+            )}
+
+            {provider && <ConnectProvider href={href} identity={identity} provider={provider} records={records} />}
+
+            {needsDns &&
+                !provider &&
+                permissions_outdated &&
+                (update_permissions_url ? (
+                    <UpdatePermissionsNotice url={update_permissions_url}>
+                        If your DNS is at Cloudflare or GoDaddy, Sesame can add these records for you once you update
+                        its AWS permissions.
+                    </UpdatePermissionsNotice>
+                ) : (
+                    <Notice tone="info">
+                        If your DNS is at Cloudflare or GoDaddy, Sesame can add these records for you once an owner
+                        updates its AWS permissions.
+                    </Notice>
+                ))}
 
             {identity.status === 'failed' && identity.last_error && <Notice tone="bad">{identity.last_error}</Notice>}
 
@@ -101,7 +137,16 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
 
             {isDomain && !identity.imported && records.length > 0 && (
                 <section className="flex flex-col gap-2">
-                    <h3 className="m-0 text-ui font-semibold text-ink-muted">DNS records</h3>
+                    <div className="flex items-baseline justify-between gap-2">
+                        <h3 className="m-0 text-ui font-semibold text-ink-muted">
+                            {provider ? `Prefer to do it yourself? Add these at ${provider}.` : 'DNS records'}
+                        </h3>
+                        {identity.status !== 'verified' && (
+                            <span className="text-xs text-ink-muted tabular-nums">
+                                {verifiedRecords} of {records.length} verified
+                            </span>
+                        )}
+                    </div>
                     <RecordTable
                         records={records.map((record) => ({
                             ...record,
@@ -151,7 +196,118 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
     );
 }
 
-function lead(identity: Identity, records: number, inboxes: Props['inboxes']) {
+// A setup that hasn't verified the DKIM records within this long most likely wasn't approved at the provider.
+const setupGrace = 15 * 60 * 1000;
+
+/** Domain Connect: the provider publishes the records once the owner approves them there, in a new tab. */
+function ConnectProvider({
+    href,
+    identity,
+    provider,
+    records,
+}: {
+    href: string;
+    identity: Identity;
+    provider: string;
+    records: Selected['records'];
+}) {
+    const [error, setError] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    const started = identity.dns_setup_started_at ? new Date(identity.dns_setup_started_at).getTime() : null;
+    const dkimMissing = records.some((record) => record.purpose === 'dkim' && record.status !== 'verified');
+    const stuck =
+        started !== null && (identity.status === 'failed' || (dkimMissing && Date.now() - started > setupGrace));
+
+    const fallbackError = `Couldn’t finish with ${provider}. Try again, or add the records below.`;
+
+    const connect = () => {
+        // Opened before the request so the browser treats it as the click's own tab, not a pop-up.
+        const tab = window.open('', '_blank');
+        setBusy(true);
+        setError(null);
+        router.post(
+            `${href}/dns-setups`,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: (page) => {
+                    const url = page.flash.dns_setup_url;
+                    if (tab && url) {
+                        tab.opener = null;
+                        tab.location.href = url;
+                    } else {
+                        tab?.close();
+                    }
+                },
+                onError: (errors) => {
+                    tab?.close();
+                    setError(errors.dns_setup ?? fallbackError);
+                },
+                onFinish: () => setBusy(false),
+            },
+        );
+    };
+
+    if (error || stuck) {
+        return (
+            <Notice
+                tone="warn"
+                action={
+                    <Button size="sm" onClick={connect} disabled={busy}>
+                        Try again ↗
+                    </Button>
+                }
+            >
+                {error ?? fallbackError}
+            </Notice>
+        );
+    }
+    if (started !== null) {
+        return (
+            <Notice
+                tone="info"
+                action={
+                    <button
+                        type="button"
+                        onClick={connect}
+                        disabled={busy}
+                        className="cursor-pointer border-0 bg-transparent p-0 text-ui font-semibold underline"
+                    >
+                        Open {provider} again
+                    </button>
+                }
+            >
+                Finish in the {provider} tab. We’ll check automatically.
+            </Notice>
+        );
+    }
+
+    return (
+        <Notice
+            tone="info"
+            action={
+                <Button size="sm" onClick={connect} disabled={busy}>
+                    Connect {provider} ↗
+                </Button>
+            }
+        >
+            Your domain is on {provider}. Connect it and we’ll add these records for you.
+        </Notice>
+    );
+}
+
+function checkLabel(status: Identity['status'], isDomain: boolean, checkNow: boolean) {
+    if (status === 'failed') {
+        return 'Check again';
+    }
+    if (checkNow) {
+        return 'Check DNS now';
+    }
+
+    return isDomain ? 'Add records and verify' : 'I clicked the link';
+}
+
+function lead(identity: Identity, records: number, inboxes: Props['inboxes'], provider: string | null, found: boolean) {
     if (identity.imported) {
         return identity.status === 'verified'
             ? 'Imported from your AWS account. Sesame sends from it and follows its status, but never changes or deletes it in AWS.'
@@ -163,6 +319,15 @@ function lead(identity: Identity, records: number, inboxes: Props['inboxes']) {
             : 'We emailed a confirmation link to this address. Once someone clicks it, it can send. The link expires 24 hours after it was sent.';
     }
     if (identity.status !== 'verified') {
+        if (found) {
+            return `${identity.name} can’t send yet until AWS confirms its records. Receiving can be set up once it sends.`;
+        }
+        if (provider) {
+            return identity.dns_setup_started_at
+                ? `${identity.name} can’t send yet. Once you approve the records at ${provider}, Sesame verifies it on its own. Receiving can be set up once it sends.`
+                : `${identity.name} can’t send yet. Connect ${provider} and it adds the records for you, or add them yourself below. Receiving can be set up once it sends.`;
+        }
+
         return records === 0
             ? 'Setting up the domain in SES…'
             : `${identity.name} can’t send yet. Add these ${records} records where you manage the domain, then check again. Receiving can be set up once it sends.`;
@@ -182,6 +347,10 @@ function sends(identity: Identity) {
     }
     if (identity.status === 'failed') {
         return 'Failed';
+    }
+
+    if (identity.kind === 'domain' && identity.dns_found_at) {
+        return 'Records found, waiting for AWS';
     }
 
     return identity.kind === 'domain' ? 'Waiting for DNS' : 'Waiting for click';

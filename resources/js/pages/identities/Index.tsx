@@ -216,18 +216,21 @@ function NeedsYou({
         ...waiting.map((identity) => {
             const href = `${base}/identities/${identity.id}`;
             const isDomain = identity.kind === 'domain';
+            const found = isDomain && identity.status !== 'failed' && identity.dns_found_at !== null;
 
             return {
                 key: identity.id,
                 need: {
-                    tone: (identity.status === 'failed' ? 'bad' : 'warn') as Need['tone'],
+                    tone: (identity.status === 'failed' ? 'bad' : found ? 'info' : 'warn') as Need['tone'],
                     title: identity.name,
                     detail:
                         identity.status === 'failed'
                             ? 'Couldn’t be verified. Check its records and try again.'
-                            : isDomain
-                              ? 'Can’t send yet. Add its DNS records to finish.'
-                              : 'Waiting for someone to click the link we emailed.',
+                            : found
+                              ? 'Records detected. Waiting for AWS to confirm them before the domain is accepted.'
+                              : isDomain
+                                ? 'Can’t send yet. Add its DNS records to finish.'
+                                : 'Waiting for someone to click the link we emailed.',
                     action: isDomain
                         ? { label: 'View DNS records', href }
                         : { label: 'Resend email', href: `${href}/resends`, method: 'post' as const },

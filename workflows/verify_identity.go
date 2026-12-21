@@ -50,15 +50,28 @@ func (v VerifyIdentity) Handle(run *workflow.Run) error {
 	if err := run.Do("set mail from", v.setMailFrom, throttled); err != nil {
 		return err
 	}
+	if err := run.Do("find dns provider", v.findDnsProvider); err != nil {
+		return err
+	}
 
 	checks := run.Inbox(CheckNow(v.IdentityID))
+	// Asking to check, or connecting the DNS provider, means the records are likely on their way, so the quick
+	// checks start over.
+	pace := 0
 	for attempt := 0; ; attempt++ {
-		done, err := run.Step(fmt.Sprintf("check %d", attempt), v.check(attempt), throttled)
+		delay := checkPace(pace)
+		done, err := run.Step(fmt.Sprintf("check %d", attempt), v.check(attempt, delay), throttled)
 		if err != nil || done {
 			return err
 		}
-		if _, _, err := checks.NextWithin(checkPace(attempt)); err != nil {
+		_, asked, err := checks.NextWithin(delay)
+		if err != nil {
 			return err
+		}
+		if asked {
+			pace = 0
+		} else {
+			pace++
 		}
 	}
 }
@@ -202,8 +215,32 @@ func (v VerifyIdentity) setMailFrom(ctx context.Context) error {
 	return model.Update(ctx, identity, db.Values{"mail_from_domain": mailFrom})
 }
 
+func (v VerifyIdentity) findDnsProvider(ctx context.Context) error {
+	identity, ses, err := v.load(ctx)
+	if err != nil || identity == nil {
+		return err
+	}
+
+	return FindDnsProvider(ctx, identity, ses)
+}
+
+// FindDnsProvider notes whether the domain's DNS host can publish the records once its owner approves. Any AWS error
+// leaves the records to the owner, as before, so it only returns database errors.
+func FindDnsProvider(ctx context.Context, identity *models.Identity, ses aws.Driver) error {
+	if identity.Kind != models.DomainIdentity || identity.Imported || identity.Receiving {
+		return nil
+	}
+
+	setup, err := ses.DnsSetup(ctx, identity.Target(), identity.Name)
+	if err != nil || setup.URL == "" {
+		return nil
+	}
+
+	return model.Update(ctx, identity, db.Values{"dns_provider": setup.Provider})
+}
+
 // check reports whether the run is done: SES verified the identity, or it was deleted.
-func (v VerifyIdentity) check(attempt int) func(context.Context) (bool, error) {
+func (v VerifyIdentity) check(attempt int, delay time.Duration) func(context.Context) (bool, error) {
 	return func(ctx context.Context) (bool, error) {
 		identity, ses, err := v.load(ctx)
 		if err != nil || identity == nil {
@@ -223,7 +260,7 @@ func (v VerifyIdentity) check(attempt int) func(context.Context) (bool, error) {
 				return false, err
 			}
 			if !due {
-				return false, wait(ctx, identity, attempt, now)
+				return false, wait(ctx, identity, attempt, delay, now)
 			}
 		}
 
@@ -253,7 +290,7 @@ func (v VerifyIdentity) check(attempt int) func(context.Context) (bool, error) {
 			return found.Verified, err
 		}
 
-		return false, wait(ctx, identity, attempt, now)
+		return false, wait(ctx, identity, attempt, delay, now)
 	}
 }
 
@@ -280,8 +317,14 @@ func checkRecords(ctx context.Context, identity *models.Identity, now time.Time)
 			return false, err
 		}
 	}
+	switch {
+	case !ready && identity.DnsFoundAt != nil:
+		err = model.Update(ctx, identity, db.Values{"dns_found_at": nil})
+	case ready && identity.DnsFoundAt == nil && len(records) > 0:
+		err = model.Update(ctx, identity, db.Values{"dns_found_at": now})
+	}
 
-	return ready, nil
+	return ready, err
 }
 
 // sesPollDue says whether to ask SES even though DNS doesn't look right yet: the customer's resolver may lag.
@@ -307,14 +350,14 @@ func checkPace(attempt int) time.Duration {
 }
 
 // wait records the next check, or fails the run once the deadline has passed.
-func wait(ctx context.Context, identity *models.Identity, attempt int, now time.Time) error {
+func wait(ctx context.Context, identity *models.Identity, attempt int, delay time.Duration, now time.Time) error {
 	if !now.Before(identity.VerifyDeadlineAt) {
 		return workflow.Fatal(errTooLate)
 	}
 
 	return model.Update(ctx, identity, db.Values{
 		"check_attempts": attempt + 1,
-		"next_check_at":  now.Add(checkPace(attempt)),
+		"next_check_at":  now.Add(delay),
 	})
 }
 

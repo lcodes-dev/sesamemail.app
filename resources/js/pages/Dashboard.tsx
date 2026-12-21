@@ -68,7 +68,7 @@ export default function Dashboard(props: Props) {
     const starting = first_run && ready ? needs.filter((need) => need.icon).length : 0;
 
     return (
-        <AppLayout title="Overview">
+        <AppLayout title="Overview" needs={count}>
             <PageHeader
                 title={`${greeting}, ${user?.name.split(' ')[0]}`}
                 description={

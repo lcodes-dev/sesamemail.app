@@ -19,6 +19,7 @@ func sendingRoutes(route *routing.Router) {
 	})
 	route.Prefix("/identities/{identity}").Name("identities.").Group(func(route *routing.Router) {
 		route.Resource("dns-checks", routing.Resource{Store: identities.DNSChecks{}.Store})
+		route.Resource("dns-setups", routing.Resource{Store: identities.DNSSetups{}.Store})
 		route.Singleton("receiving", routing.Singleton{Store: identities.Receiving{}.Store})
 		route.Resource("resends", routing.Resource{Store: identities.Resends{}.Store})
 		route.Resource("senders", routing.Resource{Store: identities.Senders{}.Store, Destroy: identities.Senders{}.Destroy})

@@ -38,13 +38,18 @@ type Identity struct {
 	MailFromDomain   *string             `json:"mail_from_domain"`
 	MailFromStatus   *aws.MailFromStatus `json:"mail_from_status"`
 	LastError        *string             `json:"last_error"`
-	NextCheckAt      *time.Time          `json:"next_check_at"`
-	CheckAttempts    int32               `json:"check_attempts" db:",default"`
-	SesCheckedAt     *time.Time          `json:"ses_checked_at"`
-	VerifyDeadlineAt time.Time           `json:"verify_deadline_at"`
-	VerifiedAt       *time.Time          `json:"verified_at"`
-	CreatedAt        time.Time           `json:"created_at"`
-	UpdatedAt        time.Time           `json:"updated_at"`
+	// DnsProvider names the domain's DNS host when it can publish Sesame's records itself once the owner approves.
+	DnsProvider       *string    `json:"dns_provider"`
+	DnsSetupStartedAt *time.Time `json:"dns_setup_started_at"`
+	// DnsFoundAt is when Sesame first saw the DKIM records in DNS, while SES may not have seen them yet.
+	DnsFoundAt       *time.Time `json:"dns_found_at"`
+	NextCheckAt      *time.Time `json:"next_check_at"`
+	CheckAttempts    int32      `json:"check_attempts" db:",default"`
+	SesCheckedAt     *time.Time `json:"ses_checked_at"`
+	VerifyDeadlineAt time.Time  `json:"verify_deadline_at"`
+	VerifiedAt       *time.Time `json:"verified_at"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 
 	Workspace        *Workspace        `json:"workspace,omitzero" model:"belongs_to"`
 	ConnectionRegion *ConnectionRegion `json:"connection_region,omitzero" model:"belongs_to"`
