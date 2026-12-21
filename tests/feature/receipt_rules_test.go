@@ -208,7 +208,7 @@ func TestAPendingReceivingSetupCanBeCancelled(t *testing.T) {
 	domain, subDomain := receivingDomain(client, &workspace)
 	fake := tests.FakeAWS(client)
 
-	client.ActingAs(&user).Delete("/w/"+workspace.Slug+"/identities/"+domain.ID.String()+"/receiving").
+	client.ActingAs(&user).Delete("/w/" + workspace.Slug + "/identities/" + domain.ID.String() + "/receiving").
 		AssertRedirect("/w/" + workspace.Slug + "/identities")
 
 	client.AssertModelMissing(&subDomain)
@@ -238,7 +238,7 @@ func TestDeletingADomainTakesItsReceivingWithIt(t *testing.T) {
 	user, workspace := tests.Member(client, models.Owner)
 	domain, subDomain := receivingDomain(client, &workspace)
 
-	client.ActingAs(&user).Delete("/w/"+workspace.Slug+"/identities/"+domain.ID.String()).
+	client.ActingAs(&user).Delete("/w/" + workspace.Slug + "/identities/" + domain.ID.String()).
 		AssertRedirect("/w/" + workspace.Slug + "/identities")
 
 	client.AssertModelMissing(&domain)
