@@ -21,6 +21,7 @@ interface Props {
     address: string;
     receiving_address: string;
     direct: boolean;
+    imported: boolean;
     receiving: ReceivingDomain | null;
     inbound_mx: DnsRecord | null;
     saved_replies: number;
@@ -34,10 +35,12 @@ export default function Edit({
     address,
     receiving_address,
     direct,
+    imported,
     receiving,
     inbound_mx,
     saved_replies,
 }: Props) {
+    const { errors } = usePage().props;
     const canManage = !useInboxReadOnly();
     const { base } = useWorkspace();
     const path = `${base}/inboxes/${inbox.id}`;
@@ -205,6 +208,7 @@ export default function Edit({
                     <Delivery
                         path={path}
                         address={address}
+                        imported={imported}
                         current={direct ? 'direct' : inbox.forwarded ? 'forward' : 'subdomain'}
                         pending={ready ? [] : records}
                     />
@@ -236,7 +240,9 @@ export default function Edit({
                             </Button>
                         </>
                     }
-                />
+                >
+                    {errors.inbox && <p className="m-0 text-ui text-bad">{errors.inbox}</p>}
+                </Dialog>
             )}
         </AppLayout>
     );
@@ -245,11 +251,13 @@ export default function Edit({
 function Delivery({
     path,
     address,
+    imported,
     current,
     pending,
 }: {
     path: string;
     address: string;
+    imported: boolean;
     current: DeliveryMode;
     pending: DnsRecord[];
 }) {
@@ -261,7 +269,7 @@ function Delivery({
     return (
         <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
             <div className="flex flex-col gap-2 px-4 py-3.5">
-                <DeliveryChoice local={local} domain={domain} value={mode} onChange={setMode} />
+                <DeliveryChoice local={local} domain={domain} imported={imported} value={mode} onChange={setMode} />
                 {(mode === 'direct') !== (current === 'direct') && (
                     <p className="m-0 text-xs text-ink-muted">
                         This changes how every inbox on {domain} receives email.

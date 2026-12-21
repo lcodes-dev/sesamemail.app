@@ -263,6 +263,7 @@ func inboxDomainProps(ctx context.Context, workspace *models.Workspace, inbox *m
 		"address":           inbox.Address(domain.Name),
 		"receiving_address": inbox.ReceivingAddress(domain),
 		"direct":            domain.ReceivesDirectly,
+		"imported":          domain.Imported,
 		"receiving":         receiving,
 		"inbound_mx":        inboundMx,
 		"inbox":             *inbox,

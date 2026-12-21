@@ -9,7 +9,7 @@ import BulkBar from '@/components/inboxes/BulkBar';
 import { ListHeader, NothingHere, Row } from '@/components/inboxes/ConversationList';
 import { ReadOnlyNotice, useInboxReadOnly } from '@/components/inboxes/ReadOnly';
 import ConversationPane, { type Member, type Pane, isShortcut } from '@/components/inboxes/ConversationPane';
-import CreateInboxDrawer from '@/components/inboxes/CreateInboxDrawer';
+import CreateInboxDrawer, { type DomainChoice } from '@/components/inboxes/CreateInboxDrawer';
 import CustomerPanel from '@/components/inboxes/CustomerPanel';
 import { Empty, UpNext } from '@/components/inboxes/EmptyStates';
 import { type InboxRow, type CountedView, type InboxView, paneProps } from '@/components/inboxes/InboxSelector';
@@ -25,7 +25,7 @@ interface Props {
     counts: Record<CountedView, number>;
     members: Member[];
     open: Pane | null;
-    domains: { id: string; name: string }[];
+    domains: DomainChoice[];
     held_emails: number;
     update_permissions_url: string | null;
 }

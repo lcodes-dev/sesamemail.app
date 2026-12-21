@@ -11,7 +11,11 @@ import { regionName } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 
 interface Props {
-    regions: { region: string; identities: { name: string; verified: boolean }[]; error: string | null }[];
+    regions: {
+        region: string;
+        identities: { name: string; verified: boolean; receiving: boolean }[];
+        error: string | null;
+    }[];
     update_permissions_url: string | null;
 }
 
@@ -57,7 +61,11 @@ export default function Import({ regions, update_permissions_url }: Props) {
                                         <tr key={identity.name} className="border-t border-divider first:border-t-0">
                                             <td className="px-3.5 py-2.5 font-semibold">{identity.name}</td>
                                             <td className="px-3.5 py-2.5 text-ink-muted">
-                                                {identity.name.includes('@') ? 'Address' : 'Domain'}
+                                                {identity.receiving
+                                                    ? 'Receiving sub-domain'
+                                                    : identity.name.includes('@')
+                                                      ? 'Address'
+                                                      : 'Domain'}
                                             </td>
                                             <td className="px-3.5 py-2.5">
                                                 <Pill status={identity.verified ? 'verified' : 'pending'}>
@@ -65,15 +73,22 @@ export default function Import({ regions, update_permissions_url }: Props) {
                                                 </Pill>
                                             </td>
                                             <td className="px-3.5 py-2.5 text-right">
-                                                <Button
-                                                    variant="secondary"
-                                                    disabled={importing !== null}
-                                                    onClick={() => importIdentity(identity.name, region)}
-                                                >
-                                                    {importing === `${region}/${identity.name}`
-                                                        ? 'Importing…'
-                                                        : 'Import'}
-                                                </Button>
+                                                {identity.receiving ? (
+                                                    <span className="text-xs text-ink-muted">
+                                                        Where a Sesame receives {identity.name.slice(3)}’s email. Not
+                                                        imported.
+                                                    </span>
+                                                ) : (
+                                                    <Button
+                                                        variant="secondary"
+                                                        disabled={importing !== null}
+                                                        onClick={() => importIdentity(identity.name, region)}
+                                                    >
+                                                        {importing === `${region}/${identity.name}`
+                                                            ? 'Importing…'
+                                                            : 'Import'}
+                                                    </Button>
+                                                )}
                                             </td>
                                         </tr>
                                     ))}

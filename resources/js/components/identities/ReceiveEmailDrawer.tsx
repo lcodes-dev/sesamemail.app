@@ -1,4 +1,5 @@
 import { Link, router } from '@inertiajs/react';
+import { useState } from 'react';
 
 import Button from '@/components/ui/Button';
 import Drawer from '@/components/ui/Drawer';
@@ -18,6 +19,15 @@ export default function ReceiveEmailDrawer({
     onClose: () => void;
 }) {
     const { base } = useWorkspace();
+    const [error, setError] = useState<string | null>(null);
+    const ready = receiving.status === 'verified';
+    const stop = () =>
+        router.delete(`${base}/identities/${domain.id}/receiving`, {
+            preserveScroll: true,
+            onStart: () => setError(null),
+            onSuccess: onClose,
+            onError: (errors) => setError(errors.identity ?? null),
+        });
     const check = () =>
         router.post(`${base}/identities/${receiving.id}/dns-checks`, {}, { preserveScroll: true, preserveState: true });
 
@@ -27,10 +37,15 @@ export default function ReceiveEmailDrawer({
             onClose={onClose}
             footer={
                 <>
-                    <Button variant="secondary" onClick={check}>
-                        Check now
+                    <Button variant="danger" onClick={stop}>
+                        {ready ? 'Stop receiving' : 'Cancel'}
                     </Button>
-                    <Button onClick={onClose}>Done</Button>
+                    <div className="flex items-center gap-2">
+                        <Button variant="secondary" onClick={check}>
+                            Check now
+                        </Button>
+                        <Button onClick={onClose}>Done</Button>
+                    </div>
                 </>
             }
         >
@@ -52,6 +67,8 @@ export default function ReceiveEmailDrawer({
                     </p>
                 </Step>
             </ol>
+
+            {error && <p className="m-0 text-ui text-bad">{error}</p>}
 
             <Notice tone="neutral">
                 Sesame adds one receiving rule in your AWS account. Your other rules stay as they are.

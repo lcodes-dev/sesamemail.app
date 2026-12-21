@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -20,24 +21,103 @@ import (
 
 // AddIdentity adds a domain or an email address in one of the workspace's regions and starts verifying it.
 func AddIdentity(ctx context.Context, user *models.User, workspace *models.Workspace, kind models.IdentityKind, name, region string) (models.Identity, error) {
+	if parent, ok := models.ReceivingParent(name); kind == models.DomainIdentity && ok {
+		return models.Identity{}, Invalid("name", fmt.Sprintf("%s is where Sesame receives email for %s. "+
+			"Add %s and set up receiving there instead.", name, parent, parent))
+	}
 	return addIdentity(ctx, user, workspace, kind, name, region, false)
 }
 
-// Receive receives a verified domain's email at its in. sub-domain, which verifies like any domain.
-func Receive(ctx context.Context, user *models.User, workspace *models.Workspace, domain *models.Identity) (models.Identity, error) {
+// Receive receives a verified domain's email at its in. sub-domain, which verifies like any domain. It returns an
+// input error on field when something else in the AWS account already has that sub-domain.
+func Receive(ctx context.Context, user *models.User, workspace *models.Workspace, domain *models.Identity, field string) (models.Identity, error) {
+	if parent, ok := models.ReceivingParent(domain.Name); ok {
+		return models.Identity{}, Invalid(field, domain.Name+" is already an in. sub-domain. Set up receiving on "+parent+" instead.")
+	}
 	name := models.ReceivingFor(domain.Name)
 	identity, err := models.TakenIdentity(ctx, domain.AwsConnectionID, domain.Region, name)
 	switch {
 	case err == nil && identity.WorkspaceID == workspace.ID && identity.Receiving:
-	case err == nil || db.IsNotFound(err):
-		if identity, err = addIdentity(ctx, user, workspace, models.DomainIdentity, name, domain.Region, true); err != nil {
-			return identity, err
-		}
-	default:
+		return identity, EnableReceiving(ctx, &identity)
+	case err == nil:
+		return models.Identity{}, taken(field, identity.WorkspaceID == workspace.ID, name, domain.Region)
+	case !db.IsNotFound(err):
+		return models.Identity{}, err
+	}
+	if err := receivingFree(ctx, workspace, domain, name, field); err != nil {
+		return models.Identity{}, err
+	}
+	if identity, err = addIdentity(ctx, user, workspace, models.DomainIdentity, name, domain.Region, true); err != nil {
 		return identity, err
 	}
 
 	return identity, EnableReceiving(ctx, &identity)
+}
+
+// receivingFree refuses an in. sub-domain that is already in SES, or that a rule in the region's active rule set
+// already receives for: either way it isn't Sesame's to take over, even for a domain it added itself.
+func receivingFree(ctx context.Context, workspace *models.Workspace, domain *models.Identity, name, field string) error {
+	driver, err := services.From(ctx).AWS()
+	if err != nil {
+		return err
+	}
+	found, err := driver.EmailIdentity(ctx, domain.Target(), name)
+	if err != nil {
+		return err
+	}
+	if found != nil {
+		return Invalid(field, fmt.Sprintf("%s is already in SES in %s, so something else may receive its email. "+
+			"Sesame only receives on an in. sub-domain it adds itself: remove %s from SES first if nothing uses it.", name, domain.Region, name))
+	}
+
+	region, err := model.Find[models.ConnectionRegion](ctx, domain.ConnectionRegionID)
+	if err != nil {
+		return err
+	}
+	ruleSet := ""
+	if region.InboundRuleSet != nil {
+		ruleSet = *region.InboundRuleSet
+	} else if ruleSet, err = driver.ActiveRuleSet(ctx, domain.Target()); err != nil {
+		return permissionsFirst(err, field)
+	}
+	if ruleSet == "" {
+		return nil
+	}
+	rules, err := driver.ReceiptRules(ctx, domain.Target(), ruleSet)
+	if err != nil {
+		return permissionsFirst(err, field)
+	}
+	bucket, err := inboundBucketOf(ctx, &region)
+	if err != nil {
+		return err
+	}
+	subDomain := models.Identity{WorkspaceID: workspace.ID, Name: name}
+	if err := workflows.ReceivingConflict(&subDomain, ruleSet, rules, bucket); err != nil {
+		return Invalid(field, str.UpperFirst(err.Error())+".")
+	}
+
+	return nil
+}
+
+func inboundBucketOf(ctx context.Context, region *models.ConnectionRegion) (string, error) {
+	if region.InboundBucket != nil {
+		return *region.InboundBucket, nil
+	}
+	connection, err := model.Find[models.AwsConnection](ctx, region.AwsConnectionID)
+	if err != nil || connection.AccountID == nil {
+		return "", err
+	}
+
+	return workflows.InboundBucket(*connection.AccountID, region.Region), nil
+}
+
+// permissionsFirst asks an account whose Sesame stack can't read receipt rules yet to update it.
+func permissionsFirst(err error, field string) error {
+	if _, denied := errors.AsType[*aws.AccessDenied](err); denied {
+		return Invalid(field, "Update Sesame's AWS permissions first, so it can check your SES receipt rules.")
+	}
+
+	return err
 }
 
 // EnableReceiving adds the receipt rule of a receiving sub-domain or a directly receiving domain, wiring its region
@@ -86,7 +166,7 @@ func ReceiveDirectly(ctx context.Context, domain *models.Identity) error {
 // stopReceivingDirectly goes back to receiving through the in. sub-domain. The domain's MX is the customer's to
 // change back.
 func stopReceivingDirectly(ctx context.Context, domain *models.Identity) error {
-	if err := removeReceiptRule(ctx, domain); err != nil {
+	if err := removeReceiptRule(ctx, domain, "mode"); err != nil {
 		return err
 	}
 	if err := deleteInboundMx(ctx, domain); err != nil {
@@ -173,7 +253,7 @@ func addIdentity(ctx context.Context, user *models.User, workspace *models.Works
 	existing, err := models.TakenIdentity(ctx, connectionRegion.AwsConnectionID, region, name)
 	switch {
 	case err == nil:
-		return models.Identity{}, taken(existing.WorkspaceID == workspace.ID, name, region)
+		return models.Identity{}, taken("name", existing.WorkspaceID == workspace.ID, name, region)
 	case !db.IsNotFound(err):
 		return models.Identity{}, err
 	}
@@ -226,12 +306,12 @@ func addIdentity(ctx context.Context, user *models.User, workspace *models.Works
 	return identity, verifyIdentity(ctx, &identity)
 }
 
-func taken(ours bool, name, region string) error {
+func taken(field string, ours bool, name, region string) error {
 	message := fmt.Sprintf("%s is already in use by another workspace in %s.", name, region)
 	if ours {
 		message = fmt.Sprintf("%s is already added in %s.", name, region)
 	}
-	return Invalid("name", message)
+	return Invalid(field, message)
 }
 
 // verifyIdentity starts the identity's verification run, unless one is already going.
@@ -303,6 +383,77 @@ func cancelVerifying(ctx context.Context, identity *models.Identity, reason stri
 	return nil
 }
 
+// StopReceiving takes back a domain's receiving, pending or set up: the in. sub-domain's receipt rule, the
+// sub-domain in SES and in Sesame. Inboxes on the domain go first, since their email would stop arriving.
+func StopReceiving(ctx context.Context, user *models.User, domain *models.Identity) error {
+	inboxes, err := model.Query[models.Inbox]().WhereEq("identity_id", domain.ID).Count(ctx)
+	if err != nil {
+		return err
+	}
+	if inboxes > 0 {
+		noun := str.Plural("inbox", inboxes)
+		return Invalid("identity", fmt.Sprintf("%s has %d %s. Delete the %s first.", domain.Name, inboxes, noun, noun))
+	}
+
+	return deleteReceivingSubDomain(ctx, user, domain)
+}
+
+// receivingSubDomain is the domain's own in. sub-domain, or nil when it doesn't have one.
+func receivingSubDomain(ctx context.Context, domain *models.Identity) (*models.Identity, error) {
+	if domain.Kind != models.DomainIdentity || domain.Receiving {
+		return nil, nil
+	}
+	subDomain, err := models.TakenIdentity(ctx, domain.AwsConnectionID, domain.Region, models.ReceivingFor(domain.Name))
+	if db.IsNotFound(err) || err == nil && (!subDomain.Receiving || subDomain.WorkspaceID != domain.WorkspaceID) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return &subDomain, nil
+}
+
+// deleteReceivingSubDomain deletes the domain's in. sub-domain, if it has one, the way DeleteIdentity deletes a
+// domain: from AWS first, so a failure there leaves it in Sesame to try again.
+func deleteReceivingSubDomain(ctx context.Context, user *models.User, domain *models.Identity) error {
+	subDomain, err := receivingSubDomain(ctx, domain)
+	if subDomain == nil || err != nil {
+		return err
+	}
+
+	if err := removeReceiptRule(ctx, subDomain, "identity"); err != nil {
+		return err
+	}
+	if err := cancelVerifying(ctx, subDomain, "receiving was stopped"); err != nil {
+		return err
+	}
+	if err := deleteFromSES(ctx, subDomain); err != nil {
+		return err
+	}
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		return deleteIdentityRecord(ctx, user, subDomain)
+	})
+}
+
+func deleteIdentityRecord(ctx context.Context, user *models.User, identity *models.Identity) error {
+	if err := model.Delete(ctx, identity); err != nil {
+		return err
+	}
+	_, err := models.Audit{
+		ActorType:   models.ActorUser,
+		ActorID:     &user.ID,
+		Action:      "identity.deleted",
+		WorkspaceID: &identity.WorkspaceID,
+		TargetType:  "identity",
+		TargetID:    identity.ID.String(),
+		Summary:     map[string]any{"name": identity.Name, "region": identity.Region},
+	}.Record(ctx)
+
+	return err
+}
+
 // deleteFromSES removes the identity from SES, unless it was imported: that one isn't Sesame's to delete.
 func deleteFromSES(ctx context.Context, identity *models.Identity) error {
 	if identity.Imported {
@@ -344,6 +495,14 @@ func DeleteIdentity(ctx context.Context, user *models.User, identity *models.Ide
 
 		return &IdentityInUse{Name: identity.Name, Inboxes: len(inboxIDs), Conversations: conversations}
 	}
+	if identity.ReceivesDirectly {
+		if err := removeReceiptRule(ctx, identity, "identity"); err != nil {
+			return err
+		}
+	}
+	if err := deleteReceivingSubDomain(ctx, user, identity); err != nil {
+		return err
+	}
 
 	if err := deleteFromSES(ctx, identity); err != nil {
 		return err
@@ -359,19 +518,7 @@ func DeleteIdentity(ctx context.Context, user *models.User, identity *models.Ide
 				return err
 			}
 		}
-		if err := model.Delete(ctx, identity); err != nil {
-			return err
-		}
-		_, err = models.Audit{
-			ActorType:   models.ActorUser,
-			ActorID:     &user.ID,
-			Action:      "identity.deleted",
-			WorkspaceID: &identity.WorkspaceID,
-			TargetType:  "identity",
-			TargetID:    identity.ID.String(),
-			Summary:     map[string]any{"name": identity.Name, "region": identity.Region},
-		}.Record(ctx)
 
-		return err
+		return deleteIdentityRecord(ctx, user, identity)
 	})
 }

@@ -188,6 +188,7 @@ export default function IdentityDrawer({
                     senders={senders.map((sender) => `${sender.local_part}@`)}
                     campaigns={campaigns}
                     records={records.length}
+                    receives={receives !== null}
                     onDelete={() => router.delete(href)}
                     onClose={() => setDeleting(false)}
                 />
@@ -310,7 +311,7 @@ function checkLabel(status: Identity['status'], isDomain: boolean, checkNow: boo
 function lead(identity: Identity, records: number, inboxes: Props['inboxes'], provider: string | null, found: boolean) {
     if (identity.imported) {
         return identity.status === 'verified'
-            ? 'Imported from your AWS account. Sesame sends from it and follows its status, but never changes or deletes it in AWS.'
+            ? 'Imported from your AWS account. Sesame sends from it, can receive at its in. sub-domain, and follows its status, but never changes or deletes it in AWS.'
             : 'Imported from your AWS account. SES hasn’t verified it yet: finish its setup in the AWS console and Sesame keeps checking.';
     }
     if (identity.kind === 'email') {
@@ -434,6 +435,7 @@ function DeleteIdentity({
     senders,
     campaigns,
     records,
+    receives,
     onDelete,
     onClose,
 }: {
@@ -441,6 +443,7 @@ function DeleteIdentity({
     senders: string[];
     campaigns: Selected['campaigns'];
     records: number;
+    receives: boolean;
     onDelete: () => void;
     onClose: () => void;
 }) {
@@ -459,6 +462,10 @@ function DeleteIdentity({
         campaigns.length > 0 && {
             title: `${campaigns.length} campaign${campaigns.length === 1 ? '' : 's'} using ${isDomain ? 'them' : 'it'} pause${campaigns.length === 1 ? 's' : ''}`,
             detail: `${campaigns.map((campaign) => `“${campaign.name}”${campaign.scheduled_at ? `, scheduled for ${dateTime(campaign.scheduled_at)}` : ''}`).join('; ')} wait${campaigns.length === 1 ? 's' : ''} until you pick another sender.`,
+        },
+        receives && {
+            title: `Receiving at in.${identity.name} stops`,
+            detail: `Sesame removes its receiving rule and in.${identity.name} from your AWS account.`,
         },
         isDomain &&
             records > 0 && {

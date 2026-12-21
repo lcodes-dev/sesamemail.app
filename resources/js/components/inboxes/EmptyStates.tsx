@@ -1,7 +1,7 @@
 import Button from '@/components/ui/Button';
 import Icon from '@/components/ui/Icon';
 import { Kbd } from '@/components/ui/primitives';
-import { InboxPrerequisites } from '@/components/inboxes/CreateInboxDrawer';
+import { type DomainChoice, InboxPrerequisites } from '@/components/inboxes/CreateInboxDrawer';
 import PriorityBars from '@/components/inboxes/PriorityBars';
 import type { CountedView, InboxRow } from '@/components/inboxes/InboxSelector';
 import { number, when } from '@/lib/format';
@@ -94,7 +94,7 @@ export function Empty({
     updateUrl,
     onCreate,
 }: {
-    domains: { id: string; name: string }[];
+    domains: DomainChoice[];
     updateUrl: string | null;
     onCreate: () => void;
 }) {

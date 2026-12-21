@@ -120,8 +120,9 @@ func InboxRowsOf(ctx context.Context, workspace *Workspace) ([]InboxRow, error) 
 }
 
 type DomainChoice struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	Imported bool      `json:"imported"`
 }
 
 // VerifiedDomainsOf lists the verified domains an inbox's address can be at.
@@ -132,7 +133,7 @@ func VerifiedDomainsOf(ctx context.Context, workspace *Workspace) ([]DomainChoic
 		Get(ctx)
 	choices := make([]DomainChoice, len(domains))
 	for i, domain := range domains {
-		choices[i] = DomainChoice{ID: domain.ID, Name: domain.Name}
+		choices[i] = DomainChoice{ID: domain.ID, Name: domain.Name, Imported: domain.Imported}
 	}
 
 	return choices, err

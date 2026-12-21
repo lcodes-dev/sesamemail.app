@@ -1,4 +1,5 @@
 import { Link, router } from '@inertiajs/react';
+import { useState } from 'react';
 
 import Button from '@/components/ui/Button';
 import Icon from '@/components/ui/Icon';
@@ -28,6 +29,18 @@ export interface SenderActions {
 }
 
 export const identityReady = (status: Identity['status']) => status === 'verified';
+
+const importedNote =
+    'Imported from AWS: it was in SES before Sesame. Sesame sends from it and can receive at its in. sub-domain, but never changes or deletes it in AWS.';
+
+function Subtitle({ imported, children }: { imported: boolean; children: React.ReactNode }) {
+    return (
+        <small className="block truncate text-xs text-ink-muted" title={imported ? importedNote : undefined}>
+            {imported && 'Imported from AWS · '}
+            {children}
+        </small>
+    );
+}
 
 function RegionCell({ region }: { region: string }) {
     return (
@@ -100,7 +113,7 @@ export function AddressesTable({ addresses, actions }: { addresses: AddressRow[]
                         >
                             <td>
                                 <b className="block truncate font-semibold">{address.address}</b>
-                                <small className="block truncate text-xs text-ink-muted">
+                                <Subtitle imported={address.imported}>
                                     {address.inbox?.forwards_to ? (
                                         <>
                                             Forwards to <code className="font-mono">{address.inbox.forwards_to}</code>
@@ -112,7 +125,7 @@ export function AddressesTable({ addresses, actions }: { addresses: AddressRow[]
                                     ) : (
                                         'Nothing sent yet'
                                     )}
-                                </small>
+                                </Subtitle>
                             </td>
                             <td className="max-md:hidden">
                                 <RegionCell region={address.region} />
@@ -197,6 +210,17 @@ export function DomainsTable({
     actions: SenderActions;
 }) {
     const { base } = useWorkspace();
+    const [receivingErrors, setReceivingErrors] = useState<Record<string, string>>({});
+    const setReceivingError = (id: string, message?: string) =>
+        setReceivingErrors((current) => {
+            const next = { ...current };
+            if (message) {
+                next[id] = message;
+            } else {
+                delete next[id];
+            }
+            return next;
+        });
 
     if (domains.length === 0) {
         return <p className="m-0 px-3.5 py-4 text-ink-muted">No domains yet.</p>;
@@ -218,12 +242,24 @@ export function DomainsTable({
                     const href = `${base}/identities/${domain.id}`;
                     const volume = sent[domain.id] ?? 0;
                     const receives = receiving[domain.id];
+                    const isSubDomain = domain.name.startsWith('in.');
                     const setUp = () =>
                         router.post(
                             `${href}/receiving`,
                             {},
-                            { preserveScroll: true, onSuccess: () => onReceiving(domain.id) },
+                            {
+                                preserveScroll: true,
+                                onStart: () => setReceivingError(domain.id),
+                                onSuccess: () => onReceiving(domain.id),
+                                onError: (errors) => setReceivingError(domain.id, errors.identity),
+                            },
                         );
+                    const stopReceiving = () =>
+                        router.delete(`${href}/receiving`, {
+                            preserveScroll: true,
+                            onStart: () => setReceivingError(domain.id),
+                            onError: (errors) => setReceivingError(domain.id, errors.identity),
+                        });
 
                     return (
                         <tr
@@ -239,9 +275,9 @@ export function DomainsTable({
                                 >
                                     {domain.name}
                                 </Link>
-                                <small className="block truncate text-xs text-ink-muted">
+                                <Subtitle imported={domain.imported}>
                                     {volume > 0 ? `${number(volume)} sent in 30 days` : 'Nothing sent yet'}
-                                </small>
+                                </Subtitle>
                             </td>
                             <td className="max-md:hidden">
                                 <RegionCell region={domain.region} />
@@ -262,13 +298,18 @@ export function DomainsTable({
                                             <Sends status={receives.status} kind="domain" />
                                         </button>
                                     )
-                                ) : identityReady(domain.status) && !domain.imported ? (
+                                ) : identityReady(domain.status) && !isSubDomain ? (
                                     <Button variant="secondary" size="sm" onClick={setUp}>
                                         <Icon name="inbox" className="size-3.5" />
                                         Set up receiving
                                     </Button>
                                 ) : (
-                                    <span className="text-ink-muted">Not set up</span>
+                                    <span className="text-ink-muted">
+                                        {isSubDomain ? 'Receiving sub-domain' : 'Not set up'}
+                                    </span>
+                                )}
+                                {receivingErrors[domain.id] && (
+                                    <p className="m-0 mt-1.5 text-xs text-bad">{receivingErrors[domain.id]}</p>
                                 )}
                             </td>
                             <td onClick={(event) => event.stopPropagation()}>
@@ -284,6 +325,17 @@ export function DomainsTable({
                                                   {
                                                       label: `Add an address @${domain.name}`,
                                                       onSelect: () => actions.addAddressAt(domain.name),
+                                                  },
+                                              ]
+                                            : []),
+                                        ...(receives
+                                            ? [
+                                                  {
+                                                      label: identityReady(receives.status)
+                                                          ? 'Stop receiving'
+                                                          : 'Cancel receiving setup',
+                                                      onSelect: stopReceiving,
+                                                      danger: true,
                                                   },
                                               ]
                                             : []),
