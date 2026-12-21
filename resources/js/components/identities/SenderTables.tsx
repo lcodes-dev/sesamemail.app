@@ -284,7 +284,7 @@ export function DomainsTable({
                                             <Sends status={receives.status} kind="domain" />
                                         </button>
                                     )
-                                ) : identityReady(domain.status) ? (
+                                ) : identityReady(domain.status) && !domain.name.startsWith('in.') ? (
                                     <>
                                         <Button variant="secondary" size="sm" onClick={setUp}>
                                             <Icon name="inbox" className="size-3.5" />
@@ -295,7 +295,9 @@ export function DomainsTable({
                                         )}
                                     </>
                                 ) : (
-                                    <span className="text-ink-muted">Not set up</span>
+                                    <span className="text-ink-muted">
+                                        {domain.name.startsWith('in.') ? 'Receiving sub-domain' : 'Not set up'}
+                                    </span>
                                 )}
                             </td>
                             <td onClick={(event) => event.stopPropagation()}>

@@ -162,3 +162,30 @@ func TestAnImportedDomainNeverReceivesDirectly(t *testing.T) {
 		t.Errorf("the imported domain was pointed at SES: %+v", mx)
 	}
 }
+
+func TestInSubDomainsAreNeverAddedOrImportedAsDomains(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	domain := tests.VerifiedDomain(client, &workspace, "acme.io")
+	must(tests.FakeAWS(client).CreateEmailIdentity(client.Context(), domain.Target(), "in.example.com", ""))
+
+	client.ActingAs(&user).PostJSON("/w/"+workspace.Slug+"/identities", map[string]string{"name": "in.example.com", "region": "eu-west-1"}).
+		AssertInvalid("name")
+
+	if exists := must(model.Query[models.Identity]().WhereEq("name", "in.example.com").Exists(client.Context())); exists {
+		t.Error("the in. sub-domain was imported")
+	}
+}
+
+func TestAnInSubDomainImportedEarlierCantSetUpReceiving(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	subDomain := tests.VerifiedDomain(client, &workspace, "in.acme.io")
+	check(model.Update(client.Context(), &subDomain, db.Values{"imported": true}))
+
+	setUpReceiving(client, &user, &workspace, &subDomain).AssertInvalid("identity")
+
+	if exists := must(model.Query[models.Identity]().WhereEq("name", "in.in.acme.io").Exists(client.Context())); exists {
+		t.Error("in.in.acme.io was added")
+	}
+}

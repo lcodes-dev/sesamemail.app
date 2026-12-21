@@ -141,6 +141,12 @@ func ReceivingFor(domain string) string {
 	return "in." + domain
 }
 
+// IsReceivingSubDomain says whether the domain is an in. sub-domain: where a Sesame receives its parent's email,
+// never a domain to send from or to import.
+func IsReceivingSubDomain(name string) bool {
+	return strings.HasPrefix(strings.ToLower(name), "in.")
+}
+
 // InboundDomain is where SES receives this domain's inbox email.
 func (i *Identity) InboundDomain() string {
 	if i.ReceivesDirectly {

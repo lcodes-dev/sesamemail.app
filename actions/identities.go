@@ -21,6 +21,10 @@ import (
 
 // AddIdentity adds a domain or an email address in one of the workspace's regions and starts verifying it.
 func AddIdentity(ctx context.Context, user *models.User, workspace *models.Workspace, kind models.IdentityKind, name, region string) (models.Identity, error) {
+	if kind == models.DomainIdentity && models.IsReceivingSubDomain(name) {
+		return models.Identity{}, Invalid("name", fmt.Sprintf("%s is where Sesame receives email for %s. "+
+			"Add %s and set up receiving there instead.", name, name[3:], name[3:]))
+	}
 	return addIdentity(ctx, user, workspace, kind, name, region, false)
 }
 

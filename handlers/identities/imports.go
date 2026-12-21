@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -24,8 +25,15 @@ type Imports struct{}
 type regionIdentities struct {
 	Region string `json:"region"`
 	// Identities are what's in SES that Sesame doesn't manage yet.
-	Identities []aws.ListedIdentity `json:"identities"`
+	Identities []importableIdentity `json:"identities"`
 	Error      *string              `json:"error"`
+}
+
+type importableIdentity struct {
+	aws.ListedIdentity
+	// Receiving marks an in. sub-domain, usually another Sesame's: it's listed so the account makes sense, but
+	// never imported.
+	Receiving bool `json:"receiving"`
 }
 
 func (Imports) Index(r *web.Request) *web.Response {
@@ -69,7 +77,7 @@ func importable(ctx context.Context, driver aws.Driver, connection *models.AwsCo
 	listed, err := driver.EmailIdentities(ctx, connection.Target(region))
 	if _, ok := errors.AsType[*aws.AccessDenied](err); ok {
 		message := "Sesame isn't allowed to list identities yet. Update its permissions first."
-		return regionIdentities{Region: region, Identities: []aws.ListedIdentity{}, Error: &message}, nil
+		return regionIdentities{Region: region, Identities: []importableIdentity{}, Error: &message}, nil
 	}
 	if err != nil {
 		return regionIdentities{}, err
@@ -82,9 +90,13 @@ func importable(ctx context.Context, driver aws.Driver, connection *models.AwsCo
 		return regionIdentities{}, err
 	}
 
-	identities := slices.DeleteFunc(listed, func(identity aws.ListedIdentity) bool {
-		return slices.Contains(managed, identity.Name)
-	})
+	identities := []importableIdentity{}
+	for _, identity := range listed {
+		if !slices.Contains(managed, identity.Name) {
+			receiving := !strings.Contains(identity.Name, "@") && models.IsReceivingSubDomain(identity.Name)
+			identities = append(identities, importableIdentity{ListedIdentity: identity, Receiving: receiving})
+		}
+	}
 
 	return regionIdentities{Region: region, Identities: identities}, nil
 }

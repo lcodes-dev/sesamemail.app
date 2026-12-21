@@ -200,7 +200,7 @@ func TestIdentitiesAlreadyInSESAreListedForImport(t *testing.T) {
 	user, workspace, region := sendingMember(client, models.Member)
 	target := aws.Target{Connection: region.AwsConnectionID, Region: "eu-west-1"}
 	fake := tests.FakeAWS(client)
-	for _, name := range []string{"acme.io", "hello@example.com", "example.com"} {
+	for _, name := range []string{"acme.io", "hello@example.com", "example.com", "in.acme.io"} {
 		must(fake.CreateEmailIdentity(client.Context(), target, name, ""))
 	}
 	addedDomain(client, &region, "example.com", models.IdentityVerified)
@@ -208,8 +208,11 @@ func TestIdentitiesAlreadyInSESAreListedForImport(t *testing.T) {
 	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/identity-imports").
 		AssertProp("regions.0.region", "eu-west-1").
 		AssertProp("regions.0.identities.0.name", "acme.io").
+		AssertProp("regions.0.identities.0.receiving", false).
 		AssertProp("regions.0.identities.1.name", "hello@example.com").
-		AssertPropMissing("regions.0.identities.2")
+		AssertProp("regions.0.identities.2.name", "in.acme.io").
+		AssertProp("regions.0.identities.2.receiving", true).
+		AssertPropMissing("regions.0.identities.3")
 }
 
 func TestADomainAlreadyInSESIsImportedAndLeftThere(t *testing.T) {
