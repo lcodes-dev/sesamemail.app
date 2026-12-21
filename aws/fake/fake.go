@@ -115,6 +115,14 @@ func (f *AWS) Deny(operation string) {
 	f.denied[operation] = true
 }
 
+// Allow lifts a Deny, as a policy update would.
+func (f *AWS) Allow(operation string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	delete(f.denied, operation)
+}
+
 // DenyIn denies an operation in one region only, as a policy scoped to regions would.
 func (f *AWS) DenyIn(region, operation string) {
 	f.mu.Lock()

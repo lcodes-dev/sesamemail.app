@@ -205,12 +205,20 @@ func (v VerifyIdentity) setMailFrom(ctx context.Context) error {
 	return model.Update(ctx, identity, db.Values{"mail_from_domain": mailFrom})
 }
 
-// findDnsProvider notes whether the domain's DNS host can publish the records once its owner approves. It never
-// fails the run: without a provider the owner adds the records by hand, as before.
 func (v VerifyIdentity) findDnsProvider(ctx context.Context) error {
 	identity, ses, err := v.load(ctx)
-	if err != nil || identity == nil || identity.Kind != models.DomainIdentity || identity.Imported || identity.Receiving {
+	if err != nil || identity == nil {
 		return err
+	}
+
+	return FindDnsProvider(ctx, identity, ses)
+}
+
+// FindDnsProvider notes whether the domain's DNS host can publish the records once its owner approves. Any AWS error
+// leaves the records to the owner, as before, so it only returns database errors.
+func FindDnsProvider(ctx context.Context, identity *models.Identity, ses aws.Driver) error {
+	if identity.Kind != models.DomainIdentity || identity.Imported || identity.Receiving {
+		return nil
 	}
 
 	setup, err := ses.DnsSetup(ctx, identity.Target(), identity.Name)

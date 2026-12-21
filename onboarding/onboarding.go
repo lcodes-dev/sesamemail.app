@@ -256,6 +256,9 @@ func connectStackRole(ctx context.Context, driver aws.Driver, messageID string, 
 	if err := actions.RetryReceiving(ctx, connection); err != nil {
 		return "", err
 	}
+	if err := actions.FindDnsProviders(ctx, connection); err != nil {
+		return "", err
+	}
 	// A pending connection hasn't been checked yet, which is also the case when an earlier delivery waited for the role.
 	if !fresh && connection.Status != models.ConnectionPending {
 		return "", nil

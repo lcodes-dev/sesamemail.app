@@ -471,3 +471,30 @@ func TestEachInstallationListensOnItsOwnOnboardingTopic(t *testing.T) {
 	other := tests.FakeAWS(client).Deliver("us-east-1", services.DefaultOnboardingTopic, stackRequest("Create", "unknown"))
 	client.PostJSON("/webhooks/aws/onboarding", other).AssertForbidden()
 }
+
+func TestUpdatingPermissionsFindsTheDNSProviderOfDomainsStillWaiting(t *testing.T) {
+	client := onboardingClient(t)
+	started := workflowtest.New(client)
+	tests.FastControlPlane(client)
+	httpclienttest.New(client)
+	_, workspace, externalID := launch(client)
+	postStack(client, stackRequest("Create", externalID))
+	finish(client, started)
+
+	connection := connectionOf(client, &workspace)
+	check(model.Update(client.Context(), &connection, db.Values{"template_version": iam.TemplateVersion - 1}))
+	region := tests.SendingRegion(client, &workspace, "eu-west-1")
+	waiting := tests.Identity(client, &region, models.DomainIdentity, "cloudflare-acme.io")
+	tests.FakeAWS(client).Deny("ses:CreateDnsSetupUrl")
+	workflowtest.Start(client, workflows.VerifyIdentity{IdentityID: waiting.ID}).AssertWaitingFor(workflows.CheckNow(waiting.ID))
+	if provider := identityNow(client, waiting).DnsProvider; provider != nil {
+		t.Fatalf("provider found while denied: %v", *provider)
+	}
+
+	tests.FakeAWS(client).Allow("ses:CreateDnsSetupUrl")
+	postStack(client, stackRequest("Update", externalID))
+
+	if provider := identityNow(client, waiting).DnsProvider; provider == nil || *provider != "Cloudflare" {
+		t.Errorf("provider = %v; want Cloudflare", provider)
+	}
+}
