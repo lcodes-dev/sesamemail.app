@@ -42,7 +42,12 @@ func (f *SignUp) Rules() validation.Rules {
 }
 
 func (Registrations) Create(r *web.Request) *web.Response {
-	return inertia.Render("auth/Register", inertia.Props{"turnstile_site_key": services.From(r).Sesame.TurnstileSiteKey})
+	siteKey := ""
+	if sesame := services.From(r).Sesame; sesame.TurnstileOn() {
+		siteKey = sesame.TurnstileSiteKey
+	}
+
+	return inertia.Render("auth/Register", inertia.Props{"turnstile_site_key": siteKey})
 }
 
 func (Registrations) Store(r *web.Request) *web.Response {

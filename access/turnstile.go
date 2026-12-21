@@ -14,7 +14,7 @@ import (
 const turnstileVerifyURL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 
 // Human passes a form only when Cloudflare Turnstile vouches for the token its widget put in it, which keeps bots
-// from signing up. It passes everything while TURNSTILE_SECRET_KEY is unset, as on a self-hosted install. The
+// from signing up. It passes everything unless both Turnstile keys are set, as on a self-hosted install. The
 // visitor's IP isn't sent: Cloudflare's check doesn't need it.
 type Human struct{}
 
@@ -22,10 +22,11 @@ type Human struct{}
 func (Human) Implicit() bool { return true }
 
 func (Human) Validate(ctx context.Context, field validation.Field) error {
-	secret := services.From(ctx).Sesame.TurnstileSecretKey
-	if secret == "" {
+	sesame := services.From(ctx).Sesame
+	if !sesame.TurnstileOn() {
 		return nil
 	}
+	secret := sesame.TurnstileSecretKey
 	token := field.String()
 	if token == "" {
 		return field.Fail("Confirm you're human, then try again.")

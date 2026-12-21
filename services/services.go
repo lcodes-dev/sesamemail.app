@@ -67,6 +67,12 @@ type Sesame struct {
 	TurnstileSecretKey string
 }
 
+// TurnstileOn says the sign-up form shows and checks Turnstile. It takes both keys: with only the site key the check
+// would show but never be enforced, and with only the secret every sign-up would fail a check it was never shown.
+func (s Sesame) TurnstileOn() bool {
+	return s.TurnstileSiteKey != "" && s.TurnstileSecretKey != ""
+}
+
 // DefaultOnboardingTopic names the topic customers' stacks report to, in Sesame's own account, unless
 // AWS_ONBOARDING_TOPIC names another: installations that share an AWS account and region need a topic each.
 const DefaultOnboardingTopic = "sesame-onboarding"

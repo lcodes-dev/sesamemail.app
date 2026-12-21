@@ -179,6 +179,17 @@ docker compose exec postgres pg_dump -U sesame sesame > sesame.sql
 docker compose cp sesame:/app/storage/app.key app.key
 ```
 
+## Deleting an account
+
+To erase one person's account, for example on a GDPR erasure request, run:
+
+```sh
+docker compose exec sesame sesame user:delete --dry-run person@example.com
+docker compose exec -it sesame sesame user:delete person@example.com
+```
+
+The dry run lists what goes: the user, their sessions and tokens, every workspace they alone own with all its contacts, lists, campaigns, templates, messages, events and audit log, and the stored files of those workspaces. Workspaces that have another owner stay, and only lose the user. Without `--dry-run`, the command shows the same list and asks before it deletes anything; `--force` skips the question. It refuses while a workspace has a live paid subscription, and for the platform's owner. It doesn't touch your AWS account: mail received into your S3 bucket stays there.
+
 ## Troubleshooting
 
 - **The site doesn't load over HTTPS.** Check your proxy first: `curl -I http://127.0.0.1:8000` on the server should answer. With Caddy, check that the A record points at the server and that ports 80 and 443 are open, including in your cloud provider's firewall. `docker compose logs caddy` shows why a certificate failed.

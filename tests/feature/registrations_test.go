@@ -224,3 +224,21 @@ func TestSignUpSkipsTurnstileWithoutKeys(t *testing.T) {
 	client.Post("/register", signUpForm()).AssertRedirect("/verify-email")
 	cloudflare.AssertNothingSent()
 }
+
+func TestSignUpSkipsTurnstileWithOnlyTheSiteKey(t *testing.T) {
+	assertSignUpSkipsTurnstile(t, map[string]string{"TURNSTILE_SITE_KEY": "site-key"})
+}
+
+func TestSignUpSkipsTurnstileWithOnlyTheSecretKey(t *testing.T) {
+	assertSignUpSkipsTurnstile(t, map[string]string{"TURNSTILE_SECRET_KEY": "secret-key"})
+}
+
+func assertSignUpSkipsTurnstile(t *testing.T, keys map[string]string) {
+	keys["SAAS_ENABLED"] = "true"
+	client := tests.New(t, laraveltest.Env(keys))
+	cloudflare := httpclienttest.New(client)
+
+	client.Get("/register").AssertProp("turnstile_site_key", "")
+	client.Post("/register", signUpForm()).AssertRedirect("/verify-email")
+	cloudflare.AssertNothingSent()
+}
