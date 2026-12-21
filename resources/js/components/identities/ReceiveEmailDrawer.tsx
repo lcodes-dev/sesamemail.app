@@ -1,4 +1,4 @@
-import { Link, router } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 
 import Button from '@/components/ui/Button';
 import Drawer from '@/components/ui/Drawer';
@@ -18,6 +18,10 @@ export default function ReceiveEmailDrawer({
     onClose: () => void;
 }) {
     const { base } = useWorkspace();
+    const { errors } = usePage().props;
+    const ready = receiving.status === 'verified';
+    const stop = () =>
+        router.delete(`${base}/identities/${domain.id}/receiving`, { preserveScroll: true, onSuccess: onClose });
     const check = () =>
         router.post(`${base}/identities/${receiving.id}/dns-checks`, {}, { preserveScroll: true, preserveState: true });
 
@@ -27,6 +31,9 @@ export default function ReceiveEmailDrawer({
             onClose={onClose}
             footer={
                 <>
+                    <Button variant="danger" onClick={stop} className="mr-auto">
+                        {ready ? 'Stop receiving' : 'Cancel'}
+                    </Button>
                     <Button variant="secondary" onClick={check}>
                         Check now
                     </Button>
@@ -52,6 +59,8 @@ export default function ReceiveEmailDrawer({
                     </p>
                 </Step>
             </ol>
+
+            {errors.identity && <p className="m-0 text-ui text-bad">{errors.identity}</p>}
 
             <Notice tone="neutral">
                 Sesame adds one receiving rule in your AWS account. Your other rules stay as they are.

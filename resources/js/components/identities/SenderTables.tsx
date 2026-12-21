@@ -285,19 +285,17 @@ export function DomainsTable({
                                         </button>
                                     )
                                 ) : identityReady(domain.status) && !domain.name.startsWith('in.') ? (
-                                    <>
-                                        <Button variant="secondary" size="sm" onClick={setUp}>
-                                            <Icon name="inbox" className="size-3.5" />
-                                            Set up receiving
-                                        </Button>
-                                        {receivingErrors[domain.id] && (
-                                            <p className="m-0 mt-1.5 text-xs text-bad">{receivingErrors[domain.id]}</p>
-                                        )}
-                                    </>
+                                    <Button variant="secondary" size="sm" onClick={setUp}>
+                                        <Icon name="inbox" className="size-3.5" />
+                                        Set up receiving
+                                    </Button>
                                 ) : (
                                     <span className="text-ink-muted">
                                         {domain.name.startsWith('in.') ? 'Receiving sub-domain' : 'Not set up'}
                                     </span>
+                                )}
+                                {receivingErrors[domain.id] && (
+                                    <p className="m-0 mt-1.5 text-xs text-bad">{receivingErrors[domain.id]}</p>
                                 )}
                             </td>
                             <td onClick={(event) => event.stopPropagation()}>
@@ -313,6 +311,25 @@ export function DomainsTable({
                                                   {
                                                       label: `Add an address @${domain.name}`,
                                                       onSelect: () => actions.addAddressAt(domain.name),
+                                                  },
+                                              ]
+                                            : []),
+                                        ...(receives
+                                            ? [
+                                                  {
+                                                      label: identityReady(receives.status)
+                                                          ? 'Stop receiving'
+                                                          : 'Cancel receiving setup',
+                                                      onSelect: () =>
+                                                          router.delete(`${href}/receiving`, {
+                                                              preserveScroll: true,
+                                                              onError: (errors) =>
+                                                                  setReceivingErrors((current) => ({
+                                                                      ...current,
+                                                                      [domain.id]: errors.identity,
+                                                                  })),
+                                                          }),
+                                                      danger: true,
                                                   },
                                               ]
                                             : []),

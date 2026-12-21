@@ -380,6 +380,65 @@ func cancelVerifying(ctx context.Context, identity *models.Identity, reason stri
 	return nil
 }
 
+// StopReceiving takes back a domain's receiving, pending or set up: the in. sub-domain's receipt rule, the
+// sub-domain in SES and in Sesame. Inboxes on the domain go first, since their email would stop arriving.
+func StopReceiving(ctx context.Context, user *models.User, domain *models.Identity) error {
+	inboxes, err := model.Query[models.Inbox]().WhereEq("identity_id", domain.ID).Count(ctx)
+	if err != nil {
+		return err
+	}
+	if inboxes > 0 {
+		them := "them"
+		if inboxes == 1 {
+			them = "it"
+		}
+		return Invalid("identity", fmt.Sprintf("%s has %d %s. Delete %s first.", domain.Name, inboxes, str.Plural("inbox", inboxes), them))
+	}
+
+	return deleteReceivingSubDomain(ctx, user, domain)
+}
+
+// deleteReceivingSubDomain deletes the domain's in. sub-domain, if it has one, the way DeleteIdentity deletes a
+// domain: from AWS first, so a failure there leaves it in Sesame to try again.
+func deleteReceivingSubDomain(ctx context.Context, user *models.User, domain *models.Identity) error {
+	if domain.Kind != models.DomainIdentity || domain.Receiving {
+		return nil
+	}
+	subDomain, err := models.TakenIdentity(ctx, domain.AwsConnectionID, domain.Region, models.ReceivingFor(domain.Name))
+	if db.IsNotFound(err) || err == nil && (!subDomain.Receiving || subDomain.WorkspaceID != domain.WorkspaceID) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+
+	if err := removeReceiptRule(ctx, &subDomain, "identity"); err != nil {
+		return err
+	}
+	if err := cancelVerifying(ctx, &subDomain, "receiving was stopped"); err != nil {
+		return err
+	}
+	if err := deleteFromSES(ctx, &subDomain); err != nil {
+		return err
+	}
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Delete(ctx, &subDomain); err != nil {
+			return err
+		}
+		_, err := models.Audit{
+			ActorType:   models.ActorUser,
+			ActorID:     &user.ID,
+			Action:      "identity.deleted",
+			WorkspaceID: &subDomain.WorkspaceID,
+			TargetType:  "identity",
+			TargetID:    subDomain.ID.String(),
+			Summary:     map[string]any{"name": subDomain.Name, "region": subDomain.Region},
+		}.Record(ctx)
+
+		return err
+	})
+}
+
 // deleteFromSES removes the identity from SES, unless it was imported: that one isn't Sesame's to delete.
 func deleteFromSES(ctx context.Context, identity *models.Identity) error {
 	if identity.Imported {
@@ -420,6 +479,14 @@ func DeleteIdentity(ctx context.Context, user *models.User, identity *models.Ide
 		}
 
 		return &IdentityInUse{Name: identity.Name, Inboxes: len(inboxIDs), Conversations: conversations}
+	}
+	if identity.ReceivesDirectly {
+		if err := removeReceiptRule(ctx, identity, "identity"); err != nil {
+			return err
+		}
+	}
+	if err := deleteReceivingSubDomain(ctx, user, identity); err != nil {
+		return err
 	}
 
 	if err := deleteFromSES(ctx, identity); err != nil {

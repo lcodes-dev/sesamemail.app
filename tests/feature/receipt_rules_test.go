@@ -189,3 +189,61 @@ func TestAnInSubDomainImportedEarlierCantSetUpReceiving(t *testing.T) {
 		t.Error("in.in.acme.io was added")
 	}
 }
+
+// receivingDomain is acme.io receiving through in.acme.io, with no inbox yet.
+func receivingDomain(client *laraveltest.Client, workspace *models.Workspace) (models.Identity, models.Identity) {
+	ctx := client.Context()
+	domain := tests.VerifiedDomain(client, workspace, "acme.io")
+	region := must(model.Find[models.ConnectionRegion](ctx, domain.ConnectionRegionID))
+	subDomain := tests.Identity(client, &region, models.DomainIdentity, "in.acme.io")
+	check(model.Update(ctx, &subDomain, db.Values{"receiving": true}))
+	workflowtest.Start(client, workflows.EnableReceiving{IdentityID: subDomain.ID}).AssertCompleted()
+
+	return domain, subDomain
+}
+
+func TestAPendingReceivingSetupCanBeCancelled(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	domain, subDomain := receivingDomain(client, &workspace)
+	fake := tests.FakeAWS(client)
+
+	client.ActingAs(&user).Delete("/w/"+workspace.Slug+"/identities/"+domain.ID.String()+"/receiving").
+		AssertRedirect("/w/" + workspace.Slug + "/identities")
+
+	client.AssertModelMissing(&subDomain)
+	client.AssertModelExists(&domain)
+	if _, ok := fake.ReceiptRule("eu-west-1", workflows.RuleName(&subDomain)); ok {
+		t.Error("the receipt rule is still there")
+	}
+	if calls := fake.CallsTo("ses:DeleteEmailIdentity"); calls != 1 {
+		t.Errorf("DeleteEmailIdentity calls = %d; want 1", calls)
+	}
+}
+
+func TestReceivingWithInboxesIsntStopped(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	inbox := receivingInbox(client, &workspace)
+	subDomain := must(model.Query[models.Identity]().WhereEq("name", "in.acme.io").First(client.Context()))
+
+	client.ActingAs(&user).DeleteJSON("/w/"+workspace.Slug+"/identities/"+inbox.IdentityID.String()+"/receiving", nil).
+		AssertInvalid("identity")
+
+	client.AssertModelExists(&subDomain)
+}
+
+func TestDeletingADomainTakesItsReceivingWithIt(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	domain, subDomain := receivingDomain(client, &workspace)
+
+	client.ActingAs(&user).Delete("/w/"+workspace.Slug+"/identities/"+domain.ID.String()).
+		AssertRedirect("/w/" + workspace.Slug + "/identities")
+
+	client.AssertModelMissing(&domain)
+	client.AssertModelMissing(&subDomain)
+	if _, ok := tests.FakeAWS(client).ReceiptRule("eu-west-1", workflows.RuleName(&subDomain)); ok {
+		t.Error("the receipt rule is still there")
+	}
+}

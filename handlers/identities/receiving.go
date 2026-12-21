@@ -1,6 +1,7 @@
 package identities
 
 import (
+	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
 	"app/actions"
@@ -25,6 +26,19 @@ func (Receiving) Store(r *web.Request) *web.Response {
 	if _, err := actions.Receive(r, models.CurrentUser(r), &workspace, &identity, "identity"); err != nil {
 		return web.Fail(err)
 	}
+
+	return web.RedirectRoute("identities.index", "workspace", &workspace)
+}
+
+func (Receiving) Destroy(r *web.Request) *web.Response {
+	workspace, identity, err := fromRoute(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := actions.StopReceiving(r, models.CurrentUser(r), &identity); err != nil {
+		return web.Fail(err)
+	}
+	inertia.Flash(r, "toast", identity.Name+" no longer receives email.")
 
 	return web.RedirectRoute("identities.index", "workspace", &workspace)
 }
