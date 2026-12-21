@@ -83,7 +83,3 @@ export const sendIncludes = [
     'Events',
     'MCP',
 ];
-
-const weekdayFormat = new Intl.DateTimeFormat('en', { weekday: 'long' });
-
-export const weekday = (value: string) => weekdayFormat.format(new Date(value));

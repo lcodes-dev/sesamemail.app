@@ -1,3 +1,30 @@
+import { useLayoutEffect, useState } from 'react';
+
+// The server can't know the reader's time zone, so server rendering and hydration both format in UTC and match.
+// useLocalTimeZone then switches the browser to its own zone and re-renders.
+let timeZone: string | undefined = 'UTC';
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+function dateFormat(locale: string, options: Intl.DateTimeFormatOptions) {
+    const key = `${locale} ${timeZone ?? 'local'} ${JSON.stringify(options)}`;
+    let format = dateFormats.get(key);
+    if (!format) {
+        format = new Intl.DateTimeFormat(locale, { ...options, timeZone });
+        dateFormats.set(key, format);
+    }
+
+    return format;
+}
+
+export function useLocalTimeZone() {
+    const [, setLocal] = useState(false);
+
+    useLayoutEffect(() => {
+        timeZone = undefined;
+        setLocal(true);
+    }, []);
+}
+
 /** "Dec 5 · 21:42". */
 export function dateTime(value: string) {
     return `${day(value)} · ${clock(value)}`;
@@ -36,10 +63,8 @@ export function meFirst<T extends { id: string }>(items: readonly T[], me: strin
     return [...items].sort((a, b) => Number(b.id === me) - Number(a.id === me));
 }
 
-const clockFormat = new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-
 export function clock(value: string) {
-    return clockFormat.format(new Date(value));
+    return dateFormat('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value));
 }
 
 const regionNames: Record<string, string> = {
@@ -109,35 +134,38 @@ export function regionOptions(regions: string[]) {
     }));
 }
 
-const dayFormat = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
-
 export function day(value: string) {
-    return dayFormat.format(new Date(value));
+    return dateFormat('en', { month: 'short', day: 'numeric' }).format(new Date(value));
 }
 
-const longDayFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+/** "Monday". */
+export function weekday(value: string) {
+    return dateFormat('en', { weekday: 'long' }).format(new Date(value));
+}
 
 /** "15 December 2026". */
 export function longDay(value: string) {
-    return longDayFormat.format(new Date(value));
+    return dateFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(value));
+}
+
+function calendarDay(date: Date | number) {
+    return dateFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 
 /** "Today, 09:12" or "Dec 5, 09:12". */
 export function checked(value: string) {
-    const date = new Date(value);
-    const today = date.toDateString() === new Date().toDateString();
+    const today = calendarDay(new Date(value)) === calendarDay(Date.now());
 
     return `${today ? 'Today' : day(value)}, ${clock(value)}`;
 }
 
 /** "09:41" today, "Yesterday", then "Dec 5". */
 export function when(value: string) {
-    const date = new Date(value);
-    const yesterday = new Date(Date.now() - 86_400_000);
+    const date = calendarDay(new Date(value));
 
-    if (date.toDateString() === new Date().toDateString()) {
+    if (date === calendarDay(Date.now())) {
         return clock(value);
     }
 
-    return date.toDateString() === yesterday.toDateString() ? 'Yesterday' : day(value);
+    return date === calendarDay(Date.now() - 86_400_000) ? 'Yesterday' : day(value);
 }

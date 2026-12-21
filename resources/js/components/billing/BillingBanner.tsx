@@ -6,8 +6,8 @@ import { TrialProgress, UnfinishedCheckout, usePortal } from '@/components/billi
 import Button, { ButtonLink } from '@/components/ui/Button';
 import Icon, { type IconName } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
-import { daysLeftLabel, isLate, per, planNames, price, weekday } from '@/lib/billing';
-import { day } from '@/lib/format';
+import { daysLeftLabel, isLate, per, planNames, price } from '@/lib/billing';
+import { day, weekday } from '@/lib/format';
 import { usePollWhile, useQuery, useWorkspace } from '@/lib/hooks';
 import type { Billing, SubscriptionStatus } from '@/types';
 

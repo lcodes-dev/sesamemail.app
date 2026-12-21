@@ -1,7 +1,18 @@
 import '../css/app.css';
 import { createInertiaApp, router } from '@inertiajs/react';
+import { cloneElement, type ReactElement } from 'react';
+import { useLocalTimeZone } from './lib/format';
+
+// Cloning the app element on every render makes the whole page re-render once the browser switches to its time zone.
+function LocalTimes({ app }: { app: ReactElement }) {
+    useLocalTimeZone();
+
+    return cloneElement(app);
+}
+
 void createInertiaApp({
     serverHead: true,
+    withApp: (app) => <LocalTimes app={app} />,
     progress: {
         color: '#dc9a12',
     },
