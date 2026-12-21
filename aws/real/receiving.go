@@ -135,6 +135,35 @@ func (a *AWS) ActivateRuleSet(ctx context.Context, target aws.Target, name strin
 	return nil
 }
 
+func (a *AWS) ReceiptRules(ctx context.Context, target aws.Target, ruleSet string) ([]aws.ReceiptRule, error) {
+	client, err := a.receipts(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	described, err := client.DescribeReceiptRuleSet(ctx, &ses.DescribeReceiptRuleSetInput{RuleSetName: &ruleSet})
+	if hasCode(err, "RuleSetDoesNotExist") {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, failure("ses:DescribeReceiptRuleSet", err)
+	}
+
+	rules := make([]aws.ReceiptRule, len(described.Rules))
+	for i, rule := range described.Rules {
+		rules[i] = aws.ReceiptRule{Name: awssdk.ToString(rule.Name), Recipients: rule.Recipients, Disabled: !rule.Enabled}
+		for _, action := range rule.Actions {
+			if action.S3Action != nil {
+				rules[i].Bucket = awssdk.ToString(action.S3Action.BucketName)
+				rules[i].Prefix = awssdk.ToString(action.S3Action.ObjectKeyPrefix)
+				rules[i].TopicARN = awssdk.ToString(action.S3Action.TopicArn)
+				break
+			}
+		}
+	}
+
+	return rules, nil
+}
+
 func (a *AWS) PutReceiptRule(ctx context.Context, target aws.Target, ruleSet string, rule aws.ReceiptRule) error {
 	client, err := a.receipts(ctx, target)
 	if err != nil {
@@ -142,7 +171,7 @@ func (a *AWS) PutReceiptRule(ctx context.Context, target aws.Target, ruleSet str
 	}
 	receiptRule := &sestypes.ReceiptRule{
 		Name:        &rule.Name,
-		Enabled:     true,
+		Enabled:     !rule.Disabled,
 		ScanEnabled: true,
 		TlsPolicy:   sestypes.TlsPolicyRequire,
 		Recipients:  rule.Recipients,

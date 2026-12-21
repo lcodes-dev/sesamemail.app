@@ -94,7 +94,7 @@ export function Empty({
     updateUrl,
     onCreate,
 }: {
-    domains: { id: string; name: string }[];
+    domains: { id: string; name: string; imported: boolean }[];
     updateUrl: string | null;
     onCreate: () => void;
 }) {

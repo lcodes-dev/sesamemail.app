@@ -57,7 +57,7 @@ func (f *AWS) ruleFor(region, domain string) (aws.ReceiptRule, bool) {
 		return aws.ReceiptRule{}, false
 	}
 	for _, rule := range f.receiptRules[key{region, set}] {
-		if slices.Contains(rule.Recipients, domain) {
+		if !rule.Disabled && slices.Contains(rule.Recipients, domain) {
 			return rule, true
 		}
 	}
@@ -117,6 +117,26 @@ func (f *AWS) ActivateRuleSet(ctx context.Context, target aws.Target, name strin
 	f.activeRuleSets[target.Region] = name
 
 	return nil
+}
+
+// WithReceiptRule stands in for a rule someone else made: the account's own, or another Sesame's.
+func (f *AWS) WithReceiptRule(region, ruleSet string, rule aws.ReceiptRule) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	set := key{region, ruleSet}
+	f.receiptRules[set] = append(f.receiptRules[set], rule)
+}
+
+func (f *AWS) ReceiptRules(ctx context.Context, target aws.Target, ruleSet string) ([]aws.ReceiptRule, error) {
+	if err := f.call(ctx, "ses:DescribeReceiptRuleSet", target); err != nil {
+		return nil, err
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.receiptRules[key{target.Region, ruleSet}]), nil
 }
 
 func (f *AWS) PutReceiptRule(ctx context.Context, target aws.Target, ruleSet string, rule aws.ReceiptRule) error {

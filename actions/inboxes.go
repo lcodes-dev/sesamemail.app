@@ -69,7 +69,7 @@ func CreateInbox(ctx context.Context, user *models.User, workspace *models.Works
 			return models.Inbox{}, err
 		}
 	case !direct:
-		if _, err := Receive(ctx, user, workspace, &domain); err != nil {
+		if _, err := Receive(ctx, user, workspace, &domain, "identity_id"); err != nil {
 			return models.Inbox{}, err
 		}
 	}
@@ -91,6 +91,10 @@ func CreateInbox(ctx context.Context, user *models.User, workspace *models.Works
 // EnableDirectReceiving points the whole domain at Sesame, returning an input error on field if the domain already
 // gets email elsewhere.
 func EnableDirectReceiving(ctx context.Context, domain *models.Identity, field string) error {
+	if domain.Imported {
+		return Invalid(field, domain.Name+" was imported from your AWS account, so Sesame never points its MX at SES. "+
+			"Forward the address or use a Sesame address instead.")
+	}
 	existing, err := ExistingMail(ctx, domain)
 	if err != nil {
 		return err
@@ -117,7 +121,7 @@ func ChangeInboxDelivery(ctx context.Context, user *models.User, workspace *mode
 				return err
 			}
 		}
-		if _, err := Receive(ctx, user, workspace, domain); err != nil {
+		if _, err := Receive(ctx, user, workspace, domain, "mode"); err != nil {
 			return err
 		}
 	}
@@ -206,7 +210,7 @@ func stopReceiving(ctx context.Context, domainID uuid.UUID) error {
 		return err
 	}
 	if domain.ReceivesDirectly {
-		return removeReceiptRule(ctx, &domain)
+		return removeReceiptRule(ctx, &domain, "inbox")
 	}
 	subDomain, err := models.TakenIdentity(ctx, domain.AwsConnectionID, domain.Region, models.ReceivingFor(domain.Name))
 	if db.IsNotFound(err) || err == nil && !subDomain.Receiving {
@@ -215,11 +219,12 @@ func stopReceiving(ctx context.Context, domainID uuid.UUID) error {
 		return err
 	}
 
-	return removeReceiptRule(ctx, &subDomain)
+	return removeReceiptRule(ctx, &subDomain, "inbox")
 }
 
-// removeReceiptRule deletes the identity's receipt rule from its region's rule set.
-func removeReceiptRule(ctx context.Context, identity *models.Identity) error {
+// removeReceiptRule deletes the identity's receipt rule from its region's rule set. A rule of that name that isn't
+// Sesame's own stays: another Sesame on the same AWS account may still receive with it.
+func removeReceiptRule(ctx context.Context, identity *models.Identity, field string) error {
 	region, err := model.Find[models.ConnectionRegion](ctx, identity.ConnectionRegionID)
 	if err != nil || region.InboundRuleSet == nil {
 		return err
@@ -227,6 +232,17 @@ func removeReceiptRule(ctx context.Context, identity *models.Identity) error {
 	driver, err := services.From(ctx).AWS()
 	if err != nil {
 		return err
+	}
+	rules, err := driver.ReceiptRules(ctx, identity.Target(), *region.InboundRuleSet)
+	if err != nil {
+		return permissionsFirst(err, field)
+	}
+	bucket, err := inboundBucketOf(ctx, &region)
+	if err != nil {
+		return err
+	}
+	if workflows.ForeignRule(identity, *region.InboundRuleSet, rules, bucket) != nil {
+		return nil
 	}
 
 	return driver.DeleteReceiptRule(ctx, identity.Target(), *region.InboundRuleSet, workflows.RuleName(identity))

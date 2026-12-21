@@ -310,7 +310,7 @@ function checkLabel(status: Identity['status'], isDomain: boolean, checkNow: boo
 function lead(identity: Identity, records: number, inboxes: Props['inboxes'], provider: string | null, found: boolean) {
     if (identity.imported) {
         return identity.status === 'verified'
-            ? 'Imported from your AWS account. Sesame sends from it and follows its status, but never changes or deletes it in AWS.'
+            ? 'Imported from your AWS account. Sesame sends from it, can receive at its in. sub-domain, and follows its status, but never changes or deletes it in AWS.'
             : 'Imported from your AWS account. SES hasn’t verified it yet: finish its setup in the AWS console and Sesame keeps checking.';
     }
     if (identity.kind === 'email') {

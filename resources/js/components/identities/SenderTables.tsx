@@ -1,4 +1,5 @@
 import { Link, router } from '@inertiajs/react';
+import { useState } from 'react';
 
 import Button from '@/components/ui/Button';
 import Icon from '@/components/ui/Icon';
@@ -28,6 +29,18 @@ export interface SenderActions {
 }
 
 export const identityReady = (status: Identity['status']) => status === 'verified';
+
+const importedNote =
+    'Imported from AWS: it was in SES before Sesame. Sesame sends from it and can receive at its in. sub-domain, but never changes or deletes it in AWS.';
+
+function Subtitle({ imported, children }: { imported: boolean; children: React.ReactNode }) {
+    return (
+        <small className="block truncate text-xs text-ink-muted" title={imported ? importedNote : undefined}>
+            {imported && 'Imported from AWS · '}
+            {children}
+        </small>
+    );
+}
 
 function RegionCell({ region }: { region: string }) {
     return (
@@ -100,7 +113,7 @@ export function AddressesTable({ addresses, actions }: { addresses: AddressRow[]
                         >
                             <td>
                                 <b className="block truncate font-semibold">{address.address}</b>
-                                <small className="block truncate text-xs text-ink-muted">
+                                <Subtitle imported={address.imported}>
                                     {address.inbox?.forwards_to ? (
                                         <>
                                             Forwards to <code className="font-mono">{address.inbox.forwards_to}</code>
@@ -112,7 +125,7 @@ export function AddressesTable({ addresses, actions }: { addresses: AddressRow[]
                                     ) : (
                                         'Nothing sent yet'
                                     )}
-                                </small>
+                                </Subtitle>
                             </td>
                             <td className="max-md:hidden">
                                 <RegionCell region={address.region} />
@@ -197,6 +210,7 @@ export function DomainsTable({
     actions: SenderActions;
 }) {
     const { base } = useWorkspace();
+    const [receivingErrors, setReceivingErrors] = useState<Record<string, string>>({});
 
     if (domains.length === 0) {
         return <p className="m-0 px-3.5 py-4 text-ink-muted">No domains yet.</p>;
@@ -222,7 +236,15 @@ export function DomainsTable({
                         router.post(
                             `${href}/receiving`,
                             {},
-                            { preserveScroll: true, onSuccess: () => onReceiving(domain.id) },
+                            {
+                                preserveScroll: true,
+                                onSuccess: () => onReceiving(domain.id),
+                                onError: (errors) =>
+                                    setReceivingErrors((current) => ({
+                                        ...current,
+                                        [domain.id]: errors.identity,
+                                    })),
+                            },
                         );
 
                     return (
@@ -239,9 +261,9 @@ export function DomainsTable({
                                 >
                                     {domain.name}
                                 </Link>
-                                <small className="block truncate text-xs text-ink-muted">
+                                <Subtitle imported={domain.imported}>
                                     {volume > 0 ? `${number(volume)} sent in 30 days` : 'Nothing sent yet'}
-                                </small>
+                                </Subtitle>
                             </td>
                             <td className="max-md:hidden">
                                 <RegionCell region={domain.region} />
@@ -262,11 +284,16 @@ export function DomainsTable({
                                             <Sends status={receives.status} kind="domain" />
                                         </button>
                                     )
-                                ) : identityReady(domain.status) && !domain.imported ? (
-                                    <Button variant="secondary" size="sm" onClick={setUp}>
-                                        <Icon name="inbox" className="size-3.5" />
-                                        Set up receiving
-                                    </Button>
+                                ) : identityReady(domain.status) ? (
+                                    <>
+                                        <Button variant="secondary" size="sm" onClick={setUp}>
+                                            <Icon name="inbox" className="size-3.5" />
+                                            Set up receiving
+                                        </Button>
+                                        {receivingErrors[domain.id] && (
+                                            <p className="m-0 mt-1.5 text-xs text-bad">{receivingErrors[domain.id]}</p>
+                                        )}
+                                    </>
                                 ) : (
                                     <span className="text-ink-muted">Not set up</span>
                                 )}

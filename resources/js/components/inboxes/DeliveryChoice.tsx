@@ -2,15 +2,20 @@ import RadioCards from '@/components/ui/RadioCards';
 
 export type Delivery = 'forward' | 'direct' | 'subdomain';
 
-/** How email reaches an inbox: forwarded from a mailbox, the whole domain pointed at Sesame, or an `in.` address. */
+/**
+ * How email reaches an inbox: forwarded from a mailbox, the whole domain pointed at Sesame, or an `in.` address.
+ * A domain imported from AWS is never pointed at Sesame: its MX is left to whoever set it up.
+ */
 export default function DeliveryChoice({
     local,
     domain,
+    imported = false,
     value,
     onChange,
 }: {
     local: string;
     domain: string;
+    imported?: boolean;
     value: Delivery;
     onChange: (delivery: Delivery) => void;
 }) {
@@ -28,17 +33,21 @@ export default function DeliveryChoice({
                         description:
                             'Forward this address from your current email to Sesame. Your emails stay where they are.',
                     },
-                    {
-                        value: 'direct',
-                        title: `Nobody gets email at ${domain} yet`,
-                        description: (
-                            <>
-                                Point {domain} straight at Sesame. <b className="text-ink">Every</b> email to any
-                                address @{domain} then comes to Sesame, so don’t pick this if anyone has a mailbox
-                                there. You can switch later.
-                            </>
-                        ),
-                    },
+                    ...(imported
+                        ? []
+                        : [
+                              {
+                                  value: 'direct' as const,
+                                  title: `Nobody gets email at ${domain} yet`,
+                                  description: (
+                                      <>
+                                          Point {domain} straight at Sesame. <b className="text-ink">Every</b> email to
+                                          any address @{domain} then comes to Sesame, so don’t pick this if anyone has a
+                                          mailbox there. You can switch later.
+                                      </>
+                                  ),
+                              },
+                          ]),
                     {
                         value: 'subdomain',
                         title: 'Use a Sesame address',

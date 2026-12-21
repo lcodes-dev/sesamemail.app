@@ -82,19 +82,24 @@ type Driver interface {
 	ActiveRuleSet(ctx context.Context, target Target) (string, error)
 	// ActivateRuleSet creates the rule set and makes it the active one.
 	ActivateRuleSet(ctx context.Context, target Target, name string) error
-	// PutReceiptRule creates the rule, or replaces Sesame's earlier one of that name. Other rules stay as they are.
+	// ReceiptRules is every rule in the rule set, the account's own included. None when the set doesn't exist.
+	ReceiptRules(ctx context.Context, target Target, ruleSet string) ([]ReceiptRule, error)
+	// PutReceiptRule creates the rule, or replaces the rule of that name. Other rules stay as they are.
 	PutReceiptRule(ctx context.Context, target Target, ruleSet string, rule ReceiptRule) error
 	// DeleteReceiptRule succeeds when the rule is already gone.
 	DeleteReceiptRule(ctx context.Context, target Target, ruleSet, name string) error
 	InboundObject(ctx context.Context, target Target, bucket, key string) ([]byte, error)
 }
 
+// ReceiptRule stores email in Bucket under Prefix and reports it to TopicARN. Read back, Bucket, Prefix and
+// TopicARN come from the rule's first S3 action, and are empty for a rule without one.
 type ReceiptRule struct {
 	Name       string
 	Recipients []string
 	Bucket     string
 	Prefix     string
 	TopicARN   string
+	Disabled   bool
 }
 
 type EventDestination struct {

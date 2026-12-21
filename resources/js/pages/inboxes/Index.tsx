@@ -25,7 +25,7 @@ interface Props {
     counts: Record<CountedView, number>;
     members: Member[];
     open: Pane | null;
-    domains: { id: string; name: string }[];
+    domains: { id: string; name: string; imported: boolean }[];
     held_emails: number;
     update_permissions_url: string | null;
 }

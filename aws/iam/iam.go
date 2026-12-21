@@ -59,6 +59,7 @@ func NewPolicy(partition string) Policy {
 				Resource: "*",
 				Action: []string{
 					"ses:DescribeActiveReceiptRuleSet",
+					"ses:DescribeReceiptRuleSet",
 					"ses:CreateReceiptRuleSet",
 					"ses:SetActiveReceiptRuleSet",
 					"ses:CreateReceiptRule",
@@ -91,7 +92,7 @@ func (p Policy) JSON() string {
 
 // TemplateVersion is bumped when the policy changes; connections made from an older version are offered
 // "Update permissions".
-const TemplateVersion = 4
+const TemplateVersion = 5
 
 func TemplateName() string {
 	return fmt.Sprintf("sesame-role-v%d.yaml", TemplateVersion)

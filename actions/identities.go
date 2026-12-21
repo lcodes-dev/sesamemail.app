@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -23,13 +24,19 @@ func AddIdentity(ctx context.Context, user *models.User, workspace *models.Works
 	return addIdentity(ctx, user, workspace, kind, name, region, false)
 }
 
-// Receive receives a verified domain's email at its in. sub-domain, which verifies like any domain.
-func Receive(ctx context.Context, user *models.User, workspace *models.Workspace, domain *models.Identity) (models.Identity, error) {
+// Receive receives a verified domain's email at its in. sub-domain, which verifies like any domain. It returns an
+// input error on field when something else in the AWS account already has that sub-domain.
+func Receive(ctx context.Context, user *models.User, workspace *models.Workspace, domain *models.Identity, field string) (models.Identity, error) {
 	name := models.ReceivingFor(domain.Name)
 	identity, err := models.TakenIdentity(ctx, domain.AwsConnectionID, domain.Region, name)
 	switch {
 	case err == nil && identity.WorkspaceID == workspace.ID && identity.Receiving:
-	case err == nil || db.IsNotFound(err):
+	case db.IsNotFound(err):
+		if err := receivingFree(ctx, workspace, domain, name, field); err != nil {
+			return identity, err
+		}
+		fallthrough
+	case err == nil:
 		if identity, err = addIdentity(ctx, user, workspace, models.DomainIdentity, name, domain.Region, true); err != nil {
 			return identity, err
 		}
@@ -38,6 +45,72 @@ func Receive(ctx context.Context, user *models.User, workspace *models.Workspace
 	}
 
 	return identity, EnableReceiving(ctx, &identity)
+}
+
+// receivingFree refuses an in. sub-domain that is already in SES, or that a rule in the region's active rule set
+// already receives for: either way it isn't Sesame's to take over, even for a domain it added itself.
+func receivingFree(ctx context.Context, workspace *models.Workspace, domain *models.Identity, name, field string) error {
+	driver, err := services.From(ctx).AWS()
+	if err != nil {
+		return err
+	}
+	found, err := driver.EmailIdentity(ctx, domain.Target(), name)
+	if err != nil {
+		return err
+	}
+	if found != nil {
+		return Invalid(field, fmt.Sprintf("%s is already in SES in %s, so something else may receive its email. "+
+			"Sesame only receives on an in. sub-domain it adds itself: remove %s from SES first if nothing uses it.", name, domain.Region, name))
+	}
+
+	region, err := model.Find[models.ConnectionRegion](ctx, domain.ConnectionRegionID)
+	if err != nil {
+		return err
+	}
+	ruleSet := ""
+	if region.InboundRuleSet != nil {
+		ruleSet = *region.InboundRuleSet
+	} else if ruleSet, err = driver.ActiveRuleSet(ctx, domain.Target()); err != nil {
+		return permissionsFirst(err, field)
+	}
+	if ruleSet == "" {
+		return nil
+	}
+	rules, err := driver.ReceiptRules(ctx, domain.Target(), ruleSet)
+	if err != nil {
+		return permissionsFirst(err, field)
+	}
+	bucket, err := inboundBucketOf(ctx, &region)
+	if err != nil {
+		return err
+	}
+	subDomain := models.Identity{WorkspaceID: workspace.ID, Name: name}
+	if err := workflows.ReceivingConflict(&subDomain, ruleSet, rules, bucket); err != nil {
+		return Invalid(field, str.UpperFirst(err.Error())+".")
+	}
+
+	return nil
+}
+
+func inboundBucketOf(ctx context.Context, region *models.ConnectionRegion) (string, error) {
+	if region.InboundBucket != nil {
+		return *region.InboundBucket, nil
+	}
+	connection, err := model.Find[models.AwsConnection](ctx, region.AwsConnectionID)
+	if err != nil || connection.AccountID == nil {
+		return "", err
+	}
+
+	return workflows.InboundBucket(*connection.AccountID, region.Region), nil
+}
+
+// permissionsFirst asks an account whose Sesame stack can't read receipt rules yet to update it.
+func permissionsFirst(err error, field string) error {
+	if _, denied := errors.AsType[*aws.AccessDenied](err); denied {
+		return Invalid(field, "Update Sesame's AWS permissions first, so it can check your SES receipt rules.")
+	}
+
+	return err
 }
 
 // EnableReceiving adds the receipt rule of a receiving sub-domain or a directly receiving domain, wiring its region
@@ -86,7 +159,7 @@ func ReceiveDirectly(ctx context.Context, domain *models.Identity) error {
 // stopReceivingDirectly goes back to receiving through the in. sub-domain. The domain's MX is the customer's to
 // change back.
 func stopReceivingDirectly(ctx context.Context, domain *models.Identity) error {
-	if err := removeReceiptRule(ctx, domain); err != nil {
+	if err := removeReceiptRule(ctx, domain, "mode"); err != nil {
 		return err
 	}
 	if err := deleteInboundMx(ctx, domain); err != nil {

@@ -41,7 +41,7 @@ export default function CreateInboxDrawer({
     updateUrl,
     onClose,
 }: {
-    domains: { id: string; name: string }[];
+    domains: { id: string; name: string; imported: boolean }[];
     updateUrl: string | null;
     onClose: () => void;
 }) {
@@ -125,7 +125,16 @@ export default function CreateInboxDrawer({
                     <select
                         aria-label="Domain"
                         value={form.data.identity_id}
-                        onChange={(event) => form.setData('identity_id', event.target.value)}
+                        onChange={(event) => {
+                            const identityId = event.target.value;
+                            const imported = domains.find((choice) => choice.id === identityId)?.imported ?? false;
+                            form.setData((data) => ({
+                                ...data,
+                                identity_id: identityId,
+                                direct: data.direct && !imported,
+                                forwarded: data.forwarded || (data.direct && imported),
+                            }));
+                        }}
                         className={`${input} cursor-pointer`}
                     >
                         {domains.map((choice) => (
@@ -143,6 +152,7 @@ export default function CreateInboxDrawer({
             <DeliveryChoice
                 local={local}
                 domain={domain?.name ?? ''}
+                imported={domain?.imported ?? false}
                 value={form.data.direct ? 'direct' : form.data.forwarded ? 'forward' : 'subdomain'}
                 onChange={(delivery) =>
                     form.setData((data) => ({

@@ -19,7 +19,7 @@ func (Receiving) Store(r *web.Request) *web.Response {
 		return web.Invalid("identity", "Only a verified domain can receive email.")
 	}
 
-	if _, err := actions.Receive(r, models.CurrentUser(r), &workspace, &identity); err != nil {
+	if _, err := actions.Receive(r, models.CurrentUser(r), &workspace, &identity, "identity"); err != nil {
 		return web.Fail(err)
 	}
 
