@@ -47,7 +47,7 @@ func NeedsOf(ctx context.Context, workspace *models.Workspace) (*Needs, error) {
 		if regions, err = needs.Connection.SortedRegions(ctx); err != nil {
 			return nil, err
 		}
-		needs.PermissionsOutdated = needs.Connection.StackID != nil && needs.Connection.PermissionsOutdated()
+		needs.PermissionsOutdated = needs.Connection.PermissionsOutdated()
 	}
 	needs.Regions, needs.Problems = cards(regions), wiringProblems(regions)
 	if needs.CanResume {

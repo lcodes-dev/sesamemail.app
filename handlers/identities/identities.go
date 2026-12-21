@@ -30,7 +30,7 @@ type regionChoice struct {
 
 func Index(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	props, err := addressesPage(r, &workspace)
+	props, _, err := addressesPage(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -57,20 +57,13 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	props, err := addressesPage(r, &workspace)
+	props, connection, err := addressesPage(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
-	connection, err := models.ConnectionOf(r, &workspace)
-	if err != nil {
-		return web.Fail(err)
-	}
-	canManageAws, err := auth.Can(r, models.ManageAwsConnection(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
+	permissionsOutdated := !identity.Receiving && connection != nil && connection.PermissionsOutdated()
 	var updatePermissionsURL *string
-	if canManageAws {
+	if permissionsOutdated && props["can_manage_aws"] == true {
 		if updatePermissionsURL, err = onboarding.UpdatePermissionsURL(r, connection); err != nil {
 			return web.Fail(err)
 		}
@@ -80,7 +73,7 @@ func Show(r *web.Request) *web.Response {
 		"records":                records,
 		"senders":                senders,
 		"campaigns":              campaigns,
-		"permissions_outdated":   !identity.Receiving && connection != nil && connection.StackID != nil && connection.PermissionsOutdated(),
+		"permissions_outdated":   permissionsOutdated,
 		"update_permissions_url": updatePermissionsURL,
 	}
 
@@ -138,20 +131,20 @@ func fromRoute(r *web.Request) (models.Workspace, models.Identity, error) {
 	return workspace, identity, err
 }
 
-func addressesPage(ctx context.Context, workspace *models.Workspace) (inertia.Props, error) {
+func addressesPage(ctx context.Context, workspace *models.Workspace) (inertia.Props, *models.AwsConnection, error) {
 	identities, err := model.Related[models.Identity](workspace, "identities").
 		WithCount("senders").
 		OrderByDesc("created_at").
 		Get(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	active, err := workspace.Regions().
 		WhereEq("wiring_status", models.WiringReady).
 		OrderBy("region").
 		Get(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	regions := make([]regionChoice, len(active))
 	for i, region := range active {
@@ -159,30 +152,30 @@ func addressesPage(ctx context.Context, workspace *models.Workspace) (inertia.Pr
 	}
 	sent, err := models.SentPerIdentityIn30Days(ctx, workspace.ID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	addresses, err := models.AddressesOf(ctx, workspace, identities, sent)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	receiving, err := models.ReceivingByDomain(ctx, identities)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	canManageAws, err := auth.Can(ctx, models.ManageAwsConnection(workspace))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	connection, err := models.ConnectionOf(ctx, workspace)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var account *string
 	available := []string{}
 	if connection != nil {
 		connected, err := connection.SortedRegions(ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		account, available = connection.AccountID, actions.RegionsNotConnected(ctx, connected)
 	}
@@ -202,5 +195,5 @@ func addressesPage(ctx context.Context, workspace *models.Workspace) (inertia.Pr
 		"available":      available,
 		"account":        account,
 		"can_manage_aws": canManageAws,
-	}, nil
+	}, connection, nil
 }

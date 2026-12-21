@@ -86,11 +86,10 @@ func share(r *web.Request) (inertia.Props, error) {
 }
 
 func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sharedWorkspace, error) {
-	found, role, err := memberOf(ctx, slug, user)
-	if found == nil || err != nil {
+	workspace, role, err := memberOf(ctx, slug, user)
+	if workspace == nil || err != nil {
 		return nil, err
 	}
-	workspace := *found
 
 	unverified, err := model.Query[models.Identity]().
 		WhereEq("workspace_id", workspace.ID).
@@ -100,12 +99,12 @@ func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sha
 		return nil, err
 	}
 
-	unread, err := models.UnreadIn(ctx, &workspace)
+	unread, err := models.UnreadIn(ctx, workspace)
 	if err != nil {
 		return nil, err
 	}
 
-	gate, err := billing.GateOf(ctx, &workspace)
+	gate, err := billing.GateOf(ctx, workspace)
 	if err != nil {
 		return nil, err
 	}

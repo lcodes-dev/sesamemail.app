@@ -108,7 +108,7 @@ func (o *Onboarding) LaunchURL(stackName, externalID string) string {
 // UpdatePermissionsURL is where to give a role made from an older template the permissions newer features need,
 // or nil when it doesn't need them or this server doesn't offer stack onboarding.
 func UpdatePermissionsURL(ctx context.Context, connection *models.AwsConnection) (*string, error) {
-	if connection == nil || connection.StackID == nil || !connection.PermissionsOutdated() {
+	if connection == nil || !connection.PermissionsOutdated() {
 		return nil, nil
 	}
 	setup, err := OfServer(ctx)

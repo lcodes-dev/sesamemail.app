@@ -123,10 +123,13 @@ func FindDnsProviders(ctx context.Context, connection *models.AwsConnection) err
 	}
 	unverified, err := model.Query[models.Identity]().
 		WhereEq("aws_connection_id", connection.ID).
+		WhereEq("kind", models.DomainIdentity).
+		WhereEq("imported", false).
+		WhereEq("receiving", false).
 		WhereIn("status", []models.IdentityStatus{models.IdentityPending, models.IdentityVerifying}).
 		WhereNull("dns_provider").
 		Get(ctx)
-	if err != nil {
+	if err != nil || len(unverified) == 0 {
 		return err
 	}
 	driver, err := services.From(ctx).AWS()

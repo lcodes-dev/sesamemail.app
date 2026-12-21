@@ -57,19 +57,21 @@ func (v VerifyIdentity) Handle(run *workflow.Run) error {
 	checks := run.Inbox(CheckNow(v.IdentityID))
 	// Asking to check, or connecting the DNS provider, means the records are likely on their way, so the quick
 	// checks start over.
-	quickFrom := 0
+	pace := 0
 	for attempt := 0; ; attempt++ {
-		pace := attempt - quickFrom
-		done, err := run.Step(fmt.Sprintf("check %d", attempt), v.check(attempt, pace), throttled)
+		delay := checkPace(pace)
+		done, err := run.Step(fmt.Sprintf("check %d", attempt), v.check(attempt, delay), throttled)
 		if err != nil || done {
 			return err
 		}
-		_, asked, err := checks.NextWithin(checkPace(pace))
+		_, asked, err := checks.NextWithin(delay)
 		if err != nil {
 			return err
 		}
 		if asked {
-			quickFrom = attempt + 1
+			pace = 0
+		} else {
+			pace++
 		}
 	}
 }
@@ -238,7 +240,7 @@ func FindDnsProvider(ctx context.Context, identity *models.Identity, ses aws.Dri
 }
 
 // check reports whether the run is done: SES verified the identity, or it was deleted.
-func (v VerifyIdentity) check(attempt, pace int) func(context.Context) (bool, error) {
+func (v VerifyIdentity) check(attempt int, delay time.Duration) func(context.Context) (bool, error) {
 	return func(ctx context.Context) (bool, error) {
 		identity, ses, err := v.load(ctx)
 		if err != nil || identity == nil {
@@ -258,7 +260,7 @@ func (v VerifyIdentity) check(attempt, pace int) func(context.Context) (bool, er
 				return false, err
 			}
 			if !due {
-				return false, wait(ctx, identity, attempt, pace, now)
+				return false, wait(ctx, identity, attempt, delay, now)
 			}
 		}
 
@@ -288,7 +290,7 @@ func (v VerifyIdentity) check(attempt, pace int) func(context.Context) (bool, er
 			return found.Verified, err
 		}
 
-		return false, wait(ctx, identity, attempt, pace, now)
+		return false, wait(ctx, identity, attempt, delay, now)
 	}
 }
 
@@ -348,14 +350,14 @@ func checkPace(attempt int) time.Duration {
 }
 
 // wait records the next check, or fails the run once the deadline has passed.
-func wait(ctx context.Context, identity *models.Identity, attempt, pace int, now time.Time) error {
+func wait(ctx context.Context, identity *models.Identity, attempt int, delay time.Duration, now time.Time) error {
 	if !now.Before(identity.VerifyDeadlineAt) {
 		return workflow.Fatal(errTooLate)
 	}
 
 	return model.Update(ctx, identity, db.Values{
 		"check_attempts": attempt + 1,
-		"next_check_at":  now.Add(checkPace(pace)),
+		"next_check_at":  now.Add(delay),
 	})
 }
 

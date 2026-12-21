@@ -2,7 +2,6 @@ package dashboard
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"go.laravel.com/auth"
@@ -38,40 +37,33 @@ type unanswered struct {
 	LastMessageAt time.Time        `json:"last_message_at"`
 }
 
-// Show is the workspace's overview. Each query is a lazy prop, so a partial reload runs only the ones it asks for.
+// Show is the workspace's overview.
 func Show(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
 	canManageBilling, err := auth.Can(r, models.ManageBilling(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}
-	needs := sync.OnceValues(func() (*Needs, error) { return NeedsOf(r, &workspace) })
-	from := func(pick func(*Needs) any) *inertia.Prop {
-		return inertia.Lazy(func(context.Context) (any, error) {
-			loaded, err := needs()
-			if err != nil {
-				return nil, err
-			}
-
-			return pick(loaded), nil
-		})
+	needs, err := NeedsOf(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
 	}
 
 	return inertia.Render("Dashboard", inertia.Props{
-		"connection":             from(func(n *Needs) any { return n.Connection }),
-		"problems":               from(func(n *Needs) any { return n.Problems }),
-		"regions":                from(func(n *Needs) any { return n.Regions }),
-		"identities":             from(func(n *Needs) any { return n.Identities }),
-		"inboxes":                from(func(n *Needs) any { return n.Inboxes }),
-		"ai_drafts":              from(func(n *Needs) any { return n.AIDrafts }),
-		"first_run":              from(func(n *Needs) any { return n.FirstRun }),
-		"has_templates":          from(func(n *Needs) any { return n.HasTemplates }),
-		"has_keys":               from(func(n *Needs) any { return n.HasKeys }),
-		"billing":                from(func(n *Needs) any { return n.Billing }),
-		"paused":                 from(func(n *Needs) any { return n.Paused }),
-		"can_resume":             from(func(n *Needs) any { return n.CanResume }),
-		"permissions_outdated":   from(func(n *Needs) any { return n.PermissionsOutdated }),
-		"update_permissions_url": from(func(n *Needs) any { return n.UpdatePermissionsURL }),
+		"connection":             needs.Connection,
+		"problems":               needs.Problems,
+		"regions":                needs.Regions,
+		"identities":             needs.Identities,
+		"inboxes":                needs.Inboxes,
+		"ai_drafts":              needs.AIDrafts,
+		"first_run":              needs.FirstRun,
+		"has_templates":          needs.HasTemplates,
+		"has_keys":               needs.HasKeys,
+		"billing":                needs.Billing,
+		"paused":                 needs.Paused,
+		"can_resume":             needs.CanResume,
+		"permissions_outdated":   needs.PermissionsOutdated,
+		"update_permissions_url": needs.UpdatePermissionsURL,
 		// The page counts its own list, so the sidebar doesn't load it a second time.
 		"needs": nil,
 		"stats": inertia.Lazy(func(ctx context.Context) (models.Stats, error) {

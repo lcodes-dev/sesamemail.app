@@ -77,8 +77,6 @@ const tints: Record<Tone, string> = {
 };
 
 function NeedWithButton({ need }: { need: Need }) {
-    const variant = need.action?.primary ? 'primary' : 'secondary';
-
     return (
         <div className="flex items-center gap-3 border-b border-line px-3.5 py-3 last:border-b-0">
             <span
@@ -91,31 +89,43 @@ function NeedWithButton({ need }: { need: Need }) {
                 <b className="block text-ui font-semibold">{need.title}</b>
                 <small className="block text-ui text-ink-muted">{need.detail}</small>
             </span>
-            {need.action &&
-                ('onClick' in need.action ? (
-                    <Button variant={variant} size="sm" className="flex-none" onClick={need.action.onClick}>
-                        {need.action.label}
-                    </Button>
-                ) : need.action.external ? (
-                    <a
-                        href={need.action.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`${buttonClass(variant, 'sm')} flex-none`}
-                    >
-                        {need.action.label}
-                    </a>
-                ) : (
-                    <Link
-                        href={need.action.href}
-                        method={need.action.method}
-                        as={need.action.method ? 'button' : 'a'}
-                        preserveScroll
-                        className={`${buttonClass(variant, 'sm')} flex-none`}
-                    >
-                        {need.action.label}
-                    </Link>
-                ))}
+            {need.action && <NeedActionButton action={need.action} />}
         </div>
+    );
+}
+
+function NeedActionButton({ action }: { action: NeedAction }) {
+    const variant = action.primary ? 'primary' : 'secondary';
+
+    if ('onClick' in action) {
+        return (
+            <Button variant={variant} size="sm" className="flex-none" onClick={action.onClick}>
+                {action.label}
+            </Button>
+        );
+    }
+    if (action.external) {
+        return (
+            <a
+                href={action.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`${buttonClass(variant, 'sm')} flex-none`}
+            >
+                {action.label}
+            </a>
+        );
+    }
+
+    return (
+        <Link
+            href={action.href}
+            method={action.method}
+            as={action.method ? 'button' : 'a'}
+            preserveScroll
+            className={`${buttonClass(variant, 'sm')} flex-none`}
+        >
+            {action.label}
+        </Link>
     );
 }
