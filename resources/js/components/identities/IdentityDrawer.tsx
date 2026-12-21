@@ -89,15 +89,17 @@ export default function IdentityDrawer({
                         <Button variant={provider ? 'secondary' : 'primary'} onClick={() => post('dns-checks')}>
                             {identity.status === 'failed'
                                 ? 'Check again'
-                                : isDomain
-                                  ? 'Add records and verify'
-                                  : 'I clicked the link'}
+                                : provider
+                                  ? 'Check DNS now'
+                                  : isDomain
+                                    ? 'Add records and verify'
+                                    : 'I clicked the link'}
                         </Button>
                     )}
                 </>
             }
         >
-            <p className="m-0 text-ink-muted">{lead(identity, records.length, inboxes)}</p>
+            <p className="m-0 text-ink-muted">{lead(identity, records.length, inboxes, provider)}</p>
 
             {provider && <ConnectProvider href={href} identity={identity} provider={provider} records={records} />}
 
@@ -288,7 +290,7 @@ function ConnectProvider({
     );
 }
 
-function lead(identity: Identity, records: number, inboxes: Props['inboxes']) {
+function lead(identity: Identity, records: number, inboxes: Props['inboxes'], provider: string | null) {
     if (identity.imported) {
         return identity.status === 'verified'
             ? 'Imported from your AWS account. Sesame sends from it and follows its status, but never changes or deletes it in AWS.'
@@ -300,6 +302,12 @@ function lead(identity: Identity, records: number, inboxes: Props['inboxes']) {
             : 'We emailed a confirmation link to this address. Once someone clicks it, it can send. The link expires 24 hours after it was sent.';
     }
     if (identity.status !== 'verified') {
+        if (records > 0 && provider) {
+            return identity.dns_setup_started_at
+                ? `${identity.name} can’t send yet. Once you approve the records at ${provider}, Sesame verifies it on its own. Receiving can be set up once it sends.`
+                : `${identity.name} can’t send yet. Connect ${provider} and it adds the records for you, or add them yourself below. Receiving can be set up once it sends.`;
+        }
+
         return records === 0
             ? 'Setting up the domain in SES…'
             : `${identity.name} can’t send yet. Add these ${records} records where you manage the domain, then check again. Receiving can be set up once it sends.`;
