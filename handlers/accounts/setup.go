@@ -28,7 +28,7 @@ type CompleteSetup struct {
 
 func (f *CompleteSetup) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Name, rule.Required, rule.Max(255)),
+		rule.Field(&f.Name, rule.Required, models.PersonName),
 		rule.Field(&f.Email, rule.Required, rule.Email, rule.Max(255)),
 		rule.Field(&f.Password, rule.Required, rule.Password, hash.Password, rule.Confirmed),
 		rule.Field(&f.Workspace, rule.Max(80)),

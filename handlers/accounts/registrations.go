@@ -13,6 +13,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/actions"
 	"app/models"
 	"app/services"
@@ -27,18 +28,21 @@ type SignUp struct {
 	Password string `json:"password"`
 	// MarketingConsent is the optional, unticked "product news and tips" box.
 	MarketingConsent bool `json:"marketing_consent"`
+	// Turnstile is the token Cloudflare's widget adds to the form.
+	Turnstile string `json:"cf-turnstile-response"`
 }
 
 func (f *SignUp) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Name, rule.Required, rule.Max(255)),
+		rule.Field(&f.Name, rule.Required, models.PersonName),
 		rule.Field(&f.Email, rule.Required, rule.Email, rule.Max(255), model.Unique[models.User]()),
 		rule.Field(&f.Password, rule.Required, rule.Password, hash.Password),
+		rule.Field(&f.Turnstile, access.Human{}).Label("check"),
 	)
 }
 
 func (Registrations) Create(r *web.Request) *web.Response {
-	return inertia.Render("auth/Register")
+	return inertia.Render("auth/Register", inertia.Props{"turnstile_site_key": services.From(r).Sesame.TurnstileSiteKey})
 }
 
 func (Registrations) Store(r *web.Request) *web.Response {

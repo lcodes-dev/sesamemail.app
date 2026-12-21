@@ -61,6 +61,10 @@ type Sesame struct {
 	NewsletterFrom string
 	// SupportEmail is an optional support address shown as a mailto link in the user menu.
 	SupportEmail string
+
+	// TurnstileSiteKey and TurnstileSecretKey turn on Cloudflare Turnstile's bot check on the sign-up form.
+	TurnstileSiteKey   string
+	TurnstileSecretKey string
 }
 
 // DefaultOnboardingTopic names the topic customers' stacks report to, in Sesame's own account, unless
@@ -89,6 +93,8 @@ func New(env *config.Env, app *laravel.App) Services {
 			NewsletterList:     env.String("SESAME_NEWSLETTER_LIST", "Sesame Mail Newsletter"),
 			NewsletterFrom:     env.String("SESAME_NEWSLETTER_FROM", "contact@sesamemail.app"),
 			SupportEmail:       strings.TrimSpace(env.String("SUPPORT_EMAIL", "")),
+			TurnstileSiteKey:   env.String("TURNSTILE_SITE_KEY", ""),
+			TurnstileSecretKey: env.String("TURNSTILE_SECRET_KEY", ""),
 		},
 		DNS: dns.System{},
 		Creem: Creem{

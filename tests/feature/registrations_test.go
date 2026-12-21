@@ -3,8 +3,10 @@ package feature_test
 import (
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 
+	"go.laravel.com/httpclienttest"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/mail"
 	"go.laravel.com/mailtest"
@@ -124,4 +126,101 @@ func TestDefaultOfferedRegionsIncludeAllCommercialSesRegions(t *testing.T) {
 			t.Errorf("missing region %s in %v", want, regions)
 		}
 	}
+}
+
+func TestNamesCannotCarryLinks(t *testing.T) {
+	client := saasClient(t)
+	for _, name := range []string{
+		"* * * SCAM SERVICE 24/7: https://myxa.cc/ * * *",
+		"Your $3000 server rental code is ready: use MINING7 at entstars.com",
+		"visit www.example",
+		"ada@example.com",
+		"Ada\u202eecalevoL",
+		strings.Repeat("a", 81),
+	} {
+		form := signUpForm()
+		form.Set("name", name)
+		client.Post("/register", form).AssertInvalid("name")
+	}
+	client.AssertDatabaseCount("users", 0)
+
+	form := signUpForm()
+	form.Set("name", "J.R.R. Tolkien")
+	client.Post("/register", form).AssertRedirect("/verify-email")
+}
+
+func TestEmailsToUnverifiedAddressesLeaveTheNameOut(t *testing.T) {
+	client := saasClient(t)
+	emails := mailtest.New(client)
+
+	client.Post("/register", signUpForm()).AssertRedirect("/verify-email")
+	client.Delete("/logout")
+	client.Post("/forgot-password", url.Values{"email": {"ada@example.com"}})
+
+	verify := emails.Queued[mails.VerifyEmail]()[0].Email
+	reset := emails.Queued[mails.ResetPassword]()[0].Email
+	for _, email := range []*mail.Email{verify, reset} {
+		if email.To[0].Name != "" || strings.Contains(email.HTML, "Ada") || strings.Contains(email.Text, "Ada") {
+			t.Errorf("%q carries the unverified name: to %v", email.Subject, email.To)
+		}
+	}
+}
+
+func TestVerifiedUsersAreStillGreetedByName(t *testing.T) {
+	client := tests.New(t)
+	emails := mailtest.New(client)
+	client.Create(factories.User, func(u *models.User) { u.Name = "Ada Lovelace"; u.Email = "ada@example.com" })
+
+	client.Post("/forgot-password", url.Values{"email": {"ada@example.com"}})
+
+	reset := emails.Queued[mails.ResetPassword]()[0].Email
+	if reset.To[0].Name != "Ada Lovelace" || !strings.Contains(reset.HTML, "Hi Ada Lovelace,") {
+		t.Errorf("to %v, html %s", reset.To, reset.HTML)
+	}
+}
+
+func turnstileClient(t *testing.T) *laraveltest.Client {
+	return tests.New(t, laraveltest.Env(map[string]string{
+		"SAAS_ENABLED":         "true",
+		"TURNSTILE_SITE_KEY":   "site-key",
+		"TURNSTILE_SECRET_KEY": "secret-key",
+	}))
+}
+
+func TestSignUpNeedsTurnstileWhenItIsConfigured(t *testing.T) {
+	client := turnstileClient(t)
+	cloudflare := httpclienttest.New(client).PreventStrayRequests().
+		Respond("challenges.cloudflare.com/*", httpclienttest.JSON(map[string]any{"success": false}))
+
+	client.Get("/register").AssertProp("turnstile_site_key", "site-key")
+	client.Post("/register", signUpForm()).AssertInvalid("cf-turnstile-response")
+
+	form := signUpForm()
+	form.Set("cf-turnstile-response", "forged")
+	client.Post("/register", form).AssertInvalid("cf-turnstile-response")
+	client.AssertDatabaseCount("users", 0)
+
+	cloudflare.AssertSent(func(req *httpclienttest.Request) bool {
+		data := req.Data()
+		return data["secret"] == "secret-key" && data["response"] == "forged" && data["remoteip"] == nil
+	})
+}
+
+func TestAPassedTurnstileCheckSignsUp(t *testing.T) {
+	client := turnstileClient(t)
+	httpclienttest.New(client).PreventStrayRequests().
+		Respond("challenges.cloudflare.com/*", httpclienttest.JSON(map[string]any{"success": true}))
+
+	form := signUpForm()
+	form.Set("cf-turnstile-response", "token")
+	client.Post("/register", form).AssertRedirect("/verify-email")
+}
+
+func TestSignUpSkipsTurnstileWithoutKeys(t *testing.T) {
+	client := saasClient(t)
+	cloudflare := httpclienttest.New(client)
+
+	client.Get("/register").AssertProp("turnstile_site_key", "")
+	client.Post("/register", signUpForm()).AssertRedirect("/verify-email")
+	cloudflare.AssertNothingSent()
 }

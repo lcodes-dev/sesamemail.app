@@ -20,6 +20,7 @@ func (m Invitation) Build() mail.Message {
 	}
 }
 
+// ResetPassword greets by name only when it's set, which it is only once the address has been verified.
 type ResetPassword struct {
 	Name string
 	URL  string
@@ -33,9 +34,10 @@ func (m ResetPassword) Build() mail.Message {
 	}
 }
 
+// VerifyEmail has no greeting by name: the name isn't checked yet, and spammers fill it with an ad for the victim
+// whose address they sign up with.
 type VerifyEmail struct {
-	Name string
-	URL  string
+	URL string
 }
 
 func (m VerifyEmail) Build() mail.Message {
