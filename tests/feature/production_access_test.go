@@ -4,13 +4,17 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
+	"go.laravel.com/notificationtest"
 	"go.laravel.com/workflowtest"
 
 	"app/aws"
+	"app/dns"
 	"app/models"
+	"app/notifications"
 	"app/ses/sending"
 	"app/tests"
 	"app/workflows"
@@ -39,13 +43,22 @@ func accessRequest(websiteURL string) map[string]any {
 
 // requested is a region under review and the run that asked for it.
 func requested(client *laraveltest.Client, websiteURL string) (models.ConnectionRegion, workflows.RequestProductionAccess) {
+	_, region, request := requestedBy(client, websiteURL)
+
+	return region, request
+}
+
+// requestedBy is requested, with the owner who asked.
+func requestedBy(client *laraveltest.Client, websiteURL string) (models.User, models.ConnectionRegion, workflows.RequestProductionAccess) {
 	ctx := client.Context()
 	tests.FastControlPlane(client)
-	_, _, region := sandboxMember(client, models.Owner)
-	check(model.Update(ctx, &region, db.Values{"status": models.RegionReview}))
+	user, _, region := sandboxMember(client, models.Owner)
+	check(model.Update(ctx, &region, db.Values{
+		"status": models.RegionReview, "pa_requested_by": user.ID, "pa_requested_at": date.Now(ctx), "pa_contact": "ops@acme.io",
+	}))
 	connection := must(model.Find[models.AwsConnection](ctx, region.AwsConnectionID))
 
-	return region, workflows.RequestProductionAccess{
+	return user, region, workflows.RequestProductionAccess{
 		ConnectionRegionID: region.ID,
 		CredentialVersion:  connection.CredentialVersion,
 		Request:            &aws.ProductionAccessRequest{MailType: aws.Transactional, WebsiteURL: websiteURL, UseCase: "Receipts"},
@@ -68,6 +81,9 @@ func TestOwnersRequestProductionAccess(t *testing.T) {
 	region = reload(client, region)
 	if region.Status != models.RegionReview || *region.PaMailType != aws.Transactional || *region.PaReviewStatus != aws.ReviewPending || region.PaRequestedAt == nil {
 		t.Errorf("region = %s, %v, %v, %v", region.Status, region.PaMailType, region.PaReviewStatus, region.PaRequestedAt)
+	}
+	if region.PaRequestedBy == nil || *region.PaRequestedBy != user.ID || region.PaContact == nil || *region.PaContact != "ops@acme.io" {
+		t.Errorf("requested by %v, contact %v", region.PaRequestedBy, region.PaContact)
 	}
 	client.AssertDatabaseHas("audit_logs", db.Values{"action": "production_access.requested", "workspace_id": workspace.ID})
 	started.AssertStarted(func(w workflows.RequestProductionAccess) bool {
@@ -95,7 +111,51 @@ func TestSettingsListsEachRegionAndDraftsTheRequest(t *testing.T) {
 		AssertProp("regions.0.status", "sandbox")
 	as.Get("/w/"+workspace.Slug+"/settings/aws").
 		AssertInertia("settings/Aws").
-		AssertProp("draft.mail_type", "transactional")
+		AssertProp("draft.mail_type", "transactional").
+		AssertProp("draft.contact", user.Email).
+		AssertProp("draft.sends.0", "Receipts").
+		AssertProp("draft.per_day", 100).
+		AssertPropMissing("readiness")
+}
+
+func TestPreparingARequestChecksWhatReviewersLookFor(t *testing.T) {
+	client := tests.New(t)
+	user, workspace, region := sandboxMember(client, models.Owner)
+	ctx := client.Context()
+	domain := tests.Identity(client, &region, models.DomainIdentity, "acme.io")
+	check(model.Update(ctx, &domain, db.Values{"status": models.IdentityVerified, "dkim_status": aws.DkimSuccess}))
+	tests.FakeAWS(client).Publish(dns.TXT, "_dmarc.acme.io", dns.StarterDmarc)
+
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/settings/aws?readiness=us-east-1").
+		ReloadOnly("readiness").
+		AssertProp("readiness.0.key", "domain").
+		AssertProp("readiness.0.ready", true).
+		AssertProp("readiness.0.detail", "acme.io").
+		AssertProp("readiness.1.ready", true).
+		AssertProp("readiness.2.key", "dmarc").
+		AssertProp("readiness.2.ready", true).
+		AssertProp("readiness.3.key", "mail_from").
+		AssertProp("readiness.3.ready", false).
+		AssertProp("readiness.3.recommended", true).
+		AssertProp("readiness.4.key", "website").
+		AssertProp("readiness.4.ready", true).
+		AssertProp("readiness.5.key", "events").
+		AssertProp("readiness.5.ready", false).
+		AssertProp("readiness.7.detail", "0 sent, no bounces")
+}
+
+func TestAPlaceholderWebsiteIsAnOpenItem(t *testing.T) {
+	client := tests.New(t)
+	user, workspace, region := sandboxMember(client, models.Owner)
+	domain := tests.Identity(client, &region, models.DomainIdentity, "soon.example")
+	check(model.Update(client.Context(), &domain, db.Values{"status": models.IdentityVerified}))
+
+	client.ActingAs(&user).Get("/w/"+workspace.Slug+"/settings/aws?readiness=us-east-1").
+		ReloadOnly("readiness").
+		AssertProp("readiness.2.ready", false).
+		AssertProp("readiness.2.record", "_dmarc.soon.example").
+		AssertProp("readiness.4.ready", false).
+		AssertProp("readiness.4.problem", "placeholder")
 }
 
 func TestARequestNeedsARealUseCaseAndBothAcknowledgements(t *testing.T) {
@@ -150,7 +210,8 @@ func TestTheRegionMovesToProductionOnceAWSGrantsAccess(t *testing.T) {
 
 func TestADeniedRequestReturnsTheRegionToTheSandbox(t *testing.T) {
 	client := tests.New(t)
-	region, request := requested(client, "https://fail.example")
+	sent := notificationtest.New(client)
+	user, region, request := requestedBy(client, "https://fail.example")
 
 	workflowtest.Start(client, request).AssertCompleted()
 	client.Travel(61 * time.Second)
@@ -159,6 +220,67 @@ func TestADeniedRequestReturnsTheRegionToTheSandbox(t *testing.T) {
 	region = reload(client, region)
 	if region.Status != models.RegionSandbox || *region.PaReviewStatus != aws.ReviewDenied || region.Max24h != 200 {
 		t.Errorf("region = %s, %v, %v / day", region.Status, *region.PaReviewStatus, region.Max24h)
+	}
+	sent.AssertSentTo(&user, func(declined notificationtest.Sent[notifications.ProductionAccessDeclined]) bool {
+		return declined.Notification.Mail.Region == "us-east-1" && declined.Notification.Mail.CaseID == *region.PaCaseID
+	})
+
+	check(sending.RefreshQuotas(client.Context()))
+	sent.AssertSentTimes[notifications.ProductionAccessDeclined](1)
+}
+
+func TestAWSRefusingANewRequestAfterADeclineMarksTheCaseClosed(t *testing.T) {
+	client := tests.New(t)
+	region, request := requested(client, "https://fail.example")
+	workflowtest.Start(client, request).AssertCompleted()
+	client.Travel(61 * time.Second)
+	check(sending.RefreshQuotas(client.Context()))
+	check(model.Update(client.Context(), &region, db.Values{"status": models.RegionReview}))
+	client.Travel(time.Minute)
+
+	workflowtest.Start(client, request).AssertCompleted()
+
+	region = reload(client, region)
+	if region.Status != models.RegionSandbox || *region.PaReviewStatus != aws.ReviewClosed {
+		t.Errorf("region = %s, %v; want sandbox, closed", region.Status, *region.PaReviewStatus)
+	}
+}
+
+func TestTheRequesterHearsWhenAWSGrantsAccess(t *testing.T) {
+	client := tests.New(t)
+	sent := notificationtest.New(client)
+	user, region, request := requestedBy(client, "https://acme.io")
+	workflowtest.Start(client, request).AssertCompleted()
+
+	client.Travel(61 * time.Second)
+	check(sending.RefreshQuotas(client.Context()))
+
+	sent.AssertSentTo(&user, func(granted notificationtest.Sent[notifications.ProductionAccessGranted]) bool {
+		return granted.Notification.Mail.Region == region.Region && granted.Notification.Mail.Max24h == "50,000"
+	})
+}
+
+func TestTheRequesterHearsWhenAWSHasntAnsweredInThreeDays(t *testing.T) {
+	client := tests.New(t)
+	sent := notificationtest.New(client)
+	user, region, _ := requestedBy(client, "https://acme.io")
+	check(model.Update(client.Context(), &region, db.Values{"pa_case_id": "17345529001"}))
+
+	client.Travel(71 * time.Hour)
+	check(sending.RefreshQuotas(client.Context()))
+	sent.AssertNothingSent()
+
+	client.Travel(2 * time.Hour)
+	check(sending.RefreshQuotas(client.Context()))
+	check(sending.RefreshQuotas(client.Context()))
+
+	sent.AssertSentTimes[notifications.ProductionAccessWaiting](1)
+	sent.AssertSentTo(&user, func(waiting notificationtest.Sent[notifications.ProductionAccessWaiting]) bool {
+		return waiting.Notification.Mail.Contact == "ops@acme.io" &&
+			waiting.Notification.Mail.URL == aws.SupportCaseURL("17345529001")
+	})
+	if region = reload(client, region); region.Status != models.RegionReview || region.PaRemindedAt == nil {
+		t.Errorf("region = %s, reminded %v", region.Status, region.PaRemindedAt)
 	}
 }
 

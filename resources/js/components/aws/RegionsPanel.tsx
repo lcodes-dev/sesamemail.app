@@ -1,15 +1,19 @@
 import { Link, router } from '@inertiajs/react';
+import { useState } from 'react';
 
 import RegionStatus from '@/components/aws/RegionStatus';
-import Button, { ButtonLink } from '@/components/ui/Button';
+import { checkCopy } from '@/components/aws/RequestProductionAccess';
+import Button, { ButtonLink, buttonClass } from '@/components/ui/Button';
 import Icon from '@/components/ui/Icon';
 import Menu from '@/components/ui/Menu';
 import Meter from '@/components/ui/Meter';
 import Notice from '@/components/ui/Notice';
 import Pill from '@/components/ui/Pill';
+import { useToast } from '@/components/ui/Toast';
 import { wiringPills } from '@/lib/aws';
 import { clock, dateTime, number, regionName } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
+import { type ReadinessCheck, checkNames, supportCaseUrl, whatWeChanged } from '@/lib/productionAccess';
 import type { ConnectionRegion } from '@/types';
 
 export interface SendingIdentity {
@@ -26,12 +30,18 @@ export default function RegionsPanel({
     canEnable,
     onEnable,
     onRequest,
+    domain,
+    readiness,
 }: {
     regions: ConnectionRegion[];
     identities: SendingIdentity[];
     canEnable: boolean;
     onEnable: () => void;
     onRequest: (region: string) => void;
+    /** The workspace's sending domain, for the "What we changed" part of a reply after a decline. */
+    domain: string | null;
+    /** The readiness checks of a region, loaded while a request is prepared or after a decline. */
+    readiness: { region: string; checks: ReadinessCheck[] } | null;
 }) {
     const production = regions.filter((region) => region.status === 'production').length;
 
@@ -57,7 +67,14 @@ export default function RegionsPanel({
                 )}
             </header>
             {regions.map((region) => (
-                <RegionBlock key={region.id} region={region} identities={identities} onRequest={onRequest} />
+                <RegionBlock
+                    key={region.id}
+                    region={region}
+                    identities={identities}
+                    onRequest={onRequest}
+                    domain={domain}
+                    readiness={readiness?.region === region.region ? readiness.checks : undefined}
+                />
             ))}
             {regions.length === 0 && <p className="m-0 px-4 py-4 text-ink-muted">No regions yet.</p>}
             <p className="m-0 bg-page px-4 py-2.5 text-ui text-ink-muted">
@@ -71,10 +88,14 @@ function RegionBlock({
     region,
     identities,
     onRequest,
+    domain,
+    readiness,
 }: {
     region: ConnectionRegion;
     identities: SendingIdentity[];
     onRequest: (region: string) => void;
+    domain: string | null;
+    readiness: ReadinessCheck[] | undefined;
 }) {
     const { base } = useWorkspace();
     const here = identities.filter((identity) => identity.region === region.region);
@@ -92,6 +113,8 @@ function RegionBlock({
     const tile = 'flex min-h-[84px] flex-col gap-1 rounded-xl bg-page px-3 py-2.5 text-ui';
     const label = 'text-xs text-ink-muted';
     const wiring = wiringPills[region.wiring_status];
+    const declined =
+        region.status === 'sandbox' && (region.pa_review_status === 'denied' || region.pa_review_status === 'closed');
 
     return (
         <div className="flex flex-col gap-3 border-b border-line px-4 py-4 last:border-b-0">
@@ -106,8 +129,9 @@ function RegionBlock({
                 ) : (
                     <RegionStatus status={region.status} />
                 )}
+                {declined && <Pill tone="bad">Declined</Pill>}
                 <span className="ml-auto flex items-center gap-2">
-                    {region.status === 'sandbox' && (
+                    {region.status === 'sandbox' && !declined && (
                         <Button size="sm" onClick={() => onRequest(region.region)}>
                             Request production access
                         </Button>
@@ -205,14 +229,10 @@ function RegionBlock({
                 </div>
             </div>
 
-            {region.status === 'review' && (
-                <Notice tone="warn" icon="clock" className="rounded-xl border border-primary/40">
-                    <b>AWS is reviewing your production access request</b>
-                    {region.pa_requested_at && ` · sent ${dateTime(region.pa_requested_at)}`}. It usually takes about a
-                    day, and AWS can refuse it. Until then, sandbox limits apply.
-                </Notice>
-            )}
-            {region.status === 'sandbox' && (
+            {region.status === 'review' && <UnderReview region={region} />}
+            {declined && <Declined region={region} domain={domain} readiness={readiness} />}
+            {region.status === 'production' && region.pa_review_status === 'granted' && <Granted region={region} />}
+            {region.status === 'sandbox' && !declined && (
                 <Notice icon="shield" className="rounded-xl border border-line bg-page">
                     <b>In the sandbox</b> · {number(region.max_24h)} emails per 24 h, {number(region.max_rate)} per
                     second, only to verified recipients. Production access is a request AWS reviews.
@@ -234,5 +254,181 @@ function RegionBlock({
                 </Notice>
             ))}
         </div>
+    );
+}
+
+function useCopy() {
+    const toast = useToast();
+
+    return (text: string) => void navigator.clipboard.writeText(text).then(() => toast('Copied to clipboard'));
+}
+
+function CaseLink({ region, primary = false }: { region: ConnectionRegion; primary?: boolean }) {
+    return region.pa_case_id ? (
+        <a
+            href={supportCaseUrl(region.pa_case_id)}
+            target="_blank"
+            rel="noopener"
+            className={buttonClass(primary ? 'primary' : 'secondary', 'sm')}
+        >
+            Open case in AWS Support ↗
+        </a>
+    ) : null;
+}
+
+const remindAfter = 72 * 60 * 60 * 1000;
+
+function UnderReview({ region }: { region: ConnectionRegion }) {
+    const copy = useCopy();
+    const contact = region.pa_contact ?? 'your AWS account’s email address';
+    const caseId = region.pa_case_id && ` · case ${region.pa_case_id}`;
+    const waiting =
+        region.pa_reminded_at !== null ||
+        (region.pa_requested_at !== null && Date.now() - new Date(region.pa_requested_at).getTime() >= remindAfter);
+    const actions = (
+        <span className="flex flex-wrap gap-2">
+            <CaseLink region={region} primary={waiting} />
+            {region.pa_use_case && (
+                <Button variant="secondary" size="sm" onClick={() => copy(region.pa_use_case ?? '')}>
+                    Copy your answer
+                </Button>
+            )}
+        </span>
+    );
+
+    return (
+        <Notice tone="warn" icon="clock" className="rounded-xl border border-primary/40" action={actions}>
+            {waiting ? (
+                <>
+                    <b>No answer from AWS after 3 days</b>
+                    {caseId}. AWS often waits on a question it sent to {contact}. Check that inbox and the case, and
+                    reply there.
+                </>
+            ) : (
+                <>
+                    <b>AWS is reviewing your request</b>
+                    {region.pa_requested_at && ` · sent ${dateTime(region.pa_requested_at)}`}
+                    {caseId}. AWS usually answers within 24 hours and may ask for more detail by email to {contact}.
+                    Reply in the case. Until then, sandbox limits apply.
+                </>
+            )}
+        </Notice>
+    );
+}
+
+function Declined({
+    region,
+    domain,
+    readiness,
+}: {
+    region: ConnectionRegion;
+    domain: string | null;
+    readiness: ReadinessCheck[] | undefined;
+}) {
+    const { base } = useWorkspace();
+    const copy = useCopy();
+    const open = readiness?.filter((check) => !check.ready) ?? [];
+    const updated = `${region.pa_use_case ?? ''}\n\n${whatWeChanged(readiness ?? [], domain)}`.trim();
+    const buttons = (
+        <span className="mt-2.5 flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => copy(updated)}>
+                Copy updated answer
+            </Button>
+            <CaseLink region={region} />
+        </span>
+    );
+
+    if (region.pa_review_status === 'closed') {
+        return (
+            <Notice tone="bad" icon="info" className="rounded-xl border border-bad/40">
+                <span className="text-ink">
+                    <b>
+                        AWS won’t take a new request while
+                        {region.pa_case_id ? ` case ${region.pa_case_id}` : ' your last case'} is closed.
+                    </b>{' '}
+                    Reply in that case with your updated answer to reopen it.
+                </span>
+                {buttons}
+            </Notice>
+        );
+    }
+
+    const steps: React.ReactNode[] = [
+        open.length > 0 ? (
+            <>
+                Fix the open items:{' '}
+                {open.map((check, index) => {
+                    const fix = checkCopy(check, base).fix;
+                    const name = checkNames[check.key];
+
+                    return (
+                        <span key={check.key}>
+                            {index > 0 && ', '}
+                            {fix ? <Link href={fix}>{name}</Link> : name}
+                        </span>
+                    );
+                })}
+                .
+            </>
+        ) : (
+            'Check that your answer still matches how you send.'
+        ),
+        'Reply in the same case with your updated answer. Opening a new case slows things down.',
+        'Don’t request other regions meanwhile.',
+    ];
+
+    return (
+        <Notice tone="bad" icon="info" className="rounded-xl border border-bad/40">
+            <span className="text-ink">
+                <b>AWS declined production access</b>
+                {region.pa_case_id && ` · case ${region.pa_case_id}`}
+            </span>
+            <ol className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0 text-ink">
+                {steps.map((step, index) => (
+                    <li key={index} className="flex items-start gap-2">
+                        <span className="grid size-[18px] flex-none place-items-center rounded-full bg-bad-seed text-[11px] font-semibold text-bad-seed-ink">
+                            {index + 1}
+                        </span>
+                        <span>{step}</span>
+                    </li>
+                ))}
+            </ol>
+            {buttons}
+            <span className="mt-1.5 block text-xs text-ink-muted">
+                Adds a short “What we changed” part to your answer.
+            </span>
+        </Notice>
+    );
+}
+
+function Granted({ region }: { region: ConnectionRegion }) {
+    const key = `production-access-granted:${region.id}`;
+    const [dismissed, setDismissed] = useState(() => localStorage.getItem(key) !== null);
+    if (dismissed) {
+        return null;
+    }
+
+    return (
+        <Notice
+            tone="ok"
+            icon="shield"
+            className="rounded-xl"
+            action={
+                <button
+                    type="button"
+                    aria-label="Dismiss"
+                    onClick={() => {
+                        localStorage.setItem(key, '1');
+                        setDismissed(true);
+                    }}
+                    className="grid size-7 cursor-pointer place-items-center rounded-lg text-lg text-ok hover:bg-ok/10"
+                >
+                    ×
+                </button>
+            }
+        >
+            <b>Production access granted.</b> You can now send to anyone, up to {number(region.max_24h)} emails a day
+            and {number(region.max_rate)} per second.
+        </Notice>
     );
 }

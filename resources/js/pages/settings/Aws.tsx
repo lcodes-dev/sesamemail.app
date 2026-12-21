@@ -1,10 +1,10 @@
 import { Link, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import EnableRegion from '@/components/aws/EnableRegion';
 import IngestCard, { type DroppedEvents } from '@/components/aws/IngestCard';
 import RegionsPanel, { type SendingIdentity } from '@/components/aws/RegionsPanel';
-import RequestProductionAccess, { type Draft } from '@/components/aws/RequestProductionAccess';
+import RequestProductionAccess from '@/components/aws/RequestProductionAccess';
 import Button, { ButtonLink, buttonClass } from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import CopyField from '@/components/ui/CopyField';
@@ -17,6 +17,7 @@ import AppLayout from '@/layouts/AppLayout';
 import { connectionPills, credentialModes } from '@/lib/aws';
 import { dateTime } from '@/lib/format';
 import { useQuery, useWorkspace } from '@/lib/hooks';
+import type { Draft, ReadinessCheck } from '@/lib/productionAccess';
 import type { AwsConnection, ConnectionRegion, RegionHealth } from '@/types';
 
 interface Props {
@@ -29,6 +30,7 @@ interface Props {
     available: string[];
     ingest: RegionHealth[];
     drops: DroppedEvents[] | null;
+    readiness?: ReadinessCheck[] | null;
 }
 
 export default function Aws({
@@ -51,6 +53,30 @@ export default function Aws({
         regions.find((region) => region.region === query.get('production') && region.status === 'sandbox')?.region ??
             null,
     );
+    const declined = regions.find(
+        (region) =>
+            region.status === 'sandbox' &&
+            (region.pa_review_status === 'denied' || region.pa_review_status === 'closed'),
+    )?.region;
+    // The checks look up DNS and load the website, so they're asked for only for the region being requested, or
+    // the declined one whose open items the notice lists.
+    const checking = requesting ?? declined ?? null;
+    const [checked, setChecked] = useState<{ region: string; checks: ReadinessCheck[] } | null>(null);
+    useEffect(() => {
+        if (checking === null) {
+            return;
+        }
+        router.reload({
+            only: ['readiness'],
+            data: { readiness: checking },
+            onSuccess: (page) => {
+                const checks = (page.props as unknown as Props).readiness;
+                if (checks) {
+                    setChecked({ region: checking, checks });
+                }
+            },
+        });
+    }, [checking]);
 
     if (!connection) {
         return (
@@ -134,6 +160,8 @@ export default function Aws({
                     canEnable={available.length > 0}
                     onEnable={() => setEnabling(true)}
                     onRequest={setRequesting}
+                    domain={draft.domain}
+                    readiness={checked}
                 />
 
                 <IngestCard title="Event ingest" regions={ingest} drops={drops} />
@@ -209,6 +237,7 @@ export default function Aws({
                     region={requesting}
                     base={base}
                     draft={draft}
+                    readiness={checked?.region === requesting ? checked.checks : undefined}
                     onClose={() => setRequesting(null)}
                 />
             )}

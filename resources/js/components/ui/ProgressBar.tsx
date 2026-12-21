@@ -1,5 +1,6 @@
 const tones = {
     primary: 'bg-primary',
+    ok: 'bg-ok',
     warn: 'bg-warn',
     ink: 'bg-ink/75',
 };

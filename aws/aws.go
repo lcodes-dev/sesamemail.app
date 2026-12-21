@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"uuid"
 )
@@ -30,6 +31,7 @@ type Driver interface {
 	// SES sending & configuration
 	Account(ctx context.Context, target Target) (SesAccount, error)
 	// RequestProductionAccess succeeds when a review is already open: AWS answers a repeat request with a conflict.
+	// After AWS closed the account's case it refuses new requests the same way, and this returns ErrReviewClosed.
 	RequestProductionAccess(ctx context.Context, target Target, request ProductionAccessRequest) error
 	EnableAccountSuppression(ctx context.Context, target Target) error
 	// CreateConfigurationSet succeeds when the set already exists: names are deterministic, so an existing set is ours.
@@ -111,6 +113,10 @@ type DnsSetup struct {
 	URL      string
 }
 
+// ErrReviewClosed means AWS won't take a new production access request while the account's last case is closed:
+// the way back is a reply in that case.
+var ErrReviewClosed = errors.New("AWS won't take a new production access request while the account's case is closed")
+
 // ErrRegionDisabled means the target AWS opt-in region is not enabled in the account.
 var ErrRegionDisabled = errors.New("this AWS region isn't enabled in the account")
 
@@ -158,11 +164,18 @@ type AccountReview struct {
 
 type ReviewStatus string
 
+// SupportCaseURL is where the account's owner reads and answers AWS's messages about a production access request.
+func SupportCaseURL(caseID string) string {
+	return "https://support.console.aws.amazon.com/support/home#/case/?displayId=" + url.QueryEscape(caseID)
+}
+
 const (
 	ReviewPending ReviewStatus = "pending"
 	ReviewGranted ReviewStatus = "granted"
 	ReviewDenied  ReviewStatus = "denied"
 	ReviewFailed  ReviewStatus = "failed"
+	// ReviewClosed is a request AWS refused to take because the account's last case is closed.
+	ReviewClosed ReviewStatus = "closed"
 )
 
 type ProductionAccessRequest struct {

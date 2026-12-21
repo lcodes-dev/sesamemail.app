@@ -26,6 +26,11 @@ type sendingIdentity struct {
 	Status models.IdentityStatus `json:"status"`
 }
 
+// readinessQuery names the region a production access request is being prepared for.
+type readinessQuery struct {
+	Readiness string `json:"readiness"`
+}
+
 // AWS shows the details of a workspace's AWS connection and what each of its regions can do.
 type AWS struct{}
 
@@ -77,6 +82,20 @@ func (AWS) Show(r *web.Request) *web.Response {
 		"regions":                regions,
 		"available":              actions.RegionsNotConnected(r, regions),
 		"ingest":                 ingest.HealthForConnection(connection, regions),
+		// The checks look up DNS and load the website, so they run only when a request is being prepared.
+		"readiness": inertia.Optional(func(ctx context.Context) ([]actions.ReadinessCheck, error) {
+			query, err := r.Query[readinessQuery]()
+			if err != nil {
+				return nil, err
+			}
+			for i := range regions {
+				if regions[i].Region == query.Readiness {
+					return actions.ProductionAccessReadiness(ctx, &workspace, &regions[i])
+				}
+			}
+
+			return nil, nil
+		}),
 		"drops": inertia.Lazy(func(ctx context.Context) (any, error) {
 			if services.From(ctx).Sesame.SaasEnabled {
 				return nil, nil

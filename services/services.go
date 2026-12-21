@@ -17,11 +17,13 @@ import (
 	"app/aws/real"
 	"app/dns"
 	"app/models"
+	"app/website"
 )
 
 type Services struct {
 	Sesame          Sesame
 	DNS             dns.Resolver
+	Websites        website.Fetcher
 	Creem           Creem
 	SendMessageJob  func(messageID uuid.UUID) any
 	FeedCampaignJob func(campaignID uuid.UUID) any
@@ -102,7 +104,8 @@ func New(env *config.Env, app *laravel.App) Services {
 			TurnstileSiteKey:   env.String("TURNSTILE_SITE_KEY", ""),
 			TurnstileSecretKey: env.String("TURNSTILE_SECRET_KEY", ""),
 		},
-		DNS: dns.System{},
+		DNS:      dns.System{},
+		Websites: website.System{},
 		Creem: Creem{
 			Enabled:       env.String("BILLING", "") == "creem",
 			APIKey:        env.String("CREEM_API_KEY", ""),
@@ -121,7 +124,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		s.awsErr = errors.New("AWS_DRIVER=fake only runs in the local and testing environments; set ALLOW_FAKE_AWS=true to use it anyway")
 	default:
 		driver := fake.New(s.Sesame.AwsRegion, limiter.ControlPlane)
-		s.aws, s.DNS = driver, driver
+		s.aws, s.DNS, s.Websites = driver, driver, driver
 	}
 
 	return s
