@@ -239,3 +239,23 @@ func TestDNSIsCheckedEveryThirtySecondsAtFirst(t *testing.T) {
 		t.Errorf("next check at %v; want within 30 s of %v", next, started)
 	}
 }
+
+func TestAskingToCheckStartsTheQuickChecksOver(t *testing.T) {
+	client := tests.New(t)
+	domain := pendingIdentity(client, models.DomainIdentity, "pending-acme.io")
+	token := workflows.CheckNow(domain.ID)
+	run := workflowtest.Start(client, workflows.VerifyIdentity{IdentityID: domain.ID})
+	for range 64 {
+		client.Travel(5 * time.Minute)
+		run.Advance()
+	}
+	if next := identityNow(client, domain).NextCheckAt; next == nil || next.Sub(date.Now(client.Context())) <= 31*time.Second {
+		t.Fatalf("next check at %v; want the checks to have backed off", next)
+	}
+
+	run.Resume(token, struct{}{}).AssertWaitingFor(token)
+
+	if next := identityNow(client, domain).NextCheckAt; next == nil || next.Sub(date.Now(client.Context())) > 31*time.Second {
+		t.Errorf("next check at %v; want within 30 s again", next)
+	}
+}

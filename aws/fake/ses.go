@@ -20,9 +20,10 @@ type identity struct {
 	mailFromDomain   string
 }
 
-// published stands in for the customer publishing the records and SES seeing them.
+// published stands in for the customer publishing the records and SES seeing them. Names with "fail" fail, and
+// names with "pending" never get their records.
 func (i *identity) published(now time.Time, name string) bool {
-	return !strings.Contains(name, "fail") && now.Sub(i.created) >= verificationDelay
+	return !strings.Contains(name, "fail") && !strings.Contains(name, "pending") && now.Sub(i.created) >= verificationDelay
 }
 
 type review struct {
