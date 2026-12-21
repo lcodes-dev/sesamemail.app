@@ -1,3 +1,5 @@
+import type { DashboardNeedsInput } from '@/lib/dashboardNeeds';
+
 export type WorkspaceRole = 'owner' | 'member';
 
 export interface SharedUser {
@@ -27,6 +29,7 @@ export interface SharedProps {
     saas_enabled: boolean;
     newsletter: boolean;
     support_email: string;
+    needs?: DashboardNeedsInput | null;
 }
 
 export interface Identity {

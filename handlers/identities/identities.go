@@ -14,6 +14,7 @@ import (
 	"app/access"
 	"app/actions"
 	"app/models"
+	"app/onboarding"
 )
 
 // AddSender is a domain, or an address at one: the @ tells them apart.
@@ -60,11 +61,27 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	connection, err := models.ConnectionOf(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+	canManageAws, err := auth.Can(r, models.ManageAwsConnection(&workspace))
+	if err != nil {
+		return web.Fail(err)
+	}
+	var updatePermissionsURL *string
+	if canManageAws {
+		if updatePermissionsURL, err = onboarding.UpdatePermissionsURL(r, connection); err != nil {
+			return web.Fail(err)
+		}
+	}
 	props["selected"] = inertia.Props{
-		"identity":  identity,
-		"records":   records,
-		"senders":   senders,
-		"campaigns": campaigns,
+		"identity":               identity,
+		"records":                records,
+		"senders":                senders,
+		"campaigns":              campaigns,
+		"permissions_outdated":   !identity.Receiving && connection != nil && connection.StackID != nil && connection.PermissionsOutdated(),
+		"update_permissions_url": updatePermissionsURL,
 	}
 
 	return inertia.Render("identities/Index", props)

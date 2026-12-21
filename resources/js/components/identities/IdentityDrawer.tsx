@@ -7,7 +7,7 @@ import Drawer from '@/components/ui/Drawer';
 import Field from '@/components/ui/Field';
 import IdentityStatus from '@/components/identities/IdentityStatus';
 import KeyValueList from '@/components/ui/KeyValueList';
-import Notice from '@/components/ui/Notice';
+import Notice, { UpdatePermissionsNotice } from '@/components/ui/Notice';
 import RecordTable from '@/components/ui/RecordTable';
 import { dateTime, day } from '@/lib/format';
 import { usePollWhile, useQuery, useWorkspace } from '@/lib/hooks';
@@ -20,6 +20,8 @@ export interface Selected {
     })[];
     senders: { id: string; local_part: string; reply_to: string | null }[];
     campaigns: { id: string; name: string; scheduled_at: string | null }[];
+    permissions_outdated: boolean;
+    update_permissions_url: string | null;
 }
 
 interface Props extends Selected {
@@ -34,7 +36,16 @@ const purposes = {
     dmarc: 'DMARC',
 };
 
-export default function IdentityDrawer({ identity, records, senders, campaigns, inboxes, receives }: Props) {
+export default function IdentityDrawer({
+    identity,
+    records,
+    senders,
+    campaigns,
+    inboxes,
+    receives,
+    permissions_outdated,
+    update_permissions_url,
+}: Props) {
     const { base } = useWorkspace();
     const requested = useQuery().has('delete');
     const [deleting, setDeleting] = useState(requested);
@@ -89,6 +100,24 @@ export default function IdentityDrawer({ identity, records, senders, campaigns, 
             <p className="m-0 text-ink-muted">{lead(identity, records.length, inboxes)}</p>
 
             {provider && <ConnectProvider href={href} identity={identity} provider={provider} records={records} />}
+
+            {!provider &&
+                permissions_outdated &&
+                isDomain &&
+                !identity.imported &&
+                identity.status !== 'verified' &&
+                records.length > 0 &&
+                (update_permissions_url ? (
+                    <UpdatePermissionsNotice url={update_permissions_url}>
+                        If your DNS is at Cloudflare or GoDaddy, Sesame can add these records for you once you update
+                        its AWS permissions.
+                    </UpdatePermissionsNotice>
+                ) : (
+                    <Notice tone="info">
+                        If your DNS is at Cloudflare or GoDaddy, Sesame can add these records for you once an owner
+                        updates its AWS permissions.
+                    </Notice>
+                ))}
 
             {identity.status === 'failed' && identity.last_error && <Notice tone="bad">{identity.last_error}</Notice>}
 

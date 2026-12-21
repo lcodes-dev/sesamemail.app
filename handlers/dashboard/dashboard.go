@@ -1,19 +1,16 @@
 package dashboard
 
 import (
-	"cmp"
 	"context"
 	"sync"
 	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
-	"go.laravel.com/model"
 	"go.laravel.com/web"
 	"uuid"
 
 	"app/access"
-	"app/billing"
 	"app/models"
 )
 
@@ -44,50 +41,39 @@ type unanswered struct {
 // Show is the workspace's overview. Each query is a lazy prop, so a partial reload runs only the ones it asks for.
 func Show(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	connection, err := models.ConnectionOf(r, &workspace)
-	if err != nil {
-		return web.Fail(err)
-	}
-	canResume, err := auth.Can(r, models.ManageAwsConnection(&workspace))
-	if err != nil {
-		return web.Fail(err)
-	}
 	canManageBilling, err := auth.Can(r, models.ManageBilling(&workspace))
 	if err != nil {
 		return web.Fail(err)
 	}
-	var paused *string
-	if workspace.SendingStatus == models.Paused {
-		paused = cmp.Or(workspace.StatusNote, new(""))
-	}
-
-	var (
-		regionsOnce   sync.Once
-		loadedRegions []models.ConnectionRegion
-		regionsErr    error
-	)
-	regions := func(ctx context.Context) ([]models.ConnectionRegion, error) {
-		regionsOnce.Do(func() {
-			if connection == nil {
-				return
+	needs := sync.OnceValues(func() (*Needs, error) { return NeedsOf(r, &workspace) })
+	from := func(pick func(*Needs) any) *inertia.Prop {
+		return inertia.Lazy(func(context.Context) (any, error) {
+			loaded, err := needs()
+			if err != nil {
+				return nil, err
 			}
-			loadedRegions, regionsErr = connection.SortedRegions(ctx)
-		})
 
-		return loadedRegions, regionsErr
+			return pick(loaded), nil
+		})
 	}
 
 	return inertia.Render("Dashboard", inertia.Props{
-		"connection": connection,
-		"problems": inertia.Lazy(func(ctx context.Context) ([]string, error) {
-			loaded, err := regions(ctx)
-			return wiringProblems(loaded), err
-		}),
-		"regions": inertia.Lazy(func(ctx context.Context) ([]regionCard, error) {
-			loaded, err := regions(ctx)
-			return cards(loaded), err
-		}),
-		"identities": inertia.Lazy(model.Related[models.Identity](&workspace, "identities").OrderBy("created_at").Get),
+		"connection":             from(func(n *Needs) any { return n.Connection }),
+		"problems":               from(func(n *Needs) any { return n.Problems }),
+		"regions":                from(func(n *Needs) any { return n.Regions }),
+		"identities":             from(func(n *Needs) any { return n.Identities }),
+		"inboxes":                from(func(n *Needs) any { return n.Inboxes }),
+		"ai_drafts":              from(func(n *Needs) any { return n.AIDrafts }),
+		"first_run":              from(func(n *Needs) any { return n.FirstRun }),
+		"has_templates":          from(func(n *Needs) any { return n.HasTemplates }),
+		"has_keys":               from(func(n *Needs) any { return n.HasKeys }),
+		"billing":                from(func(n *Needs) any { return n.Billing }),
+		"paused":                 from(func(n *Needs) any { return n.Paused }),
+		"can_resume":             from(func(n *Needs) any { return n.CanResume }),
+		"permissions_outdated":   from(func(n *Needs) any { return n.PermissionsOutdated }),
+		"update_permissions_url": from(func(n *Needs) any { return n.UpdatePermissionsURL }),
+		// The page counts its own list, so the sidebar doesn't load it a second time.
+		"needs": nil,
 		"stats": inertia.Lazy(func(ctx context.Context) (models.Stats, error) {
 			return models.StatsOf(ctx, &workspace.ID)
 		}),
@@ -97,25 +83,10 @@ func Show(r *web.Request) *web.Response {
 		"latest_events": inertia.Lazy(func(ctx context.Context) ([]models.LatestEvent, error) {
 			return models.LatestEventsOf(ctx, workspace.ID, 4)
 		}),
-		"ai_drafts": inertia.Lazy(func(ctx context.Context) ([]models.AIDraft, error) {
-			return models.AIDraftsOf(ctx, workspace.ID)
-		}),
 		"unanswered": inertia.Lazy(func(ctx context.Context) ([]unanswered, error) {
 			return oldestUnanswered(ctx, &workspace)
 		}),
-		"inboxes": inertia.Lazy(func(ctx context.Context) ([]models.InboxSummary, error) {
-			return models.InboxSummariesOf(ctx, workspace.ID)
-		}),
-		"first_run": inertia.Lazy(func(ctx context.Context) (bool, error) {
-			hasEvents, err := model.Related[models.EmailEvent](&workspace, "email_events").Exists(ctx)
-			return !hasEvents, err
-		}),
-		"has_templates":      inertia.Lazy(model.Related[models.Template](&workspace, "templates").Exists),
-		"has_keys":           inertia.Lazy(model.Related[models.ApiKey](&workspace, "api_keys").WhereNull("revoked_at").Exists),
-		"billing":            inertia.Lazy(func(ctx context.Context) (*billing.Summary, error) { return billing.SummaryOf(ctx, &workspace) }),
 		"can_manage_billing": canManageBilling,
-		"paused":             paused,
-		"can_resume":         canResume,
 	})
 }
 

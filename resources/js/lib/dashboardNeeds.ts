@@ -35,6 +35,8 @@ export interface DashboardNeedsInput {
     billing: Billing | null;
     paused: string | null;
     can_resume: boolean;
+    permissions_outdated: boolean;
+    update_permissions_url: string | null;
 }
 
 const severity: Record<Tone, number> = { bad: 0, warn: 1, info: 2, ok: 3 };
@@ -102,6 +104,18 @@ export function needsOf(workspace: SharedWorkspace & { base: string }, props: Da
             title: 'Setting up SES in your account',
             detail: 'Creating event delivery and configuration sets in each region.',
             action: log,
+        });
+    }
+
+    if (connection && props.permissions_outdated) {
+        const url = props.update_permissions_url;
+        needs.push({
+            tone: 'warn',
+            title: 'Update your AWS permissions',
+            detail: url
+                ? 'This version of Sesame needs a few more permissions in your AWS account. It takes a minute in CloudFormation.'
+                : 'This version of Sesame needs a few more permissions in your AWS account. Ask an owner to update them.',
+            action: url ? { label: 'Update permissions ↗', href: url, external: true, primary: true } : undefined,
         });
     }
 

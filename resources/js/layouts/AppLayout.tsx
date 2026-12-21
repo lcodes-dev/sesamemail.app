@@ -1,30 +1,34 @@
 import { router, usePage } from '@inertiajs/react';
 
 import Shell, { type Crumb, type NavItem } from '@/components/Shell';
+import { needsOf } from '@/lib/dashboardNeeds';
 import type { SharedWorkspace } from '@/types';
 
 interface Props {
     title: string;
     parent?: Crumb;
     bleed?: boolean;
+    /** The overview passes the count of its own Needs you list; other pages count the shared one once it loads. */
+    needs?: number;
     children: React.ReactNode;
 }
 
-export default function AppLayout({ title, parent, bleed, children }: Props) {
-    const { user, workspace, workspaces, saas_enabled } = usePage().props;
+export default function AppLayout({ title, parent, bleed, needs, children }: Props) {
+    const { user, workspace, workspaces, saas_enabled, needs: shared } = usePage().props;
 
     if (!workspace) {
         throw new Error('AppLayout needs a current workspace');
     }
 
     const base = `/w/${workspace.slug}`;
+    const needCount = needs ?? (shared ? needsOf({ ...workspace, base }, shared).length : 0);
 
     return (
         <Shell
             title={title}
             parent={parent}
             bleed={bleed}
-            nav={workspaceNav(workspace, base)}
+            nav={workspaceNav(workspace, base, needCount)}
             switcher={[
                 ...workspaces
                     .filter((other) => other.slug !== workspace.slug)
@@ -91,11 +95,11 @@ export default function AppLayout({ title, parent, bleed, children }: Props) {
     );
 }
 
-function workspaceNav(workspace: SharedWorkspace, base: string): NavItem[] {
+function workspaceNav(workspace: SharedWorkspace, base: string, needs: number): NavItem[] {
     const noMarketing = workspace.locked.includes('marketing');
 
     return [
-        { label: 'Overview', href: `${base}/overview`, section: 'overview' },
+        { label: 'Overview', href: `${base}/overview`, section: 'overview', badge: needs },
         {
             label: 'Addresses',
             href: `${base}/identities`,

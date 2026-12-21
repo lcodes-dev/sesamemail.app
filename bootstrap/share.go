@@ -11,6 +11,7 @@ import (
 
 	"app/access"
 	"app/billing"
+	"app/handlers/dashboard"
 	"app/models"
 	"app/services"
 )
@@ -71,27 +72,25 @@ func share(r *web.Request) (inertia.Props, error) {
 		props["workspace"] = inertia.Lazy(func(ctx context.Context) (*sharedWorkspace, error) {
 			return currentWorkspace(ctx, slug, user)
 		})
+		props["needs"] = inertia.Defer(func(ctx context.Context) (*dashboard.Needs, error) {
+			workspace, _, err := memberOf(ctx, slug, user)
+			if workspace == nil || err != nil {
+				return nil, err
+			}
+
+			return dashboard.NeedsOf(ctx, workspace)
+		})
 	}
 
 	return props, nil
 }
 
 func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sharedWorkspace, error) {
-	workspace, ok := access.WorkspaceOf(ctx)
-	if !ok {
-		var err error
-		workspace, err = model.Query[models.Workspace]().WhereEq("slug", slug).First(ctx)
-		if db.IsNotFound(err) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-	role, err := models.RoleOf(ctx, workspace.ID, user.ID)
-	if err != nil || role == "" {
+	found, role, err := memberOf(ctx, slug, user)
+	if found == nil || err != nil {
 		return nil, err
 	}
+	workspace := *found
 
 	unverified, err := model.Query[models.Identity]().
 		WhereEq("workspace_id", workspace.ID).
@@ -120,6 +119,27 @@ func currentWorkspace(ctx context.Context, slug string, user *models.User) (*sha
 		Role:                role,
 		UnverifiedSenders:   unverified,
 	}, nil
+}
+
+// memberOf is the workspace at slug with the user's role in it, or nil when there's none or they aren't a member.
+func memberOf(ctx context.Context, slug string, user *models.User) (*models.Workspace, models.Role, error) {
+	workspace, ok := access.WorkspaceOf(ctx)
+	if !ok {
+		var err error
+		workspace, err = model.Query[models.Workspace]().WhereEq("slug", slug).First(ctx)
+		if db.IsNotFound(err) {
+			return nil, "", nil
+		}
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	role, err := models.RoleOf(ctx, workspace.ID, user.ID)
+	if err != nil || role == "" {
+		return nil, "", err
+	}
+
+	return &workspace, role, nil
 }
 
 func workspacesOf(ctx context.Context, user *models.User) ([]workspaceLink, error) {

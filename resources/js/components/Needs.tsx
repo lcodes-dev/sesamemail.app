@@ -6,7 +6,7 @@ import Icon, { type IconName } from '@/components/ui/Icon';
 export type Tone = 'bad' | 'warn' | 'info' | 'ok';
 
 type NeedAction =
-    | { label: string; href: string; method?: 'delete' | 'post'; primary?: boolean }
+    | { label: string; href: string; method?: 'delete' | 'post'; primary?: boolean; external?: boolean }
     | { label: string; onClick: () => void; primary?: boolean };
 
 export interface Need {
@@ -43,6 +43,18 @@ export function NeedRow({ need, buttons = false }: { need: Need; buttons?: boole
 
     if (!need.action || 'onClick' in need.action) {
         return <div className={row}>{body}</div>;
+    }
+    if (need.action.external) {
+        return (
+            <a
+                href={need.action.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`${row} w-full no-underline hover:bg-fill hover:no-underline`}
+            >
+                {body}
+            </a>
+        );
     }
 
     return (
@@ -84,6 +96,15 @@ function NeedWithButton({ need }: { need: Need }) {
                     <Button variant={variant} size="sm" className="flex-none" onClick={need.action.onClick}>
                         {need.action.label}
                     </Button>
+                ) : need.action.external ? (
+                    <a
+                        href={need.action.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`${buttonClass(variant, 'sm')} flex-none`}
+                    >
+                        {need.action.label}
+                    </a>
                 ) : (
                     <Link
                         href={need.action.href}
