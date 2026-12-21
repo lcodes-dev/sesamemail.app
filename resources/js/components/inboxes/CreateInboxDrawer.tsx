@@ -36,12 +36,18 @@ export function InboxPrerequisites({ updateUrl }: { updateUrl: string | null }) 
     );
 }
 
+export interface DomainChoice {
+    id: string;
+    name: string;
+    imported: boolean;
+}
+
 export default function CreateInboxDrawer({
     domains,
     updateUrl,
     onClose,
 }: {
-    domains: { id: string; name: string; imported: boolean }[];
+    domains: DomainChoice[];
     updateUrl: string | null;
     onClose: () => void;
 }) {

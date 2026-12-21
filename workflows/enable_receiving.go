@@ -222,7 +222,7 @@ func InboundBucket(accountID, region string) string {
 // identity's workspace. Rule names only follow the domain, so another Sesame on the same AWS account (a local
 // copy of production, say) picks the same name, but never the same workspace.
 func ownsRule(identity *models.Identity, rule aws.ReceiptRule, bucket string) bool {
-	return rule.Bucket == bucket && rule.Prefix == identity.WorkspaceID.String()+"/"
+	return bucket != "" && rule.Bucket == bucket && rule.Prefix == identity.WorkspaceID.String()+"/"
 }
 
 // ForeignRule refuses to touch a rule of the identity's rule name that isn't Sesame's own.

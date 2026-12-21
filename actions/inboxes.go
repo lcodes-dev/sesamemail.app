@@ -212,14 +212,12 @@ func stopReceiving(ctx context.Context, domainID uuid.UUID) error {
 	if domain.ReceivesDirectly {
 		return removeReceiptRule(ctx, &domain, "inbox")
 	}
-	subDomain, err := models.TakenIdentity(ctx, domain.AwsConnectionID, domain.Region, models.ReceivingFor(domain.Name))
-	if db.IsNotFound(err) || err == nil && !subDomain.Receiving {
-		return nil
-	} else if err != nil {
+	subDomain, err := receivingSubDomain(ctx, &domain)
+	if subDomain == nil || err != nil {
 		return err
 	}
 
-	return removeReceiptRule(ctx, &subDomain, "inbox")
+	return removeReceiptRule(ctx, subDomain, "inbox")
 }
 
 // removeReceiptRule deletes the identity's receipt rule from its region's rule set. A rule of that name that isn't

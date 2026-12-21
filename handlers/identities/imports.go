@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -93,7 +92,7 @@ func importable(ctx context.Context, driver aws.Driver, connection *models.AwsCo
 	identities := []importableIdentity{}
 	for _, identity := range listed {
 		if !slices.Contains(managed, identity.Name) {
-			receiving := !strings.Contains(identity.Name, "@") && models.IsReceivingSubDomain(identity.Name)
+			_, receiving := models.ReceivingParent(identity.Name)
 			identities = append(identities, importableIdentity{ListedIdentity: identity, Receiving: receiving})
 		}
 	}

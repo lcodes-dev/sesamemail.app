@@ -211,6 +211,16 @@ export function DomainsTable({
 }) {
     const { base } = useWorkspace();
     const [receivingErrors, setReceivingErrors] = useState<Record<string, string>>({});
+    const setReceivingError = (id: string, message?: string) =>
+        setReceivingErrors((current) => {
+            const next = { ...current };
+            if (message) {
+                next[id] = message;
+            } else {
+                delete next[id];
+            }
+            return next;
+        });
 
     if (domains.length === 0) {
         return <p className="m-0 px-3.5 py-4 text-ink-muted">No domains yet.</p>;
@@ -232,20 +242,24 @@ export function DomainsTable({
                     const href = `${base}/identities/${domain.id}`;
                     const volume = sent[domain.id] ?? 0;
                     const receives = receiving[domain.id];
+                    const isSubDomain = domain.name.startsWith('in.');
                     const setUp = () =>
                         router.post(
                             `${href}/receiving`,
                             {},
                             {
                                 preserveScroll: true,
+                                onStart: () => setReceivingError(domain.id),
                                 onSuccess: () => onReceiving(domain.id),
-                                onError: (errors) =>
-                                    setReceivingErrors((current) => ({
-                                        ...current,
-                                        [domain.id]: errors.identity,
-                                    })),
+                                onError: (errors) => setReceivingError(domain.id, errors.identity),
                             },
                         );
+                    const stopReceiving = () =>
+                        router.delete(`${href}/receiving`, {
+                            preserveScroll: true,
+                            onStart: () => setReceivingError(domain.id),
+                            onError: (errors) => setReceivingError(domain.id, errors.identity),
+                        });
 
                     return (
                         <tr
@@ -284,14 +298,14 @@ export function DomainsTable({
                                             <Sends status={receives.status} kind="domain" />
                                         </button>
                                     )
-                                ) : identityReady(domain.status) && !domain.name.startsWith('in.') ? (
+                                ) : identityReady(domain.status) && !isSubDomain ? (
                                     <Button variant="secondary" size="sm" onClick={setUp}>
                                         <Icon name="inbox" className="size-3.5" />
                                         Set up receiving
                                     </Button>
                                 ) : (
                                     <span className="text-ink-muted">
-                                        {domain.name.startsWith('in.') ? 'Receiving sub-domain' : 'Not set up'}
+                                        {isSubDomain ? 'Receiving sub-domain' : 'Not set up'}
                                     </span>
                                 )}
                                 {receivingErrors[domain.id] && (
@@ -320,15 +334,7 @@ export function DomainsTable({
                                                       label: identityReady(receives.status)
                                                           ? 'Stop receiving'
                                                           : 'Cancel receiving setup',
-                                                      onSelect: () =>
-                                                          router.delete(`${href}/receiving`, {
-                                                              preserveScroll: true,
-                                                              onError: (errors) =>
-                                                                  setReceivingErrors((current) => ({
-                                                                      ...current,
-                                                                      [domain.id]: errors.identity,
-                                                                  })),
-                                                          }),
+                                                      onSelect: stopReceiving,
                                                       danger: true,
                                                   },
                                               ]

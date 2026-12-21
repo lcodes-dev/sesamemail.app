@@ -19,9 +19,6 @@ func (Receiving) Store(r *web.Request) *web.Response {
 	if identity.Kind != models.DomainIdentity || identity.Receiving || identity.Status != models.IdentityVerified {
 		return web.Invalid("identity", "Only a verified domain can receive email.")
 	}
-	if models.IsReceivingSubDomain(identity.Name) {
-		return web.Invalid("identity", identity.Name+" is already an in. sub-domain. Set up receiving on "+identity.Name[3:]+" instead.")
-	}
 
 	if _, err := actions.Receive(r, models.CurrentUser(r), &workspace, &identity, "identity"); err != nil {
 		return web.Fail(err)
