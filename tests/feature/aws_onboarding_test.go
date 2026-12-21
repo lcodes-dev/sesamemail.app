@@ -363,6 +363,23 @@ func TestPublishingNeedsATemplateBucket(t *testing.T) {
 	tests.New(t).Command("aws:publish-template").AssertExitCode(1)
 }
 
+func TestTheTemplateIsPublishedOnItsOwnWithoutTouchingTheTopic(t *testing.T) {
+	client := onboardingClient(t, laraveltest.FakeDisk("aws_templates"))
+
+	check(onboarding.PublishTemplate(client.Context()))
+
+	client.Disk("aws_templates").AssertContents(iam.TemplateName(), iam.CloudFormationTemplate("aws", "", "", ""))
+	if calls := tests.FakeAWS(client).CallsTo("sns:Subscribe"); calls != 0 {
+		t.Errorf("sns:Subscribe calls = %d; want none", calls)
+	}
+}
+
+func TestPublishingOnItsOwnIsSkippedWithoutATemplateBucket(t *testing.T) {
+	client := tests.New(t)
+
+	check(onboarding.PublishTemplate(client.Context()))
+}
+
 func TestTheRoleARNCanStillBePasted(t *testing.T) {
 	client := tests.New(t)
 	started := workflowtest.New(client)

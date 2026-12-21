@@ -20,6 +20,7 @@ import (
 	"go.laravel.com/httpclient"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
+	"go.laravel.com/storage"
 
 	"app/actions"
 	"app/aws"
@@ -74,6 +75,18 @@ func OfServer(ctx context.Context) (*Onboarding, error) {
 		Topic:       sesame.AwsOnboardingTopic,
 		account:     caller.AccountID,
 	}, nil
+}
+
+// PublishTemplate uploads the current CloudFormation template, which links open, to the template bucket. It does
+// nothing when this server doesn't offer stack onboarding, and leaves the onboarding topic alone.
+func PublishTemplate(ctx context.Context) error {
+	setup, err := OfServer(ctx)
+	if err != nil || setup == nil {
+		return err
+	}
+	template := iam.CloudFormationTemplate(iam.Partition(setup.Principal), "", "", "")
+
+	return storage.Use("aws_templates").Put(ctx, iam.TemplateName(), []byte(template))
 }
 
 // TopicARN is the single onboarding topic in Region that customer stacks report to.

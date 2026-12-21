@@ -10,6 +10,7 @@ import (
 	"app/billing"
 	"app/jobs"
 	"app/models"
+	"app/onboarding"
 	"app/ses/inbound"
 	"app/ses/ingest"
 	"app/ses/sending"
@@ -26,6 +27,8 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("billing.remind_trials", billing.RemindTrials).Hourly().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("inbound.release_held", inbound.ReleaseHeld).Hourly().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("campaigns.launch_due", actions.LaunchDueCampaigns).Hourly().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
+	// A release that changes the template publishes it here, so Update permissions links don't open a missing file.
+	s.Call("aws.publish_template", onboarding.PublishTemplate).Hourly().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
 
 	// Daily housekeeping and safety sweeps.
 	s.Call("regions.refresh_quotas", sending.RefreshQuotas).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)

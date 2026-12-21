@@ -4,11 +4,9 @@ import (
 	"context"
 
 	"go.laravel.com/console"
-	"go.laravel.com/storage"
 	"go.laravel.com/urls"
 
 	"app/aws"
-	"app/aws/iam"
 	"app/onboarding"
 	"app/services"
 )
@@ -32,8 +30,7 @@ func (*AwsPublishTemplate) Run(ctx context.Context, c *console.Console) error {
 		return console.Exit(1)
 	}
 
-	template := iam.CloudFormationTemplate(iam.Partition(setup.Principal), "", "", "")
-	if err := storage.Use("aws_templates").Put(ctx, iam.TemplateName(), []byte(template)); err != nil {
+	if err := onboarding.PublishTemplate(ctx); err != nil {
 		return err
 	}
 	c.Line("Published " + setup.TemplateURL)

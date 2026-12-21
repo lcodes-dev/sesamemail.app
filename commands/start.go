@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/console"
 
 	"app/actions"
+	"app/onboarding"
 )
 
 // Start runs a self-hosted Sesame in one process: it migrates, points AWS at this APP_URL when it changed, says where
@@ -44,6 +45,9 @@ func (s *Start) Run(ctx context.Context, c *console.Console) error {
 	}
 	if err := s.App.Call(ctx, c, "aws:sync-webhooks", "--if-changed"); err != nil {
 		c.Warnf("Couldn't point AWS's webhooks at this server yet: %v", err)
+	}
+	if err := onboarding.PublishTemplate(ctx); err != nil {
+		c.Warnf("Couldn't publish the AWS connection template yet: %v", err)
 	}
 	pending, err := actions.SetupPending(ctx)
 	if err != nil {
