@@ -1,0 +1,14 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>You're out of the sandbox in {{.Region}}</h1>
+<p>AWS approved production access for {{.Workspace}} in {{.Region}}. You can now send to anyone, up to {{.Max24h}} emails a day and {{.MaxRate}} per second.</p>
+
+{{template "mail::button" (dict "Label" "Open AWS settings" "URL" .URL)}}
+
+<p>You're getting this because you asked for production access in {{.Workspace}}.</p>
+{{end}}
+
+{{define "subcopy"}}{{template "mail::subcopy" (render "link" .)}}{{end}}
+
+{{define "link"}}If the button doesn't work, open this link: {{.URL}}{{end}}

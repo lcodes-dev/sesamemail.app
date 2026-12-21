@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"go.laravel.com/db"
@@ -48,8 +49,12 @@ func (r RequestProductionAccess) request(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	err = driver.RequestProductionAccess(ctx, region.Target(), *r.Request)
+	if errors.Is(err, aws.ErrReviewClosed) {
+		return model.Update(ctx, &region, db.Values{"status": models.RegionSandbox, "pa_review_status": aws.ReviewClosed})
+	}
 
-	return stepError(driver.RequestProductionAccess(ctx, region.Target(), *r.Request))
+	return stepError(err)
 }
 
 func (r RequestProductionAccess) load(ctx context.Context) (models.ConnectionRegion, models.AwsConnection, aws.Driver, error) {

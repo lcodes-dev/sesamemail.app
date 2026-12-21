@@ -1,0 +1,14 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>AWS hasn't answered yet</h1>
+<p>Your production access request for {{.Region}} has been open for 3 days{{if .CaseID}} (case {{.CaseID}}){{end}}. AWS often waits on a question it sent to {{.Contact}}. Check that inbox and reply in the case.</p>
+
+{{template "mail::button" (dict "Label" "Open case in AWS Support" "URL" .URL)}}
+
+<p>You're getting this because you asked for production access in {{.Workspace}}.</p>
+{{end}}
+
+{{define "subcopy"}}{{template "mail::subcopy" (render "link" .)}}{{end}}
+
+{{define "link"}}If the button doesn't work, open this link: {{.URL}}{{end}}

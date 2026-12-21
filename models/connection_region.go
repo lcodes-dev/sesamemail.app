@@ -32,24 +32,29 @@ type ConnectionRegion struct {
 	NextSendAt        *time.Time   `json:"-"`
 	// BlockedUntil is when to try SES again after it refused every send of the region: a used-up daily quota or
 	// sending paused by AWS.
-	BlockedUntil    *time.Time        `json:"blocked_until"`
-	Sent24h         float64           `json:"sent_24h" db:"sent_24h,default"`
-	QuotaCheckedAt  *time.Time        `json:"quota_checked_at"`
-	PaMailType      *aws.MailType     `json:"pa_mail_type"`
-	PaWebsiteURL    *string           `json:"pa_website_url" db:"pa_website_url"`
-	PaUseCase       *string           `json:"pa_use_case"`
-	PaCaseID        *string           `json:"pa_case_id"`
-	PaReviewStatus  *aws.ReviewStatus `json:"pa_review_status"`
-	PaRequestedAt   *time.Time        `json:"pa_requested_at"`
-	LastEventAt     *time.Time        `json:"last_event_at"`
-	ReceivingStatus *WiringStatus     `json:"receiving_status"`
-	ReceivingError  *string           `json:"receiving_error"`
-	InboundBucket   *string           `json:"inbound_bucket"`
-	InboundTopicARN *string           `json:"inbound_topic_arn" db:"inbound_topic_arn"`
-	InboundRuleSet  *string           `json:"inbound_rule_set"`
-	ArchivedAt      *time.Time        `json:"archived_at"`
-	CreatedAt       time.Time         `json:"created_at"`
-	UpdatedAt       time.Time         `json:"updated_at"`
+	BlockedUntil   *time.Time        `json:"blocked_until"`
+	Sent24h        float64           `json:"sent_24h" db:"sent_24h,default"`
+	QuotaCheckedAt *time.Time        `json:"quota_checked_at"`
+	PaMailType     *aws.MailType     `json:"pa_mail_type"`
+	PaWebsiteURL   *string           `json:"pa_website_url" db:"pa_website_url"`
+	PaUseCase      *string           `json:"pa_use_case"`
+	PaCaseID       *string           `json:"pa_case_id"`
+	PaReviewStatus *aws.ReviewStatus `json:"pa_review_status"`
+	PaRequestedAt  *time.Time        `json:"pa_requested_at"`
+	PaRequestedBy  *uuid.UUID        `json:"-"`
+	// PaContact is the address AWS sends its questions about the request to.
+	PaContact *string `json:"pa_contact"`
+	// PaRemindedAt is when Sesame told the requester that AWS still hadn't decided.
+	PaRemindedAt    *time.Time    `json:"pa_reminded_at"`
+	LastEventAt     *time.Time    `json:"last_event_at"`
+	ReceivingStatus *WiringStatus `json:"receiving_status"`
+	ReceivingError  *string       `json:"receiving_error"`
+	InboundBucket   *string       `json:"inbound_bucket"`
+	InboundTopicARN *string       `json:"inbound_topic_arn" db:"inbound_topic_arn"`
+	InboundRuleSet  *string       `json:"inbound_rule_set"`
+	ArchivedAt      *time.Time    `json:"archived_at"`
+	CreatedAt       time.Time     `json:"created_at"`
+	UpdatedAt       time.Time     `json:"updated_at"`
 
 	AwsConnection *AwsConnection `json:"aws_connection,omitzero" model:"belongs_to"`
 	Workspace     *Workspace     `json:"workspace,omitzero" model:"belongs_to"`

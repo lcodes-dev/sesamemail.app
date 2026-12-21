@@ -1,0 +1,19 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>AWS declined production access in {{.Region}}</h1>
+<p>AWS didn't approve the request for {{.Workspace}}{{if .CaseID}} (case {{.CaseID}}){{end}}. This is common on a first try, and most accounts get it on a reply.</p>
+<ol>
+<li>Fix the open items Sesame lists for this region.</li>
+<li>Reply in the same case with your updated answer.</li>
+<li>Don't request other regions meanwhile.</li>
+</ol>
+
+{{template "mail::button" (dict "Label" "See what to fix" "URL" .URL)}}
+
+<p>You're getting this because you asked for production access in {{.Workspace}}.</p>
+{{end}}
+
+{{define "subcopy"}}{{template "mail::subcopy" (render "link" .)}}{{end}}
+
+{{define "link"}}If the button doesn't work, open this link: {{.URL}}{{end}}

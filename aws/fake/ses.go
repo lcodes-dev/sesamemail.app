@@ -85,8 +85,13 @@ func (f *AWS) RequestProductionAccess(ctx context.Context, target aws.Target, re
 	defer f.mu.Unlock()
 
 	now := date.Now(ctx)
-	if review, ok := f.reviews[target.Region]; ok && review.status(now) == aws.ReviewPending {
-		return nil
+	if review, ok := f.reviews[target.Region]; ok {
+		if review.status(now) == aws.ReviewPending {
+			return nil
+		}
+		if review.denied {
+			return aws.ErrReviewClosed
+		}
 	}
 	f.reviews[target.Region] = review{requested: now, denied: strings.Contains(request.WebsiteURL, "fail")}
 

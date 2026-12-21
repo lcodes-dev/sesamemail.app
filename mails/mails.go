@@ -133,3 +133,52 @@ func (m IdentityVerificationFailed) Build() mail.Message {
 		Data:    m,
 	}
 }
+
+// ProductionAccessGranted, ProductionAccessDeclined and ProductionAccessWaiting tell the person who asked for
+// production access in a region how AWS's review is going.
+type ProductionAccessGranted struct {
+	Workspace string
+	Region    string
+	Max24h    string
+	MaxRate   string
+	URL       string
+}
+
+func (m ProductionAccessGranted) Build() mail.Message {
+	return mail.Message{
+		Subject: "Production access granted in " + m.Region,
+		View:    "mails.production-access-granted",
+		Data:    m,
+	}
+}
+
+type ProductionAccessDeclined struct {
+	Workspace string
+	Region    string
+	CaseID    string
+	URL       string
+}
+
+func (m ProductionAccessDeclined) Build() mail.Message {
+	return mail.Message{
+		Subject: "AWS declined production access in " + m.Region,
+		View:    "mails.production-access-declined",
+		Data:    m,
+	}
+}
+
+type ProductionAccessWaiting struct {
+	Workspace string
+	Region    string
+	CaseID    string
+	Contact   string
+	URL       string
+}
+
+func (m ProductionAccessWaiting) Build() mail.Message {
+	return mail.Message{
+		Subject: "Still waiting for AWS in " + m.Region,
+		View:    "mails.production-access-waiting",
+		Data:    m,
+	}
+}

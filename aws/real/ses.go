@@ -72,8 +72,18 @@ func (a *AWS) RequestProductionAccess(ctx context.Context, target aws.Target, re
 		ContactLanguage:                 sestypes.ContactLanguageEn,
 		ProductionAccessEnabled:         awssdk.Bool(true),
 	})
-	if err != nil && !hasCode(err, "ConflictException") {
+	switch {
+	case err == nil:
+		return nil
+	case !hasCode(err, "ConflictException"):
 		return failure("ses:PutAccountDetails", err)
+	}
+	account, err := a.Account(ctx, target)
+	if err != nil {
+		return err
+	}
+	if account.Review != nil && account.Review.Status != aws.ReviewPending {
+		return aws.ErrReviewClosed
 	}
 
 	return nil

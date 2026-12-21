@@ -85,3 +85,27 @@ func TellOwners(ctx context.Context, workspace *models.Workspace, n notification
 func WorkspaceURL(ctx context.Context, workspace *models.Workspace) (string, error) {
 	return urls.Route(ctx, "dashboard.show", "workspace", workspace.Slug)
 }
+
+// ProductionAccessGranted is a region AWS took out of the sandbox, told to whoever asked.
+type ProductionAccessGranted struct{ Mail mails.ProductionAccessGranted }
+
+func (n ProductionAccessGranted) Messages(*models.User) (notification.Messages, error) {
+	return notification.Messages{Mail: n.Mail}, nil
+}
+
+// ProductionAccessDeclined is a region AWS kept in the sandbox, told to whoever asked.
+type ProductionAccessDeclined struct {
+	Mail mails.ProductionAccessDeclined
+}
+
+func (n ProductionAccessDeclined) Messages(*models.User) (notification.Messages, error) {
+	return notification.Messages{Mail: n.Mail}, nil
+}
+
+// ProductionAccessWaiting is a request AWS still hasn't decided after three days, usually because it asked a
+// question nobody saw.
+type ProductionAccessWaiting struct{ Mail mails.ProductionAccessWaiting }
+
+func (n ProductionAccessWaiting) Messages(*models.User) (notification.Messages, error) {
+	return notification.Messages{Mail: n.Mail}, nil
+}
