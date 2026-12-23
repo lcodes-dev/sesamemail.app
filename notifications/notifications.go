@@ -18,7 +18,7 @@ type SendingPaused struct {
 	URL       string
 }
 
-func (n SendingPaused) Messages(*models.User) (notification.Messages, error) {
+func (n SendingPaused) Messages(context.Context, *models.User) (notification.Messages, error) {
 	return notification.Messages{Mail: mails.SendingPaused{Workspace: n.Workspace, Note: n.Note, URL: n.URL}}, nil
 }
 
@@ -30,7 +30,7 @@ type CampaignPaused struct {
 	URL       string
 }
 
-func (n CampaignPaused) Messages(*models.User) (notification.Messages, error) {
+func (n CampaignPaused) Messages(context.Context, *models.User) (notification.Messages, error) {
 	return notification.Messages{Mail: mails.CampaignPaused{Workspace: n.Workspace, Campaign: n.Campaign, Reason: n.Reason, URL: n.URL}}, nil
 }
 
@@ -41,7 +41,7 @@ type ConnectionNeedsAttention struct {
 	URL       string
 }
 
-func (n ConnectionNeedsAttention) Messages(*models.User) (notification.Messages, error) {
+func (n ConnectionNeedsAttention) Messages(context.Context, *models.User) (notification.Messages, error) {
 	return notification.Messages{Mail: mails.ConnectionNeedsAttention{Workspace: n.Workspace, Problem: n.Problem, URL: n.URL}}, nil
 }
 
@@ -52,7 +52,7 @@ type TrialEnding struct {
 	URL       string
 }
 
-func (n TrialEnding) Messages(*models.User) (notification.Messages, error) {
+func (n TrialEnding) Messages(context.Context, *models.User) (notification.Messages, error) {
 	return notification.Messages{Mail: mails.TrialEnding{Workspace: n.Workspace, EndsOn: n.EndsOn, URL: n.URL}}, nil
 }
 
@@ -64,7 +64,7 @@ type IdentityVerificationFailed struct {
 	URL       string
 }
 
-func (n IdentityVerificationFailed) Messages(*models.User) (notification.Messages, error) {
+func (n IdentityVerificationFailed) Messages(context.Context, *models.User) (notification.Messages, error) {
 	return notification.Messages{Mail: mails.IdentityVerificationFailed{
 		Workspace: n.Workspace, Identity: n.Identity, Reason: n.Reason, URL: n.URL,
 	}}, nil
@@ -89,7 +89,7 @@ func WorkspaceURL(ctx context.Context, workspace *models.Workspace) (string, err
 // ProductionAccessGranted is a region AWS took out of the sandbox, told to whoever asked.
 type ProductionAccessGranted struct{ Mail mails.ProductionAccessGranted }
 
-func (n ProductionAccessGranted) Messages(*models.User) (notification.Messages, error) {
+func (n ProductionAccessGranted) Messages(context.Context, *models.User) (notification.Messages, error) {
 	return notification.Messages{Mail: n.Mail}, nil
 }
 
@@ -98,7 +98,7 @@ type ProductionAccessDeclined struct {
 	Mail mails.ProductionAccessDeclined
 }
 
-func (n ProductionAccessDeclined) Messages(*models.User) (notification.Messages, error) {
+func (n ProductionAccessDeclined) Messages(context.Context, *models.User) (notification.Messages, error) {
 	return notification.Messages{Mail: n.Mail}, nil
 }
 
@@ -106,6 +106,6 @@ func (n ProductionAccessDeclined) Messages(*models.User) (notification.Messages,
 // question nobody saw.
 type ProductionAccessWaiting struct{ Mail mails.ProductionAccessWaiting }
 
-func (n ProductionAccessWaiting) Messages(*models.User) (notification.Messages, error) {
+func (n ProductionAccessWaiting) Messages(context.Context, *models.User) (notification.Messages, error) {
 	return notification.Messages{Mail: n.Mail}, nil
 }
