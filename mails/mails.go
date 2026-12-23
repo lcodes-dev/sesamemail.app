@@ -1,6 +1,7 @@
 package mails
 
 import (
+	"context"
 	"fmt"
 
 	"go.laravel.com/mail"
@@ -12,7 +13,7 @@ type Invitation struct {
 	URL       string
 }
 
-func (m Invitation) Build() mail.Message {
+func (m Invitation) Build(context.Context) mail.Message {
 	return mail.Message{
 		Subject: fmt.Sprintf("%s invited you to %s on Sesame", m.Inviter, m.Workspace),
 		View:    "mails.invitation",
@@ -26,7 +27,7 @@ type ResetPassword struct {
 	URL  string
 }
 
-func (m ResetPassword) Build() mail.Message {
+func (m ResetPassword) Build(context.Context) mail.Message {
 	return mail.Message{
 		Subject: "Reset your Sesame password",
 		View:    "mails.reset-password",
@@ -40,7 +41,7 @@ type VerifyEmail struct {
 	URL string
 }
 
-func (m VerifyEmail) Build() mail.Message {
+func (m VerifyEmail) Build(context.Context) mail.Message {
 	return mail.Message{
 		Subject: "Confirm your email for Sesame",
 		View:    "mails.verify-email",
@@ -53,7 +54,7 @@ type ConfirmSubscription struct {
 	URL  string
 }
 
-func (m ConfirmSubscription) Build() mail.Message {
+func (m ConfirmSubscription) Build(context.Context) mail.Message {
 	return mail.Message{
 		Subject: "Confirm your subscription to " + m.List,
 		View:    "mails.confirm-subscription",
@@ -67,7 +68,7 @@ type TrialEnding struct {
 	URL       string
 }
 
-func (m TrialEnding) Build() mail.Message {
+func (m TrialEnding) Build(context.Context) mail.Message {
 	return mail.Message{
 		Subject: "Your Sesame trial ends in 2 days",
 		View:    "mails.trial-ending",
@@ -81,7 +82,7 @@ type SendingPaused struct {
 	URL       string
 }
 
-func (m SendingPaused) Build() mail.Message {
+func (m SendingPaused) Build(context.Context) mail.Message {
 	return mail.Message{
 		Subject: "Sesame paused sending for " + m.Workspace,
 		View:    "mails.sending-paused",
@@ -96,7 +97,7 @@ type CampaignPaused struct {
 	URL       string
 }
 
-func (m CampaignPaused) Build() mail.Message {
+func (m CampaignPaused) Build(context.Context) mail.Message {
 	return mail.Message{
 		Subject: fmt.Sprintf("%s is paused", m.Campaign),
 		View:    "mails.campaign-paused",
@@ -110,7 +111,7 @@ type ConnectionNeedsAttention struct {
 	URL       string
 }
 
-func (m ConnectionNeedsAttention) Build() mail.Message {
+func (m ConnectionNeedsAttention) Build(context.Context) mail.Message {
 	return mail.Message{
 		Subject: "Sesame needs you to check the AWS connection of " + m.Workspace,
 		View:    "mails.connection-needs-attention",
@@ -126,7 +127,7 @@ type IdentityVerificationFailed struct {
 	URL       string
 }
 
-func (m IdentityVerificationFailed) Build() mail.Message {
+func (m IdentityVerificationFailed) Build(context.Context) mail.Message {
 	return mail.Message{
 		Subject: m.Identity + " couldn't be verified",
 		View:    "mails.identity-verification-failed",
@@ -144,7 +145,7 @@ type ProductionAccessGranted struct {
 	URL       string
 }
 
-func (m ProductionAccessGranted) Build() mail.Message {
+func (m ProductionAccessGranted) Build(context.Context) mail.Message {
 	return mail.Message{
 		Subject: "Production access granted in " + m.Region,
 		View:    "mails.production-access-granted",
@@ -159,7 +160,7 @@ type ProductionAccessDeclined struct {
 	URL       string
 }
 
-func (m ProductionAccessDeclined) Build() mail.Message {
+func (m ProductionAccessDeclined) Build(context.Context) mail.Message {
 	return mail.Message{
 		Subject: "AWS declined production access in " + m.Region,
 		View:    "mails.production-access-declined",
@@ -175,7 +176,7 @@ type ProductionAccessWaiting struct {
 	URL       string
 }
 
-func (m ProductionAccessWaiting) Build() mail.Message {
+func (m ProductionAccessWaiting) Build(context.Context) mail.Message {
 	return mail.Message{
 		Subject: "Still waiting for AWS in " + m.Region,
 		View:    "mails.production-access-waiting",

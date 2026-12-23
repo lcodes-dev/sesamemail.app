@@ -189,7 +189,7 @@ In the self-hosted Docker image, `sesame start` runs migrations, the web server,
 
 ## Tech stack
 
-- **Backend:** Go with [Laravel for Go](https://laravel.com/go/docs) (`v0.4`), PostgreSQL 18
+- **Backend:** Go with [Laravel for Go](https://laravel.com/go/docs) (`v0.5`), PostgreSQL 18
 - **Frontend:** Inertia v3, React 19, TypeScript, Tailwind CSS v4, Vite Plus
 - **Email infrastructure:** Amazon SES, SNS, and S3
 

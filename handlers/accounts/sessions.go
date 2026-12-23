@@ -64,10 +64,10 @@ func (Sessions) Destroy(r *web.Request) *web.Response {
 	return web.RedirectRoute("login")
 }
 
-// attemptLogin logs the user in, allowing five failed tries a minute for each account and address.
+// attemptLogin logs the user in, allowing five failed tries a minute for each account and network.
 func attemptLogin(r *web.Request, email, password string, remember bool) error {
 	limit := rate.PerMinute(5)
-	key := "login:" + strings.ToLower(email) + "|" + r.IP()
+	key := "login:" + strings.ToLower(email) + "|" + r.IPNetwork()
 
 	if _, err := rate.Check(r, key, limit); err != nil {
 		return err
