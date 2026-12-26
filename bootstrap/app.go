@@ -101,7 +101,6 @@ func Options() laravel.Options {
 			// Laravel Cloud trusts its own proxies; the Compose file trusts the reverse proxy in front with TRUSTED_PROXIES.
 			if len(proxies) > 0 {
 				m.TrustedProxies = proxies
-				m.TrustedHeaders = []string{"X-Forwarded-For", "X-Forwarded-Proto"}
 			}
 			m.Replace(middleware.HandleCORS{Paths: []string{"v1/*"}})
 			m.Web.Append(auth.Session[models.User]{})
