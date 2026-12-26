@@ -92,7 +92,7 @@ func CreateTemplate(ctx context.Context, workspace *models.Workspace, author Aut
 // while the version is numbered, so two saves at once never take the same number.
 func SaveVersion(ctx context.Context, template *models.Template, draft Draft, author Author) (version models.TemplateVersion, err error) {
 	err = db.Transaction(ctx, func(ctx context.Context) error {
-		locked, err := model.Query[models.Template]().WhereEq("id", template.ID).LockForUpdate().First(ctx)
+		locked, err := model.Query[models.Template]().WhereEq("id", template.ID).LockForNoKeyUpdate().First(ctx)
 		if err != nil {
 			return err
 		}

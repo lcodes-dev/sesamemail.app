@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/storage"
 
+	"app/actions"
 	"app/database/factories"
 	"app/models"
 	"app/tests"
@@ -90,6 +91,25 @@ func TestDeletingAnAccountErasesWhatOnlyItOwns(t *testing.T) {
 	client.AssertDatabaseHas("workspaces", db.Values{"id": doomed.shared.ID})
 	client.AssertDatabaseHas("memberships", db.Values{"workspace_id": doomed.shared.ID, "user_id": doomed.otherOwner.ID})
 	client.AssertDatabaseMissing("memberships", db.Values{"user_id": doomed.user.ID})
+}
+
+func TestDeletingAnAccountReportsAFileItCouldNotDelete(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk(), laraveltest.FakeDisk(models.TemplateAssetDisk))
+	ctx := client.Context()
+	doomed := newDoomedAccount(t, client)
+	stuck := models.TemplateAsset{WorkspaceID: doomed.owned.ID, Path: "template-assets/folder", Filename: "folder", ContentType: "image/png", SHA256: "def"}
+	check(model.Create(ctx, &stuck))
+	check(storage.Use(models.TemplateAssetDisk).Put(ctx, stuck.Path+"/inside.png", []byte("png")))
+
+	plan := must(actions.PlanAccountDeletion(ctx, doomed.user))
+	failed := must(plan.Delete(ctx))
+
+	if len(failed) != 1 || failed[0] != (actions.StoredFile{Disk: models.TemplateAssetDisk, Path: stuck.Path}) {
+		t.Fatalf("expected only %s to fail, got %v", stuck.Path, failed)
+	}
+	client.AssertDatabaseMissing("users", db.Values{"id": doomed.user.ID})
+	client.Disk(models.TemplateAssetDisk).AssertMissing(doomed.assetPath)
+	client.Disk("local").AssertMissing(doomed.importPath)
 }
 
 func TestDeletingAnAccountShowsThePlanAndAsksFirst(t *testing.T) {

@@ -1,6 +1,6 @@
 # How Sesame uses Laravel for Go
 
-This is the checklist from Phase 4b of the simplification plan, written against `go.laravel.com` v0.3.0 and its docs
+This is the checklist from Phase 4b of the simplification plan, written against `go.laravel.com` v0.6.0 and its docs
 in the module cache. Each row is a framework feature, where Sesame uses it, or why it deliberately doesn't. Update a
 row when the code it describes changes.
 
@@ -10,7 +10,7 @@ row when the code it describes changes.
 |---|---|---|
 | Send an email | `actions.Send` stores a `messages` row, reserves the region's next send slot and dispatches `jobs.SendMessage` with `queue.DelayUntil` | API, MCP, test sends, replies and campaigns (through `campaigns.Feed`) all call it. Only `jobs.SendMessage` calls the driver's `SendEmail`. |
 | Read an SQS queue | `aws.Drain` | Event ingest, inbound mail and `onboarding`. |
-| Limit a rate | `rate` | HTTP routes use `middleware.Throttle`, login uses `rate.Check`/`rate.Hit` as the auth docs show, the AWS limiter uses `rate.Attempt`. The send rate itself is the send slot on `connection_regions.next_send_at`, not a limiter. |
+| Limit a rate | `rate` | HTTP routes use `middleware.Throttle`, `auth.Attempt` limits logins itself, the AWS limiter uses `rate.Attempt`. The send rate itself is the send slot on `connection_regions.next_send_at`, not a limiter. |
 | Count usage | `models.CountUsage` (`UpsertSet` with `db.Excluded`) | Ingest drops use `models.CountDrop`, same shape. |
 | Gate on billing | `billing.GateOf(...).CanSend()`, `.Has(feature)`, `.Locked()` | |
 | Record an audit entry | `models.Audit{...}.Record(ctx)` | |
