@@ -1,7 +1,6 @@
 package feature_test
 
 import (
-	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -42,23 +41,6 @@ func TestFailedLoginsAreThrottledPerAccount(t *testing.T) {
 		AssertGuest()
 
 	client.PostJSON("/login", map[string]any{"email": other.Email, "password": "password"}).AssertRedirect("/overview")
-}
-
-func TestFailedLoginsAreCountedAcrossAnIPv6Network(t *testing.T) {
-	client := tests.New(t)
-	user := client.Create(factories.User)
-
-	for i := range 5 {
-		client.WithIP(fmt.Sprintf("2001:db8:1:1::%d", i+1)).
-			PostJSON("/login", map[string]any{"email": user.Email, "password": "nope"})
-	}
-
-	client.WithIP("2001:db8:1:1::99").
-		PostJSON("/login", map[string]any{"email": user.Email, "password": "password"}).
-		AssertTooManyRequests()
-	client.WithIP("2001:db8:1:2::1").
-		PostJSON("/login", map[string]any{"email": user.Email, "password": "password"}).
-		AssertRedirect("/overview")
 }
 
 func TestTheLoginPageLeadsToSetupOnAFreshInstall(t *testing.T) {

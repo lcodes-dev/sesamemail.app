@@ -161,7 +161,7 @@ func FinishCampaignRecipient(ctx context.Context, message *Message) error {
 	}
 	recipient, err := model.Query[CampaignRecipient]().
 		WhereEq("id", *message.CampaignRecipientID).
-		LockForUpdate().
+		LockForNoKeyUpdate().
 		First(ctx)
 	if db.IsNotFound(err) {
 		return nil

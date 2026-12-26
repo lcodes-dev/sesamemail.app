@@ -228,7 +228,7 @@ func claimDueRecipients(ctx context.Context, campaignID uuid.UUID, n int) ([]mod
 			Where("next_attempt_at", "<=", date.Now(ctx)).
 			OrderBy("next_attempt_at").
 			Limit(n).
-			LockForUpdate().
+			LockForNoKeyUpdate().
 			SkipLocked().
 			Get(ctx)
 		if err != nil || len(recipients) == 0 {

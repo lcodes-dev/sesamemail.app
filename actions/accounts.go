@@ -127,13 +127,16 @@ func (d *AccountDeletion) Delete(ctx context.Context) (failed []StoredFile, err 
 		if err == nil {
 			continue
 		}
-		partly, ok := errors.AsType[*storage.DeleteError](err)
-		if !ok {
-			return failed, err
+		if partly, ok := errors.AsType[*storage.DeleteError](err); ok {
+			for _, failure := range partly.Failures {
+				slog.WarnContext(ctx, "couldn't delete a deleted account's file", "disk", name, "path", failure.Path, "error", failure.Err)
+				failed = append(failed, StoredFile{Disk: name, Path: failure.Path})
+			}
+			continue
 		}
-		for _, failure := range partly.Failures {
-			slog.WarnContext(ctx, "couldn't delete a deleted account's file", "disk", name, "path", failure.Path, "error", failure.Err)
-			failed = append(failed, StoredFile{Disk: name, Path: failure.Path})
+		for _, path := range paths {
+			slog.WarnContext(ctx, "couldn't delete a deleted account's file", "disk", name, "path", path, "error", err)
+			failed = append(failed, StoredFile{Disk: name, Path: path})
 		}
 	}
 

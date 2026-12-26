@@ -76,7 +76,7 @@ func RotateRefreshToken(ctx context.Context, client *OauthClient, plaintext stri
 		token, err := model.Query[PersonalAccessToken]().
 			WhereEq("refresh_token_hash", HashToken(plaintext)).
 			WhereEq("oauth_client_id", client.ID).
-			LockForUpdate().
+			LockForNoKeyUpdate().
 			First(ctx)
 		if db.IsNotFound(err) {
 			return nil

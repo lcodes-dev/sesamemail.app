@@ -55,7 +55,7 @@ func (Imports) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if _, err := queue.Dispatch(r, jobs.ImportContacts{ImportID: imp.ID}); err != nil {
-		_ = storage.From(r).Delete(r, path)
+		_ = storage.Delete(r, path)
 		_ = model.Delete(r, &imp)
 		return web.Fail(err)
 	}

@@ -217,7 +217,7 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 // when an earlier run already claimed it.
 func claimMessageForSending(ctx context.Context, id uuid.UUID) (message *models.Message, claimed bool, err error) {
 	err = db.Transaction(ctx, func(ctx context.Context) error {
-		found, err := model.Query[models.Message]().WhereEq("id", id).LockForUpdate().First(ctx)
+		found, err := model.Query[models.Message]().WhereEq("id", id).LockForNoKeyUpdate().First(ctx)
 		if db.IsNotFound(err) {
 			return nil
 		} else if err != nil {
