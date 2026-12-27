@@ -266,7 +266,7 @@ func ChangePlan(ctx context.Context, subscription *models.BillingSubscription, p
 
 	// Lock workspaces before billing_subscriptions to match webhook handling.
 	return db.TransactionWithAttempts(ctx, 3, func(ctx context.Context) error {
-		if _, err := model.Query[models.Workspace]().WhereEq("id", subscription.WorkspaceID).LockForUpdate().First(ctx); err != nil {
+		if _, err := model.Query[models.Workspace]().WhereEq("id", subscription.WorkspaceID).LockForNoKeyUpdate().First(ctx); err != nil {
 			return err
 		}
 		fresh, err := model.Query[models.BillingSubscription]().WhereEq("id", subscription.ID).LockForUpdate().First(ctx)
@@ -484,7 +484,7 @@ func lockWorkspaceForEvent(ctx context.Context, workspaceMeta, creemSubID string
 		workspaceID = sub.WorkspaceID
 	}
 
-	workspace, err := model.Query[models.Workspace]().WhereEq("id", workspaceID).LockForUpdate().First(ctx)
+	workspace, err := model.Query[models.Workspace]().WhereEq("id", workspaceID).LockForNoKeyUpdate().First(ctx)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}

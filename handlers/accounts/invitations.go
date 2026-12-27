@@ -127,5 +127,5 @@ func logIn(r *web.Request, user *models.User) error {
 		return err
 	}
 
-	return attemptLogin(r, user.Email, form.Password, false)
+	return auth.Attempt(r, user.Email, form.Password, false)
 }

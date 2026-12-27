@@ -5,7 +5,7 @@ description: Implements authentication, login flows, session/request guards, pol
 
 # Authentication & Authorization
 
-Consult the installed framework docs (locate via `.agents/skills/writing-laravel-go-apps/scripts/docs-path.sh`) for complete details: `authentication.md`, `authorization.md`, `passwords.md`, `verification.md`, and `social-login.md`.
+Consult the installed framework docs (locate via `.agents/skills/writing-laravel-go-apps/scripts/docs-path.sh`) for complete details: `authentication.md`, `api-authentication.md`, `authorization.md`, `passwords.md`, `two-factor-authentication.md`, `verification.md`, and `social-login.md`.
 
 ## Authentication
 
@@ -13,7 +13,7 @@ Consult the installed framework docs (locate via `.agents/skills/writing-laravel
 - `auth.Session[models.User]{}` is appended to `m.Web` in `bootstrap/app.go`. Register one session middleware for one `User` type, and represent roles (like admin) on `User` and check them in policies rather than adding extra guards.
 - Retrieve the signed-in user with `models.CurrentUser(r)` (which returns `nil` for guests). Protect route groups with auth middleware—don't hand-roll session checks inside handlers.
 - Name core auth routes (such as `.Name("login")`) so guest redirects, password resets, and email verification links resolve to the right URLs.
-- Apply rate limiting to login, password reset, and verification endpoints.
+- `auth.Attempt` and `auth.Validate` throttle login attempts automatically (5/min per login and network; use `auth.AttemptThrottled` for a different limit). Apply rate limiting to password reset and verification endpoints.
 
 ## Authorization & Policies
 

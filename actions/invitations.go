@@ -131,7 +131,7 @@ func RemoveMember(ctx context.Context, workspace *models.Workspace, membershipID
 
 func withLockedMembership(ctx context.Context, workspace *models.Workspace, membershipID uuid.UUID, fn func(context.Context, *models.Membership) error) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		if _, err := model.Query[models.Workspace]().WhereEq("id", workspace.ID).LockForUpdate().First(ctx); err != nil {
+		if _, err := model.Query[models.Workspace]().WhereEq("id", workspace.ID).LockForNoKeyUpdate().First(ctx); err != nil {
 			return err
 		}
 		current, err := model.Find[models.Membership](ctx, membershipID)

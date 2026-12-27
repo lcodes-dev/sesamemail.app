@@ -67,7 +67,7 @@ type AwsCredentials struct {
 // saveAwsConnection stores the workspace's credentials, replacing any it had. The new credential version makes
 // runs of the old credentials stop.
 func saveAwsConnection(ctx context.Context, workspace *models.Workspace, form AwsCredentials, externalID string) (models.AwsConnection, error) {
-	if _, err := model.Query[models.Workspace]().WhereEq("id", workspace.ID).LockForUpdate().First(ctx); err != nil {
+	if _, err := model.Query[models.Workspace]().WhereEq("id", workspace.ID).LockForNoKeyUpdate().First(ctx); err != nil {
 		return models.AwsConnection{}, err
 	}
 	existing, err := models.ConnectionOf(ctx, workspace)

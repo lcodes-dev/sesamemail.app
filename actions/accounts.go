@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -113,14 +114,29 @@ func (d *AccountDeletion) Delete(ctx context.Context) (failed []StoredFile, err 
 		return nil, err
 	}
 
+	byDisk := map[string][]string{}
 	for _, file := range d.Files {
+		byDisk[file.Disk] = append(byDisk[file.Disk], file.Path)
+	}
+	for name, paths := range byDisk {
 		disk := storage.From(ctx)
-		if file.Disk != "" {
-			disk = storage.Use(file.Disk)
+		if name != "" {
+			disk = storage.Use(name)
 		}
-		if err := disk.Delete(ctx, file.Path); err != nil {
-			slog.WarnContext(ctx, "couldn't delete a deleted account's file", "disk", file.Disk, "path", file.Path, "error", err)
-			failed = append(failed, file)
+		err := disk.DeleteMany(ctx, paths)
+		if err == nil {
+			continue
+		}
+		if partly, ok := errors.AsType[*storage.DeleteError](err); ok {
+			for _, failure := range partly.Failures {
+				slog.WarnContext(ctx, "couldn't delete a deleted account's file", "disk", name, "path", failure.Path, "error", failure.Err)
+				failed = append(failed, StoredFile{Disk: name, Path: failure.Path})
+			}
+			continue
+		}
+		for _, path := range paths {
+			slog.WarnContext(ctx, "couldn't delete a deleted account's file", "disk", name, "path", path, "error", err)
+			failed = append(failed, StoredFile{Disk: name, Path: path})
 		}
 	}
 
