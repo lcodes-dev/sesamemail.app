@@ -9,7 +9,8 @@
 @source not '../../storage';
 @source not '../../target';
 
-@custom-variant dark (&:where([data-mode='dark'], [data-mode='dark'] *));
+/* A page with data-always-light belongs to a customer's readers and keeps its light look. */
+@custom-variant dark (&:where([data-mode='dark']:not(:has([data-always-light])), [data-mode='dark']:not(:has([data-always-light])) *));
 
 @theme {
     --font-sans: 'Figtree Variable', ui-sans-serif, system-ui, sans-serif;
@@ -100,7 +101,7 @@
         --section-settings: #e4d6c6;
     }
 
-    [data-mode='dark'] {
+    [data-mode='dark']:not(:has([data-always-light])) {
         color-scheme: dark;
 
         --color-page: #1c1815;

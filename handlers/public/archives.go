@@ -57,8 +57,7 @@ func (Archives) Index(r *web.Request) *web.Response {
 	return indexing(page, &list)
 }
 
-// Show is an issue as it was sent, minus what belongs to one reader. The email's own HTML runs no scripts and can't reach
-// Sesame's pages.
+// Show is an issue as it was sent, minus what belongs to one reader, on its own page or inside the archive's.
 func (Archives) Show(r *web.Request) *web.Response {
 	list, err := archiveFromRoute(r)
 	if err != nil {
@@ -73,6 +72,9 @@ func (Archives) Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if r.URL.Query().Get("inline") != "" {
+		return indexing(issue(strings.Replace(rendered.HTML, "<head>", `<head><base target="_blank"><style>body{margin:16px}</style>`, 1), "'self'", "allow-same-origin"), &list)
+	}
 	top := `<div style="font:14px/1.4 system-ui,sans-serif;padding:12px 16px;border-bottom:1px solid #e5ded4;background:#faf6f0;text-align:center">` +
 		`<a style="color:#3b2b2d;font-weight:600;text-decoration:none" href="/a/` + *list.ArchiveSlug + `">` + html.EscapeString(list.Name) + `: all issues</a></div>`
 	page := strings.Replace(rendered.HTML, "<head>", `<head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}</style><title>`+html.EscapeString(rendered.Subject)+`</title>`, 1)
@@ -82,9 +84,14 @@ func (Archives) Show(r *web.Request) *web.Response {
 		}
 	}
 
-	return indexing(web.HTML(page).
-		WithHeader("Content-Security-Policy", "default-src 'none'; img-src https: data:; style-src 'unsafe-inline' https:; font-src https:; frame-ancestors 'none'; sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation").
-		WithHeader("Referrer-Policy", "no-referrer"), &list)
+	return indexing(issue(page, "'none'", "allow-top-navigation-by-user-activation"), &list)
+}
+
+// issue is the email's own HTML, which runs no scripts. The archive page only measures the height of the one it frames.
+func issue(page, framedBy, allow string) *web.Response {
+	return web.HTML(page).
+		WithHeader("Content-Security-Policy", "default-src 'none'; img-src https: data:; style-src 'unsafe-inline' https:; font-src https:; frame-ancestors "+framedBy+"; sandbox allow-popups allow-popups-to-escape-sandbox "+allow).
+		WithHeader("Referrer-Policy", "no-referrer")
 }
 
 // Feed is the archive for feed readers.

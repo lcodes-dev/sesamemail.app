@@ -177,6 +177,8 @@ func TestPublishedCampaignsCanBeReadOnline(t *testing.T) {
 	if !strings.Contains(page, "<p>Hi </p>") || strings.Contains(page, "Leave") || strings.Contains(page, "sesame.invalid") {
 		t.Errorf("page = %s", page)
 	}
+	client.Get(archive+"/"+campaign.ID.String()+"?inline=1").AssertOK().AssertDontSee("all issues").
+		AssertHeaderContains("Content-Security-Policy", "frame-ancestors 'self'; sandbox allow-popups")
 	client.Get(archive + "/feed").AssertOK().AssertSee("<title>Spring is here</title>")
 
 	owner.PutJSON(lists+"/archive", map[string]any{"enabled": false})
