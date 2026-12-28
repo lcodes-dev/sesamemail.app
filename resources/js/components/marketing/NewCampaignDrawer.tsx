@@ -261,6 +261,7 @@ export default function NewCampaignDrawer({
             submitting={form.processing}
             disabled={
                 !ready ||
+                !reach.preview ||
                 waiting ||
                 unasked ||
                 reach.problem !== null ||
