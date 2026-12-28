@@ -209,6 +209,24 @@ func (Classify) Handle(ctx context.Context) error {
 	return err
 }
 
+// Unreachable says whether the domain surely receives no mail, asking DNS about one Sesame never looked up. When DNS doesn't
+// answer the domain gets the benefit of the doubt.
+func Unreachable(ctx context.Context, domain string) (bool, error) {
+	if _, ok := Known(domain); ok || reserved(domain) {
+		return false, nil
+	}
+	found, err := db.Table("email_domains").WhereEq("domain", domain).Get[models.EmailDomain](ctx)
+	if err != nil {
+		return false, err
+	}
+	if len(found) > 0 && found[0].HasMX != nil {
+		return !*found[0].HasMX, nil
+	}
+	answer := look(ctx, domain)
+
+	return answer.err == nil && !answer.hasMX, nil
+}
+
 type lookup struct {
 	provider models.Provider
 	hasMX    bool

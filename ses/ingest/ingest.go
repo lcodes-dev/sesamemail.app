@@ -116,7 +116,11 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 			ReceivedAt:   date.Now(ctx),
 		}
 		if stored.Detail != nil && (event.kind == models.BounceEvent || event.kind == models.DeliveryDelayEvent) {
-			if refusal := mailbox.RefusalIn(*stored.Detail); refusal != "" {
+			refusal := mailbox.RefusalIn(*stored.Detail)
+			if jsonString(event.body, "bounce", "bounceSubType") == "EmailValidationSuppressed" {
+				refusal = models.NeverSent
+			}
+			if refusal != "" {
 				stored.Refusal, event.refusal = &refusal, refusal
 			}
 		}
@@ -128,6 +132,12 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 		}
 		if err := model.Create(ctx, &stored); err != nil {
 			return err
+		}
+		if event.refusal == models.NeverSent && event.recipient != nil {
+			err := model.Update(ctx, event.recipient, db.Values{"status": models.RecipientSkipped, "last_error": "Amazon’s check says this address would bounce"})
+			if err != nil {
+				return err
+			}
 		}
 		if err := announce(ctx, &stored, event.recipient); err != nil {
 			return err

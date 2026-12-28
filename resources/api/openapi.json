@@ -1202,6 +1202,25 @@
                     "updated_at": {
                         "type": "string",
                         "format": "date-time"
+                    },
+                    "email_check": {
+                        "type": "object",
+                        "description": "What looks wrong with the address. Only when the contact is saved; the contact is saved either way.",
+                        "properties": {
+                            "problem": {
+                                "type": "string",
+                                "description": "Missing when nothing looks wrong.",
+                                "enum": ["mistyped", "unreachable", "disposable"]
+                            },
+                            "suggestion": {
+                                "type": "string",
+                                "description": "What they probably meant."
+                            },
+                            "role": {
+                                "type": "boolean",
+                                "description": "An address like info@ that several people read."
+                            }
+                        }
                     }
                 }
             },

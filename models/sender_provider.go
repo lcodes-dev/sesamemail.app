@@ -19,6 +19,8 @@ const (
 	RefusedAuthentication Refusal = "authentication"
 	RefusedPace           Refusal = "pace"
 	RefusedAsSpam         Refusal = "spam"
+	// NeverSent is an email SES kept back because its own check says the address would bounce.
+	NeverSent Refusal = "validation"
 )
 
 // PaceName is how fast a sender's campaigns grow at each provider while it builds a name there.

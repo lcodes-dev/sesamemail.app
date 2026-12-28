@@ -18,6 +18,8 @@ type Imports struct{}
 type UploadContacts struct {
 	File     *web.Upload `json:"file"`
 	Attested bool        `json:"attested"`
+	// Check leaves out mistyped, thrown-away and unreachable addresses.
+	Check bool `json:"check"`
 }
 
 func (f *UploadContacts) Rules() validation.Rules {
@@ -43,6 +45,7 @@ func (Imports) Store(r *web.Request) *web.Response {
 		ListID:      list.ID,
 		Filename:    string(filename[:min(len(filename), 255)]),
 		Attested:    form.Attested,
+		Checked:     form.Check,
 		Status:      models.ImportQueued,
 		CreatedBy:   &user.ID,
 	}

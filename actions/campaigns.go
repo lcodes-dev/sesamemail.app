@@ -412,15 +412,16 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 			insert into campaign_recipients
 				(id, campaign_id, workspace_id, contact_id, email, provider, tier, status, last_error, next_attempt_at, created_at, updated_at)
 			select gen_random_uuid(), ?, ?, reached.id, reached.email, reached.provider, reached.tier,
-				case when ? and reached.tier = 'D' then ? else ? end,
-				case when ? and reached.tier = 'D' then ? end,
+				case when ? and reached.tier = 'D' or reached.unreachable then ? else ? end,
+				case when reached.unreachable then ? when ? and reached.tier = 'D' then ? end,
 				?::timestamptz - interval '4000 seconds'
 					+ (ascii(reached.tier) - ascii('A')) * interval '1000 seconds'
 					+ (row_number() over spread - 0.5) / count(*) over (partition by reached.tier, reached.provider)
 						* interval '999 seconds',
 				?, ?
 			from (
-				select people.id, people.email, people.tier, coalesce(email_domains.provider, 'other') as provider
+				select people.id, people.email, people.tier, coalesce(email_domains.provider, 'other') as provider,
+				       email_domains.has_mx is false as unreachable
 				from (select contacts.id, contacts.email, contacts.domain, `+tier+` as tier `+audience+`) people
 				left join email_domains on email_domains.domain = people.domain
 			) reached
@@ -429,7 +430,7 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 			slices.Concat([]any{
 				campaign.ID, campaign.WorkspaceID,
 				campaign.SkipsUnengaged(), models.RecipientSkipped, models.RecipientQueued,
-				campaign.SkipsUnengaged(), unengagedReason,
+				unreachableReason, campaign.SkipsUnengaged(), unengagedReason,
 				now, now, now,
 			}, tierArgs, audienceArgs)...)
 		if err != nil {
@@ -468,7 +469,10 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 	return nil
 }
 
-const unengagedReason = "not engaged lately"
+const (
+	unengagedReason   = "not engaged lately"
+	unreachableReason = "its domain receives no email"
+)
 
 // LaunchDueCampaigns starts scheduled campaigns whose time has come; one that can no longer start is paused with
 // the reason logged.

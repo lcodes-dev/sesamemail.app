@@ -8,6 +8,7 @@ import Field, { CheckboxField } from '@/components/ui/Field';
 import ImportContacts from '@/components/marketing/ImportContacts';
 import ListForm from '@/components/marketing/ListForm';
 import SegmentsCard from '@/components/marketing/Segments';
+import Info from '@/components/ui/Info';
 import LoadMore from '@/components/ui/LoadMore';
 import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
@@ -202,6 +203,7 @@ function ImportProgress({ latest }: { latest: ContactImport }) {
         [latest.invalid, 'invalid'],
         [latest.duplicates, 'duplicates'],
         [latest.suppressed, 'suppressed or unsubscribed'],
+        [latest.flagged, 'that can’t get mail'],
     ].filter(([count]) => count);
 
     return (
@@ -217,6 +219,16 @@ function ImportProgress({ latest }: { latest: ContactImport }) {
                             ? `; skipped ${skipped.map(([count, what]) => `${number(Number(count))} ${what}`).join(', ')}`
                             : '') +
                         '.'}
+                {latest.flagged > 0 && (
+                    <Info label="addresses left out">
+                        {latest.flagged_examples?.map((email) => (
+                            <span key={email} className="truncate">
+                                {email}
+                            </span>
+                        ))}
+                        {latest.flagged > 10 && <span>and {number(latest.flagged - 10)} more</span>}
+                    </Info>
+                )}
             </p>
         </Card>
     );

@@ -229,6 +229,8 @@ export interface ContactImport {
     invalid: number;
     duplicates: number;
     suppressed: number;
+    flagged: number;
+    flagged_examples: string[] | null;
     error: string | null;
     finished_at: string | null;
 }

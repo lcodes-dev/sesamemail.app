@@ -103,6 +103,7 @@ func DeliveryStatsOf(ctx context.Context, q StatsQuery) ([]DeliveryStats, error)
 			left join messages on messages.id = email_events.message_id
 			left join campaigns on campaigns.id = email_events.campaign_id
 			where email_events.workspace_id = ? and email_events.occurred_at >= ? and email_events.occurred_at < ?
+			  and email_events.refusal is distinct from 'validation'
 			union all
 			select consent_records.created_at, 'unsubscribe', null, false, 'marketing', last.campaign_id,
 			       last.provider, last.identity_id, consent_records.id::text

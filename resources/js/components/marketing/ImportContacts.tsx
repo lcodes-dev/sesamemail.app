@@ -2,7 +2,7 @@ import { useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { FormDrawer } from '@/components/ui/Drawer';
-import { SelectField } from '@/components/ui/Field';
+import { CheckboxField, SelectField } from '@/components/ui/Field';
 import RadioCards from '@/components/ui/RadioCards';
 import { number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
@@ -33,7 +33,11 @@ export default function ImportContacts({ lists, onClose }: { lists: ContactList[
     const { base } = useWorkspace();
     const [listId, setListId] = useState(lists[0].id);
     const list = lists.find((list) => list.id === listId) ?? lists[0];
-    const form = useForm<{ file: File | null; attested: boolean | null }>({ file: null, attested: null });
+    const form = useForm<{ file: File | null; attested: boolean | null; check: boolean }>({
+        file: null,
+        attested: null,
+        check: true,
+    });
     const [counts, setCounts] = useState<ReturnType<typeof preview> | null>(null);
     const choose = async (file: File | undefined) => {
         form.setData('file', file ?? null);
@@ -77,6 +81,12 @@ export default function ImportContacts({ lists, onClose }: { lists: ContactList[
                         : 'This file has no email column.'}
                 </p>
             )}
+
+            <CheckboxField
+                label="Leave out mistyped, temporary and unreachable addresses"
+                checked={form.data.check}
+                onChange={(event) => form.setData('check', event.target.checked)}
+            />
 
             <div className="flex flex-col gap-2">
                 <b className="text-ui font-semibold">Did they agree to hear from you?</b>
