@@ -75,6 +75,10 @@ type Sesame struct {
 	// TurnstileSiteKey and TurnstileSecretKey turn on Cloudflare Turnstile's bot check on the sign-up form.
 	TurnstileSiteKey   string
 	TurnstileSecretKey string
+
+	// GoogleClientID and GoogleClientSecret let workspaces connect Google Postmaster Tools.
+	GoogleClientID     string
+	GoogleClientSecret string
 }
 
 // TurnstileOn says the sign-up form shows and checks Turnstile. It takes both keys: with only the site key the check
@@ -112,6 +116,8 @@ func New(env *config.Env, app *laravel.App) Services {
 			AllowPrivateURLs:   env.Bool("SESAME_ALLOW_PRIVATE_URLS", false),
 			TurnstileSiteKey:   env.String("TURNSTILE_SITE_KEY", ""),
 			TurnstileSecretKey: env.String("TURNSTILE_SECRET_KEY", ""),
+			GoogleClientID:     env.String("GOOGLE_POSTMASTER_CLIENT_ID", ""),
+			GoogleClientSecret: env.String("GOOGLE_POSTMASTER_CLIENT_SECRET", ""),
 		},
 		DNS: dns.System{},
 		Creem: Creem{

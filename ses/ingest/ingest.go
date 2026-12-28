@@ -88,7 +88,7 @@ func attributeEvent(ctx context.Context, region *models.ConnectionRegion, event 
 // suppresses the address if it bounced or complained.
 func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion, event *sesEvent) error {
 	// Reading who opened it has to come before the address and app are dropped.
-	machine := byMachine(event)
+	machine, dedicated := byMachine(event), fromDedicatedIP(region, event)
 	payload, err := json.Marshal(sanitised(event.body))
 	if err != nil {
 		return err
@@ -109,6 +109,7 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 			SesMessageID: event.sesMessageID,
 			Provider:     &provider,
 			Machine:      machine,
+			Dedicated:    dedicated,
 			Detail:       models.OptionalString(detail(event.body, event.kind)),
 			Payload:      db.JSON[json.RawMessage]{V: payload},
 			OccurredAt:   event.occurredAt,

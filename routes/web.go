@@ -17,6 +17,7 @@ import (
 	"app/handlers/admin/overview"
 	"app/handlers/commandmenu"
 	"app/handlers/dashboard"
+	"app/handlers/deliverability"
 	"app/handlers/developers"
 	"app/handlers/oauth/authorizations"
 	"app/handlers/public"
@@ -95,6 +96,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		route.Middleware(auth.RequireVerifiedEmail{}).Group(func(route *routing.Router) {
 			route.Get("/overview", dashboard.Home{}.Show).Name("overview")
+			route.Get("/postmaster/callback", deliverability.PostmasterCallback).Name("postmaster.callback")
 
 			route.Prefix("/w/{workspace}").Middleware(access.Member{}).Group(func(route *routing.Router) {
 				route.Get("/overview", dashboard.Show).Name("dashboard.show")

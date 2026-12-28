@@ -41,7 +41,9 @@ type NewCampaign struct {
 	Filter    *models.Filter
 	// SubjectTest compares subject lines; without one everybody gets the email's own.
 	SubjectTest *NewSubjectTest
-	Launch      bool
+	// Pace is how fast it grows at each provider; without one it goes at its sender's.
+	Pace   *ChosenPace
+	Launch bool
 	// SendAnyway launches it although some of its links don't work.
 	SendAnyway bool
 }
@@ -139,6 +141,11 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 		}
 		if err := addVariants(ctx, &campaign, subjects); err != nil {
 			return campaign, err
+		}
+		if input.Pace != nil {
+			if err := ChangeCampaignPace(ctx, &campaign, &sender, user, *input.Pace); err != nil {
+				return campaign, err
+			}
 		}
 		if campaign.SendsBrokenLinks {
 			if err := auditBrokenLinks(ctx, &campaign, user); err != nil {

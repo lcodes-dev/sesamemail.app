@@ -3,6 +3,7 @@ package routes
 import (
 	"go.laravel.com/routing"
 
+	"app/handlers/deliverability"
 	"app/handlers/developers"
 	"app/handlers/events"
 	"app/handlers/identities"
@@ -48,6 +49,17 @@ func sendingRoutes(route *routing.Router) {
 	route.Resource("ai-connections", routing.Resource{Destroy: developers.AIConnections{}.Destroy})
 
 	route.Resource("events", routing.Resource{Index: events.Index})
+
+	route.Singleton("deliverability", routing.Singleton{Show: deliverability.Show})
+	route.Prefix("/deliverability").Name("deliverability.").Group(func(route *routing.Router) {
+		route.Put("/senders/{identity}/pace", deliverability.Pace{}.Update).Name("pace.update")
+		route.Post("/senders/{identity}/recoveries", deliverability.Recoveries{}.Store).Name("recoveries.store")
+		route.Delete("/senders/{identity}/recoveries/{recovery}", deliverability.Recoveries{}.Destroy).Name("recoveries.destroy")
+		route.Post("/regions/{region}/dedicated-ips", deliverability.DedicatedIPs{}.Store).Name("dedicated-ips.store")
+		route.Delete("/regions/{region}/dedicated-ips", deliverability.DedicatedIPs{}.Destroy).Name("dedicated-ips.destroy")
+		route.Put("/regions/{region}", deliverability.Switches{}.Update).Name("regions.update")
+		route.Singleton("postmaster", routing.Singleton{Store: deliverability.Postmaster{}.Store, Destroy: deliverability.Postmaster{}.Destroy})
+	})
 
 	route.Resource("suppressions", routing.Resource{
 		Index:   suppressions.Index,

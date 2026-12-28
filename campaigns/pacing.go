@@ -102,7 +102,7 @@ type CheckSender struct {
 func (CheckSender) JobName() string { return "campaigns.check_sender" }
 
 func (CheckSender) JobOptions() queue.Options {
-	return queue.Options{Tries: 3, Backoff: []time.Duration{time.Minute}}
+	return queue.Options{Tries: 3, Backoff: []time.Duration{time.Minute}, Unique: true}
 }
 
 func (j CheckSender) Handle(ctx context.Context) error {

@@ -40,6 +40,8 @@ type NewCampaign struct {
 	Filter    *models.Filter `json:"filter"`
 	// SubjectTest compares subject lines; without one everybody gets the email's own.
 	SubjectTest *actions.NewSubjectTest `json:"subject_test"`
+	// Pace is how fast it grows at each provider; without one it goes at its sender's.
+	Pace *actions.ChosenPace `json:"pace"`
 	// Launch starts it as soon as it's saved, rather than leaving a draft.
 	Launch bool `json:"launch"`
 	// SendAnyway launches it although some of its links don't work.
@@ -93,7 +95,13 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	paces, err := models.Policy[map[models.PaceName]models.Pace](r, models.PolicyWarmupPaces)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return inertia.Render("campaigns/Index", inertia.Props{
+		"paces":          paces,
 		"inboxes":        inboxes,
 		"reply_inbox_id": replyInboxID,
 		"link_tags":      tags,
@@ -162,7 +170,14 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	paces, err := models.Policy[map[models.PaceName]models.Pace](r, models.PolicyWarmupPaces)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return inertia.Render("campaigns/Show", inertia.Props{
+		"paces":      paces,
+		"delivery":   inertia.Lazy(func(ctx context.Context) (*delivery, error) { return deliveryOf(ctx, &workspace, &campaign, rate) }),
 		"variants":   variants,
 		"segment":    segment,
 		"link_check": first(check),
@@ -187,6 +202,7 @@ func Store(r *web.Request) *web.Response {
 		rule.Field(&form.TemplateVersionID, rule.Required),
 		rule.Field(&form.SubjectOverride, rule.Max(998)),
 		rule.Field(&form.LinkTags, linkTagsRule),
+		rule.Field(&form.Pace),
 		rule.Field(&form.ScheduledAt, rule.Message(rule.After(date.Now(r)), "Pick a time in the future, or send it now.")),
 	)
 	if err != nil {

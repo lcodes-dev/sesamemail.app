@@ -1,6 +1,8 @@
 import { Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
+import PacePicker, { PaceInfo, paceNames } from '@/components/deliverability/PacePicker';
+import { ApplyTo, finish, useEstimate } from '@/components/marketing/CampaignWarmUp';
 import FilterEditor, { blank, useFilterPreview } from '@/components/marketing/FilterEditor';
 import SubjectTestEditor, { subjectTestValue } from '@/components/marketing/SubjectTest';
 import LinkTagsEditor, { linkTagsValue } from '@/components/marketing/LinkTags';
@@ -15,8 +17,10 @@ import { useWorkspace } from '@/lib/hooks';
 import type {
     ApprovedEmail,
     AudienceFilter,
+    ChosenPace,
     FilterOptions,
     LinkTags,
+    Paces,
     Segment,
     SenderOption,
     SubjectTest,
@@ -51,6 +55,7 @@ export default function NewCampaignDrawer({
     link_tags,
     segments,
     filter_options,
+    paces,
     remembered,
     onClose,
 }: {
@@ -62,6 +67,7 @@ export default function NewCampaignDrawer({
     link_tags: LinkTags;
     segments: Segment[];
     filter_options: FilterOptions;
+    paces: Paces;
     remembered: boolean;
     onClose: () => void;
 }) {
@@ -84,6 +90,7 @@ export default function NewCampaignDrawer({
         skip_unengaged: true,
         subject_test: null as SubjectTest | null,
         link_tags,
+        pace: null as ChosenPace | null,
         send_anyway: false,
     });
     const rows = useOpenRow();
@@ -100,6 +107,17 @@ export default function NewCampaignDrawer({
 
     const people = (reach.preview?.count ?? 0) - (form.data.skip_unengaged ? (reach.preview?.inactive ?? 0) : 0);
 
+    const estimate = useEstimate({
+        from_address: form.data.from_address,
+        people: reach.preview?.providers ?? null,
+        starts_at: later ? at.toISOString() : null,
+        pace: form.data.pace,
+    });
+    const sender = addresses.find(({ address }) => address === form.data.from_address)?.sender.name ?? '';
+    const firstTime = estimate !== null && estimate.pace === null;
+    const pace = form.data.pace?.name ?? estimate?.pace ?? 'moderate';
+    const ends = finish(estimate);
+
     const subjectProblem = Object.entries(errors).find(([field]) => field.startsWith('subject_test'))?.[1];
 
     const submit = () => {
@@ -107,6 +125,7 @@ export default function NewCampaignDrawer({
             ...data,
             name,
             scheduled_at: later ? at.toISOString() : null,
+            pace: data.pace ?? (firstTime ? { name: 'moderate' as const, custom: null, for_sender: true } : null),
             launch: true,
             subject_test: data.subject_test && {
                 ...data.subject_test,
@@ -133,6 +152,7 @@ export default function NewCampaignDrawer({
                                 {number(people)} {people === 1 ? 'person' : 'people'}
                             </b>
                             , {later ? `${weekday.format(at)} at ${when.time}` : 'right away'}
+                            {ends && `, ${ends}`}
                         </span>
                     )}
                     {errors.campaign && <span className="text-xs text-bad">{errors.campaign}</span>}
@@ -341,6 +361,53 @@ export default function NewCampaignDrawer({
                         onChange={(test) => form.setData('subject_test', test)}
                     />
                     <Problem>{subjectProblem}</Problem>
+                </SettingRow>
+                <SettingRow
+                    label="Warm-up"
+                    value={`${paceNames[pace]}${ends ? `, ${ends}` : ''}`}
+                    info={<PaceInfo paces={paces} />}
+                    problem={Boolean(errors.pace)}
+                    {...rows.row('pace')}
+                >
+                    {firstTime ? (
+                        <>
+                            <span className="text-ui font-semibold">Has {sender} sent newsletters before?</span>
+                            <Tabs
+                                fullWidth
+                                options={{ moderate: 'No', aggressive: 'Yes' }}
+                                value={pace === 'aggressive' ? 'aggressive' : 'moderate'}
+                                onChange={(name) => form.setData('pace', { name, custom: null, for_sender: true })}
+                            />
+                            <span className="text-xs text-ink-muted">
+                                {pace === 'aggressive'
+                                    ? `Providers know it, so it starts with ${number(paces.aggressive.start)} emails a day for each.`
+                                    : 'It starts small and grows every day, so providers learn to trust it.'}
+                            </span>
+                        </>
+                    ) : (
+                        <>
+                            <PacePicker
+                                paces={paces}
+                                pace={
+                                    form.data.pace ?? {
+                                        name: pace,
+                                        custom: estimate?.custom ?? null,
+                                        for_sender: false,
+                                    }
+                                }
+                                onChange={(pace) => form.setData('pace', pace)}
+                            />
+                            {form.data.pace && (
+                                <ApplyTo
+                                    sender={sender}
+                                    others={estimate?.others ?? 0}
+                                    pace={form.data.pace}
+                                    onChange={(pace) => form.setData('pace', pace)}
+                                />
+                            )}
+                        </>
+                    )}
+                    <Problem>{errors.pace}</Problem>
                 </SettingRow>
                 <SettingRow
                     label="Inactive people"

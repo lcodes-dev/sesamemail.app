@@ -1,8 +1,9 @@
-import { router, useForm, usePage } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import EventPill from '@/components/EventPill';
+import SendingCard, { type Delivery } from '@/components/marketing/CampaignWarmUp';
 import LinkCheckCard from '@/components/marketing/LinkCheckCard';
 import SubjectResults from '@/components/marketing/SubjectResults';
 import KeyValueList from '@/components/ui/KeyValueList';
@@ -13,7 +14,7 @@ import AppLayout from '@/layouts/AppLayout';
 import { dateTime, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import { label } from '@/lib/labels';
-import type { Campaign, ContactList, LinkCheck, Segment, TemplateVersion, VariantResult } from '@/types';
+import type { Campaign, ContactList, LinkCheck, Paces, Segment, TemplateVersion, VariantResult } from '@/types';
 
 interface Props {
     campaign: Campaign;
@@ -31,6 +32,8 @@ interface Props {
     link_check: LinkCheck | null;
     segment: Segment | null;
     variants: VariantResult[];
+    paces: Paces;
+    delivery: Delivery | null;
 }
 
 export default function Show({
@@ -44,6 +47,8 @@ export default function Show({
     link_check,
     segment,
     variants,
+    paces,
+    delivery,
 }: Props) {
     const { base } = useWorkspace();
     const { errors } = usePage().props;
@@ -157,7 +162,15 @@ export default function Show({
 
                 {variants.length > 1 && <SubjectResults campaign={campaign} variants={variants} path={path} />}
 
-                {live && <Throttle path={path} rate={campaign.rate} sendRate={send_rate} />}
+                {(unsent || live) && (
+                    <SendingCard
+                        campaign={campaign}
+                        delivery={delivery}
+                        paces={paces}
+                        path={path}
+                        sendRate={send_rate}
+                    />
+                )}
 
                 {!unsent && (
                     <Card title="Recipients" flush>
@@ -227,45 +240,5 @@ export default function Show({
                 )}
             </div>
         </AppLayout>
-    );
-}
-
-function Throttle({ path, rate, sendRate }: { path: string; rate: number; sendRate: number | null }) {
-    const form = useForm({ rate });
-    const max = Math.max(1, Math.floor(sendRate ?? 50));
-
-    return (
-        <Card
-            title="Pace"
-            footer={
-                <Button
-                    onClick={() => form.put(path, { preserveScroll: true })}
-                    disabled={form.processing || form.data.rate === rate}
-                >
-                    Save pace
-                </Button>
-            }
-        >
-            <label className="flex flex-col gap-2 text-ui">
-                <span>
-                    <b className="tabular-nums">{form.data.rate}</b> emails a second
-                    {sendRate !== null && (
-                        <span className="text-ink-muted">
-                            {' '}
-                            · leaves {Math.max(0, sendRate - form.data.rate).toFixed(1)} a second for transactional mail
-                        </span>
-                    )}
-                </span>
-                <input
-                    type="range"
-                    min={1}
-                    max={max}
-                    step={1}
-                    value={form.data.rate}
-                    onChange={(event) => form.setData('rate', Number(event.target.value))}
-                />
-                {form.errors.rate && <span className="text-xs text-bad">{form.errors.rate}</span>}
-            </label>
-        </Card>
     );
 }

@@ -32,6 +32,7 @@ const (
 	PolicyPacingPauseMinSent          PolicyKey = "pacing.pause_min_sent"
 	PolicyPacingPauseBounceRate       PolicyKey = "pacing.pause_bounce_rate"
 	PolicyPacingPauseComplaintRate    PolicyKey = "pacing.pause_complaint_rate"
+	PolicyShowSpamVerdicts            PolicyKey = "deliverability.show_spam_verdicts"
 	PolicyRecoveryProbePerDay         PolicyKey = "recovery.probe_per_day"
 	PolicyRecoveryFirstShare          PolicyKey = "recovery.first_share"
 	PolicyRecoveryMinPerDay           PolicyKey = "recovery.min_per_day"

@@ -13,6 +13,7 @@ import (
 	"app/mailbox"
 	"app/models"
 	"app/onboarding"
+	"app/postmaster"
 	"app/ses/inbound"
 	"app/ses/ingest"
 	"app/ses/sending"
@@ -37,6 +38,9 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 
 	// Daily housekeeping and safety sweeps.
 	s.Call("regions.refresh_quotas", sending.RefreshQuotas).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
+	s.Call("campaigns.judge_providers", campaigns.JudgeProviders).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
+	s.Call("postmaster.pull", postmaster.PullAll).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
+	s.Call("aws.refresh_dedicated_ips", actions.RefreshDedicatedIPs).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("campaigns.advance_recoveries", campaigns.AdvanceRecoveries).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("guardrails.pause_unhealthy", sending.PauseUnhealthy).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("aws.unsubscribe_lapsed", actions.UnsubscribeLapsedWorkspaces).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)

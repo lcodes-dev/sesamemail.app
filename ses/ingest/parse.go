@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -165,6 +166,16 @@ func byMachine(event *sesEvent) bool {
 	sent, err := time.Parse(time.RFC3339, jsonString(event.body, "mail", "timestamp"))
 
 	return err == nil && !event.occurredAt.Before(sent) && event.occurredAt.Sub(sent) < atOnce
+}
+
+// fromDedicatedIP says whether the email left from one of the customer's own IPs, or nil when they have none.
+func fromDedicatedIP(region *models.ConnectionRegion, event *sesEvent) *bool {
+	ip := jsonString(event.body, "mail", "tags", "ses:outgoing-ip", "0")
+	if region.DedicatedIPs == nil || ip == "" {
+		return nil
+	}
+
+	return new(slices.Contains(region.DedicatedIPs.V, ip))
 }
 
 // sanitised keeps what helps explain a delivery and drops what identifies people beyond the recipient: headers, and

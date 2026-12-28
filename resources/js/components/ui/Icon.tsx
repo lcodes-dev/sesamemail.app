@@ -5,6 +5,13 @@ const globe = (
     </>
 );
 
+const shield = (
+    <>
+        <path d="M12 3 4.5 6v5.5c0 4.5 3.2 8 7.5 9.5 4.3-1.5 7.5-5 7.5-9.5V6z" />
+        <path d="m9 12 2 2 4-4" />
+    </>
+);
+
 const paths = {
     overview: (
         <>
@@ -98,12 +105,8 @@ const paths = {
             <path d="M4 21a8 8 0 0 1 16 0" />
         </>
     ),
-    shield: (
-        <>
-            <path d="M12 3 4.5 6v5.5c0 4.5 3.2 8 7.5 9.5 4.3-1.5 7.5-5 7.5-9.5V6z" />
-            <path d="m9 12 2 2 4-4" />
-        </>
-    ),
+    deliverability: shield,
+    shield,
     clock: (
         <>
             <circle cx="12" cy="12" r="9" />

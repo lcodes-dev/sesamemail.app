@@ -81,19 +81,28 @@ func OrganizationalDomain(domain string) string {
 	return domain
 }
 
-// HasDmarc says whether mail from the domain has a DMARC policy: the domain's own, or its organizational domain's.
+// HasDmarc says whether mail from the domain has a DMARC policy.
 func HasDmarc(ctx context.Context, resolver Resolver, domain string) (bool, error) {
+	policy, err := DmarcOf(ctx, resolver, domain)
+
+	return policy != "", err
+}
+
+// DmarcOf is the DMARC policy for mail from the domain, its own or its organizational domain's, or "" without one.
+func DmarcOf(ctx context.Context, resolver Resolver, domain string) (string, error) {
 	for _, host := range slices.Compact([]string{domain, OrganizationalDomain(domain)}) {
 		answers, err := resolver.Lookup(ctx, TXT, "_dmarc."+host)
 		if err != nil {
-			return false, err
+			return "", err
 		}
-		if (Record{Purpose: Dmarc}).SatisfiedBy(answers) {
-			return true, nil
+		for _, answer := range answers {
+			if (Record{Purpose: Dmarc}).SatisfiedBy([]string{answer}) {
+				return answer, nil
+			}
 		}
 	}
 
-	return false, nil
+	return "", nil
 }
 
 // InboundMxFor hands the domain's mail to SES in its region.

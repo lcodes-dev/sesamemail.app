@@ -118,6 +118,7 @@ function workspaceNav(workspace: SharedWorkspace, base: string, needs: number): 
         },
         { label: 'Templates', href: `${base}/templates`, section: 'templates', group: 'Email' },
         { label: 'Events', href: `${base}/events`, section: 'events', group: 'Email' },
+        { label: 'Deliverability', href: `${base}/deliverability`, section: 'deliverability', group: 'Email' },
         {
             label: 'Campaigns',
             href: `${base}/campaigns`,

@@ -16,6 +16,7 @@ export type Section =
     | 'campaigns'
     | 'audience'
     | 'events'
+    | 'deliverability'
     | 'developers'
     | 'settings';
 
@@ -59,6 +60,7 @@ const sectionTones: Record<Section, string> = {
     campaigns: 'bg-(--section-campaigns)',
     audience: 'bg-(--section-audience)',
     events: 'bg-(--section-events)',
+    deliverability: 'bg-(--section-deliverability)',
     developers: 'bg-(--section-developers)',
     settings: 'bg-(--section-settings)',
 };

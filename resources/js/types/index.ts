@@ -303,9 +303,34 @@ export interface Campaign {
     skip_unengaged: boolean;
     segment_id: string | null;
     audience_filter: AudienceFilter | null;
+    pace: PaceName | null;
     test_ends_at: string | null;
     winner_variant_id: string | null;
     created_at: string;
+}
+
+export type PaceName = 'conservative' | 'moderate' | 'aggressive' | 'custom';
+
+export interface Pace {
+    start: number;
+    growth: number;
+    every: number;
+    max: number;
+}
+
+export type Paces = Record<'conservative' | 'moderate' | 'aggressive', Pace>;
+
+export interface ChosenPace {
+    name: PaceName;
+    custom: Pace | null;
+    for_sender: boolean;
+}
+
+export interface Estimate {
+    finishes_at: string | null;
+    days: number;
+    slowest: string;
+    limits: Record<string, number>;
 }
 
 export interface SubjectTest {
