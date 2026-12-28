@@ -264,6 +264,25 @@ func TestARepliesFilesGoOutAndStayWithIt(t *testing.T) {
 	}
 }
 
+func TestARepliesFormGoesOutWithoutFiles(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Member)
+	conversation := vatConversation(client, &workspace)
+	path := conversationPath(&workspace, &conversation)
+
+	// The reply box always sends a form, with or without files.
+	client.ActingAs(&user).WithHeader("Referer", path).
+		Upload(path+"/replies", url.Values{"body": {"Thanks!"}, "close": {"1"}}).AssertRedirect(path).AssertValid()
+
+	if sent := tests.FakeAWS(client).Sent(); len(sent) != 1 || len(sent[0].Attachments) != 0 {
+		t.Errorf("sent = %+v", sent)
+	}
+	client.Refresh(&conversation)
+	if conversation.Status != models.ConversationClosed {
+		t.Errorf("status = %s", conversation.Status)
+	}
+}
+
 func TestRepliesRefuseFilesProvidersWontTake(t *testing.T) {
 	client := tests.New(t)
 	user, workspace := tests.Member(client, models.Member)
