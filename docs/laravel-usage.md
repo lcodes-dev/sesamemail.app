@@ -1,6 +1,6 @@
 # How Sesame uses Laravel for Go
 
-This is the checklist from Phase 4b of the simplification plan, written against `go.laravel.com` v0.6.0 and its docs
+This is the checklist from Phase 4b of the simplification plan, written against `go.laravel.com` v0.7.0 and its docs
 in the module cache. Each row is a framework feature, where Sesame uses it, or why it deliberately doesn't. Update a
 row when the code it describes changes.
 
