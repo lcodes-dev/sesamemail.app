@@ -191,9 +191,11 @@ export function counted(step: AutomationStep, next: AutomationStep | null, count
         default:
             parts.push([count?.done ?? 0, 'done']);
     }
-    const words = parts.filter(([amount]) => amount > 0).map(([amount, what]) => `${number(amount)} ${what}`);
+    const words = parts
+        .filter(([amount]) => amount > 0)
+        .map(([amount, what]) => `${number(amount)} ${what}`.replaceAll(' ', '\u00a0'));
     if (step.type === 'send' && count?.sent) {
-        words.splice(1, 0, `${Math.round((count.opened / count.sent) * 100)}% opened`);
+        words.splice(1, 0, `${Math.round((count.opened / count.sent) * 100)}%\u00a0opened`);
     }
 
     return words.join(' · ');

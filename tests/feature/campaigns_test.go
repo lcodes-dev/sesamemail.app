@@ -246,6 +246,22 @@ func reloadCampaign(client *laraveltest.Client, campaign *models.Campaign) model
 	return must(model.Find[models.Campaign](client.Context(), campaign.ID))
 }
 
+func TestTheOverviewCountsWhoLeftBecauseOfACampaign(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	campaign := s.sending(client)
+	check(campaigns.Feed(client.Context()))
+	// Both recipients are handed over, so the campaign has completed: a pause puts it back on the card.
+	campaign = reloadCampaign(client, &campaign)
+	check(model.Update(client.Context(), &campaign, db.Values{"status": models.CampaignPaused}))
+	client.Travel(time.Minute)
+	ana := must(model.Query[models.Contact]().WhereEq("email", "ana@example.com").First(client.Context()))
+	check(audience.Unsubscribe(client.Context(), &s.list, &ana, audience.Consent{Kind: models.ConsentUnsubscribed, Attested: true}))
+
+	client.ActingAs(&s.owner).Get("/w/"+s.workspace.Slug+"/overview").AssertProp("sending.0.unsubscribed", 1)
+	client.ActingAs(&s.owner).Get("/w/"+s.workspace.Slug+"/campaigns/"+campaign.ID.String()).AssertProp("results.unsubscribed", 1)
+}
+
 func TestThePacerSendsMarketingMailAndCompletesTheCampaign(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)

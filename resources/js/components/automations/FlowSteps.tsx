@@ -127,7 +127,7 @@ export default function Flow({ steps, counts, todos, options, saving, open, onOp
 
                     return (
                         <div key={step.id}>
-                            {card(step, list, index, before)}
+                            {card(step, list, index, before, inBranch)}
                             {forks && fork(step, before, depth)}
                             {index < list.length - 1 && adder({ after: step.id }, { afterEmail }, 'plus', false)}
                         </div>
@@ -143,7 +143,7 @@ export default function Flow({ steps, counts, todos, options, saving, open, onOp
         );
     };
 
-    const card = (step: AutomationStep, list: AutomationStep[], index: number, around: Around) => {
+    const card = (step: AutomationStep, list: AutomationStep[], index: number, around: Around, inBranch: boolean) => {
         const todo = todos.find(({ where }) => where === step.id);
         const inside = all([...(step.yes ?? []), ...(step.no ?? [])]).length;
         const isOpen = open === step.id;
@@ -157,6 +157,7 @@ export default function Flow({ steps, counts, todos, options, saving, open, onOp
                 detail={detailOf(step, options.emails)}
                 todo={todo && (step.type === 'send' && !step.template_version_id ? 'Not written yet' : todo.text)}
                 aside={counts ? counted(step, around.next, counts) : ''}
+                narrow={inBranch}
                 open={isOpen}
                 onPress={step.type === 'exit' ? undefined : press}
                 button={
@@ -252,6 +253,7 @@ export function FlowCard({
     detail = '',
     todo,
     aside,
+    narrow = false,
     open,
     onPress,
     button,
@@ -266,6 +268,8 @@ export function FlowCard({
     todo?: string;
     /** What people did here so far. */
     aside?: string;
+    /** In half the width, what people did goes under the title. */
+    narrow?: boolean;
     open: boolean;
     onPress?: () => void;
     button?: React.ReactNode;
@@ -277,7 +281,7 @@ export function FlowCard({
             id={`step-${id}`}
             className={`scroll-mt-32 rounded-[14px] border bg-surface shadow-card ${open ? 'border-primary' : 'border-line'}`}
         >
-            <div className="relative flex min-h-[60px] items-center gap-3 py-2 pr-2 pl-4">
+            <div className={`relative flex min-h-[60px] items-center gap-3 py-2 pl-4 ${menu ? 'pr-2' : 'pr-4'}`}>
                 <Icon name={icon} className="size-5 flex-none text-ink-muted" />
                 <span className="min-w-0 flex-1">
                     {onPress ? (
@@ -297,9 +301,15 @@ export function FlowCard({
                     ) : (
                         detail && <span className="block truncate text-ui text-ink-muted">{detail}</span>
                     )}
-                    {aside && <span className="block text-ui text-ink-muted tabular-nums sm:hidden">{aside}</span>}
+                    {aside && (
+                        <span className={`block text-ui text-ink-muted tabular-nums ${narrow ? '' : 'sm:hidden'}`}>
+                            {aside}
+                        </span>
+                    )}
                 </span>
-                {aside && <span className="flex-none text-ui text-ink-muted tabular-nums max-sm:hidden">{aside}</span>}
+                {aside && !narrow && (
+                    <span className="flex-none text-ui text-ink-muted tabular-nums max-sm:hidden">{aside}</span>
+                )}
                 {button}
                 {menu && <span className="relative z-1 flex-none">{menu}</span>}
             </div>
