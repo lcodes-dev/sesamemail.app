@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"path"
 
-	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/access"
 	"app/actions"
 	"app/email"
 	"app/models"
@@ -76,10 +76,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(invalid("The Idempotency-Key header can be at most 255 characters."))
 	}
 
-	workspace, err := model.Find[models.Workspace](r, key.WorkspaceID)
-	if err != nil {
-		return web.Fail(err)
-	}
+	workspace := access.Workspace(r)
 	subject, html, text := "", form.HTML, form.Text
 	switch {
 	case form.Template == nil:

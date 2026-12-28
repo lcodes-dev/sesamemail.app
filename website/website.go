@@ -4,18 +4,14 @@ package website
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"io"
-	"net"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
-	"syscall"
-	"time"
+
+	"go.laravel.com/httpclient"
 
 	"app/dns"
+	"app/outbound"
 )
 
 // Page is what a website answered.
@@ -31,60 +27,15 @@ type Fetcher interface {
 	Fetch(ctx context.Context, rawURL string) (Page, error)
 }
 
-// System fetches pages over the internet. It only connects to public addresses, so a URL someone types can't make
-// Sesame reach its own network.
-type System struct{}
+// System fetches pages over the internet.
+type System struct{ Client *httpclient.Client }
 
 const maxBody = 512 << 10
 
-var errPrivateAddress = errors.New("the address isn't public")
+func (s System) Fetch(ctx context.Context, rawURL string) (Page, error) {
+	page, err := outbound.Get(ctx, s.Client.UserAgent("Mozilla/5.0 (compatible; Sesame website check)"), rawURL, maxBody)
 
-func (System) Fetch(ctx context.Context, rawURL string) (Page, error) {
-	dialer := &net.Dialer{Timeout: 5 * time.Second, Control: publicOnly}
-	client := &http.Client{
-		Timeout: 10 * time.Second,
-		Transport: &http.Transport{
-			DialContext:         dialer.DialContext,
-			TLSHandshakeTimeout: 5 * time.Second,
-		},
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return errors.New("too many redirects")
-			}
-
-			return nil
-		},
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return Page{}, err
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Sesame website check)")
-	resp, err := client.Do(req)
-	if err != nil {
-		return Page{}, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
-	if err != nil {
-		return Page{}, err
-	}
-
-	return Page{URL: resp.Request.URL.String(), Status: resp.StatusCode, Body: string(body)}, nil
-}
-
-func publicOnly(_, address string, _ syscall.RawConn) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return err
-	}
-	ip := net.ParseIP(host)
-	if ip == nil || ip.IsPrivate() || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsMulticast() {
-		return fmt.Errorf("%s: %w", host, errPrivateAddress)
-	}
-
-	return nil
+	return Page{URL: page.URL, Status: page.Status, Body: string(page.Body)}, err
 }
 
 // Problem is the first thing a reviewer would object to, or empty when the page passes.

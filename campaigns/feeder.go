@@ -19,6 +19,7 @@ import (
 	"app/actions"
 	"app/audience"
 	"app/billing"
+	"app/events"
 	"app/models"
 	"app/notifications"
 )
@@ -396,6 +397,7 @@ func compose(ctx context.Context, f *feeding, contact *models.Contact, recipient
 		Tags: [][2]string{
 			{"sesame_campaign", f.campaign.ID.String()},
 			{"sesame_recipient", recipient.ID.String()},
+			{"ses:feedback-id-a", feedbackID(f.campaign.ID)},
 		},
 		Headers: [][2]string{
 			{"List-Unsubscribe", "<" + unsubscribeURL + ">"},
@@ -403,6 +405,9 @@ func compose(ctx context.Context, f *feeding, contact *models.Contact, recipient
 		},
 	}, nil
 }
+
+// feedbackID is the short name a campaign goes by in Google Postmaster Tools, which groups spam complaints by it.
+func feedbackID(id uuid.UUID) string { return id.String()[24:] }
 
 // holdReason is why the campaign waits this tick without being paused, or "": it resumes by itself once the
 // region's quota frees up, SES takes mail again, or the next day's warm-up allowance starts.
@@ -473,6 +478,9 @@ func pause(ctx context.Context, workspace *models.Workspace, campaign *models.Ca
 	}
 	slog.WarnContext(ctx, "campaign paused", "campaign", campaign.ID, "reason", reason)
 	if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "pause_reason": reason}); err != nil {
+		return err
+	}
+	if err := campaign.Announce(ctx, events.CampaignPaused); err != nil {
 		return err
 	}
 	page, err := urls.Route(ctx, "campaigns.show", "workspace", workspace.Slug, "campaign", campaign.ID)

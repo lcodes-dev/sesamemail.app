@@ -9,6 +9,7 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+	"go.laravel.com/httpclient"
 	"uuid"
 
 	"app/aws"
@@ -17,13 +18,16 @@ import (
 	"app/aws/real"
 	"app/dns"
 	"app/models"
+	"app/outbound"
 	"app/website"
 )
 
 type Services struct {
-	Sesame          Sesame
-	DNS             dns.Resolver
-	Websites        website.Fetcher
+	Sesame   Sesame
+	DNS      dns.Resolver
+	Websites website.Fetcher
+	// Outbound reaches addresses people type, such as webhook endpoints and links in emails.
+	Outbound        *httpclient.Client
 	Creem           Creem
 	SendMessageJob  func(messageID uuid.UUID) any
 	FeedCampaignJob func(campaignID uuid.UUID) any
@@ -64,6 +68,10 @@ type Sesame struct {
 	// SupportEmail is an optional support address shown as a mailto link in the user menu.
 	SupportEmail string
 
+	// AllowPrivateURLs lets webhooks, link checks and feeds reach private addresses, for a self-hosted install whose
+	// own systems are the ones to reach.
+	AllowPrivateURLs bool
+
 	// TurnstileSiteKey and TurnstileSecretKey turn on Cloudflare Turnstile's bot check on the sign-up form.
 	TurnstileSiteKey   string
 	TurnstileSecretKey string
@@ -101,11 +109,11 @@ func New(env *config.Env, app *laravel.App) Services {
 			NewsletterList:     env.String("SESAME_NEWSLETTER_LIST", "Sesame Mail Newsletter"),
 			NewsletterFrom:     env.String("SESAME_NEWSLETTER_FROM", "contact@sesamemail.app"),
 			SupportEmail:       strings.TrimSpace(env.String("SUPPORT_EMAIL", "")),
+			AllowPrivateURLs:   env.Bool("SESAME_ALLOW_PRIVATE_URLS", false),
 			TurnstileSiteKey:   env.String("TURNSTILE_SITE_KEY", ""),
 			TurnstileSecretKey: env.String("TURNSTILE_SECRET_KEY", ""),
 		},
-		DNS:      dns.System{},
-		Websites: website.System{},
+		DNS: dns.System{},
 		Creem: Creem{
 			Enabled:       env.String("BILLING", "") == "creem",
 			APIKey:        env.String("CREEM_API_KEY", ""),
@@ -115,6 +123,9 @@ func New(env *config.Env, app *laravel.App) Services {
 			Products:      parseProducts(env.String("CREEM_PRODUCTS", "")),
 		},
 	}
+
+	s.Outbound = outbound.Client(s.Sesame.AllowPrivateURLs && !s.Sesame.SaasEnabled)
+	s.Websites = website.System{Client: outbound.Client(false)}
 
 	switch environment := app.Config().App.Env; {
 	case s.Sesame.AwsDriver != "fake":

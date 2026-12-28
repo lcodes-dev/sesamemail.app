@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/access"
+	"app/events"
 	"app/mcp"
 	"app/models"
 )
@@ -38,11 +39,18 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	endpoints, err := model.Related[models.WebhookEndpoint](&workspace, "webhook_endpoints").OrderBy("created_at").Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return inertia.Render("developers/Show", inertia.Props{
 		"keys":        keys,
 		"regions":     regions,
 		"connections": connections,
 		"ai":          ai,
+		"webhooks":    endpoints,
+		"types":       events.Types,
 	})
 }
 

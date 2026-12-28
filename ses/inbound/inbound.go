@@ -13,6 +13,7 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"uuid"
 
@@ -20,6 +21,7 @@ import (
 	"app/aws"
 	"app/billing"
 	"app/email"
+	"app/events"
 	"app/models"
 	"app/services"
 )
@@ -351,8 +353,22 @@ func storeInboundMessage(ctx context.Context, inbox *models.Inbox, token models.
 	if err := model.Create(ctx, &stored); err != nil {
 		return nil, err
 	}
-	if !created || conversation.Status == models.ConversationSpam {
+	if conversation.Status == models.ConversationSpam {
 		return nil, nil
+	}
+	err = event.Dispatch(ctx, events.Activity{
+		WorkspaceID: inbox.WorkspaceID,
+		Type:        events.InboundReceived,
+		OccurredAt:  receivedAt,
+		ContactID:   conversation.ContactID,
+		Data: map[string]any{
+			"conversation_id": conversation.ID, "number": conversation.Number, "new": created, "inbox_id": inbox.ID,
+			"inbox": inbox.Name, "from": stored.FromEmail, "from_name": stored.FromName, "subject": stored.Subject,
+			"text": stored.Text, "attachments": len(stored.Attachments.V),
+		},
+	})
+	if err != nil || !created {
+		return nil, err
 	}
 
 	return conversation, nil

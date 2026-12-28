@@ -10,6 +10,8 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"uuid"
+
+	"app/events"
 )
 
 type EmailEvent struct {
@@ -32,6 +34,35 @@ type EmailEvent struct {
 
 	Workspace *Workspace `json:"workspace,omitzero" model:"belongs_to"`
 	Message   *Message   `json:"message,omitzero" model:"belongs_to"`
+}
+
+// activityTypes are the events customers' own systems can hear about, by what SES calls them.
+var activityTypes = map[EventType]events.Type{
+	SendEvent:             events.EmailSent,
+	DeliveryEvent:         events.EmailDelivered,
+	DeliveryDelayEvent:    events.EmailDelayed,
+	BounceEvent:           events.EmailBounced,
+	ComplaintEvent:        events.EmailComplained,
+	RejectEvent:           events.EmailRejected,
+	RenderingFailureEvent: events.EmailFailed,
+	OpenEvent:             events.EmailOpened,
+	ClickEvent:            events.EmailClicked,
+}
+
+// Activity is the event as the workspace's own systems see it, through webhooks and the API.
+func (e *EmailEvent) Activity(contactID *uuid.UUID) (events.Activity, bool) {
+	kind, ok := activityTypes[e.EventType]
+
+	return events.Activity{
+		WorkspaceID: e.WorkspaceID,
+		Type:        kind,
+		OccurredAt:  e.OccurredAt,
+		ContactID:   contactID,
+		Data: map[string]any{
+			"message_id": e.MessageID, "ses_message_id": e.SesMessageID, "recipient": e.Recipient, "source": e.Stream,
+			"campaign_id": e.CampaignID, "client_ref": e.ClientRef, "region": e.Region, "subtype": e.Subtype, "detail": e.Detail,
+		},
+	}, ok
 }
 
 type Stream string

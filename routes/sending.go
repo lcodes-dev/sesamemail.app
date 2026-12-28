@@ -33,6 +33,17 @@ func sendingRoutes(route *routing.Router) {
 		Store:   developers.APIKeys{}.Store,
 		Destroy: developers.APIKeys{}.Destroy,
 	})
+	route.Redirect("/webhooks", "/w/{workspace}/developers")
+	route.Resource("webhooks", routing.Resource{
+		Store:   developers.Webhooks{}.Store,
+		Show:    developers.Webhooks{}.Show,
+		Update:  developers.Webhooks{}.Update,
+		Destroy: developers.Webhooks{}.Destroy,
+	})
+	route.Prefix("/webhooks/{webhook}").Name("webhooks.").Group(func(route *routing.Router) {
+		route.Resource("secrets", routing.Resource{Store: developers.WebhookSecrets{}.Store})
+		route.Resource("deliveries", routing.Resource{Store: developers.WebhookDeliveries{}.Store})
+	})
 	route.Redirect("/ai-connections", "/w/{workspace}/developers")
 	route.Resource("ai-connections", routing.Resource{Destroy: developers.AIConnections{}.Destroy})
 

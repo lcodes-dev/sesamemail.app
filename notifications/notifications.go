@@ -109,3 +109,10 @@ type ProductionAccessWaiting struct{ Mail mails.ProductionAccessWaiting }
 func (n ProductionAccessWaiting) Messages(context.Context, *models.User) (notification.Messages, error) {
 	return notification.Messages{Mail: n.Mail}, nil
 }
+
+// Notice is anything else the owners should know: what happened, and the page to act on it.
+type Notice mails.Notice
+
+func (n Notice) Messages(context.Context, *models.User) (notification.Messages, error) {
+	return notification.Messages{Mail: mails.Notice(n)}, nil
+}

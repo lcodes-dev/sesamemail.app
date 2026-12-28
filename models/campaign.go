@@ -7,8 +7,11 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"uuid"
+
+	"app/events"
 )
 
 type Campaign struct {
@@ -129,15 +132,35 @@ func FinishCampaignIfDone(ctx context.Context, campaignID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	_, err = model.Query[Campaign]().
+	completed, err := model.Query[Campaign]().
 		WhereEq("id", campaignID).
 		WhereEq("status", CampaignSending).
 		DoesntHaveWhere[CampaignRecipient]("recipients", func(q *model.Builder[CampaignRecipient]) *model.Builder[CampaignRecipient] {
 		return q.WhereIn("status", []RecipientStatus{RecipientQueued, RecipientSending})
 	}).
 		Update(ctx, db.Values{"status": CampaignCompleted, "completed_at": date.Now(ctx)})
+	if err != nil || completed == 0 {
+		return err
+	}
+	campaign, err := model.Find[Campaign](ctx, campaignID)
+	if err != nil {
+		return err
+	}
 
-	return err
+	return campaign.Announce(ctx, events.CampaignCompleted)
+}
+
+// Announce tells whoever listens that the campaign started, paused or completed.
+func (c *Campaign) Announce(ctx context.Context, kind events.Type) error {
+	return event.Dispatch(ctx, events.Activity{
+		WorkspaceID: c.WorkspaceID,
+		Type:        kind,
+		OccurredAt:  date.Now(ctx),
+		Data: map[string]any{
+			"campaign_id": c.ID, "name": c.Name, "status": c.Status, "list_id": c.ListID, "from": c.FromAddress,
+			"total": c.Total, "sent": c.Sent, "failed": c.Failed, "reason": c.PauseReason,
+		},
+	})
 }
 
 // recipientStatusFor is what a campaign recipient becomes when the email to them settles.

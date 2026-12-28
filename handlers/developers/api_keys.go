@@ -19,11 +19,14 @@ type APIKeys struct{}
 
 type CreateApiKey struct {
 	Name string `json:"name"`
+	// Scopes are what the key may do. Without any it may do everything.
+	Scopes []models.Scope `json:"scopes"`
 }
 
 func (f *CreateApiKey) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(80)),
+		rule.Field(&f.Scopes, rule.Each(rule.In(append([]models.Scope{models.ScopeAll}, models.Scopes...)...))),
 	)
 }
 
@@ -34,8 +37,11 @@ func (APIKeys) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	if len(form.Scopes) == 0 {
+		form.Scopes = []models.Scope{models.ScopeAll}
+	}
 	user := models.CurrentUser(r)
-	key, plaintext, err := models.IssueApiKey(r, &workspace, form.Name, user)
+	key, plaintext, err := models.IssueApiKey(r, &workspace, form.Name, form.Scopes, user)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -74,7 +80,7 @@ func auditKey(ctx context.Context, user *models.User, key *models.ApiKey, action
 		WorkspaceID: &key.WorkspaceID,
 		TargetType:  "api_key",
 		TargetID:    key.ID.String(),
-		Summary:     map[string]any{"name": key.Name},
+		Summary:     map[string]any{"name": key.Name, "scopes": key.Scopes.V},
 	}.Record(ctx)
 
 	return err

@@ -160,6 +160,7 @@ Settings go under `environment:` of the `sesame` service in `compose.yml`. After
 | --- | --- | --- |
 | `APP_URL` | none, required | The `https` address Sesame answers on |
 | `AWS_REGION` | `eu-west-1` | The region picked by default on the setup page |
+| `SESAME_ALLOW_PRIVATE_URLS` | `false` | Let webhooks and feeds reach `http://` and private addresses, for apps on the same network as Sesame |
 | `SESAME_AWS_ACCESS_KEY_ID`, `SESAME_AWS_SECRET_ACCESS_KEY` | none | AWS keys that the setup page connects automatically |
 | `MAIL_FROM_ADDRESS` | `sesame@` your first verified domain | Sender of Sesame's own mail. It must be a verified sender in your workspace. |
 | `MAIL_MAILER` | `sesame` | How Sesame sends its own mail. `sesame` sends through your workspace. You can also use `smtp`, `ses`, `resend` or `log`. |

@@ -9,11 +9,13 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
 	"go.laravel.com/urls"
 	"uuid"
 
+	"app/events"
 	"app/jobs"
 	"app/models"
 )
@@ -68,8 +70,11 @@ func Join(ctx context.Context, list *models.ContactList, contact *models.Contact
 	if err := setStatus(ctx, list, contact.ID, current != "", models.MemberSubscribed); err != nil {
 		return "", err
 	}
+	if err := recordConsent(ctx, contact, &list.ID, consent); err != nil {
+		return "", err
+	}
 
-	return models.MemberSubscribed, recordConsent(ctx, contact, &list.ID, consent)
+	return models.MemberSubscribed, announce(ctx, events.ContactSubscribed, list, contact, consent)
 }
 
 // Confirm subscribes a pending member. Anyone already subscribed or unsubscribed stays as they are.
@@ -83,7 +88,11 @@ func Confirm(ctx context.Context, list *models.ContactList, contact *models.Cont
 		return false, err
 	}
 
-	return true, recordConsent(ctx, contact, &list.ID, consent)
+	if err := recordConsent(ctx, contact, &list.ID, consent); err != nil {
+		return false, err
+	}
+
+	return true, announce(ctx, events.ContactConfirmed, list, contact, consent)
 }
 
 // Resubscribe puts a contact who left back on the list, at their own request from the preference page.
@@ -92,7 +101,11 @@ func Resubscribe(ctx context.Context, list *models.ContactList, contact *models.
 		return err
 	}
 
-	return recordConsent(ctx, contact, &list.ID, consent)
+	if err := recordConsent(ctx, contact, &list.ID, consent); err != nil {
+		return err
+	}
+
+	return announce(ctx, events.ContactSubscribed, list, contact, consent)
 }
 
 // Unsubscribe takes the contact off the list for good, keeping the row so nothing re-adds them by accident. Repeats
@@ -111,7 +124,24 @@ func Unsubscribe(ctx context.Context, list *models.ContactList, contact *models.
 		return err
 	}
 
-	return recordConsent(ctx, contact, &list.ID, consent)
+	if err := recordConsent(ctx, contact, &list.ID, consent); err != nil {
+		return err
+	}
+
+	return announce(ctx, events.ContactUnsubscribed, list, contact, consent)
+}
+
+func announce(ctx context.Context, kind events.Type, list *models.ContactList, contact *models.Contact, consent Consent) error {
+	return event.Dispatch(ctx, events.Activity{
+		WorkspaceID: list.WorkspaceID,
+		Type:        kind,
+		OccurredAt:  date.Now(ctx),
+		ContactID:   &contact.ID,
+		Data: map[string]any{
+			"contact_id": contact.ID, "email": contact.Email, "name": contact.Name, "list_id": list.ID, "list": list.Name,
+			"how": consent.Kind,
+		},
+	})
 }
 
 // UnsubscribeURL takes a contact off one list. It never expires: old emails must keep working.

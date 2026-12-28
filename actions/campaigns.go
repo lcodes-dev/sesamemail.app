@@ -17,6 +17,7 @@ import (
 
 	"app/billing"
 	"app/dns"
+	"app/events"
 	"app/models"
 	"app/services"
 )
@@ -300,6 +301,9 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 	if *campaign, err = model.Find[models.Campaign](ctx, campaign.ID); err != nil {
 		return err
 	}
+	if err := campaign.Announce(ctx, events.CampaignStarted); err != nil {
+		return err
+	}
 	if total > 0 {
 		return dispatchCampaignFeed(ctx, campaign.ID)
 	}
@@ -356,10 +360,18 @@ func startScheduledCampaign(ctx context.Context, campaign *models.Campaign) erro
 	}
 	if reason != "" {
 		slog.WarnContext(ctx, "scheduled campaign couldn't start", "campaign", campaign.ID, "reason", reason)
-		return model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused})
+		return pauseBeforeStart(ctx, campaign, reason)
 	}
 
 	return StartCampaign(ctx, campaign, &sender)
+}
+
+func pauseBeforeStart(ctx context.Context, campaign *models.Campaign, reason string) error {
+	if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "pause_reason": reason}); err != nil {
+		return err
+	}
+
+	return campaign.Announce(ctx, events.CampaignPaused)
 }
 
 // PauseCampaign stops sending until someone resumes it; queued recipients stay queued.
@@ -368,7 +380,12 @@ func PauseCampaign(ctx context.Context, campaign *models.Campaign, user *models.
 		return false, nil
 	}
 
-	return true, model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "paused_by": user.ID, "pause_reason": nil})
+	err := model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "paused_by": user.ID, "pause_reason": nil})
+	if err != nil {
+		return false, err
+	}
+
+	return true, campaign.Announce(ctx, events.CampaignPaused)
 }
 
 // ResumeCampaign picks up where it stopped, after checking it can still send. One paused before it started

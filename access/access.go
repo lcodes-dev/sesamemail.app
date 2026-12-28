@@ -224,28 +224,52 @@ func renderPlanRequired(r *web.Request, workspace *models.Workspace, feature mod
 	})
 }
 
-// MarketingAPI answers the lists and contacts API with 402 plan_required without the Marketing add-on.
-type MarketingAPI struct{}
+// KeyWorkspace loads the workspace an API key belongs to, for Workspace to return.
+type KeyWorkspace struct{}
 
-func (MarketingAPI) Handle(r *web.Request, next web.Next) *web.Response {
+func (KeyWorkspace) Handle(r *web.Request, next web.Next) *web.Response {
 	key := auth.User[models.ApiKey](r)
 	workspace, err := model.Find[models.Workspace](r, key.WorkspaceID)
 	if err != nil {
 		return web.Fail(err)
 	}
+
+	return next(r.WithContext(context.WithValue(r.Context(), workspaceKey{}, workspace)))
+}
+
+// Scope answers a route with 403 when the API key wasn't given access to it.
+type Scope models.Scope
+
+func (s Scope) Handle(r *web.Request, next web.Next) *web.Response {
+	if key := auth.User[models.ApiKey](r); key.Allows(models.Scope(s)) {
+		return next(r)
+	}
+
+	return web.Fail(&actions.SendError{
+		Status:  http.StatusForbidden,
+		Code:    "scope",
+		Message: "This API key doesn't have the " + string(s) + " access. Create one that does on the Developers page.",
+		Details: map[string]any{"scope": string(s)},
+	})
+}
+
+// MarketingAPI answers the lists and contacts API with 402 plan_required without the Marketing add-on.
+type MarketingAPI struct{}
+
+func (MarketingAPI) Handle(r *web.Request, next web.Next) *web.Response {
+	workspace := Workspace(r)
 	gate, err := billing.GateOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
 	if gate.Has(models.Marketing) {
-		ctx := context.WithValue(r.Context(), workspaceKey{}, workspace)
-		return next(r.WithContext(ctx))
+		return next(r)
 	}
 
 	return web.Fail(&actions.SendError{
 		Status:  http.StatusPaymentRequired,
 		Code:    "plan_required",
-		Message: "Lists and contacts need the Marketing add-on. The workspace owner can add it in Settings.",
+		Message: "This needs the Marketing add-on. The workspace owner can add it in Settings.",
 		Details: map[string]any{"feature": models.Marketing},
 	})
 }

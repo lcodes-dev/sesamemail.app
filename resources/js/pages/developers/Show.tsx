@@ -7,8 +7,11 @@ import CopyField from '@/components/ui/CopyField';
 import { Counted, RowAction } from '@/components/ui/primitives';
 import Dialog from '@/components/ui/Dialog';
 import Drawer, { FormDrawer } from '@/components/ui/Drawer';
+import WebhooksCard, { EndpointDrawer } from '@/components/developers/Webhooks';
+import SettingRow, { SettingRows } from '@/components/ui/SettingRow';
+import Tabs from '@/components/ui/Tabs';
 import { type AiPanel, ConnectDrawer } from '@/components/EditWithAI';
-import Field from '@/components/ui/Field';
+import Field, { CheckboxField } from '@/components/ui/Field';
 import KeyValueList from '@/components/ui/KeyValueList';
 import Notice from '@/components/ui/Notice';
 import PageHeader from '@/components/ui/PageHeader';
@@ -16,7 +19,8 @@ import Pill from '@/components/ui/Pill';
 import AppLayout from '@/layouts/AppLayout';
 import { ago, dateTime, keyHint } from '@/lib/format';
 import { useQuery, useWorkspace } from '@/lib/hooks';
-import type { ApiKey } from '@/types';
+import { label } from '@/lib/labels';
+import type { ApiKey, WebhookEndpoint } from '@/types';
 
 interface Connection {
     id: string;
@@ -31,15 +35,18 @@ interface Props {
     regions: { region: string; smtp_host: string; configuration_set: string | null }[];
     connections: Connection[];
     ai: AiPanel;
+    webhooks: WebhookEndpoint[];
+    types: string[];
 }
 
 export default function Show(props: Props) {
-    const { keys, regions, connections, ai } = props;
+    const { keys, regions, connections, ai, webhooks, types } = props;
     const { base, name } = useWorkspace();
     const page = usePage();
     const query = useQuery();
     const [creating, setCreating] = useState(query.has('create'));
     const [revoking, setRevoking] = useState<ApiKey | null>(null);
+    const [adding, setAdding] = useState(false);
     const [connecting, setConnecting] = useState(false);
     const [revealed, setRevealed] = useState<string | null>(null);
     const created = page.flash.api_key;
@@ -74,6 +81,7 @@ export default function Show(props: Props) {
                             <tr>
                                 <th>Name</th>
                                 <th>Key</th>
+                                <th>Access</th>
                                 <th>Last used</th>
                                 <th />
                             </tr>
@@ -85,6 +93,7 @@ export default function Show(props: Props) {
                                     <td>
                                         <code className="font-mono text-ui">{keyHint(key)}</code>
                                     </td>
+                                    <td className="text-ink-muted">{accessOf(key.scopes)}</td>
                                     <td className="text-ink-muted">
                                         {key.last_used_at ? ago(key.last_used_at) : 'Never'}
                                     </td>
@@ -97,6 +106,8 @@ export default function Show(props: Props) {
                     </table>
                     {keys.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">No keys yet.</p>}
                 </Card>
+
+                <WebhooksCard endpoints={webhooks} types={types} onAdd={() => setAdding(true)} />
 
                 <SendDirectly regions={regions} />
 
@@ -151,9 +162,16 @@ export default function Show(props: Props) {
                 <RevealKey apiKey={keys[0]} plaintext={created} onClose={() => setRevealed(created)} />
             )}
             {revoking && <RevokeKey base={base} apiKey={revoking} onClose={() => setRevoking(null)} />}
+            {adding && <EndpointDrawer types={types} onClose={() => setAdding(false)} />}
             {connecting && <ConnectDrawer ai={ai} onClose={() => setConnecting(false)} />}
         </AppLayout>
     );
+}
+
+const scopes = ['send', 'marketing', 'webhooks:manage', 'events:write', 'stats:read'];
+
+function accessOf(granted: string[]) {
+    return granted.includes('*') ? 'Everything' : granted.map(label).join(', ');
 }
 
 function SendDirectly({ regions }: { regions: Props['regions'] }) {
@@ -201,7 +219,14 @@ function SendDirectly({ regions }: { regions: Props['regions'] }) {
 }
 
 function CreateKey({ base, workspace, onClose }: { base: string; workspace: string; onClose: () => void }) {
-    const form = useForm({ name: '' });
+    const form = useForm({ name: '', scopes: ['*'] });
+    const [preset, setPreset] = useState<'all' | 'send' | 'custom'>('all');
+    const choose = (next: typeof preset) => {
+        setPreset(next);
+        form.setData('scopes', next === 'all' ? ['*'] : ['send']);
+    };
+    const toggle = (scope: string, on: boolean) =>
+        form.setData('scopes', on ? [...form.data.scopes, scope] : form.data.scopes.filter((s) => s !== scope));
 
     return (
         <FormDrawer
@@ -210,6 +235,7 @@ function CreateKey({ base, workspace, onClose }: { base: string; workspace: stri
             onSubmit={() => form.post(`${base}/api-keys`, { onSuccess: onClose })}
             submitLabel="Create key"
             submitting={form.processing}
+            disabled={form.data.scopes.length === 0}
         >
             <Field
                 label="Name"
@@ -220,9 +246,32 @@ function CreateKey({ base, workspace, onClose }: { base: string; workspace: stri
                 error={form.errors.name}
                 hint="So you know which app uses it, like “Production app”."
             />
-            <Notice tone="warn">
-                Keys send email for {workspace} through the API. You’ll see it once, so copy it before you close this.
-            </Notice>
+            <SettingRows>
+                <SettingRow
+                    label="Access"
+                    value={accessOf(form.data.scopes)}
+                    info={<span>What the key can do in {workspace}. This can’t be changed later.</span>}
+                >
+                    <Tabs
+                        fullWidth
+                        options={{ all: 'Everything', send: 'Only sending', custom: 'Choose' }}
+                        value={preset}
+                        onChange={choose}
+                    />
+                    {preset === 'custom' && (
+                        <div className="flex flex-col gap-1.5">
+                            {scopes.map((scope) => (
+                                <CheckboxField
+                                    key={scope}
+                                    label={label(scope)}
+                                    checked={form.data.scopes.includes(scope)}
+                                    onChange={(event) => toggle(scope, event.target.checked)}
+                                />
+                            ))}
+                        </div>
+                    )}
+                </SettingRow>
+            </SettingRows>
         </FormDrawer>
     );
 }
@@ -245,7 +294,7 @@ function RevealKey({ apiKey, plaintext, onClose }: { apiKey: ApiKey; plaintext: 
                 labelWidth="110px"
                 items={[
                     { label: 'Name', value: <span className="font-semibold">{apiKey.name}</span> },
-                    { label: 'Access', value: 'Sending, plus lists and contacts with the Marketing add-on' },
+                    { label: 'Access', value: accessOf(apiKey.scopes) },
                     {
                         label: 'Created',
                         value: `${dateTime(apiKey.created_at)}${user ? ` by ${user.name}` : ''}`,

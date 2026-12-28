@@ -122,6 +122,32 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
                     </p>
                 </Card>
 
+                <section id="webhooks">
+                    <Card title="Checking a webhook">
+                        <div className="flex flex-col gap-3 text-ui">
+                            <p className="m-0">
+                                Sesame signs every request the{' '}
+                                <a href="https://www.standardwebhooks.com" target="_blank" rel="noopener">
+                                    Standard Webhooks
+                                </a>{' '}
+                                way, so its libraries can check one for you:
+                            </p>
+                            <Code>
+                                {`import { Webhook } from "standardwebhooks";
+
+const event = new Webhook(process.env.SESAME_WEBHOOK_SECRET).verify(rawBody, request.headers);
+// { type: "email.bounced", timestamp: "…", data: { message_id, recipient, … } }`}
+                            </Code>
+                            <p className="m-0">
+                                Answer with any 2xx status within 10 seconds. Otherwise Sesame tries 7 more times over
+                                about 28 hours, and turns the endpoint off after 5 days of failures or a{' '}
+                                <code className="font-mono">410</code>. The same event can arrive twice: its{' '}
+                                <code className="font-mono">webhook-id</code> stays the same.
+                            </p>
+                        </div>
+                    </Card>
+                </section>
+
                 <section id="direct-sending">
                     <Card title="Sending directly through SES">
                         <div className="flex flex-col gap-3 text-ui">

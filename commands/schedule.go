@@ -14,6 +14,7 @@ import (
 	"app/ses/inbound"
 	"app/ses/ingest"
 	"app/ses/sending"
+	"app/webhooks"
 )
 
 // Schedule runs low-frequency maintenance and pruning tasks so the app and database can scale to zero when idle.
@@ -26,6 +27,7 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("sends.prune_expired_payloads", jobs.PruneExpiredPayloads).Hourly().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("billing.remind_trials", billing.RemindTrials).Hourly().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("inbound.release_held", inbound.ReleaseHeld).Hourly().OnOneRunner().WithoutOverlappingFor(time.Hour)
+	s.Call("webhooks.requeue_lost", webhooks.RequeueLost).Hourly().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
 	s.Call("campaigns.launch_due", actions.LaunchDueCampaigns).Hourly().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
 	// A release that changes the template publishes it here, so Update permissions links don't open a missing file.
 	s.Call("aws.publish_template", onboarding.PublishTemplate).Hourly().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
@@ -37,5 +39,6 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("inbound.keep_mail", inbound.KeepMail).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("inbound.recover_missed", inbound.RecoverMissed).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("events.prune", ingest.Prune).Daily().OnOneRunner().WithoutOverlapping()
+	s.Call("webhooks.prune", webhooks.Prune).Daily().OnOneRunner().WithoutOverlapping()
 	s.Call("mcp_calls.prune", models.PruneMcpCalls).Daily().OnOneRunner().WithoutOverlapping()
 }

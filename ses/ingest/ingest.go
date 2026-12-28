@@ -9,6 +9,7 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"uuid"
 
@@ -105,6 +106,9 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 		if err := model.Create(ctx, &stored); err != nil {
 			return err
 		}
+		if err := announce(ctx, &stored, event.recipient); err != nil {
+			return err
+		}
 		if err := countEventUsage(ctx, region, event.kind); err != nil {
 			return err
 		}
@@ -117,6 +121,19 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 	}
 
 	return nil
+}
+
+func announce(ctx context.Context, stored *models.EmailEvent, recipient *models.CampaignRecipient) error {
+	var contactID *uuid.UUID
+	if recipient != nil {
+		contactID = &recipient.ContactID
+	}
+	activity, ok := stored.Activity(contactID)
+	if !ok {
+		return nil
+	}
+
+	return event.Dispatch(ctx, activity)
 }
 
 // markEngaged remembers that a campaign's recipient opened or clicked, so they aren't taken for someone who stopped

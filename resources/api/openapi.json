@@ -487,6 +487,193 @@
                     }
                 }
             }
+        },
+        "/webhooks": {
+            "get": {
+                "summary": "List webhook endpoints",
+                "responses": {
+                    "200": {
+                        "description": "The endpoints",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/Webhook"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            },
+            "post": {
+                "summary": "Add a webhook endpoint",
+                "description": "The answer has the signing secret. Sesame shows it only this once.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WebhookRequest"
+                            },
+                            "example": {
+                                "url": "https://example.com/webhooks/sesame",
+                                "event_types": ["email.bounced", "contact.unsubscribed"]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Webhook"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/webhooks/{webhook}": {
+            "get": {
+                "summary": "Get a webhook endpoint",
+                "parameters": [
+                    {
+                        "name": "webhook",
+                        "in": "path",
+                        "required": true,
+                        "description": "The endpoint's id.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The endpoint",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Webhook"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            },
+            "put": {
+                "summary": "Update a webhook endpoint",
+                "parameters": [
+                    {
+                        "name": "webhook",
+                        "in": "path",
+                        "required": true,
+                        "description": "The endpoint's id.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WebhookRequest"
+                            },
+                            "example": {
+                                "url": "https://example.com/webhooks/sesame",
+                                "event_types": ["email.bounced", "contact.unsubscribed"]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The updated endpoint",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Webhook"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            },
+            "delete": {
+                "summary": "Remove a webhook endpoint",
+                "parameters": [
+                    {
+                        "name": "webhook",
+                        "in": "path",
+                        "required": true,
+                        "description": "The endpoint's id.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Removed"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -623,7 +810,8 @@
                                     "plan_required",
                                     "not_found",
                                     "list_in_use",
-                                    "unsubscribed"
+                                    "unsubscribed",
+                                    "scope"
                                 ]
                             },
                             "message": {
@@ -811,6 +999,83 @@
                     "updated_at": {
                         "type": "string",
                         "format": "date-time"
+                    }
+                }
+            },
+            "WebhookRequest": {
+                "type": "object",
+                "required": ["url"],
+                "properties": {
+                    "url": {
+                        "type": "string",
+                        "description": "Where to send events. Must start with https://.",
+                        "maxLength": 2000
+                    },
+                    "event_types": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "email.sent",
+                                "email.delivered",
+                                "email.delivery_delayed",
+                                "email.bounced",
+                                "email.complained",
+                                "email.rejected",
+                                "email.failed",
+                                "email.opened",
+                                "email.clicked",
+                                "contact.subscribed",
+                                "contact.confirmed",
+                                "contact.unsubscribed",
+                                "inbound.received",
+                                "campaign.started",
+                                "campaign.paused",
+                                "campaign.completed",
+                                "deliverability.provider_status_changed"
+                            ]
+                        },
+                        "description": "Without any, bounces, spam complaints, rejected and failed emails, and unsubscribes."
+                    },
+                    "description": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "enabled": {
+                        "type": "boolean",
+                        "description": "Turning an endpoint back on also clears its record of failures."
+                    }
+                }
+            },
+            "Webhook": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "url": {
+                        "type": "string"
+                    },
+                    "event_types": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "enabled": {
+                        "type": "boolean"
+                    },
+                    "disabled_reason": {
+                        "type": ["string", "null"]
+                    },
+                    "failing_since": {
+                        "type": ["string", "null"],
+                        "format": "date-time"
+                    },
+                    "secret": {
+                        "type": "string",
+                        "description": "Only in the answer that creates the endpoint."
                     }
                 }
             }

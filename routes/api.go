@@ -11,16 +11,29 @@ import (
 	"app/handlers/api/contacts"
 	"app/handlers/api/lists"
 	"app/handlers/api/sends"
+	"app/handlers/api/webhooks"
 	"app/handlers/developers"
+	"app/models"
 )
 
 func API(route *routing.Router, cfg *config.Config) {
 	route.Get("/openapi.json", developers.APIDocs{}.Spec)
 
-	route.Name("api.").Middleware(auth.Via(access.APIKey), middleware.ThrottlePerMinute(600)).Group(func(route *routing.Router) {
-		route.Post("/send", sends.Store).Limits(web.Limits{Body: 12 << 20})
+	route.Name("api.").Middleware(auth.Via(access.APIKey), middleware.ThrottlePerMinute(600), access.KeyWorkspace{}).Group(func(route *routing.Router) {
+		route.Middleware(access.Scope(models.ScopeSend)).Group(func(route *routing.Router) {
+			// A send can be up to 10 MB with its attachments, and JSON adds a little around them.
+			route.Post("/send", sends.Store).Limits(web.Limits{Body: 12 << 20})
+		})
 
-		route.Middleware(access.MarketingAPI{}).Group(func(route *routing.Router) {
+		route.Middleware(access.Scope(models.ScopeWebhooks)).Resource("webhooks", routing.Resource{
+			Index:   webhooks.Index,
+			Store:   webhooks.Store,
+			Show:    webhooks.Show,
+			Update:  webhooks.Update,
+			Destroy: webhooks.Destroy,
+		})
+
+		route.Middleware(access.Scope(models.ScopeMarket), access.MarketingAPI{}).Group(func(route *routing.Router) {
 			route.Resource("lists", routing.Resource{
 				Index:   lists.Index,
 				Store:   lists.Store,

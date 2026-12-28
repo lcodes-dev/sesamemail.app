@@ -116,8 +116,33 @@ export interface ApiKey {
     name: string;
     public_id: string;
     hint: string;
+    scopes: string[];
     last_used_at: string | null;
     revoked_at: string | null;
+    created_at: string;
+}
+
+export interface WebhookEndpoint {
+    id: string;
+    url: string;
+    event_types: string[];
+    enabled: boolean;
+    disabled_reason: string | null;
+    failing_since: string | null;
+    previous_secret_expires_at: string | null;
+    created_at: string;
+}
+
+export interface WebhookDelivery {
+    id: string;
+    event_type: string;
+    payload: unknown;
+    status: 'pending' | 'delivered' | 'failed';
+    attempts: number;
+    next_attempt_at: string | null;
+    status_code: number | null;
+    error: string | null;
+    response: string | null;
     created_at: string;
 }
 

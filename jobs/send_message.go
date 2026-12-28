@@ -8,12 +8,14 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
 	"go.laravel.com/storage"
 	"uuid"
 
 	"app/aws"
+	"app/events"
 	"app/models"
 	"app/services"
 )
@@ -191,7 +193,15 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	if content.Marketing {
 		email.ConfigurationSet = deref(region.MktgConfigSet)
 	}
-	email.Tags = append([][2]string{{"sesame_message_id", message.ID.String()}, {"sesame_workspace", workspace.Slug}}, content.Tags...)
+	kind := "transactional"
+	if content.Marketing {
+		kind = "marketing"
+	}
+	email.Tags = append([][2]string{
+		{"sesame_message_id", message.ID.String()},
+		{"sesame_workspace", workspace.Slug},
+		{"ses:feedback-id-b", kind},
+	}, content.Tags...)
 	outcome, err := driver.SendEmail(ctx, region.Target(), email)
 	if err != nil {
 		// The email never left Sesame, so the attempt didn't happen.
@@ -301,7 +311,26 @@ func finishMessage(ctx context.Context, message *models.Message, state models.Me
 			return err
 		}
 
+		if state == models.Rejected {
+			if err := announceFailure(ctx, message, reason); err != nil {
+				return err
+			}
+		}
+
 		return models.FinishCampaignRecipient(ctx, message)
+	})
+}
+
+// announceFailure tells whoever listens that an accepted email never went out. SES reports nothing about those.
+func announceFailure(ctx context.Context, message *models.Message, reason string) error {
+	return event.Dispatch(ctx, events.Activity{
+		WorkspaceID: message.WorkspaceID,
+		Type:        events.EmailFailed,
+		OccurredAt:  date.Now(ctx),
+		Data: map[string]any{
+			"message_id": message.ID, "recipient": message.RecipientsPreview, "client_ref": message.ClientRef,
+			"region": message.Region, "detail": reason,
+		},
 	})
 }
 

@@ -28,7 +28,7 @@ func sendingWorkspace(client *laraveltest.Client) sendingSetup {
 }
 
 func issued(client *laraveltest.Client, workspace *models.Workspace, user *models.User) (models.ApiKey, string) {
-	key, plaintext, err := models.IssueApiKey(client.Context(), workspace, "App", user)
+	key, plaintext, err := models.IssueApiKey(client.Context(), workspace, "App", []models.Scope{models.ScopeAll}, user)
 	check(err)
 
 	return key, plaintext
