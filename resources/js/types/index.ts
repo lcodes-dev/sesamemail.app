@@ -26,6 +26,8 @@ export interface SharedProps {
     user: SharedUser | null;
     workspace: SharedWorkspace | null;
     workspaces: { slug: string; name: string }[];
+    /** Where people outside reach the app, which may not be the address it is open at. */
+    public_url: string;
     saas_enabled: boolean;
     newsletter: boolean;
     support_email: string;

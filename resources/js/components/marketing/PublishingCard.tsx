@@ -1,4 +1,4 @@
-import { router, useForm } from '@inertiajs/react';
+import { router, useForm, usePage } from '@inertiajs/react';
 
 import BlogNewsletter from '@/components/marketing/BlogNewsletter';
 import Button from '@/components/ui/Button';
@@ -173,7 +173,8 @@ function FormEditor({ list, form: saved, path }: Props) {
 
 function Addresses({ form }: { form: SignupForm }) {
     const toast = useToast();
-    const url = `${window.location.origin}/f/${form.id}`;
+    const { public_url } = usePage().props;
+    const url = `${public_url}/f/${form.id}`;
     const copy = async () => {
         await navigator.clipboard.writeText(embedCode(form, url));
         toast('Copied to clipboard');
@@ -210,6 +211,7 @@ function embedCode({ settings }: SignupForm, url: string) {
 }
 
 function ArchiveEditor({ list, path }: { list: ContactList; path: string }) {
+    const { public_url } = usePage().props;
     const save = (changes: { enabled?: boolean; indexable?: boolean }) =>
         router.put(
             `${path}/archive`,
@@ -219,7 +221,7 @@ function ArchiveEditor({ list, path }: { list: ContactList; path: string }) {
 
     return (
         <>
-            {list.archive_enabled && <CopyField value={`${window.location.origin}/a/${list.archive_slug}`} />}
+            {list.archive_enabled && <CopyField value={`${public_url}/a/${list.archive_slug}`} />}
             <CheckboxField
                 label="Anyone can read published campaigns"
                 checked={list.archive_enabled}
