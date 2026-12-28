@@ -15,6 +15,7 @@ import (
 
 	"app/access"
 	"app/actions"
+	"app/aws/iam"
 	"app/models"
 	"app/onboarding"
 )
@@ -172,7 +173,7 @@ func Index(r *web.Request) *web.Response {
 		}),
 		"update_permissions_url": inertia.Lazy(func(ctx context.Context) (*string, error) {
 			connection, err := models.ConnectionOf(ctx, &workspace)
-			if err != nil {
+			if err != nil || connection == nil || !connection.Lacks(iam.ReceivingSince) {
 				return nil, err
 			}
 

@@ -5,20 +5,24 @@ package campaigns
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
+	"maps"
 	"math"
+	"slices"
 	"time"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/str"
 	"go.laravel.com/urls"
 	"uuid"
 
 	"app/actions"
 	"app/audience"
 	"app/billing"
+	"app/dns"
+	"app/events"
 	"app/models"
 	"app/notifications"
 )
@@ -33,9 +37,12 @@ type feeding struct {
 	workspace models.Workspace
 	list      models.ContactList
 	compiled  *actions.CompiledTemplate
+	// relayed are the emails another app wrote for this campaign.
+	relayed map[uuid.UUID]models.RelayedContent
+	// versions are the subject lines being compared, compiled, by variant.
+	versions  map[uuid.UUID]*actions.CompiledTemplate
 	admission *actions.Admission
 	replyTo   []string
-	warmup    Warmup
 }
 
 // Feed is one tick: each sending campaign hands the recipients its rate allows since the last tick to the send
@@ -102,15 +109,16 @@ func loadCampaignFeeding(ctx context.Context, campaign *models.Campaign) (*feedi
 		}
 		return nil, pause(ctx, &workspace, campaign, stop)
 	}
-	warmup, err := warmupOf(ctx, admission.Identity().ID)
+	if campaign.Relayed() {
+		relayed, err := relayedEmails(ctx, campaign)
+
+		return &feeding{campaign: *campaign, workspace: workspace, admission: admission, relayed: relayed}, err
+	}
+	list, err := model.Find[models.ContactList](ctx, *campaign.ListID)
 	if err != nil {
 		return nil, err
 	}
-	list, err := model.Find[models.ContactList](ctx, campaign.ListID)
-	if err != nil {
-		return nil, err
-	}
-	version, err := model.Find[models.TemplateVersion](ctx, campaign.TemplateVersionID)
+	version, err := model.Find[models.TemplateVersion](ctx, *campaign.TemplateVersionID)
 	if err != nil {
 		return nil, err
 	}
@@ -118,9 +126,23 @@ func loadCampaignFeeding(ctx context.Context, campaign *models.Campaign) (*feedi
 	if campaign.SubjectOverride != nil {
 		subject = *campaign.SubjectOverride
 	}
-	compiled, err := actions.CompileTemplate(subject, version.HTML, version.Text)
+	html, err := tagged(ctx, campaign, version.HTML)
+	if err != nil {
+		return nil, err
+	}
+	compiled, err := actions.CompileTemplate(subject, html, version.Text)
 	if err != nil {
 		return nil, pause(ctx, &workspace, campaign, "the template doesn't compile: "+err.Error())
+	}
+	variants, err := model.Related[models.CampaignVariant](campaign, "variants").Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	versions := make(map[uuid.UUID]*actions.CompiledTemplate, len(variants))
+	for _, variant := range variants {
+		if versions[variant.ID], err = compiled.WithSubject(variant.Subject); err != nil {
+			return nil, pause(ctx, &workspace, campaign, "a subject line doesn't compile: "+err.Error())
+		}
 	}
 	replyTo, err := campaignReplyTo(ctx, campaign)
 	if err != nil {
@@ -132,10 +154,33 @@ func loadCampaignFeeding(ctx context.Context, campaign *models.Campaign) (*feedi
 		workspace: workspace,
 		list:      list,
 		compiled:  compiled,
+		versions:  versions,
 		admission: admission,
 		replyTo:   replyTo,
-		warmup:    warmup,
 	}, nil
+}
+
+// tagged is the email's source with the campaign's UTM tags in its links, so each recipient's copy has them.
+func tagged(ctx context.Context, campaign *models.Campaign, html string) (string, error) {
+	if campaign.LinkTags == nil {
+		return html, nil
+	}
+	tags := campaign.LinkTags.V
+	if tags.Campaign == "" {
+		tags.Campaign = str.Slug(campaign.Name)
+	}
+	domains, err := model.Query[models.Identity]().
+		WhereEq("workspace_id", campaign.WorkspaceID).
+		WhereEq("kind", models.DomainIdentity).
+		Pluck[string](ctx, "name")
+	if err != nil {
+		return "", err
+	}
+	for i, domain := range domains {
+		domains[i] = dns.OrganizationalDomain(domain)
+	}
+
+	return tags.Apply(html, domains), nil
 }
 
 func campaignReplyTo(ctx context.Context, campaign *models.Campaign) ([]string, error) {
@@ -160,7 +205,10 @@ func feedDue(ctx context.Context, f *feeding) error {
 	if reason := holdReason(f, now); reason != "" {
 		return hold(ctx, &f.campaign, reason)
 	}
-	if err := hold(ctx, &f.campaign, ""); err != nil {
+	if err := adjustPacing(ctx, &f.workspace, f.admission.Identity()); err != nil {
+		return err
+	}
+	if err := pauseBadProviders(ctx, f); err != nil {
 		return err
 	}
 	if next := f.admission.Region().NextSendAt; next != nil && next.After(now.Add(regionBacklogLimit)) {
@@ -177,13 +225,19 @@ func feedDue(ctx context.Context, f *feeding) error {
 		from = *f.campaign.FedUntil
 	}
 	from = latest(from, now.Add(-seconds(burst/rate)))
-	due := min(int(math.Floor(rate*now.Sub(from).Seconds())), f.warmup.Left())
+	due := int(math.Floor(rate * now.Sub(from).Seconds()))
 	if due == 0 {
 		return nil
 	}
 
-	recipients, err := claimDueRecipients(ctx, f.campaign.ID, due)
-	if err != nil || len(recipients) == 0 {
+	recipients, closed, err := claimDueRecipients(ctx, f, due)
+	if err != nil {
+		return err
+	}
+	if len(recipients) == 0 {
+		return holdForProviders(ctx, f, closed)
+	}
+	if err := hold(ctx, &f.campaign, ""); err != nil {
 		return err
 	}
 	fedUntil := from.Add(seconds(float64(len(recipients)) / rate))
@@ -192,7 +246,10 @@ func feedDue(ctx context.Context, f *feeding) error {
 	}
 
 	eligible, err := prepareRecipients(ctx, f, recipients)
-	if err != nil || len(eligible) == 0 {
+	if err != nil {
+		return err
+	}
+	if err := giveBack(ctx, f, recipients, eligible); err != nil || len(eligible) == 0 {
 		return err
 	}
 	firstSlot, interval, err := f.admission.ReserveSlots(ctx, len(eligible))
@@ -212,6 +269,9 @@ func feedDue(ctx context.Context, f *feeding) error {
 			for _, rest := range eligible[i+1:] {
 				ids = append(ids, rest.recipient.ID)
 			}
+			if err := giveBack(ctx, f, recipientsOf(eligible[i:]), nil); err != nil {
+				return err
+			}
 			return requeue(ctx, ids...)
 		}
 	}
@@ -219,30 +279,131 @@ func feedDue(ctx context.Context, f *feeding) error {
 	return nil
 }
 
-// claimDueRecipients takes up to n due recipients and marks them sending, skipping ones another runner holds.
-func claimDueRecipients(ctx context.Context, campaignID uuid.UUID, n int) ([]models.CampaignRecipient, error) {
-	return db.TransactionValue(ctx, func(ctx context.Context) ([]models.CampaignRecipient, error) {
-		recipients, err := model.Query[models.CampaignRecipient]().
-			WhereEq("campaign_id", campaignID).
+// claimDueRecipients takes up to n due recipients their providers may still get today and marks them sending, skipping
+// ones another runner holds. It also returns the providers that may get nothing for now.
+func claimDueRecipients(ctx context.Context, f *feeding, n int) (claimed []models.CampaignRecipient, closed []models.Provider, err error) {
+	identity := f.admission.Identity()
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		// Campaigns from the same sender share its allowance, so they take turns.
+		if _, err := db.Exec(ctx, "select pg_advisory_xact_lock(hashtextextended(?, 0))", identity.ID.String()); err != nil {
+			return err
+		}
+		allowance, err := allowanceOf(ctx, &f.campaign, identity)
+		if err != nil {
+			return err
+		}
+		var open map[models.Provider]int
+		open, closed = allowance.forTick(n)
+		unreached, args := allowance.outOfReach()
+		due, err := model.Query[models.CampaignRecipient]().
+			WhereEq("campaign_id", f.campaign.ID).
 			WhereEq("status", models.RecipientQueued).
 			Where("next_attempt_at", "<=", date.Now(ctx)).
+			WhereIn("provider", slices.Collect(maps.Keys(open))).
+			WhereRaw("not ("+unreached+")", args...).
 			OrderBy("next_attempt_at").
 			Limit(n).
 			LockForNoKeyUpdate().
 			SkipLocked().
 			Get(ctx)
-		if err != nil || len(recipients) == 0 {
-			return nil, err
+		if err != nil {
+			return err
 		}
-		ids := make([]uuid.UUID, len(recipients))
-		for i := range recipients {
-			ids[i] = recipients[i].ID
-			recipients[i].Status = models.RecipientSending
+		taken := map[models.Provider]int{}
+		ids := []uuid.UUID{}
+		for _, recipient := range due {
+			if taken[recipient.Provider] == open[recipient.Provider] {
+				continue
+			}
+			taken[recipient.Provider]++
+			recipient.Status = models.RecipientSending
+			claimed, ids = append(claimed, recipient), append(ids, recipient.ID)
+		}
+		for provider, count := range taken {
+			if err := models.CountSent(ctx, identity.ID, provider, count, allowance.overCap(provider, count)); err != nil {
+				return err
+			}
+		}
+		if len(ids) == 0 {
+			return nil
 		}
 		_, err = model.Query[models.CampaignRecipient]().WhereIn("id", ids).Update(ctx, db.Values{"status": models.RecipientSending})
 
-		return recipients, err
+		return err
 	})
+
+	return claimed, closed, err
+}
+
+// giveBack returns the allowance of claimed recipients who won't get the email after all.
+func giveBack(ctx context.Context, f *feeding, claimed []models.CampaignRecipient, kept []preparedRecipient) error {
+	unused := map[models.Provider]int{}
+	for _, recipient := range claimed {
+		unused[recipient.Provider]++
+	}
+	for _, prepared := range kept {
+		unused[prepared.recipient.Provider]--
+	}
+	for provider, count := range unused {
+		if count == 0 {
+			continue
+		}
+		if err := models.CountSent(ctx, f.admission.Identity().ID, provider, -count, 0); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// skipUnreached leaves out those a recovering provider doesn't get for now, when its owner chose not to keep them waiting.
+func skipUnreached(ctx context.Context, f *feeding, allowance allowance, provider models.Provider) (int64, error) {
+	unreached, args := allowance.outOfReach()
+
+	return model.Query[models.CampaignRecipient]().
+		WhereEq("campaign_id", f.campaign.ID).
+		WhereEq("status", models.RecipientQueued).
+		WhereEq("provider", provider).
+		WhereRaw("("+unreached+")", args...).
+		Update(ctx, db.Values{"status": models.RecipientSkipped, "last_error": "recovering"})
+}
+
+func recipientsOf(prepared []preparedRecipient) []models.CampaignRecipient {
+	recipients := make([]models.CampaignRecipient, len(prepared))
+	for i := range prepared {
+		recipients[i] = *prepared[i].recipient
+	}
+
+	return recipients
+}
+
+// holdForProviders says why nobody got the campaign this tick, when every provider left has had enough for today.
+func holdForProviders(ctx context.Context, f *feeding, closed []models.Provider) error {
+	waiting, err := waitingAt(ctx, &f.campaign)
+	if err != nil || len(waiting) == 0 {
+		return errors.Join(err, hold(ctx, &f.campaign, ""))
+	}
+	allowance, err := allowanceOf(ctx, &f.campaign, f.admission.Identity())
+	if err != nil {
+		return err
+	}
+	for provider := range waiting {
+		if allowance.standings[provider].SkipsHeld && allowance.standings[provider].Stage != nil {
+			skipped, err := skipUnreached(ctx, f, allowance, provider)
+			if err != nil || skipped > 0 {
+				return err
+			}
+		}
+	}
+	for provider := range waiting {
+		recovering := allowance.standings[provider].Stage != nil
+		if !recovering && !slices.Contains(closed, provider) {
+			// It may only have been skipped this second, while it gets part of the speed.
+			return hold(ctx, &f.campaign, "")
+		}
+	}
+
+	return hold(ctx, &f.campaign, "Waiting: "+allowance.closedReason(waiting))
 }
 
 type preparedRecipient struct {
@@ -253,10 +414,13 @@ type preparedRecipient struct {
 // prepareRecipients batch-loads contacts, list statuses, and suppressions for the claimed slice, settling any
 // ineligible recipients and composing payloads for the rest.
 func prepareRecipients(ctx context.Context, f *feeding, recipients []models.CampaignRecipient) ([]preparedRecipient, error) {
+	if f.campaign.Relayed() {
+		return prepareRelayed(ctx, f, recipients)
+	}
 	contactIDs := make([]uuid.UUID, len(recipients))
 	emails := make([]string, len(recipients))
 	for i, recipient := range recipients {
-		contactIDs[i] = recipient.ContactID
+		contactIDs[i] = *recipient.ContactID
 		emails[i] = recipient.Email
 	}
 
@@ -297,7 +461,7 @@ func prepareRecipients(ctx context.Context, f *feeding, recipients []models.Camp
 	eligible := make([]preparedRecipient, 0, len(recipients))
 	for i := range recipients {
 		recipient := &recipients[i]
-		contact, found := contacts[recipient.ContactID]
+		contact, found := contacts[*recipient.ContactID]
 		if !found {
 			if err := finishRecipient(ctx, recipient, models.RecipientSkipped, "contact deleted"); err != nil {
 				return nil, err
@@ -371,41 +535,26 @@ func skipReason(contact *models.Contact, status models.MemberStatus, suppressed 
 }
 
 func compose(ctx context.Context, f *feeding, contact *models.Contact, recipient *models.CampaignRecipient) (models.Payload, error) {
-	unsubscribeURL, err := audience.UnsubscribeURL(ctx, contact, &f.list)
+	compiled := f.compiled
+	if recipient.VariantID != nil && f.versions[*recipient.VariantID] != nil {
+		compiled = f.versions[*recipient.VariantID]
+	}
+	payload, err := audience.Write(ctx, compiled, contact, &f.list, nil)
 	if err != nil {
 		return models.Payload{}, err
 	}
-	preferencesURL, err := audience.PreferencesURL(ctx, contact)
-	if err != nil {
-		return models.Payload{}, err
-	}
-	vars := actions.ContactVars(contact.Email, contact.Name, contact.Attributes.V, unsubscribeURL, preferencesURL)
-	rendered, err := f.compiled.Render(vars)
-	if err != nil {
-		return models.Payload{}, err
+	payload.From, payload.To, payload.ReplyTo = f.campaign.FromAddress, []string{recipient.Email}, f.replyTo
+	payload.Tags = [][2]string{
+		{"sesame_campaign", f.campaign.ID.String()},
+		{"sesame_recipient", recipient.ID.String()},
+		{"ses:feedback-id-a", models.FeedbackID(f.campaign.ID)},
 	}
 
-	return models.Payload{
-		From:      f.campaign.FromAddress,
-		To:        []string{recipient.Email},
-		ReplyTo:   f.replyTo,
-		Subject:   rendered.Subject,
-		HTML:      &rendered.HTML,
-		Text:      rendered.Text,
-		Marketing: true,
-		Tags: [][2]string{
-			{"sesame_campaign", f.campaign.ID.String()},
-			{"sesame_recipient", recipient.ID.String()},
-		},
-		Headers: [][2]string{
-			{"List-Unsubscribe", "<" + unsubscribeURL + ">"},
-			{"List-Unsubscribe-Post", "List-Unsubscribe=One-Click"},
-		},
-	}, nil
+	return payload, nil
 }
 
 // holdReason is why the campaign waits this tick without being paused, or "": it resumes by itself once the
-// region's quota frees up, SES takes mail again, or the next day's warm-up allowance starts.
+// region's quota frees up or SES takes mail again.
 func holdReason(f *feeding, now time.Time) string {
 	region := f.admission.Region()
 	switch {
@@ -414,9 +563,6 @@ func holdReason(f *feeding, now time.Time) string {
 			region.BlockedUntil.UTC().Format("15:04") + " UTC."
 	case region.QuotaUsedUp():
 		return "Waiting: the 24-hour sending quota in " + region.Region + " is used up. Sending resumes as it frees up."
-	case f.warmup.Limited && f.warmup.Left() == 0:
-		return fmt.Sprintf("Warming up %s: it sent its %d emails for today. The rest go out from midnight UTC.",
-			f.admission.Identity().Name, f.warmup.Cap)
 	}
 
 	return ""
@@ -473,6 +619,9 @@ func pause(ctx context.Context, workspace *models.Workspace, campaign *models.Ca
 	}
 	slog.WarnContext(ctx, "campaign paused", "campaign", campaign.ID, "reason", reason)
 	if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "pause_reason": reason}); err != nil {
+		return err
+	}
+	if err := campaign.Announce(ctx, events.CampaignPaused); err != nil {
 		return err
 	}
 	page, err := urls.Route(ctx, "campaigns.show", "workspace", workspace.Slug, "campaign", campaign.ID)

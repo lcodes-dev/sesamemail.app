@@ -19,7 +19,7 @@ import (
 )
 
 // EventsWebhook receives Amazon SNS HTTPS notifications for a region's SES delivery events.
-// Notifications for deleted, archived, or failed regions self-unsubscribe via SNS's UnsubscribeURL. A region still
+// Notifications for archived or failed regions self-unsubscribe via SNS's UnsubscribeURL. A region still
 // being wired ignores them instead: the topic is shared by every workspace in the account, so other workspaces' events
 // arrive as soon as the subscription is confirmed, and unsubscribing then would undo the wiring.
 type EventsWebhook struct{}
@@ -36,7 +36,7 @@ func (EventsWebhook) Store(r *web.Request) *web.Response {
 }
 
 // InboundWebhook receives Amazon SNS HTTPS notifications for a region's inbound SES emails.
-// Notifications for deleted or archived regions, or ones that don't receive, self-unsubscribe via SNS's
+// Notifications for archived regions, or ones that don't receive, self-unsubscribe via SNS's
 // UnsubscribeURL. One whose receiving is still being wired ignores them, as EventsWebhook does.
 type InboundWebhook struct{}
 
@@ -88,8 +88,12 @@ func handleRegionWebhook(
 	if resp != nil {
 		return resp
 	}
+	if !found {
+		// Another database behind the same address may know the region, so this one can't end its subscription.
+		return web.Text("")
+	}
 	topicARN, status := channel(&region)
-	inactive := !found || region.ArchivedAt != nil ||
+	inactive := region.ArchivedAt != nil ||
 		(msg.Type == "Notification" && (status == nil || *status == models.WiringFailed))
 	if inactive {
 		return selfUnsubscribe(r, driver, msg)

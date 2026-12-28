@@ -11,6 +11,8 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/str"
 	"uuid"
+
+	"app/markdown"
 )
 
 type Workspace struct {
@@ -26,8 +28,10 @@ type Workspace struct {
 	PendingCheckoutID *string    `json:"-"`
 	PendingCheckoutAt *time.Time `json:"-"`
 	ConversationCount int32      `json:"-" db:",default"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	// EmailLayout is what goes around the text of its Markdown emails.
+	EmailLayout *db.JSON[markdown.Layout] `json:"-"`
+	CreatedAt   time.Time                 `json:"created_at"`
+	UpdatedAt   time.Time                 `json:"updated_at"`
 
 	Memberships         []Membership         `json:"memberships,omitzero" model:"has_many"`
 	Identities          []Identity           `json:"identities,omitzero" model:"has_many"`
@@ -35,6 +39,8 @@ type Workspace struct {
 	BillingSubscription *BillingSubscription `json:"billing_subscription,omitzero" model:"has_one"`
 	ConnectionRegions   []ConnectionRegion   `json:"connection_regions,omitzero" model:"has_many,scope=Active"`
 	ApiKeys             []ApiKey             `json:"api_keys,omitzero" model:"has_many"`
+	Segments            []Segment            `json:"segments,omitzero" model:"has_many"`
+	WebhookEndpoints    []WebhookEndpoint    `json:"webhook_endpoints,omitzero" model:"has_many"`
 	Messages            []Message            `json:"messages,omitzero" model:"has_many"`
 	Suppressions        []Suppression        `json:"suppressions,omitzero" model:"has_many"`
 	EmailEvents         []EmailEvent         `json:"email_events,omitzero" model:"has_many"`
@@ -58,6 +64,15 @@ const (
 
 // Trial is how long every new workspace may use everything before it needs a plan.
 const Trial = 7 * 24 * time.Hour
+
+// Layout is the look of its Markdown emails, plain until someone sets one.
+func (w *Workspace) Layout() markdown.Layout {
+	if w.EmailLayout == nil {
+		return markdown.Layout{Color: markdown.DefaultColor}
+	}
+
+	return w.EmailLayout.V
+}
 
 func (Workspace) RouteKeyName() string { return "slug" }
 

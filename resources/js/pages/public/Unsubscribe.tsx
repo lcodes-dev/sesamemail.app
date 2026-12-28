@@ -9,7 +9,8 @@ interface Props {
     list: string;
     email: string;
     status: MemberStatus;
-    preferences_url: string;
+    /** Emails another app sends have none. */
+    preferences_url: string | null;
 }
 
 export default function Unsubscribe({ list, email, status, preferences_url }: Props) {
@@ -41,9 +42,11 @@ export default function Unsubscribe({ list, email, status, preferences_url }: Pr
                             </div>
                         </>
                     )}
-                    <a href={preferences_url} className="text-ui">
-                        Choose which emails you get
-                    </a>
+                    {preferences_url && (
+                        <a href={preferences_url} className="text-ui">
+                            Choose which emails you get
+                        </a>
+                    )}
                 </div>
             </Card>
         </PublicLayout>

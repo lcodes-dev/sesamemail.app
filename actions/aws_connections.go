@@ -16,6 +16,7 @@ import (
 	"uuid"
 
 	"app/aws"
+	"app/aws/iam"
 	"app/billing"
 	"app/models"
 	"app/notifications"
@@ -377,7 +378,7 @@ func ResubscribeActiveWorkspaces(ctx context.Context) error {
 		if _, err := workflow.StartOnce(ctx, wire.Key(), wire); err != nil {
 			return err
 		}
-		if gate.Has(models.Mailboxes) && region.ReceivingStatus != nil && *region.ReceivingStatus == models.WiringPending && !region.AwsConnection.PermissionsOutdated() {
+		if gate.Has(models.Mailboxes) && region.ReceivingStatus != nil && *region.ReceivingStatus == models.WiringPending && !region.AwsConnection.Lacks(iam.ReceivingSince) {
 			if err := enableReceivingForRegions(ctx, []uuid.UUID{region.ID}); err != nil {
 				return err
 			}

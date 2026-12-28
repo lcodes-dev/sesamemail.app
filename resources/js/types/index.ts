@@ -26,6 +26,8 @@ export interface SharedProps {
     user: SharedUser | null;
     workspace: SharedWorkspace | null;
     workspaces: { slug: string; name: string }[];
+    /** Where people outside reach the app, which may not be the address it is open at. */
+    public_url: string;
     saas_enabled: boolean;
     newsletter: boolean;
     support_email: string;
@@ -116,8 +118,88 @@ export interface ApiKey {
     name: string;
     public_id: string;
     hint: string;
+    scopes: string[];
     last_used_at: string | null;
     revoked_at: string | null;
+    created_at: string;
+}
+
+export interface FilterCondition {
+    field: string;
+    op: string;
+    value?: string | number | string[];
+}
+
+export interface AudienceFilter {
+    match: 'all' | 'any';
+    conditions: FilterCondition[];
+}
+
+export interface FilterOptions {
+    attributes: string[];
+    events: string[];
+    campaigns: { id: string; name: string }[];
+    lists: { id: string; name: string }[];
+    providers: string[];
+}
+
+export interface Segment {
+    id: string;
+    list_id: string;
+    name: string;
+    filter: AudienceFilter;
+    count: number | null;
+    counted_at: string | null;
+}
+
+export interface LinkTags {
+    mode: 'missing' | 'overwrite' | 'off';
+    source: string;
+    medium: string;
+    campaign: string;
+    positions: boolean;
+    everywhere: boolean;
+}
+
+export interface LinkResult {
+    url: string;
+    text: string;
+    image: boolean;
+    verdict: 'ok' | 'warning' | 'broken' | 'unsure';
+    reason: string;
+    chain: string[];
+}
+
+export interface LinkCheck {
+    broken: number;
+    warnings: number;
+    results: LinkResult[];
+    notes: string[];
+    checked_at: string | null;
+    started_at: string | null;
+}
+
+export interface WebhookEndpoint {
+    id: string;
+    url: string;
+    event_types: string[];
+    enabled: boolean;
+    disabled_reason: string | null;
+    failing_since: string | null;
+    previous_secret_expires_at: string | null;
+    created_at: string;
+}
+
+export interface WebhookDelivery {
+    id: string;
+    event_type: string;
+    payload: unknown;
+    status: 'pending' | 'delivered' | 'failed';
+    attempts: number;
+    next_attempt_at: string | null;
+    status_code: number | null;
+    error: string | null;
+    response: string | null;
     created_at: string;
 }
 
@@ -134,7 +216,50 @@ export interface ContactList {
     description: string | null;
     double_opt_in: boolean;
     from_address: string | null;
+    archive_slug: string | null;
+    archive_enabled: boolean;
+    archive_indexable: boolean;
     created_at: string;
+}
+
+export interface SignupSettings {
+    title: string;
+    description: string;
+    ask_name: boolean;
+    fields: { key: string; label: string }[];
+    consent: string;
+    success: string;
+}
+
+export interface SignupForm {
+    id: string;
+    enabled: boolean;
+    settings: SignupSettings;
+    allowed_origins: string[];
+}
+
+export type FeedMode = 'each' | 'daily' | 'weekly';
+
+export interface Feed {
+    id: string;
+    url: string;
+    title: string;
+    mode: FeedMode;
+    weekday: number;
+    hour: number;
+    time_zone: string;
+    from_address: string;
+    segment_id: string | null;
+    auto_send: boolean;
+    next_at: string;
+    problem: string | null;
+}
+
+/** A sign-up form as visitors see it. */
+export interface PublicForm {
+    id: string;
+    settings: SignupSettings;
+    confirms: boolean;
 }
 
 export type MemberStatus = 'pending' | 'subscribed' | 'unsubscribed';
@@ -150,6 +275,8 @@ export interface ContactImport {
     invalid: number;
     duplicates: number;
     suppressed: number;
+    flagged: number;
+    flagged_examples: string[] | null;
     error: string | null;
     finished_at: string | null;
 }
@@ -171,6 +298,7 @@ export interface Contact {
 }
 
 export type TemplateKind = 'marketing' | 'transactional';
+export type TemplateFormat = 'html' | 'markdown';
 
 export interface LintIssue {
     level: 'error' | 'warning';
@@ -182,16 +310,19 @@ export interface Template {
     name: string;
     slug: string;
     kind: TemplateKind;
+    format: TemplateFormat;
     draft_version_id: string | null;
     approved_version_id: string | null;
 }
 
 export interface TemplateVersion {
     id: string;
+    template_id: string;
     number: number;
     subject: string;
     html: string;
     text: string | null;
+    markdown: string | null;
     source: 'ui' | 'mcp';
     note: string | null;
     lint: LintIssue[];
@@ -206,8 +337,8 @@ export interface Campaign {
     id: string;
     name: string;
     status: CampaignStatus;
-    list_id: string;
-    template_version_id: string;
+    list_id: string | null;
+    template_version_id: string | null;
     from_address: string;
     region: string | null;
     subject_override: string | null;
@@ -222,7 +353,64 @@ export interface Campaign {
     pause_reason: string | null;
     hold_reason: string | null;
     skip_unengaged: boolean;
+    segment_id: string | null;
+    audience_filter: AudienceFilter | null;
+    pace: PaceName | null;
+    published_at: string | null;
+    feed_id: string | null;
+    test_ends_at: string | null;
+    winner_variant_id: string | null;
     created_at: string;
+}
+
+export type PaceName = 'conservative' | 'moderate' | 'aggressive' | 'custom';
+
+export interface Pace {
+    start: number;
+    growth: number;
+    every: number;
+    max: number;
+    /** The providers that start with another number than `start`. */
+    starts?: Record<string, number>;
+}
+
+export type Paces = Record<'conservative' | 'moderate' | 'aggressive', Pace>;
+
+export interface ChosenPace {
+    name: PaceName;
+    custom: Pace | null;
+    for_sender: boolean;
+}
+
+export interface Reached {
+    provider: string;
+    people: number;
+    first_day: number;
+    /** The UTC day the last of them get it, or null when that's too far away to tell. */
+    done_by: string | null;
+}
+
+export interface Estimate {
+    finishes_at: string | null;
+    days: number;
+    /** The providers it goes to, those with the most people first. */
+    reached: Reached[];
+}
+
+export interface SubjectTest {
+    subjects: string[];
+    hours: number;
+    by: 'opens' | 'clicks';
+}
+
+export interface VariantResult {
+    id: string;
+    position: number;
+    subject: string;
+    sent: number;
+    waiting: number;
+    opened: number;
+    clicked: number;
 }
 
 export interface ApprovedEmail {
@@ -327,6 +515,14 @@ export interface Conversation {
     campaign?: { id: string; name: string } | null;
 }
 
+export interface Attachment {
+    filename: string;
+    content_type: string;
+    size: number;
+    content_id?: string;
+    inline?: boolean;
+}
+
 export interface ConversationMessage {
     id: string;
     conversation_id: string;
@@ -341,6 +537,106 @@ export interface ConversationMessage {
     text: string;
     html: string | null;
     verdicts: { spf: boolean; dkim: boolean; dmarc: boolean; spam: boolean; virus: boolean };
-    attachments: { filename: string; content_type: string; size: number }[];
+    attachments: Attachment[];
+    files_gone: boolean;
     created_at: string;
+}
+
+export type AutomationStatus = 'draft' | 'active' | 'paused';
+export type AutomationKind = 'marketing' | 'account';
+export type WaitUnit = 'minutes' | 'hours' | 'days';
+export type StepType = 'send' | 'wait' | 'wait_for' | 'if' | 'update' | 'webhook' | 'exit';
+
+export interface AutomationStep {
+    id: string;
+    type: StepType;
+    name?: string;
+    template_version_id?: string;
+    subject?: string;
+    amount?: number;
+    unit?: WaitUnit;
+    at?: string;
+    weekdays?: boolean;
+    event?: string;
+    filter?: AudienceFilter;
+    last_email?: 'open' | 'click';
+    set?: Record<string, string>;
+    unset?: string[];
+    leave?: boolean;
+    join_id?: string;
+    endpoint_id?: string;
+    yes?: AutomationStep[];
+    no?: AutomationStep[];
+}
+
+export interface AutomationTrigger {
+    type: 'event' | 'joined' | 'api';
+    event?: string;
+    where?: Record<string, string>;
+}
+
+export interface AutomationFlow {
+    trigger: AutomationTrigger;
+    entry: { rule: 'once' | 'again' | 'after_days'; days?: number };
+    leave_on?: string;
+    time_zone: string;
+    steps: AutomationStep[];
+}
+
+export interface Automation {
+    id: string;
+    name: string;
+    kind: AutomationKind;
+    status: AutomationStatus;
+    list_id: string | null;
+    from_address: string;
+    draft: AutomationFlow;
+    version_id: string | null;
+    problem: string | null;
+}
+
+/** Something to fix before it can start. Where is a step's ID, or "trigger", "steps" or "from". */
+export interface AutomationToDo {
+    where: string;
+    text: string;
+}
+
+export interface AutomationRecipe {
+    key: string;
+    name: string;
+    description: string;
+    kind: AutomationKind;
+    /** What the customer's app reports to start it, or "". */
+    event: string;
+}
+
+export interface StepCount {
+    step_id: string;
+    waiting: number;
+    sent: number;
+    not_sent: number;
+    yes: number;
+    no: number;
+    done: number;
+    opened: number;
+    clicked: number;
+}
+
+export interface Enrollment {
+    id: string;
+    status: 'running' | 'done' | 'left' | 'failed';
+    reason: string | null;
+    step_id: string | null;
+    waiting_for: string | null;
+    wake_at: string | null;
+    started_at: string;
+    finished_at: string | null;
+    contact: { id: string; email: string; name: string | null };
+    steps: {
+        id: string;
+        step_id: string;
+        outcome: 'sent' | 'waited' | 'yes' | 'no' | 'done' | 'not_sent';
+        detail: string | null;
+        created_at: string;
+    }[];
 }

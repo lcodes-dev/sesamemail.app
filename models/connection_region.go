@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"app/aws"
+	"app/dns"
 )
 
 type ConnectionRegion struct {
@@ -52,9 +53,24 @@ type ConnectionRegion struct {
 	InboundBucket   *string       `json:"inbound_bucket"`
 	InboundTopicARN *string       `json:"inbound_topic_arn" db:"inbound_topic_arn"`
 	InboundRuleSet  *string       `json:"inbound_rule_set"`
-	ArchivedAt      *time.Time    `json:"archived_at"`
-	CreatedAt       time.Time     `json:"created_at"`
-	UpdatedAt       time.Time     `json:"updated_at"`
+	// InboundKeepDays is how long the bucket was last told to keep received email.
+	InboundKeepDays *int32 `json:"-"`
+	// InboundCheckedAt is up to when every email in the bucket is known to have been handled.
+	InboundCheckedAt *time.Time `json:"-"`
+	// DedicatedPool is the pool of the customer's own IPs campaigns go out from, or nil on the shared ones.
+	DedicatedPool  *string            `json:"dedicated_pool"`
+	DedicatedSince *time.Time         `json:"dedicated_since"`
+	DedicatedIPs   *db.JSON[[]string] `json:"dedicated_ips" db:"dedicated_ips"`
+	// Listings are the block lists its dedicated IPs or domains were on when last checked.
+	Listings          *db.JSON[[]dns.Listing] `json:"listings"`
+	ListingsCheckedAt *time.Time              `json:"listings_checked_at"`
+	// EveryRegion lets SES deliver campaigns from shared IPs of other regions too.
+	EveryRegion bool `json:"every_region" db:",default"`
+	// ChecksAddresses is SES's own paid address check, on campaigns.
+	ChecksAddresses bool       `json:"checks_addresses" db:",default"`
+	ArchivedAt      *time.Time `json:"archived_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 
 	AwsConnection *AwsConnection `json:"aws_connection,omitzero" model:"belongs_to"`
 	Workspace     *Workspace     `json:"workspace,omitzero" model:"belongs_to"`
@@ -187,15 +203,10 @@ func (r *ConnectionRegion) Block(ctx context.Context, until time.Time, sendingOf
 // reports false, counting nothing, when they would go over the quota or the region is blocked.
 func (r *ConnectionRegion) CountTowardQuota(ctx context.Context, n int) (bool, error) {
 	now := date.Now(ctx)
-	counted, err := db.Exec(ctx, `
-		update connection_regions set sent_24h = sent_24h + ?
-		where id = ? and sent_24h + ? <= max_24h and (blocked_until is null or blocked_until <= ?)`,
-		n, r.ID, n, now)
-	if err != nil {
-		return false, err
-	}
-	rows, err := counted.RowsAffected()
-	if err != nil || rows == 0 {
+	counted, err := db.Table("connection_regions").WhereEq("id", r.ID).WhereRaw("sent_24h + ? <= max_24h", n).
+		WhereRaw("(blocked_until is null or blocked_until <= ?)", now).
+		Increment(ctx, "sent_24h", n)
+	if err != nil || counted == 0 {
 		return false, err
 	}
 	r.Sent24h += float64(n)

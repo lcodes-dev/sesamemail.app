@@ -17,13 +17,13 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
-	"go.laravel.com/httpclient"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
 	"go.laravel.com/web"
 	"uuid"
 
 	"app/models"
+	"app/services"
 )
 
 // Scope is what every AI app gets: everything the template tools do, nothing more.
@@ -75,7 +75,7 @@ type metadataDocument struct {
 }
 
 func metadata(ctx context.Context, address string) (metadataDocument, bool) {
-	res, err := httpclient.Timeout(5*time.Second).Transport(publicOnly).EnsureSuccessful().Get(ctx, address)
+	res, err := services.From(ctx).Outbound.Timeout(5*time.Second).EnsureSuccessful().Get(ctx, address)
 	if err != nil {
 		slog.WarnContext(ctx, "couldn't fetch an OAuth client's metadata document", "error", err)
 		return metadataDocument{}, false

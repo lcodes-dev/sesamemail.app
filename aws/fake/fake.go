@@ -45,17 +45,31 @@ type AWS struct {
 	unsubscribedURLs    []string
 	reviews             map[string]review
 	accountSuppressions map[string][]aws.AccountSuppression
+	pools               map[key]bool
+	deliveries          map[key]aws.Delivery
+	validated           map[key]bool
+	trackedAt           map[key]string
 	sent                []aws.OutgoingEmail
 	// sent24h counts recipients by region, as SES counts them against the daily quota.
 	sent24h        map[string]float64
 	activeRuleSets map[string]string
 	receiptRules   map[key][]aws.ReceiptRule
-	objects        map[key][]byte
+	objects        map[key]object
+	// subscriptions are the ARNs of webhook endpoints, by topic and address.
+	subscriptions map[key]string
+	// keepDays is how long each bucket keeps received email.
+	keepDays map[string]int
 	// published are DNS answers the customer has outside Sesame, such as a mail provider's MX, keyed by type and host.
 	published map[key][]string
 }
 
 type key struct{ region, name string }
+
+// object is a received email in its bucket.
+type object struct {
+	body     []byte
+	storedAt time.Time
+}
 
 func New(productionRegion string, throttle func(ctx context.Context, target aws.Target) error) *AWS {
 	return &AWS{
@@ -70,10 +84,16 @@ func New(productionRegion string, throttle func(ctx context.Context, target aws.
 		notifications:       map[key][]aws.SNSMessage{},
 		reviews:             map[string]review{},
 		accountSuppressions: map[string][]aws.AccountSuppression{},
+		pools:               map[key]bool{},
+		deliveries:          map[key]aws.Delivery{},
+		validated:           map[key]bool{},
+		trackedAt:           map[key]string{},
 		sent24h:             map[string]float64{},
 		activeRuleSets:      map[string]string{},
 		receiptRules:        map[key][]aws.ReceiptRule{},
-		objects:             map[key][]byte{},
+		objects:             map[key]object{},
+		subscriptions:       map[key]string{},
+		keepDays:            map[string]int{},
 	}
 }
 

@@ -97,13 +97,13 @@ type CampaignUnderWay struct {
 
 func CampaignsSendingNow(ctx context.Context, workspaceID uuid.UUID) ([]CampaignUnderWay, error) {
 	return db.Select[CampaignUnderWay](ctx, `
-		select campaigns.id, campaigns.name, contact_lists.name as list_name, campaigns.status, campaigns.total,
+		select campaigns.id, campaigns.name, coalesce(contact_lists.name, '') as list_name, campaigns.status, campaigns.total,
 		       campaigns.sent, campaigns.failed, campaigns.rate,
 		       (select count(*) from campaign_recipients
 		        where campaign_id = campaigns.id and status in (?, ?)) as remaining,
 		       engagement.delivered, engagement.opened, engagement.clicked, engagement.unsubscribed
 		from campaigns
-		join contact_lists on contact_lists.id = campaigns.list_id
+		left join contact_lists on contact_lists.id = campaigns.list_id
 		cross join lateral (
 			select count(distinct campaign_recipient_id) filter (where event_type = ?) as delivered,
 			       count(distinct campaign_recipient_id) filter (where event_type = ?) as opened,

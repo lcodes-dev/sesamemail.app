@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"app/access"
+	"app/aws/iam"
 	"app/billing"
 	"app/models"
 	"app/onboarding"
@@ -106,6 +107,9 @@ type receivingUpdate struct {
 // receivingUpdateOf asks for the receiving permissions that roles made from an older template lack, once an inbox
 // needs them.
 func receivingUpdateOf(ctx context.Context, workspace *models.Workspace, connection *models.AwsConnection) (*receivingUpdate, error) {
+	if connection == nil || !connection.Lacks(iam.ReceivingSince) {
+		return nil, nil
+	}
 	url, err := onboarding.UpdatePermissionsURL(ctx, connection)
 	if err != nil || url == nil {
 		return nil, err

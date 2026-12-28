@@ -52,6 +52,15 @@ func FirstReceipt(ctx context.Context, snsMessageID string, regionID uuid.UUID) 
 	return inserted > 0, err
 }
 
+// FirstHandling records an email in a region's bucket as handled, and says false when it already was: SNS delivers
+// at least once, and a check of the bucket finds emails too.
+func FirstHandling(ctx context.Context, objectKey string, regionID uuid.UUID) (bool, error) {
+	inserted, err := db.Table("inbound_objects").InsertOrIgnore(ctx,
+		db.Values{"object_key": objectKey, "connection_region_id": regionID, "handled_at": date.Now(ctx)})
+
+	return inserted > 0, err
+}
+
 // WeekOfSending is how much a workspace sent in the last seven days, and how much of it bounced or was reported.
 type WeekOfSending struct {
 	WorkspaceID uuid.UUID

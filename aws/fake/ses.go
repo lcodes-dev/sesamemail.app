@@ -289,7 +289,7 @@ func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 		eventType, detail := outcomeFor(now, recipient)
 		pending = append(pending, notification(now, target, email, messageID, eventType, detail))
 		if strings.Contains(recipient, "+open") {
-			pending = append(pending, notification(now, target, email, messageID, "Open", map[string]any{"open": map[string]any{"timestamp": timestampOf(now)}}))
+			pending = append(pending, notification(now, target, email, messageID, "Open", map[string]any{"open": map[string]any{"timestamp": timestampOf(now.Add(time.Minute))}}))
 		}
 
 		if reason := suppressionReason[eventType]; reason != "" {

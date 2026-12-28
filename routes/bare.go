@@ -19,9 +19,10 @@ import (
 	"app/mcp"
 )
 
-// Bare routes skip sessions and CSRF: the templates are plain public downloads, one-click unsubscribes come from
+// Bare routes skip sessions and CSRF: sign-up forms are posted from customers' own sites, the templates are plain public downloads, one-click unsubscribes come from
 // mailbox providers, Creem signs its own webhooks, and shared previews are for people without an account.
 func Bare(route *routing.Router, cfg *config.Config) {
+	mailgunRoutes(route)
 	route.Get("/robots.txt", site.Robots)
 	route.Middleware(access.Saas{}).Get("/sitemap.xml", site.Sitemap)
 	route.Get("/aws/iam-policy.json", awsconnections.Templates{}.IAMPolicy)
@@ -30,7 +31,13 @@ func Bare(route *routing.Router, cfg *config.Config) {
 	route.Post("/webhooks/ses/events/{connection_region}", awsconnections.EventsWebhook{}.Store).Name("webhooks.ses.events")
 	route.Post("/webhooks/ses/inbound/{connection_region}", awsconnections.InboundWebhook{}.Store).Name("webhooks.ses.inbound")
 	route.Post("/webhooks/aws/onboarding", awsconnections.OnboardingWebhook{}.Store).Name("webhooks.aws.onboarding")
+	route.Middleware(middleware.Throttle{Limit: rate.PerMinute(5), And: []rate.Limit{rate.PerHour(30)}, Bucket: "signups"}).
+		Post("/f/{signup_form}", public.EmbeddedSignups{}.Store)
+	route.Options("/f/{signup_form}", public.EmbeddedSignups{}.Options)
+	route.Get("/a/{archive}/feed", public.Archives{}.Feed).Name("archives.feed")
+	route.Get("/a/{archive}/{campaign}", public.Archives{}.Show)
 	route.Middleware(middleware.ValidateSignature{}).Group(func(route *routing.Router) {
+		route.Post("/u/relayed/{workspace}", public.RelayedUnsubscribes{}.Store)
 		route.Post("/u/{contact}/{contact_list}", public.Unsubscribes{}.Store)
 		route.Get("/preview/s/{template_version}", templates.PreviewShares{}.Show).Name("preview-shares.show")
 	})

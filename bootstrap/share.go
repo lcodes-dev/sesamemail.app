@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"strings"
 
 	"go.laravel.com/config"
 	"go.laravel.com/db"
@@ -53,6 +54,7 @@ func share(r *web.Request) (inertia.Props, error) {
 
 	props := inertia.Props{
 		"name":          config.From(r).App.Name,
+		"public_url":    strings.TrimRight(config.From(r).App.URL, "/"),
 		"saas_enabled":  saasEnabled,
 		"newsletter":    newsletter,
 		"support_email": services.From(r).Sesame.SupportEmail,

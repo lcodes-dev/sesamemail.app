@@ -1,3 +1,5 @@
+import { useInsert } from '@/components/email/VariableField';
+import Variables from '@/components/email/Variables';
 import Switch from '@/components/ui/Switch';
 
 export default function AutoReply({
@@ -15,6 +17,8 @@ export default function AutoReply({
     title?: string;
     hint?: string;
 }) {
+    const { field, insert, onFocus } = useInsert(text, onText);
+
     return (
         <div className="flex flex-col gap-2 rounded-control border border-line bg-surface px-3 py-2.5">
             <div className="flex items-center gap-2">
@@ -26,6 +30,8 @@ export default function AutoReply({
             </div>
             {enabled && (
                 <textarea
+                    ref={field}
+                    onFocus={onFocus}
                     value={text}
                     onChange={(event) => onText(event.target.value)}
                     rows={2}
@@ -33,9 +39,13 @@ export default function AutoReply({
                     className="rounded-lg border border-line bg-surface px-3 py-2 text-ui outline-none focus:border-primary"
                 />
             )}
-            <small className="text-xs text-ink-muted">
-                <code className="font-mono">{'#{{conversation.number}}'}</code> becomes the conversation’s number.
-            </small>
+            {enabled && (
+                <Variables
+                    source={{ fixed: [{ text: '{{conversation.number}}', label: 'Conversation number' }] }}
+                    onInsert={insert}
+                    className="self-start"
+                />
+            )}
         </div>
     );
 }

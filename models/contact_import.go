@@ -3,6 +3,7 @@ package models
 import (
 	"time"
 
+	"go.laravel.com/db"
 	"uuid"
 )
 
@@ -19,11 +20,15 @@ type ContactImport struct {
 	Invalid     int          `json:"invalid"`
 	Duplicates  int          `json:"duplicates"`
 	Suppressed  int          `json:"suppressed"`
-	Error       *string      `json:"error"`
-	CreatedBy   *uuid.UUID   `json:"created_by"`
-	CreatedAt   time.Time    `json:"created_at"`
-	UpdatedAt   time.Time    `json:"updated_at"`
-	FinishedAt  *time.Time   `json:"finished_at"`
+	// Checked imports leave out mistyped, thrown-away and unreachable addresses, counted in Flagged with a few to look at.
+	Checked         bool               `json:"checked"`
+	Flagged         int                `json:"flagged" db:",default"`
+	FlaggedExamples *db.JSON[[]string] `json:"flagged_examples"`
+	Error           *string            `json:"error"`
+	CreatedBy       *uuid.UUID         `json:"created_by"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	FinishedAt      *time.Time         `json:"finished_at"`
 }
 
 type ImportStatus string

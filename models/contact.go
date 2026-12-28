@@ -14,10 +14,8 @@ type Contact struct {
 	Name        *string                 `json:"name"`
 	Attributes  db.JSON[map[string]any] `json:"attributes" db:",default"`
 	Status      ContactStatus           `json:"status" db:",default"`
-	// LastEngagedAt is the latest open or click of a campaign email, kept past the events' retention.
-	LastEngagedAt *time.Time `json:"last_engaged_at"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	CreatedAt   time.Time               `json:"created_at"`
+	UpdatedAt   time.Time               `json:"updated_at"`
 
 	Workspace *Workspace   `json:"workspace,omitzero" model:"belongs_to"`
 	Lists     []ListedList `json:"lists,omitzero" model:"belongs_to_many,table=list_members,parent_column=contact_id,related_column=list_id"`

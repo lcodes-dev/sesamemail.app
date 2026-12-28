@@ -38,6 +38,12 @@ func (a *AWS) Account(ctx context.Context, target aws.Target) (aws.SesAccount, e
 	if quota := account.SendQuota; quota != nil {
 		result.Max24h, result.MaxRate, result.Sent24h = quota.Max24HourSend, quota.MaxSendRate, quota.SentLast24Hours
 	}
+	if account.PricingAttributes != nil && account.PricingAttributes.CurrentPlan != sestypes.PricingPlanNone {
+		result.Plan = string(account.PricingAttributes.CurrentPlan)
+	}
+	if account.DeliveryAttributes != nil {
+		result.EveryRegion = account.DeliveryAttributes.SharedPoolDeliveryMode == sestypes.AccountSharedPoolDeliveryModeGlobal
+	}
 	if account.Details != nil && account.Details.ReviewDetails != nil {
 		review := account.Details.ReviewDetails
 		status := aws.ReviewFailed
@@ -413,6 +419,13 @@ func (a *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 	}
 	for _, header := range email.Headers {
 		message.Headers = append(message.Headers, sestypes.MessageHeader{Name: &header[0], Value: &header[1]})
+	}
+	for _, file := range email.Attachments {
+		message.Attachments = append(message.Attachments, sestypes.Attachment{
+			FileName: &file.Filename, ContentType: &file.ContentType, RawContent: file.Body,
+			ContentDisposition:      sestypes.AttachmentContentDispositionAttachment,
+			ContentTransferEncoding: sestypes.AttachmentContentTransferEncodingBase64,
+		})
 	}
 	tags := make([]sestypes.MessageTag, len(email.Tags))
 	for i, tag := range email.Tags {

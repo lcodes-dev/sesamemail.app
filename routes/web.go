@@ -17,6 +17,7 @@ import (
 	"app/handlers/admin/overview"
 	"app/handlers/commandmenu"
 	"app/handlers/dashboard"
+	"app/handlers/deliverability"
 	"app/handlers/developers"
 	"app/handlers/oauth/authorizations"
 	"app/handlers/public"
@@ -70,10 +71,16 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/password-resets/{user}", accounts.SignedPasswordResets{}.Update)
 		route.Get("/c/{contact}/{contact_list}", public.Confirmations{}.Show).Name("confirmations.show")
 		route.Post("/c/{contact}/{contact_list}", public.Confirmations{}.Store)
+		route.Get("/u/relayed/{workspace}", public.RelayedUnsubscribes{}.Show).Name("relayed-unsubscribes.show")
 		route.Get("/u/{contact}/{contact_list}", public.Unsubscribes{}.Show).Name("unsubscribes.show")
 		route.Get("/p/{contact}", public.Preferences{}.Show).Name("preferences.show")
 		route.Put("/p/{contact}", public.Preferences{}.Update)
 	})
+
+	route.Get("/f/{signup_form}", public.SignupForms{}.Show).Name("signup-forms.show")
+	route.Post("/f/{signup_form}/signups", public.Signups{}.Store).
+		Middleware(middleware.Throttle{Limit: rate.PerMinute(5), And: []rate.Limit{rate.PerHour(30)}, Bucket: "signups"})
+	route.Get("/a/{archive}", public.Archives{}.Index).Name("archives.show")
 
 	route.Get("/docs/api", developers.APIDocs{}.Show)
 	route.Get("/", site.Home).Name("home")
@@ -95,6 +102,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		route.Middleware(auth.RequireVerifiedEmail{}).Group(func(route *routing.Router) {
 			route.Get("/overview", dashboard.Home{}.Show).Name("overview")
+			route.Get("/postmaster/callback", deliverability.PostmasterCallback).Name("postmaster.callback")
 
 			route.Prefix("/w/{workspace}").Middleware(access.Member{}).Group(func(route *routing.Router) {
 				route.Get("/overview", dashboard.Show).Name("dashboard.show")
@@ -105,7 +113,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 				sendingRoutes(route)
 				templateRoutes(route)
 				route.Middleware(access.Mailboxes{}).Group(mailboxRoutes)
-				route.Middleware(access.Marketing{}).Group(marketingRoutes)
+				route.Middleware(access.Marketing{}).Group(func(route *routing.Router) {
+					marketingRoutes(route)
+					automationRoutes(route)
+				})
 			})
 		})
 

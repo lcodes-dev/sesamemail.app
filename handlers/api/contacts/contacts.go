@@ -19,6 +19,7 @@ import (
 	"app/access"
 	"app/actions"
 	"app/audience"
+	"app/mailbox"
 	"app/models"
 )
 
@@ -65,6 +66,8 @@ type Contact struct {
 	Lists      []Membership         `json:"lists"`
 	CreatedAt  time.Time            `json:"created_at"`
 	UpdatedAt  time.Time            `json:"updated_at"`
+	// EmailCheck is what looks wrong with the address, when it's saved.
+	EmailCheck *mailbox.AddressCheck `json:"email_check,omitempty"`
 }
 
 type Membership struct {
@@ -154,11 +157,17 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	checked, err := mailbox.CheckAddress(r, contact.Email)
+	if err != nil {
+		return web.Fail(err)
+	}
+	shown := present(contact)
+	shown.EmailCheck = &checked
 	if created {
-		return web.Created(present(contact))
+		return web.Created(shown)
 	}
 
-	return web.JSON(present(contact))
+	return web.JSON(shown)
 }
 
 // Destroy erases the contact, their place on every list and their consent records. Suppressions stay, so an erased

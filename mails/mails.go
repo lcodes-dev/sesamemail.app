@@ -183,3 +183,16 @@ func (m ProductionAccessWaiting) Build(context.Context) mail.Message {
 		Data:    m,
 	}
 }
+
+// Notice tells a workspace's owners one thing, with a button to act on it.
+type Notice struct {
+	Subject string
+	Title   string
+	Body    []string
+	Action  string
+	URL     string
+}
+
+func (m Notice) Build(context.Context) mail.Message {
+	return mail.Message{Subject: m.Subject, View: "mails.notice", Data: m}
+}

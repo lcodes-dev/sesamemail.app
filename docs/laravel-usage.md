@@ -1,6 +1,6 @@
 # How Sesame uses Laravel for Go
 
-This is the checklist from Phase 4b of the simplification plan, written against `go.laravel.com` v0.6.0 and its docs
+This is the checklist from Phase 4b of the simplification plan, written against `go.laravel.com` v0.7.0 and its docs
 in the module cache. Each row is a framework feature, where Sesame uses it, or why it deliberately doesn't. Update a
 row when the code it describes changes.
 
@@ -21,18 +21,19 @@ row when the code it describes changes.
 
 | Question | Answer |
 |---|---|
-| Every write through a model or the builder? | Yes, except `StartCampaign`'s insert-select of recipients, which the builder can't express; it has a comment saying so. |
-| Raw reads live next to their models? | Yes. `handlers/` has no `db.Select`; page reports are in `models/overview.go`, `models/campaign_reports.go` and `models/reports.go`. Every status in a query is bound from its constant. |
+| Every write through a model or the builder? | Yes, with four exceptions the builder can't express: the insert-selects of campaign recipients (`StartCampaign`, `addPeople` in `actions/relay.go`), the engagement upserts, and Postgres's own advisory locks and `statement_timeout`. Rows that take their values from another table use `UpdateFrom`. |
+| Raw reads live next to their models? | Yes. `handlers/` has no `db.Select`; page reports are in `models/overview.go`, `models/campaign_reports.go`, `models/automation_reports.go`, `models/deliverability.go` and `models/reports.go`. Every status in a query is bound from its constant. |
 | Foreign keys followed as relationships, loaded with `With`? | Yes where a page shows the related row (memberships with users, conversations with inboxes, campaigns with identities). Reports that only need a name join in SQL instead, because one query beats a relationship load per list. |
 | Repeated conditions as scopes? | Workspace ownership is a relationship (`model.Related(workspace, ...)`) everywhere, and active connection regions use `models.ActiveRegions` (`archived_at IS NULL`). |
 | Unbounded `Get`? | The long lists are paginated (events, conversations, list members and suppressions); schedule tasks read due rows with a `Limit` and `SkipLocked`. Regions, identities, inboxes, templates and campaigns are a workspace's own setup and stay small. |
+| Row locks? | `LockForNoKeyUpdate`, so inserts that refer to the row don't wait. `LockForUpdate` only where the row is deleted next (`inbound.releaseNext`). |
 | Multi-write actions in one transaction, with jobs and notifications inside? | Yes. `queue.Dispatch` and `notification.QueueAll` inside `db.Transaction` push after commit. |
 
 ## Queues (`queues.md`)
 
 | Question | Answer |
 |---|---|
-| Jobs carry only ids, declare options, safe to run twice? | Yes. All jobs are registered via `jobs.All`, and the table in `jobs/jobs.go` lists queue, tries, timeout and failed hook for each of the three jobs. `SendMessage` claims its row before sending, so a second run does nothing. |
+| Jobs carry only ids, declare options, safe to run twice? | Yes. All jobs are registered via `jobs.All`, and the table in `jobs/jobs.go` lists queue, tries, timeout and failed hook for the first three. `SendMessage` claims its row before sending, so a second run does nothing. |
 | Waiting or retrying in a loop? | No. Throttles `Release` with the time AWS gives; a send slot in the future is `DelayUntil`. |
 | Fan-out a bulk or batch? | Campaign fan-out is `campaigns.Feed`, a scheduled feeder that admits recipients as send slots free up, because a batch would push every recipient's job at once and the slots would push most of them hours ahead. |
 | Each job on the right queue? | `sends` for sending, `imports` for imports (long), `default` for the rest. Workers start with `--queue` (see README). |
@@ -44,7 +45,7 @@ row when the code it describes changes.
 | I/O inside steps, one side effect per step, stable names? | Yes. Region wiring is one named step per AWS resource (`pipeline.wire`), and receiving has "check region", "create bucket", "allow SES to publish", "activate rule set", "mark receiving", "add receipt rule". Parallel reads use `run.Go`. |
 | Permanent errors `Fatal`, throttles `RetryAfter`? | Yes, through `stepError` in `workflows/`. |
 | `StartOnce` keys express the real uniqueness? | Yes. `ConnectAws` is keyed by connection, `EnableRegion` and `WireRegion` by region, `VerifyIdentity` by identity, receiving by identity. |
-| Workflow or job? | Workflows are the multi-step AWS setups and identity verification, which wait minutes to days. Sends and imports are jobs. |
+| Workflow or job? | Workflows are the multi-step AWS setups and identity verification, which wait minutes to days. Sends and imports are jobs. Automations are rows (`enrollments`) that one job moves on: people wait for weeks, and an event or an unsubscribe has to find who is waiting. |
 
 ## Scheduling and ticks (`scheduling.md`, `tasks.md`)
 

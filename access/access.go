@@ -77,6 +77,17 @@ func (Saas) Handle(r *web.Request, next web.Next) *web.Response {
 	return next(r)
 }
 
+// BlogNewsletters hides making campaigns from a blog, unless it's switched on.
+type BlogNewsletters struct{}
+
+func (BlogNewsletters) Handle(r *web.Request, next web.Next) *web.Response {
+	if !services.From(r).Sesame.BlogNewsletters {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	return next(r)
+}
+
 // PlatformStaff hides the admin area from everybody but platform staff.
 type PlatformStaff struct{}
 
@@ -224,28 +235,87 @@ func renderPlanRequired(r *web.Request, workspace *models.Workspace, feature mod
 	})
 }
 
-// MarketingAPI answers the lists and contacts API with 402 plan_required without the Marketing add-on.
-type MarketingAPI struct{}
+// KeyWorkspace loads the workspace an API key belongs to, for Workspace to return.
+type KeyWorkspace struct{}
 
-func (MarketingAPI) Handle(r *web.Request, next web.Next) *web.Response {
+func (KeyWorkspace) Handle(r *web.Request, next web.Next) *web.Response {
 	key := auth.User[models.ApiKey](r)
 	workspace, err := model.Find[models.Workspace](r, key.WorkspaceID)
 	if err != nil {
 		return web.Fail(err)
 	}
+
+	return next(r.WithContext(context.WithValue(r.Context(), workspaceKey{}, workspace)))
+}
+
+// MailgunKey signs in an app that speaks Mailgun's API: the user name "api", with a Sesame key as the password.
+type MailgunKey struct{}
+
+func (MailgunKey) Handle(r *web.Request, next web.Next) *web.Response {
+	_, plaintext, _ := r.BasicAuth()
+	key, err := models.ActiveApiKey(r, plaintext)
+	if db.IsNotFound(err) {
+		return web.Fail(&actions.SendError{Status: http.StatusUnauthorized, Message: "Sesame doesn't know this API key. Copy one from the Developers page in Sesame."})
+	} else if err != nil {
+		return web.Fail(err)
+	}
+	if !key.Allows(models.ScopeSend) {
+		return web.Fail(&actions.SendError{Status: http.StatusForbidden, Message: "This API key can't send email. Create one that can on the Developers page in Sesame."})
+	}
+	if err := touch(r, &key, key.LastUsedAt); err != nil {
+		return web.Fail(err)
+	}
+	workspace, err := model.Find[models.Workspace](r, key.WorkspaceID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	ctx := context.WithValue(r.Context(), workspaceKey{}, workspace)
+
+	return next(r.WithContext(context.WithValue(ctx, mailgunKey{}, key)))
+}
+
+type mailgunKey struct{}
+
+// KeyOfMailgun is the key MailgunKey let in.
+func KeyOfMailgun(ctx context.Context) *models.ApiKey {
+	key := ctx.Value(mailgunKey{}).(models.ApiKey)
+
+	return &key
+}
+
+// Scope answers a route with 403 when the API key wasn't given access to it.
+type Scope models.Scope
+
+func (s Scope) Handle(r *web.Request, next web.Next) *web.Response {
+	if key := auth.User[models.ApiKey](r); key.Allows(models.Scope(s)) {
+		return next(r)
+	}
+
+	return web.Fail(&actions.SendError{
+		Status:  http.StatusForbidden,
+		Code:    "scope",
+		Message: "This API key doesn't have the " + string(s) + " access. Create one that does on the Developers page.",
+		Details: map[string]any{"scope": string(s)},
+	})
+}
+
+// MarketingAPI answers the lists and contacts API with 402 plan_required without the Marketing add-on.
+type MarketingAPI struct{}
+
+func (MarketingAPI) Handle(r *web.Request, next web.Next) *web.Response {
+	workspace := Workspace(r)
 	gate, err := billing.GateOf(r, &workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
 	if gate.Has(models.Marketing) {
-		ctx := context.WithValue(r.Context(), workspaceKey{}, workspace)
-		return next(r.WithContext(ctx))
+		return next(r)
 	}
 
 	return web.Fail(&actions.SendError{
 		Status:  http.StatusPaymentRequired,
 		Code:    "plan_required",
-		Message: "Lists and contacts need the Marketing add-on. The workspace owner can add it in Settings.",
+		Message: "This needs the Marketing add-on. The workspace owner can add it in Settings.",
 		Details: map[string]any{"feature": models.Marketing},
 	})
 }

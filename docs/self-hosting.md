@@ -25,7 +25,7 @@ You don't create anything else in AWS by hand. Sesame's setup page connects the 
 | Outbound email | $0.10 per 1,000 à la carte, or $0.16 on Essentials. Attachments are $0.12 per GB. |
 | Inbound email | $0.10 per 1,000, plus $0.09 per 1,000 chunks of 256 KB |
 | SNS notifications to Sesame | The first 100,000 a month are free, then $0.60 per million |
-| S3 for received mail (kept 30 days) | Cents |
+| S3 for received mail (kept 1 year) | Cents |
 
 For example, 20,000 emails a month cost about $2 à la carte, plus the server.
 
@@ -160,6 +160,10 @@ Settings go under `environment:` of the `sesame` service in `compose.yml`. After
 | --- | --- | --- |
 | `APP_URL` | none, required | The `https` address Sesame answers on |
 | `AWS_REGION` | `eu-west-1` | The region picked by default on the setup page |
+| `SESAME_ALLOW_PRIVATE_URLS` | `false` | Let webhooks and link checks reach `http://` and private addresses, for apps on the same network as Sesame |
+| `SPAMHAUS_DQS_KEY` | none | Adds Spamhaus to the block lists that dedicated IPs are checked against. It takes a [Data Query Service key](https://www.spamhaus.com/data-access/free-data-query-service/). |
+| `GOOGLE_POSTMASTER_CLIENT_ID`, `GOOGLE_POSTMASTER_CLIENT_SECRET` | none | Shows your spam complaints at Gmail. Create an OAuth client in Google Cloud, turn on the Gmail Postmaster Tools API and add `APP_URL/postmaster/callback` as a redirect URI. |
+| `SESAME_TRACKING_DOMAINS` | `false` | Lets links in your emails use your own domain. Sesame then needs `acm:RequestCertificate`, `acm:DescribeCertificate` and `cloudfront:CreateDistribution` in AWS too: download the policy again on the setup page and update your user or role. |
 | `SESAME_AWS_ACCESS_KEY_ID`, `SESAME_AWS_SECRET_ACCESS_KEY` | none | AWS keys that the setup page connects automatically |
 | `MAIL_FROM_ADDRESS` | `sesame@` your first verified domain | Sender of Sesame's own mail. It must be a verified sender in your workspace. |
 | `MAIL_MAILER` | `sesame` | How Sesame sends its own mail. `sesame` sends through your workspace. You can also use `smtp`, `ses`, `resend` or `log`. |

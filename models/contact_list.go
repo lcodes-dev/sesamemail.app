@@ -16,10 +16,16 @@ type ContactList struct {
 	Description *string   `json:"description"`
 	DoubleOptIn bool      `json:"double_opt_in"`
 	FromAddress *string   `json:"from_address"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	// ArchiveSlug is where its published campaigns can be read, kept while the archive is off so links work again later.
+	ArchiveSlug    *string `json:"archive_slug"`
+	ArchiveEnabled bool    `json:"archive_enabled" db:",default"`
+	// ArchiveIndexable lets search engines list the archive.
+	ArchiveIndexable bool      `json:"archive_indexable" db:",default"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 
 	Workspace *Workspace      `json:"workspace,omitzero" model:"belongs_to"`
+	Segments  []Segment       `json:"segments,omitzero" model:"has_many,foreign_key=list_id"`
 	Contacts  []ListedContact `json:"contacts,omitzero" model:"belongs_to_many,table=list_members,parent_column=list_id,related_column=contact_id"`
 }
 

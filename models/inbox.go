@@ -145,9 +145,11 @@ type ConversationMessage struct {
 	Verdicts        db.JSON[Verdicts]     `json:"verdicts"`
 	Attachments     db.JSON[[]Attachment] `json:"attachments"`
 	RawKey          *string               `json:"-"`
-	MessageID       *uuid.UUID            `json:"message_id"`
-	CreatedAt       time.Time             `json:"created_at"`
-	UpdatedAt       time.Time             `json:"updated_at"`
+	// FilesGone is set once the bucket has deleted the original email, and the files with it.
+	FilesGone bool       `json:"files_gone"`
+	MessageID *uuid.UUID `json:"message_id"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 
 	Conversation *Conversation `json:"conversation,omitzero" model:"belongs_to"`
 	Author       *User         `json:"author,omitzero" model:"belongs_to,foreign_key=author_id"`
@@ -184,10 +186,20 @@ type Verdicts struct {
 	Virus bool `json:"virus"`
 }
 
+// Attachment is a file of a message. One we received stays in the original email, in the account's bucket; one we
+// sent is on the app's storage disk.
 type Attachment struct {
 	Filename    string `json:"filename"`
 	ContentType string `json:"content_type"`
 	Size        int64  `json:"size"`
+	// Part is the file's place in the original email. Emails received before Sesame kept it have none.
+	Part *int `json:"part,omitempty"`
+	// ContentID is what the message's HTML shows the file by, as in <img src="cid:logo">.
+	ContentID string `json:"content_id,omitempty"`
+	// Inline files show in the message itself, so they aren't listed under it.
+	Inline bool `json:"inline,omitempty"`
+	// Path is where a file we sent is on the storage disk.
+	Path string `json:"path,omitempty"`
 }
 
 type SavedReply struct {

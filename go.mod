@@ -8,6 +8,8 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/config v1.34.3
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.3
+	github.com/aws/aws-sdk-go-v2/service/acm v1.56.2
+	github.com/aws/aws-sdk-go-v2/service/cloudfront v1.81.1
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.3
 	github.com/aws/aws-sdk-go-v2/service/ses v1.45.3
 	github.com/aws/aws-sdk-go-v2/service/sesv2 v1.83.2
@@ -18,7 +20,8 @@ require (
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nikolalohinski/gonja/v2 v2.10.0
-	go.laravel.com v0.6.0
+	github.com/yuin/goldmark v1.8.8
+	go.laravel.com v0.7.0
 	golang.org/x/net v0.65.0
 	golang.org/x/text v0.45.0
 )

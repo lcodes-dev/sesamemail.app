@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"app/aws"
+	"app/aws/iam"
 	"app/dns"
 	"app/models"
 	"app/services"
@@ -184,7 +185,7 @@ func deleteInboundMx(ctx context.Context, domain *models.Identity) error {
 
 // RetryReceiving tries receiving again where it failed for lack of permissions, once the stack grants them.
 func RetryReceiving(ctx context.Context, connection *models.AwsConnection) error {
-	if connection.PermissionsOutdated() {
+	if connection.Lacks(iam.ReceivingSince) {
 		return nil
 	}
 	failed, err := connection.Regions().WhereEq("receiving_status", models.WiringFailed).Pluck[uuid.UUID](ctx, "id")
@@ -198,7 +199,7 @@ func RetryReceiving(ctx context.Context, connection *models.AwsConnection) error
 // FindDnsProviders looks again for the DNS host of the connection's unverified domains, since a stack update may
 // have granted what the run's own lookup was denied.
 func FindDnsProviders(ctx context.Context, connection *models.AwsConnection) error {
-	if connection.PermissionsOutdated() {
+	if connection.Lacks(iam.DnsSetupSince) {
 		return nil
 	}
 	unverified, err := model.Query[models.Identity]().

@@ -9,7 +9,8 @@
 @source not '../../storage';
 @source not '../../target';
 
-@custom-variant dark (&:where([data-mode='dark'], [data-mode='dark'] *));
+/* A page with data-always-light belongs to a customer's readers and keeps its light look. */
+@custom-variant dark (&:where([data-mode='dark']:not(:has([data-always-light])), [data-mode='dark']:not(:has([data-always-light])) *));
 
 @theme {
     --font-sans: 'Figtree Variable', ui-sans-serif, system-ui, sans-serif;
@@ -92,13 +93,15 @@
         --section-inbox: #bfd4ef;
         --section-templates: #f8c6a6;
         --section-events: #cddfb4;
+        --section-deliverability: #f3dcae;
         --section-developers: #dccbe8;
         --section-campaigns: #f2b9b4;
+        --section-automations: #c9d9a6;
         --section-audience: #cddfb4;
         --section-settings: #e4d6c6;
     }
 
-    [data-mode='dark'] {
+    [data-mode='dark']:not(:has([data-always-light])) {
         color-scheme: dark;
 
         --color-page: #1c1815;
@@ -213,8 +216,11 @@
         color: var(--color-ink-muted);
         font-size: 12px;
         font-weight: 500;
-        text-align: left;
         white-space: nowrap;
+    }
+
+    & th:not(.text-right) {
+        text-align: left;
     }
 
     & td {

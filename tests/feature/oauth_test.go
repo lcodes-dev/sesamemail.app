@@ -3,7 +3,6 @@ package feature_test
 import (
 	"encoding/json"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strings"
 	"testing"
@@ -13,7 +12,6 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
 
-	"app/mcp/oauth"
 	"app/models"
 	"app/tests"
 )
@@ -224,15 +222,4 @@ func TestAppsCanBeKnownByTheirMetadataDocument(t *testing.T) {
 		AssertInertia("oauth/Authorize").
 		AssertProp("app", "Example")
 	documents.AssertSentCount(1)
-}
-
-func TestClientMetadataIsOnlyFetchedFromPublicAddresses(t *testing.T) {
-	for _, private := range []string{"127.0.0.1", "10.0.0.8", "192.168.1.1", "169.254.169.254", "100.64.0.1", "::1", "fd00::1", "::ffff:10.0.0.1"} {
-		if oauth.IsPublic(netip.MustParseAddr(private)) {
-			t.Errorf("%s is public", private)
-		}
-	}
-	if !oauth.IsPublic(netip.MustParseAddr("93.184.216.34")) {
-		t.Error("93.184.216.34 isn't public")
-	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"time"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -75,6 +76,14 @@ func (a *AWS) CreateInboundBucket(ctx context.Context, target aws.Target, bucket
 		return failure("s3:PutBucketPolicy", err)
 	}
 
+	return nil
+}
+
+func (a *AWS) KeepInboundMail(ctx context.Context, target aws.Target, bucket string, days int) error {
+	client, err := a.s3(ctx, target)
+	if err != nil {
+		return err
+	}
 	_, err = client.PutBucketLifecycleConfiguration(ctx, &s3.PutBucketLifecycleConfigurationInput{
 		Bucket: &bucket,
 		LifecycleConfiguration: &s3types.BucketLifecycleConfiguration{
@@ -82,7 +91,7 @@ func (a *AWS) CreateInboundBucket(ctx context.Context, target aws.Target, bucket
 				ID:         awssdk.String("expire-inbound-mail"),
 				Status:     s3types.ExpirationStatusEnabled,
 				Filter:     &s3types.LifecycleRuleFilter{},
-				Expiration: &s3types.LifecycleExpiration{Days: awssdk.Int32(30)},
+				Expiration: &s3types.LifecycleExpiration{Days: awssdk.Int32(int32(days))},
 			}},
 		},
 	})
@@ -215,10 +224,35 @@ func (a *AWS) InboundObject(ctx context.Context, target aws.Target, bucket, key 
 		return nil, err
 	}
 	object, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: &bucket, Key: &key})
+	if hasCode(err, "NoSuchKey") {
+		return nil, aws.ErrObjectGone
+	}
 	if err != nil {
 		return nil, failure("s3:GetObject", err)
 	}
 	defer object.Body.Close()
 
 	return io.ReadAll(object.Body)
+}
+
+func (a *AWS) InboundObjects(ctx context.Context, target aws.Target, bucket, prefix string, since time.Time) ([]aws.StoredObject, error) {
+	client, err := a.s3(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	var objects []aws.StoredObject
+	pages := s3.NewListObjectsV2Paginator(client, &s3.ListObjectsV2Input{Bucket: &bucket, Prefix: &prefix})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return nil, failure("s3:ListBucket", err)
+		}
+		for _, object := range page.Contents {
+			if at := awssdk.ToTime(object.LastModified); at.After(since) {
+				objects = append(objects, aws.StoredObject{Key: awssdk.ToString(object.Key), StoredAt: at})
+			}
+		}
+	}
+
+	return objects, nil
 }

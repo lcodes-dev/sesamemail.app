@@ -9,6 +9,7 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+	"go.laravel.com/httpclient"
 	"uuid"
 
 	"app/aws"
@@ -17,13 +18,16 @@ import (
 	"app/aws/real"
 	"app/dns"
 	"app/models"
+	"app/outbound"
 	"app/website"
 )
 
 type Services struct {
-	Sesame          Sesame
-	DNS             dns.Resolver
-	Websites        website.Fetcher
+	Sesame   Sesame
+	DNS      dns.Resolver
+	Websites website.Fetcher
+	// Outbound reaches addresses people type, such as webhook endpoints and links in emails.
+	Outbound        *httpclient.Client
 	Creem           Creem
 	SendMessageJob  func(messageID uuid.UUID) any
 	FeedCampaignJob func(campaignID uuid.UUID) any
@@ -64,9 +68,27 @@ type Sesame struct {
 	// SupportEmail is an optional support address shown as a mailto link in the user menu.
 	SupportEmail string
 
+	// AllowPrivateURLs lets webhooks, link checks and feeds reach private addresses, for a self-hosted install whose
+	// own systems are the ones to reach.
+	AllowPrivateURLs bool
+
 	// TurnstileSiteKey and TurnstileSecretKey turn on Cloudflare Turnstile's bot check on the sign-up form.
 	TurnstileSiteKey   string
 	TurnstileSecretKey string
+
+	// TrackingDomains lets workspaces put tracked links on their own domain. It adds CloudFront and certificate
+	// permissions to the role customers create, so it's off until an installation wants them.
+	TrackingDomains bool
+
+	// BlogNewsletters makes campaigns from a blog's posts. It's off until it has been tried more.
+	BlogNewsletters bool
+
+	// SpamhausKey is a Data Query Service key, without which Spamhaus isn't among the block lists checked.
+	SpamhausKey string
+
+	// GoogleClientID and GoogleClientSecret let workspaces connect Google Postmaster Tools.
+	GoogleClientID     string
+	GoogleClientSecret string
 }
 
 // TurnstileOn says the sign-up form shows and checks Turnstile. It takes both keys: with only the site key the check
@@ -101,11 +123,16 @@ func New(env *config.Env, app *laravel.App) Services {
 			NewsletterList:     env.String("SESAME_NEWSLETTER_LIST", "Sesame Mail Newsletter"),
 			NewsletterFrom:     env.String("SESAME_NEWSLETTER_FROM", "contact@sesamemail.app"),
 			SupportEmail:       strings.TrimSpace(env.String("SUPPORT_EMAIL", "")),
+			AllowPrivateURLs:   env.Bool("SESAME_ALLOW_PRIVATE_URLS", false),
 			TurnstileSiteKey:   env.String("TURNSTILE_SITE_KEY", ""),
 			TurnstileSecretKey: env.String("TURNSTILE_SECRET_KEY", ""),
+			TrackingDomains:    env.Bool("SESAME_TRACKING_DOMAINS", false),
+			BlogNewsletters:    env.Bool("SESAME_BLOG_NEWSLETTERS", false),
+			SpamhausKey:        env.String("SPAMHAUS_DQS_KEY", ""),
+			GoogleClientID:     env.String("GOOGLE_POSTMASTER_CLIENT_ID", ""),
+			GoogleClientSecret: env.String("GOOGLE_POSTMASTER_CLIENT_SECRET", ""),
 		},
-		DNS:      dns.System{},
-		Websites: website.System{},
+		DNS: dns.System{},
 		Creem: Creem{
 			Enabled:       env.String("BILLING", "") == "creem",
 			APIKey:        env.String("CREEM_API_KEY", ""),
@@ -115,6 +142,9 @@ func New(env *config.Env, app *laravel.App) Services {
 			Products:      parseProducts(env.String("CREEM_PRODUCTS", "")),
 		},
 	}
+
+	s.Outbound = outbound.Client(s.Sesame.AllowPrivateURLs && !s.Sesame.SaasEnabled)
+	s.Websites = website.System{Client: outbound.Client(false)}
 
 	switch environment := app.Config().App.Env; {
 	case s.Sesame.AwsDriver != "fake":

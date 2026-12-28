@@ -350,4 +350,5 @@ func TestTheCommandMenuSuggestsWhatIsWaiting(t *testing.T) {
 
 	as.Get(path+"?q=%231042").AssertOK().AssertJSONPath("conversations.0.name", "Wrong VAT number")
 	as.Get(path+"?q=VAT").AssertOK().AssertJSONPath("conversations.0.number", 1042)
+	as.Get(path+"?q=V%25T").AssertOK().AssertJSONCount("conversations", 0)
 }

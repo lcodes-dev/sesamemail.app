@@ -7,7 +7,8 @@ import Icon from '@/components/ui/Icon';
 import Notice from '@/components/ui/Notice';
 import Pill from '@/components/ui/Pill';
 import { when } from '@/lib/format';
-import type { ConversationMessage } from '@/types';
+import FileChip from '@/components/inboxes/FileChip';
+import type { Attachment, ConversationMessage } from '@/types';
 
 export interface Delivery {
     status: 'sending' | 'sent' | 'delivered' | 'failed';
@@ -38,12 +39,16 @@ export default function MessageCard({
     const name = message.author_label ?? message.from_name ?? message.from_email;
     const hasImages = message.html !== null && /<img\b/i.test(message.html);
     const passed = message.kind === 'inbound' && !message.verdicts.spam && !message.verdicts.virus;
+    const fileURL = (index: number) => `${path}/attachment?message=${message.id}&index=${index}`;
+    const files = message.attachments.map((file, index) => ({ ...file, index })).filter((file) => !file.inline);
     const body = message.html ? (
         // Sanitised on receipt; images stay off until asked so trackers don't fire on open.
         <div
             className="prose-email"
             dangerouslySetInnerHTML={{
-                __html: images ? message.html : withoutImages(message.html),
+                __html: images
+                    ? withOwnImages(message.html, message.files_gone ? [] : message.attachments, fileURL)
+                    : withoutImages(message.html),
             }}
         />
     ) : (
@@ -116,17 +121,16 @@ export default function MessageCard({
                     </Notice>
                 )}
                 {body}
-                {message.attachments.length > 0 && (
+                {files.length > 0 && (
                     <div className="flex flex-wrap gap-2">
-                        {message.attachments.map((attachment, index) => (
-                            <a
-                                key={`${attachment.filename}-${index}`}
-                                href={`${path}/attachment?message=${message.id}&index=${index}`}
-                                className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-ui text-ink"
-                            >
-                                <b>{attachment.filename}</b>
-                                <span className="text-ink-muted">· {Math.ceil(attachment.size / 1024)} KB</span>
-                            </a>
+                        {files.map((file) => (
+                            <FileChip
+                                key={file.index}
+                                name={file.filename}
+                                size={file.size}
+                                href={fileURL(file.index)}
+                                gone={message.files_gone}
+                            />
                         ))}
                     </div>
                 )}
@@ -137,4 +141,21 @@ export default function MessageCard({
 
 function withoutImages(html: string) {
     return html.replace(/<img\b[^>]*>/gi, (tag) => tag.replace(/\s(src|srcset)\s*=/gi, ' data-blocked-$1='));
+}
+
+/** Points the images the message carries itself, written as cid:, at the files they are. */
+function withOwnImages(html: string, attachments: Attachment[], fileURL: (index: number) => string) {
+    return html.replace(/(\ssrc\s*=\s*["']?)cid:([^"'\s>]+)/gi, (whole, start: string, id: string) => {
+        const index = attachments.findIndex((file) => file.content_id === id || file.content_id === decode(id));
+
+        return index < 0 ? whole : start + fileURL(index).replaceAll('&', '&amp;');
+    });
+}
+
+function decode(id: string) {
+    try {
+        return decodeURIComponent(id.replaceAll('&amp;', '&'));
+    } catch {
+        return id;
+    }
 }

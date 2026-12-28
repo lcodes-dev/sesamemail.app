@@ -84,7 +84,7 @@ func PublishTemplate(ctx context.Context) error {
 	if err != nil || setup == nil {
 		return err
 	}
-	template := iam.CloudFormationTemplate(iam.Partition(setup.Principal), "", "", "")
+	template := iam.CloudFormationTemplate(iam.Partition(setup.Principal), "", "", "", services.From(ctx).Sesame.TrackingDomains)
 
 	return storage.Use("aws_templates").Put(ctx, iam.TemplateName(), []byte(template))
 }
@@ -122,6 +122,15 @@ func (o *Onboarding) LaunchURL(stackName, externalID string) string {
 // or nil when it doesn't need them or this server doesn't offer stack onboarding.
 func UpdatePermissionsURL(ctx context.Context, connection *models.AwsConnection) (*string, error) {
 	if connection == nil || !connection.PermissionsOutdated() {
+		return nil, nil
+	}
+
+	return StackUpdateURL(ctx, connection)
+}
+
+// StackUpdateURL is where to give the role what this server's template asks for now, or nil when it wasn't made there.
+func StackUpdateURL(ctx context.Context, connection *models.AwsConnection) (*string, error) {
+	if connection == nil || connection.StackID == nil {
 		return nil, nil
 	}
 	setup, err := OfServer(ctx)

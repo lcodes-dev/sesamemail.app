@@ -4,9 +4,11 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"go.laravel.com/crypt"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"uuid"
 
@@ -40,15 +42,20 @@ type Message struct {
 	DispatchedAt         *time.Time   `json:"dispatched_at"`
 	SendAfter            *time.Time   `json:"send_after"`
 	CampaignRecipientID  *uuid.UUID   `json:"campaign_recipient_id"`
-	TerminalAt           *time.Time   `json:"terminal_at"`
-	CreatedAt            time.Time    `json:"created_at"`
-	UpdatedAt            time.Time    `json:"updated_at"`
+	// ContactID is who an automation wrote to.
+	ContactID *uuid.UUID `json:"contact_id"`
+	// Relayed is what an app that speaks Mailgun's API attached to it.
+	Relayed    *db.JSON[Relayed] `json:"-"`
+	TerminalAt *time.Time        `json:"terminal_at"`
+	CreatedAt  time.Time         `json:"created_at"`
+	UpdatedAt  time.Time         `json:"updated_at"`
 
 	Workspace        *Workspace        `json:"workspace,omitzero" model:"belongs_to"`
 	ConnectionRegion *ConnectionRegion `json:"connection_region,omitzero" model:"belongs_to"`
 	Identity         *Identity         `json:"identity,omitzero" model:"belongs_to"`
 	ApiKey           *ApiKey           `json:"api_key,omitzero" model:"belongs_to"`
 	SendAttempts     []SendAttempt     `json:"send_attempts,omitzero" model:"has_many"`
+	EmailEvents      []EmailEvent      `json:"email_events,omitzero" model:"has_many"`
 }
 
 type Source string
@@ -58,6 +65,8 @@ const (
 	FromTest   Source = "test"
 	FromSystem Source = "system"
 	FromInbox  Source = "inbox"
+	// FromAutomation is one step of an automation.
+	FromAutomation Source = "automation"
 	// FromCampaign is one recipient's email of a campaign.
 	FromCampaign Source = "campaign"
 )
@@ -65,11 +74,14 @@ const (
 type MessageState string
 
 const (
+	// Scheduled messages wait for the time the sender picked, and only then take a send slot and quota.
+	Scheduled MessageState = "scheduled"
 	Queued    MessageState = "queued"
 	Sending   MessageState = "sending"
 	Accepted  MessageState = "accepted"
 	Rejected  MessageState = "rejected"
 	Uncertain MessageState = "uncertain"
+	Cancelled MessageState = "cancelled"
 )
 
 type SendAttempt struct {
@@ -112,8 +124,26 @@ type Payload struct {
 	Headers [][2]string `json:"headers,omitempty"`
 	// Marketing mail goes out through the marketing configuration set, which also tracks opens and clicks.
 	Marketing bool `json:"marketing,omitempty"`
+	// Untracked marketing mail goes out without counting opens and clicks.
+	Untracked bool `json:"untracked,omitempty"`
 	// Tags are added to the ones every send carries, such as a campaign's.
 	Tags [][2]string `json:"tags,omitempty"`
+	// Files are the email's attachments.
+	Files []File `json:"files,omitempty"`
+}
+
+// File is a file to send: a reply's is on the storage disk, where the conversation keeps it, and one sent through
+// the API comes with the email and goes with it.
+type File struct {
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type"`
+	Path        string `json:"path,omitempty"`
+	Content     []byte `json:"content,omitempty"`
+}
+
+// HasHeader says whether the email already carries the header.
+func (p Payload) HasHeader(name string) bool {
+	return slices.ContainsFunc(p.Headers, func(header [2]string) bool { return strings.EqualFold(header[0], name) })
 }
 
 func (p Payload) Recipients() []string {

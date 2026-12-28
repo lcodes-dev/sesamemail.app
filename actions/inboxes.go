@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/model"
 	"uuid"
 
+	"app/aws/iam"
 	"app/dns"
 	"app/models"
 	"app/services"
@@ -45,7 +46,7 @@ func CreateInbox(ctx context.Context, user *models.User, workspace *models.Works
 		if err != nil {
 			return models.Inbox{}, err
 		}
-		if connection != nil && connection.PermissionsOutdated() {
+		if connection != nil && connection.Lacks(iam.ReceivingSince) {
 			return models.Inbox{}, Invalid("identity_id", "Update Sesame's AWS permissions first, so it can receive email.")
 		}
 	}
@@ -199,7 +200,22 @@ func DeleteInbox(ctx context.Context, inbox *models.Inbox) error {
 		}
 	}
 
-	return model.Delete(ctx, inbox)
+	sent, err := model.Query[models.ConversationMessage]().
+		WhereEq("kind", models.OutboundMessage).
+		WhereIn("conversation_id", model.Query[models.Conversation]().WhereEq("inbox_id", inbox.ID).Select("id")).
+		WhereRaw("jsonb_array_length(attachments::jsonb) > 0").
+		Get(ctx)
+	if err != nil {
+		return err
+	}
+	if err := model.Delete(ctx, inbox); err != nil {
+		return err
+	}
+	for _, message := range sent {
+		DeleteAttachments(ctx, message.Attachments.V)
+	}
+
+	return nil
 }
 
 // stopReceiving removes the receipt rule that brings the domain's email to Sesame: the domain's own when it

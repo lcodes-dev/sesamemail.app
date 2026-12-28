@@ -18,18 +18,23 @@ import (
 	"uuid"
 
 	"app/actions"
+	"app/automations"
 	"app/campaigns"
 	"app/commands"
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
 	"app/jobs"
+	"app/listeners"
+	"app/mailbox"
 	"app/mails"
 	"app/models"
 	"app/onboarding"
 	"app/resources"
 	"app/routes"
 	"app/services"
+	"app/tracking"
+	"app/webhooks"
 	"app/workflows"
 )
 
@@ -99,8 +104,12 @@ func Options() laravel.Options {
 		Password: rule.Password.Min(8),
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			// Laravel Cloud trusts its own proxies; the Compose file trusts the reverse proxy in front with TRUSTED_PROXIES.
-			if len(proxies) > 0 {
+			switch {
+			case len(proxies) > 0:
 				m.TrustedProxies = proxies
+			case cfg.App.Env == config.Local:
+				// A tunnel such as ngrok ends TLS on this machine, and links signed for https only verify as https.
+				m.TrustedProxies = []string{"127.0.0.1", "::1"}
 			}
 			m.Replace(middleware.HandleCORS{Paths: []string{"v1/*"}})
 			m.Web.Append(auth.Session[models.User]{})
@@ -119,7 +128,8 @@ func Options() laravel.Options {
 
 		Commands:  append([]laravel.Command{start, &commands.Doctor{Mail: system}}, commands.All...),
 		Schedule:  commands.Schedule,
-		Jobs:      slices.Concat(jobs.All, []any{campaigns.FeedCampaign{}, actions.LaunchScheduledCampaign{}, onboarding.RetryCallback{}}),
+		Listeners: listeners.All,
+		Jobs:      slices.Concat(jobs.All, []any{webhooks.Deliver{}, mailbox.Classify{}, campaigns.CheckSender{}, campaigns.FeedCampaign{}, actions.LaunchScheduledCampaign{}, actions.CheckLinks{}, actions.RecheckLinks{}, actions.PickWinner{}, actions.ReadFeed{}, actions.ReleaseScheduled{}, automations.Advance{}, tracking.Check{}, onboarding.RetryCallback{}}),
 		Workflows: workflows.All,
 
 		Services: laravel.BuildServices(func(env *config.Env, app *laravel.App) services.Services {

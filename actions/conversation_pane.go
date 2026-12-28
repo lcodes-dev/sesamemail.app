@@ -2,17 +2,14 @@ package actions
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
-	"go.laravel.com/web"
 	"uuid"
 
 	"app/email"
 	"app/models"
-	"app/services"
 )
 
 // WorkspaceMember is a member who can be assigned to a support conversation.
@@ -58,6 +55,8 @@ type ConversationPane struct {
 	Sent         []models.SentEmail                 `json:"sent"`
 	Previous     []models.Conversation              `json:"previous"`
 	SavedReplies []models.SavedReply                `json:"saved_replies"`
+	// RefusedTypes are the file extensions email providers refuse, for the composer to say so before sending.
+	RefusedTypes []string `json:"refused_types"`
 }
 
 // OpenConversationPane loads the workspace's conversation for the inbox reading pane, or nil when it isn't found.
@@ -120,6 +119,7 @@ func OpenConversationPane(ctx context.Context, workspace *models.Workspace, id u
 		Sent:         sent,
 		Previous:     previous,
 		SavedReplies: savedReplies,
+		RefusedTypes: email.RefusedTypes,
 	}, nil
 }
 
@@ -146,41 +146,4 @@ func conversationContact(ctx context.Context, conversation *models.Conversation)
 		Since:  found.CreatedAt,
 		Lists:  lists,
 	}, nil
-}
-
-type ConversationAttachment struct {
-	Filename    string
-	ContentType string
-	Body        []byte
-}
-
-// FetchConversationAttachment reads one attachment back out of the original inbound email in S3.
-func FetchConversationAttachment(ctx context.Context, conversation *models.Conversation, messageID uuid.UUID, index int) (*ConversationAttachment, error) {
-	message, err := model.Related[models.ConversationMessage](conversation, "messages").WhereEq("id", messageID).First(ctx)
-	if err != nil {
-		return nil, err
-	}
-	loaded := *conversation
-	if err := model.Load(ctx, &loaded, "inbox.identity.connection_region"); err != nil {
-		return nil, err
-	}
-	region := loaded.Inbox.Identity.ConnectionRegion
-	if message.RawKey == nil || region.InboundBucket == nil {
-		return nil, &web.Error{Status: http.StatusNotFound}
-	}
-	driver, err := services.From(ctx).AWS()
-	if err != nil {
-		return nil, err
-	}
-	raw, err := driver.InboundObject(ctx, region.Target(), *region.InboundBucket, *message.RawKey)
-	if err != nil {
-		return nil, err
-	}
-	parsed, ok := email.Parse(raw)
-	if !ok || index < 0 || index >= len(parsed.Attachments) {
-		return nil, &web.Error{Status: http.StatusNotFound}
-	}
-	part := parsed.Attachments[index]
-
-	return &ConversationAttachment{Filename: part.Filename, ContentType: part.ContentType, Body: part.Body}, nil
 }

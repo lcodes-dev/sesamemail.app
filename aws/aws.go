@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"time"
 
 	"uuid"
 )
@@ -54,6 +55,28 @@ type Driver interface {
 	DeleteEmailIdentity(ctx context.Context, target Target, identity string) error
 	// AccountSuppressions lists the account-level suppression list SES keeps for this region.
 	AccountSuppressions(ctx context.Context, target Target) ([]AccountSuppression, error)
+	// Unsuppress takes an address off the account-level suppression list, and succeeds when it isn't on it.
+	Unsuppress(ctx context.Context, target Target, email string) error
+	// CreateDedicatedPool makes a pool of IPs that AWS warms and scales itself. It succeeds when the pool exists.
+	CreateDedicatedPool(ctx context.Context, target Target, name string) error
+	// DeleteDedicatedPool ends the pool and its charges, and succeeds when it's already gone.
+	DeleteDedicatedPool(ctx context.Context, target Target, name string) error
+	// DedicatedIPs are the addresses in the pool now. AWS adds and removes them with volume.
+	DedicatedIPs(ctx context.Context, target Target, pool string) ([]string, error)
+	// PutDelivery sets which IPs the configuration set sends from: the pool, or the shared ones when it's "".
+	PutDelivery(ctx context.Context, target Target, configurationSet string, delivery Delivery) error
+	// PutValidation turns SES's own address check, which it charges for, on or off for the configuration set.
+	PutValidation(ctx context.Context, target Target, configurationSet string, on bool) error
+	// RequestCertificate asks for a certificate CloudFront can use for host. The same token gets the same certificate.
+	RequestCertificate(ctx context.Context, target Target, host, token string) (string, error)
+	Certificate(ctx context.Context, target Target, arn string) (Certificate, error)
+	// CreateTrackingDistribution puts host in front of the region's tracking servers over HTTPS. The same token gets
+	// the same distribution.
+	CreateTrackingDistribution(ctx context.Context, target Target, host, certificateARN, token string) (Distribution, error)
+	// AnswersTracking says host reaches the region's tracking servers over HTTPS, from the outside.
+	AnswersTracking(ctx context.Context, target Target, host string) (bool, error)
+	// PutTracking sends the configuration set's tracked links through host, or Amazon's own domain when it's "".
+	PutTracking(ctx context.Context, target Target, configurationSet, host string) error
 	// SendEmail must never retry: a retried send can deliver the same email twice... It returns an error only when
 	// the email never left Sesame, such as when the credentials couldn't be loaded, so sending again is safe.
 	SendEmail(ctx context.Context, target Target, email OutgoingEmail) (SendOutcome, error)
@@ -77,6 +100,8 @@ type Driver interface {
 	// SES receiving & S3 inbound bucket
 	// CreateInboundBucket makes a private bucket SES may write into. It succeeds when the bucket already exists.
 	CreateInboundBucket(ctx context.Context, target Target, bucket, accountID string) error
+	// KeepInboundMail has the bucket delete each email after days.
+	KeepInboundMail(ctx context.Context, target Target, bucket string, days int) error
 	// AllowSesPublish lets SES in this account publish to the topic.
 	AllowSesPublish(ctx context.Context, target Target, topicARN, accountID string) error
 	// ActiveRuleSet is "" when the region has none. Only one can be active: an account that already receives
@@ -90,7 +115,10 @@ type Driver interface {
 	PutReceiptRule(ctx context.Context, target Target, ruleSet string, rule ReceiptRule) error
 	// DeleteReceiptRule succeeds when the rule is already gone.
 	DeleteReceiptRule(ctx context.Context, target Target, ruleSet, name string) error
+	// InboundObject reads one received email, or returns ErrObjectGone once the bucket has deleted it.
 	InboundObject(ctx context.Context, target Target, bucket, key string) ([]byte, error)
+	// InboundObjects lists the emails stored under prefix since then, in no particular order.
+	InboundObjects(ctx context.Context, target Target, bucket, prefix string, since time.Time) ([]StoredObject, error)
 }
 
 // ReceiptRule stores email in Bucket under Prefix and reports it to TopicARN. Read back, Bucket, Prefix and
@@ -104,10 +132,31 @@ type ReceiptRule struct {
 	Disabled   bool
 }
 
+// ErrObjectGone means the bucket no longer has the email.
+var ErrObjectGone = errors.New("the bucket no longer has this email")
+
+type StoredObject struct {
+	Key      string
+	StoredAt time.Time
+}
+
 type EventDestination struct {
 	Name       string
 	TopicARN   string
 	EventTypes []string
+}
+
+// Certificate is a TLS certificate AWS issues once the CNAME at Host has Value, which AWS names within seconds.
+type Certificate struct {
+	Host   string
+	Value  string
+	Issued bool
+	Failed bool
+}
+
+type Distribution struct {
+	ID   string
+	Host string
 }
 
 // ErrDnsSetupUnsupported means the domain's DNS provider can't publish records on the owner's approval.
@@ -152,6 +201,13 @@ type CallerIdentity struct {
 	ARN       string `json:"arn"`
 }
 
+// Delivery is where a configuration set's email leaves from.
+type Delivery struct {
+	Pool string
+	// EveryRegion lets SES use well-known shared IPs of other regions when that delivers better.
+	EveryRegion bool
+}
+
 type SesAccount struct {
 	ProductionAccess  bool           `json:"production_access"`
 	SendingEnabled    bool           `json:"sending_enabled"`
@@ -160,6 +216,10 @@ type SesAccount struct {
 	MaxRate           float64        `json:"max_rate"`
 	Sent24h           float64        `json:"sent_24h"`
 	Review            *AccountReview `json:"review"`
+	// Plan is the account's SES pricing plan, such as PRO, or "" when it pays per email.
+	Plan string `json:"plan"`
+	// EveryRegion says the account already uses shared IPs of other regions.
+	EveryRegion bool `json:"every_region"`
 }
 
 type AccountReview struct {
@@ -234,6 +294,12 @@ const (
 	DkimNotStarted       DkimStatus = "not_started"
 )
 
+type Attachment struct {
+	Filename    string
+	ContentType string
+	Body        []byte
+}
+
 type OutgoingEmail struct {
 	From             string
 	To               []string
@@ -246,6 +312,7 @@ type OutgoingEmail struct {
 	ConfigurationSet string
 	Tags             [][2]string
 	Headers          [][2]string
+	Attachments      []Attachment
 }
 
 func (e OutgoingEmail) Recipients() []string {

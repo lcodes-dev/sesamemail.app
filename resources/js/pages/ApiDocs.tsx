@@ -27,7 +27,7 @@ interface Spec {
     components: { schemas: Record<string, Schema>; responses: Record<string, { description: string }> };
 }
 
-export default function ApiDocs({ spec }: { spec: Spec }) {
+export default function ApiDocs({ spec, root }: { spec: Spec; root: string }) {
     const resolve = (schema: Schema): Schema =>
         schema.$ref ? resolve(spec.components.schemas[schema.$ref.split('/').pop() ?? ''] ?? {}) : schema;
     const errorCodes = resolve({ $ref: '#/components/schemas/Error' }).properties?.error.properties?.code.enum ?? [];
@@ -48,61 +48,69 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
 
                 {Object.entries(spec.paths).flatMap(([path, methods]) =>
                     Object.entries(methods).map(([method, operation]) => (
-                        <Card
+                        <section
                             key={`${method} ${path}`}
-                            title={
-                                <>
-                                    <span className="rounded-md bg-honey px-1.5 font-mono text-xs text-bubble-ink uppercase">
-                                        {method}
-                                    </span>
-                                    <code className="font-mono text-ui">{path}</code>
-                                </>
-                            }
-                            description={operation.summary}
+                            id={`${method}${path.replace(/[/{}]+/g, '-').replace(/-$/, '')}`}
                         >
-                            <div className="flex flex-col gap-3 text-ui">
-                                {operation.description && <p className="m-0">{operation.description}</p>}
-                                {operation.parameters && (
-                                    <Fields
-                                        rows={operation.parameters.map((parameter) => ({
-                                            name: parameter.name,
-                                            type: `${parameter.in} · ${typeOf(parameter.schema)}`,
-                                            description: parameter.description,
-                                            required: parameter.required,
-                                        }))}
-                                    />
-                                )}
-                                {Object.values(operation.requestBody?.content ?? {}).map(({ schema, example }) => {
-                                    const body = resolve(schema);
+                            <Card
+                                title={
+                                    <>
+                                        <span className="rounded-md bg-honey px-1.5 font-mono text-xs text-bubble-ink uppercase">
+                                            {method}
+                                        </span>
+                                        <code className="font-mono text-ui">{path}</code>
+                                    </>
+                                }
+                                description={operation.summary}
+                            >
+                                <div className="flex flex-col gap-3 text-ui">
+                                    {operation.description && <p className="m-0">{operation.description}</p>}
+                                    {operation.parameters && (
+                                        <Fields
+                                            rows={operation.parameters.map((parameter) => ({
+                                                name: parameter.name,
+                                                type: `${parameter.in} · ${typeOf(parameter.schema)}`,
+                                                description: parameter.description,
+                                                required: parameter.required,
+                                            }))}
+                                        />
+                                    )}
+                                    {Object.values(operation.requestBody?.content ?? {}).map(({ schema, example }) => {
+                                        const body = resolve(schema);
 
-                                    return (
-                                        <div key="body" className="flex flex-col gap-3">
-                                            <Fields
-                                                rows={Object.entries(body.properties ?? {}).map(([name, property]) => ({
-                                                    name,
-                                                    type: typeOf(property),
-                                                    description: property.description,
-                                                    required: body.required?.includes(name),
-                                                }))}
-                                            />
-                                            {example !== undefined && <Code>{JSON.stringify(example, null, 2)}</Code>}
-                                        </div>
-                                    );
-                                })}
-                                <ul className="m-0 flex list-none flex-col gap-1 p-0 text-ui">
-                                    {Object.entries(operation.responses).map(([status, response]) => (
-                                        <li key={status}>
-                                            <code className="font-mono font-semibold">{status}</code>{' '}
-                                            <span className="text-ink-muted">
-                                                {response.description ??
-                                                    spec.components.responses[response.$ref?.split('/').pop() ?? '']
-                                                        ?.description}
-                                            </span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </div>
-                        </Card>
+                                        return (
+                                            <div key="body" className="flex flex-col gap-3">
+                                                <Fields
+                                                    rows={Object.entries(body.properties ?? {}).map(
+                                                        ([name, property]) => ({
+                                                            name,
+                                                            type: typeOf(property),
+                                                            description: property.description,
+                                                            required: body.required?.includes(name),
+                                                        }),
+                                                    )}
+                                                />
+                                                {example !== undefined && (
+                                                    <Code>{JSON.stringify(example, null, 2)}</Code>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                    <ul className="m-0 flex list-none flex-col gap-1 p-0 text-ui">
+                                        {Object.entries(operation.responses).map(([status, response]) => (
+                                            <li key={status}>
+                                                <code className="font-mono font-semibold">{status}</code>{' '}
+                                                <span className="text-ink-muted">
+                                                    {response.description ??
+                                                        spec.components.responses[response.$ref?.split('/').pop() ?? '']
+                                                            ?.description}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            </Card>
+                        </section>
                     )),
                 )}
 
@@ -121,6 +129,32 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
                         <code className="font-mono">{'{"message": "Unauthenticated."}'}</code> instead.
                     </p>
                 </Card>
+
+                <section id="webhooks">
+                    <Card title="Checking a webhook">
+                        <div className="flex flex-col gap-3 text-ui">
+                            <p className="m-0">
+                                Sesame signs every request the{' '}
+                                <a href="https://www.standardwebhooks.com" target="_blank" rel="noopener">
+                                    Standard Webhooks
+                                </a>{' '}
+                                way, so its libraries can check one for you:
+                            </p>
+                            <Code>
+                                {`import { Webhook } from "standardwebhooks";
+
+const event = new Webhook(process.env.SESAME_WEBHOOK_SECRET).verify(rawBody, request.headers);
+// { type: "email.bounced", timestamp: "…", data: { message_id, recipient, … } }`}
+                            </Code>
+                            <p className="m-0">
+                                Answer with any 2xx status within 10 seconds. Otherwise Sesame tries 7 more times over
+                                about 28 hours, and turns the endpoint off after 5 days of failures or a{' '}
+                                <code className="font-mono">410</code>. The same event can arrive twice: its{' '}
+                                <code className="font-mono">webhook-id</code> stays the same.
+                            </p>
+                        </div>
+                    </Card>
+                </section>
 
                 <section id="direct-sending">
                     <Card title="Sending directly through SES">
@@ -145,6 +179,66 @@ export default function ApiDocs({ spec }: { spec: Spec }) {
                                 Sesame’s suppression list can’t stop direct sends, so check it before you send. SES
                                 still blocks addresses on your account’s own suppression list.
                             </Notice>
+                        </div>
+                    </Card>
+                </section>
+
+                <section id="mailgun">
+                    <Card title="Moving from Mailgun">
+                        <div className="flex flex-col gap-3 text-ui">
+                            <p className="m-0">
+                                Apps that send through Mailgun can send through Sesame instead. Change the address and
+                                the key, and keep your code.
+                            </p>
+                            <table className="data-table rounded-control border border-line">
+                                <tbody>
+                                    <tr>
+                                        <td className="w-[30%] font-semibold">Address</td>
+                                        <td className="font-mono text-xs">{root}/v3</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="font-semibold">API key</td>
+                                        <td>Any Sesame API key that can send</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="font-semibold">Domain</td>
+                                        <td>A sending domain verified in Sesame</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <p className="m-0">
+                                Before you switch, export your bounces, complaints and unsubscribes from Mailgun and
+                                import them under Audience, Suppressed.
+                            </p>
+                            <p className="m-0">
+                                For a <b>self-hosted Ghost</b>, add this to <code>config.production.json</code> and
+                                restart Ghost:
+                            </p>
+                            <Code>
+                                {`"bulkEmail": {
+  "mailgun": {
+    "baseUrl": "${root}/v3",
+    "apiKey": "YOUR_SESAME_API_KEY",
+    "domain": "news.yourdomain.com"
+  }
+}`}
+                            </Code>
+                            <p className="m-0">
+                                Ghost then ignores the Mailgun settings in its admin. Send yourself a newsletter to
+                                check: it shows up in Sesame under Campaigns. Login emails use Ghost’s separate{' '}
+                                <code>mail</code> settings.
+                            </p>
+                            <p className="m-0">
+                                Some libraries add <code>/v3</code> themselves. If you get a 404, leave it out of the
+                                address.
+                            </p>
+                            <p className="m-0">
+                                Single emails go out right away. Batches, which carry <code>recipient-variables</code>{' '}
+                                and go to up to 1,000 people, become campaigns, so warm-up applies and they need the
+                                Marketing add-on. Reading events and taking addresses off the bounce, complaint and
+                                unsubscribe lists work too. Mailgun’s templates, mailing lists, routes and webhooks
+                                don’t: use Sesame’s own.
+                            </p>
                         </div>
                     </Card>
                 </section>

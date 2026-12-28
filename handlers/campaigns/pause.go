@@ -32,7 +32,11 @@ func (Pause) Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	reason, err := actions.ResumeCampaign(r, &campaign)
+	form, err := r.Validate[GoAhead]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	reason, err := actions.ResumeCampaign(r, &campaign, models.CurrentUser(r), form.SendAnyway)
 	if err != nil {
 		return web.Fail(err)
 	}

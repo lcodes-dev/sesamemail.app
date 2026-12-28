@@ -10,28 +10,67 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"uuid"
+
+	"app/events"
 )
 
 type EmailEvent struct {
-	ID                  uuid.UUID                `json:"id"`
-	WorkspaceID         uuid.UUID                `json:"workspace_id"`
-	Region              string                   `json:"region"`
-	MessageID           *uuid.UUID               `json:"message_id"`
-	CampaignID          *uuid.UUID               `json:"campaign_id"`
-	CampaignRecipientID *uuid.UUID               `json:"campaign_recipient_id"`
-	Stream              Stream                   `json:"stream"`
-	EventType           EventType                `json:"event_type"`
-	Subtype             *string                  `json:"subtype"`
-	Recipient           string                   `json:"recipient"`
-	SesMessageID        string                   `json:"ses_message_id"`
-	Detail              *string                  `json:"detail"`
-	ClientRef           *string                  `json:"client_ref"`
-	Payload             db.JSON[json.RawMessage] `json:"payload"`
-	OccurredAt          time.Time                `json:"occurred_at"`
-	ReceivedAt          time.Time                `json:"received_at"`
+	ID                  uuid.UUID  `json:"id"`
+	WorkspaceID         uuid.UUID  `json:"workspace_id"`
+	Region              string     `json:"region"`
+	MessageID           *uuid.UUID `json:"message_id"`
+	CampaignID          *uuid.UUID `json:"campaign_id"`
+	CampaignRecipientID *uuid.UUID `json:"campaign_recipient_id"`
+	Stream              Stream     `json:"stream"`
+	EventType           EventType  `json:"event_type"`
+	Subtype             *string    `json:"subtype"`
+	Recipient           string     `json:"recipient"`
+	SesMessageID        string     `json:"ses_message_id"`
+	Provider            *Provider  `json:"provider"`
+	// Machine is an open or click made by a mail app or security scanner, not the person.
+	Machine bool    `json:"machine"`
+	Detail  *string `json:"detail"`
+	// Dedicated says whether it left from one of the customer's own IPs, when they have some.
+	Dedicated *bool `json:"dedicated"`
+	// Refusal is why the provider refused or delayed it, when that wasn't about the address.
+	Refusal    *Refusal                 `json:"refusal"`
+	ClientRef  *string                  `json:"client_ref"`
+	Payload    db.JSON[json.RawMessage] `json:"payload"`
+	OccurredAt time.Time                `json:"occurred_at"`
+	ReceivedAt time.Time                `json:"received_at"`
 
 	Workspace *Workspace `json:"workspace,omitzero" model:"belongs_to"`
 	Message   *Message   `json:"message,omitzero" model:"belongs_to"`
+}
+
+// activityTypes are the events customers' own systems can hear about, by what SES calls them.
+var activityTypes = map[EventType]events.Type{
+	SendEvent:             events.EmailSent,
+	DeliveryEvent:         events.EmailDelivered,
+	DeliveryDelayEvent:    events.EmailDelayed,
+	BounceEvent:           events.EmailBounced,
+	ComplaintEvent:        events.EmailComplained,
+	RejectEvent:           events.EmailRejected,
+	RenderingFailureEvent: events.EmailFailed,
+	OpenEvent:             events.EmailOpened,
+	ClickEvent:            events.EmailClicked,
+}
+
+// Activity is the event as the workspace's own systems see it, through webhooks and the API.
+func (e *EmailEvent) Activity(contactID *uuid.UUID) (events.Activity, bool) {
+	kind, ok := activityTypes[e.EventType]
+
+	return events.Activity{
+		WorkspaceID: e.WorkspaceID,
+		Type:        kind,
+		OccurredAt:  e.OccurredAt,
+		ContactID:   contactID,
+		Data: map[string]any{
+			"message_id": e.MessageID, "ses_message_id": e.SesMessageID, "recipient": e.Recipient, "source": e.Stream,
+			"campaign_id": e.CampaignID, "client_ref": e.ClientRef, "region": e.Region, "subtype": e.Subtype, "detail": e.Detail, "provider": e.Provider,
+			"machine": e.Machine,
+		},
+	}, ok
 }
 
 type Stream string

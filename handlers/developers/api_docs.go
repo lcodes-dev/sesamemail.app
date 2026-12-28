@@ -33,7 +33,7 @@ func (APIDocs) Show(r *web.Request) *web.Response {
 		},
 	))
 
-	return inertia.Render("ApiDocs", inertia.Props{"spec": json.RawMessage(resources.OpenAPI)})
+	return inertia.Render("ApiDocs", inertia.Props{"spec": json.RawMessage(resources.OpenAPI), "root": root})
 }
 
 func (APIDocs) Spec(r *web.Request) *web.Response {

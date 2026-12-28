@@ -36,6 +36,16 @@ export function number(value: number) {
     return numberFormat.format(value);
 }
 
+/** "1 person", "6,000 people". */
+export function people(count: number) {
+    return plural(count, 'person', 'people');
+}
+
+/** "1 day", "3 days". */
+export function plural(count: number, one: string, many = `${one}s`) {
+    return `${number(count)} ${count === 1 ? one : many}`;
+}
+
 const relativeFormat = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
     ['day', 86_400],
@@ -138,6 +148,11 @@ export function day(value: string) {
     return dateFormat('en', { month: 'short', day: 'numeric' }).format(new Date(value));
 }
 
+/** The day of a date without a time, such as "2026-12-28", whatever the reader's time zone. */
+export function dateDay(value: string) {
+    return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(value));
+}
+
 /** "Monday". */
 export function weekday(value: string) {
     return dateFormat('en', { weekday: 'long' }).format(new Date(value));
@@ -168,4 +183,10 @@ export function when(value: string) {
     }
 
     return date === calendarDay(Date.now() - 86_400_000) ? 'Yesterday' : day(value);
+}
+
+export function fileSize(bytes: number) {
+    return bytes < 1024 * 1024
+        ? `${Math.max(1, Math.ceil(bytes / 1024))} KB`
+        : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }

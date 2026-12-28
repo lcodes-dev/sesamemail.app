@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/aws/iam"
+	"app/services"
 )
 
 // Templates serves the IAM policy and CloudFormation role customers apply to their AWS account.
@@ -34,7 +35,7 @@ func (Templates) IAMPolicy(r *web.Request) *web.Response {
 		partition = iam.Partition(caller)
 	}
 
-	return web.Attachment("sesame-policy.json", strings.NewReader(iam.NewPolicy(partition).JSON()))
+	return web.Attachment("sesame-policy.json", strings.NewReader(iam.NewPolicy(partition, services.From(r).Sesame.TrackingDomains).JSON()))
 }
 
 func (Templates) CloudFormation(r *web.Request) *web.Response {
@@ -53,7 +54,7 @@ func (Templates) CloudFormation(r *web.Request) *web.Response {
 
 	principal := iam.PrincipalARN(caller)
 
-	return web.Attachment(iam.TemplateName(), strings.NewReader(iam.CloudFormationTemplate(iam.Partition(principal), principal, query.ExternalID, "")))
+	return web.Attachment(iam.TemplateName(), strings.NewReader(iam.CloudFormationTemplate(iam.Partition(principal), principal, query.ExternalID, "", services.From(r).Sesame.TrackingDomains)))
 }
 
 // workloadARN is the ARN this server runs as, or "" when it has no AWS credentials of its own.

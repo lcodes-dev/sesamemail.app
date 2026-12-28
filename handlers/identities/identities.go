@@ -13,6 +13,7 @@ import (
 
 	"app/access"
 	"app/actions"
+	"app/aws/iam"
 	"app/models"
 	"app/onboarding"
 )
@@ -61,7 +62,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	permissionsOutdated := !identity.Receiving && connection != nil && connection.PermissionsOutdated()
+	permissionsOutdated := !identity.Receiving && connection != nil && connection.Lacks(iam.DnsSetupSince)
 	var updatePermissionsURL *string
 	if permissionsOutdated && props["can_manage_aws"] == true {
 		if updatePermissionsURL, err = onboarding.UpdatePermissionsURL(r, connection); err != nil {

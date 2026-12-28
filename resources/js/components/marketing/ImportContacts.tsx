@@ -2,9 +2,9 @@ import { useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { FormDrawer } from '@/components/ui/Drawer';
-import { SelectField } from '@/components/ui/Field';
+import { CheckboxField, SelectField } from '@/components/ui/Field';
 import RadioCards from '@/components/ui/RadioCards';
-import { number } from '@/lib/format';
+import { number, plural } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import type { ContactList } from '@/types';
 
@@ -29,11 +29,26 @@ function preview(text: string) {
     return { hasEmail: at >= 0, rows: rows.length, ready, invalid: rows.length - ready };
 }
 
-export default function ImportContacts({ lists, onClose }: { lists: ContactList[]; onClose: () => void }) {
+export default function ImportContacts({
+    lists,
+    title = 'Import contacts',
+    tabs,
+    onClose,
+}: {
+    lists: ContactList[];
+    title?: string;
+    /** Other ways to add people, shown on top. */
+    tabs?: React.ReactNode;
+    onClose: () => void;
+}) {
     const { base } = useWorkspace();
     const [listId, setListId] = useState(lists[0].id);
     const list = lists.find((list) => list.id === listId) ?? lists[0];
-    const form = useForm<{ file: File | null; attested: boolean | null }>({ file: null, attested: null });
+    const form = useForm<{ file: File | null; attested: boolean | null; check: boolean }>({
+        file: null,
+        attested: null,
+        check: true,
+    });
     const [counts, setCounts] = useState<ReturnType<typeof preview> | null>(null);
     const choose = async (file: File | undefined) => {
         form.setData('file', file ?? null);
@@ -44,13 +59,14 @@ export default function ImportContacts({ lists, onClose }: { lists: ContactList[
 
     return (
         <FormDrawer
-            title="Import contacts"
+            title={title}
             onClose={onClose}
             onSubmit={submit}
             submitLabel={`Import ${counts ? number(counts.ready) : ''}`}
             submitting={form.processing}
             disabled={!counts?.ready || form.data.attested === null}
         >
+            {tabs}
             {lists.length > 1 && (
                 <SelectField label="Into list" value={listId} onChange={(event) => setListId(event.target.value)}>
                     {lists.map((list) => (
@@ -73,10 +89,16 @@ export default function ImportContacts({ lists, onClose }: { lists: ContactList[
             {counts && (
                 <p className="m-0 text-ui">
                     {counts.hasEmail
-                        ? `${number(counts.rows)} rows · ${number(counts.ready)} ready · ${number(counts.invalid)} invalid. Suppressed addresses are skipped on import.`
+                        ? `${plural(counts.rows, 'row')} · ${number(counts.ready)} ready · ${number(counts.invalid)} invalid. Suppressed addresses are skipped on import.`
                         : 'This file has no email column.'}
                 </p>
             )}
+
+            <CheckboxField
+                label="Leave out mistyped, temporary and unreachable addresses"
+                checked={form.data.check}
+                onChange={(event) => form.setData('check', event.target.checked)}
+            />
 
             <div className="flex flex-col gap-2">
                 <b className="text-ui font-semibold">Did they agree to hear from you?</b>

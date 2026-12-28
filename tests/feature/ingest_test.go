@@ -55,7 +55,7 @@ func ingestible(client *laraveltest.Client) (sendingSetup, models.ConnectionRegi
 	return s, s.region
 }
 
-func events(client *laraveltest.Client, workspace *models.Workspace) []models.EmailEvent {
+func storedEvents(client *laraveltest.Client, workspace *models.Workspace) []models.EmailEvent {
 	return must(model.Related[models.EmailEvent](workspace, "email_events").OrderBy("received_at").Get(client.Context()))
 }
 
@@ -67,7 +67,7 @@ func TestASendsEventsAreStoredAndAttributed(t *testing.T) {
 	deliverEvents(client)
 
 	message := firstMessage(client, &s.workspace)
-	stored := events(client, &s.workspace)
+	stored := storedEvents(client, &s.workspace)
 	if len(stored) != 2 || stored[0].EventType != models.SendEvent || stored[1].EventType != models.DeliveryEvent {
 		t.Fatalf("events = %+v", stored)
 	}
@@ -88,7 +88,7 @@ func TestEventsWithoutAKnownMessageAreExternalAndSanitised(t *testing.T) {
 
 	check(ingest.Ingest(client.Context(), &region, notification(topic, bounce(*s.region.ConfigSet))))
 
-	event := events(client, &s.workspace)[0]
+	event := storedEvents(client, &s.workspace)[0]
 	if event.Stream != models.ExternalStream || event.Recipient != "gone@example.com" || *event.Detail != "Permanent · General · 550 5.1.1 user unknown" {
 		t.Errorf("event = %s %s %s", event.Stream, event.Recipient, *event.Detail)
 	}
@@ -114,7 +114,7 @@ func TestOpensAndClicksKeepNoIPAddressOrUserAgent(t *testing.T) {
 
 	check(ingest.Ingest(client.Context(), &region, notification(topic, open)))
 
-	event := events(client, &s.workspace)[0]
+	event := storedEvents(client, &s.workspace)[0]
 	if event.EventType != models.OpenEvent || event.Detail != nil {
 		t.Errorf("event = %s %v", event.EventType, event.Detail)
 	}

@@ -7,21 +7,26 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"uuid"
+
+	"app/events"
+	"app/links"
 )
 
 type Campaign struct {
-	ID                uuid.UUID      `json:"id"`
-	WorkspaceID       uuid.UUID      `json:"workspace_id"`
-	Name              string         `json:"name"`
-	Status            CampaignStatus `json:"status" db:",default"`
-	ListID            uuid.UUID      `json:"list_id"`
-	TemplateVersionID uuid.UUID      `json:"template_version_id"`
-	FromAddress       string         `json:"from_address"`
-	IdentityID        *uuid.UUID     `json:"identity_id"`
-	Region            string         `json:"region"`
-	SubjectOverride   *string        `json:"subject_override"`
+	ID          uuid.UUID      `json:"id"`
+	WorkspaceID uuid.UUID      `json:"workspace_id"`
+	Name        string         `json:"name"`
+	Status      CampaignStatus `json:"status" db:",default"`
+	// ListID and TemplateVersionID are set unless another app relays the campaign.
+	ListID            *uuid.UUID `json:"list_id"`
+	TemplateVersionID *uuid.UUID `json:"template_version_id"`
+	FromAddress       string     `json:"from_address"`
+	IdentityID        *uuid.UUID `json:"identity_id"`
+	Region            string     `json:"region"`
+	SubjectOverride   *string    `json:"subject_override"`
 	// ReplyInboxID is the inbox that collects replies; without one they go to the From address.
 	ReplyInboxID *uuid.UUID `json:"reply_inbox_id"`
 	ScheduledAt  *time.Time `json:"scheduled_at"`
@@ -41,13 +46,36 @@ type Campaign struct {
 	// person resumed it anyway, so it doesn't stop again for the same emails.
 	HealthStop *string `json:"health_stop"`
 	// SkipUnengaged leaves out contacts who got several campaigns and opened or clicked none in months.
-	SkipUnengaged *bool      `json:"skip_unengaged" db:",default"`
-	CreatedBy     *uuid.UUID `json:"created_by"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	SkipUnengaged *bool `json:"skip_unengaged" db:",default"`
+	// SegmentID is the part of the list it goes to. AudienceFilter is the segment's filter as it was at launch, or one
+	// made just for this campaign.
+	SegmentID      *uuid.UUID       `json:"segment_id"`
+	AudienceFilter *db.JSON[Filter] `json:"audience_filter"`
+	// SubjectTest is how its subject lines are compared, when it has more than one. While TestEndsAt is ahead, most of the
+	// list waits for the winner.
+	SubjectTest     *db.JSON[SubjectTest] `json:"subject_test"`
+	TestEndsAt      *time.Time            `json:"test_ends_at"`
+	WinnerVariantID *uuid.UUID            `json:"winner_variant_id"`
+	// PublishedAt is when it was put in its list's public archive, where it shows once it starts.
+	PublishedAt *time.Time `json:"published_at"`
+	// Pace is a pace for this campaign alone, or nil for its sender's.
+	Pace *PaceName `json:"pace"`
+	// LinkTags are the UTM tags its links get. Campaigns from before there were any have none.
+	LinkTags *db.JSON[links.Tags] `json:"link_tags"`
+	// SendsBrokenLinks is set once a person chose to send it although some links don't work.
+	SendsBrokenLinks bool `json:"sends_broken_links"`
+	// RelayKey groups the requests an app makes for one bulk email. Only relayed campaigns have it.
+	RelayKey *string `json:"-"`
+	// FeedID is the RSS feed it was made from.
+	FeedID    *uuid.UUID `json:"feed_id"`
+	CreatedBy *uuid.UUID `json:"created_by"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 
-	Workspace  *Workspace          `json:"workspace,omitzero" model:"belongs_to"`
-	Recipients []CampaignRecipient `json:"recipients,omitzero" model:"has_many"`
+	Workspace      *Workspace          `json:"workspace,omitzero" model:"belongs_to"`
+	Recipients     []CampaignRecipient `json:"recipients,omitzero" model:"has_many"`
+	Variants       []CampaignVariant   `json:"variants,omitzero" model:"has_many"`
+	PlacementTests []PlacementTest     `json:"placement_tests,omitzero" model:"has_many"`
 }
 
 func (c *Campaign) SkipsUnengaged() bool {
@@ -74,8 +102,11 @@ type CampaignRecipient struct {
 	ID            uuid.UUID       `json:"id"`
 	CampaignID    uuid.UUID       `json:"campaign_id"`
 	WorkspaceID   uuid.UUID       `json:"workspace_id"`
-	ContactID     uuid.UUID       `json:"contact_id"`
+	ContactID     *uuid.UUID      `json:"contact_id"`
 	Email         string          `json:"email"`
+	Provider      Provider        `json:"provider" db:",default"`
+	Tier          Tier            `json:"tier" db:",default"`
+	VariantID     *uuid.UUID      `json:"variant_id"`
 	Status        RecipientStatus `json:"status"`
 	Attempts      int             `json:"attempts"`
 	NextAttemptAt *time.Time      `json:"next_attempt_at"`
@@ -83,8 +114,12 @@ type CampaignRecipient struct {
 	SesMessageID  *string         `json:"ses_message_id"`
 	SentAt        *time.Time      `json:"sent_at"`
 	MessageID     *uuid.UUID      `json:"message_id"`
-	CreatedAt     time.Time       `json:"created_at"`
-	UpdatedAt     time.Time       `json:"updated_at"`
+	// RelayedEmailID is what a relayed campaign sends them, with their own Vars filled in, and Reference its Message-Id.
+	RelayedEmailID *uuid.UUID               `json:"-"`
+	Vars           *db.JSON[map[string]any] `json:"-"`
+	Reference      *string                  `json:"-"`
+	CreatedAt      time.Time                `json:"created_at"`
+	UpdatedAt      time.Time                `json:"updated_at"`
 }
 
 type RecipientStatus string
@@ -129,15 +164,35 @@ func FinishCampaignIfDone(ctx context.Context, campaignID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	_, err = model.Query[Campaign]().
+	completed, err := model.Query[Campaign]().
 		WhereEq("id", campaignID).
 		WhereEq("status", CampaignSending).
 		DoesntHaveWhere[CampaignRecipient]("recipients", func(q *model.Builder[CampaignRecipient]) *model.Builder[CampaignRecipient] {
 		return q.WhereIn("status", []RecipientStatus{RecipientQueued, RecipientSending})
 	}).
 		Update(ctx, db.Values{"status": CampaignCompleted, "completed_at": date.Now(ctx)})
+	if err != nil || completed == 0 {
+		return err
+	}
+	campaign, err := model.Find[Campaign](ctx, campaignID)
+	if err != nil {
+		return err
+	}
 
-	return err
+	return campaign.Announce(ctx, events.CampaignCompleted)
+}
+
+// Announce tells whoever listens that the campaign started, paused or completed.
+func (c *Campaign) Announce(ctx context.Context, kind events.Type) error {
+	return event.Dispatch(ctx, events.Activity{
+		WorkspaceID: c.WorkspaceID,
+		Type:        kind,
+		OccurredAt:  date.Now(ctx),
+		Data: map[string]any{
+			"campaign_id": c.ID, "name": c.Name, "status": c.Status, "list_id": c.ListID, "from": c.FromAddress,
+			"total": c.Total, "sent": c.Sent, "failed": c.Failed, "reason": c.PauseReason,
+		},
+	})
 }
 
 // recipientStatusFor is what a campaign recipient becomes when the email to them settles.
@@ -169,6 +224,11 @@ func FinishCampaignRecipient(ctx context.Context, message *Message) error {
 		return err
 	}
 	previous := recipient.Status
+	if status == RecipientSent && previous != RecipientSent && recipient.ContactID != nil {
+		if err := MarkCampaignSent(ctx, recipient.WorkspaceID, *recipient.ContactID, date.Now(ctx)); err != nil {
+			return err
+		}
+	}
 	values := db.Values{"status": status, "ses_message_id": message.SesMessageID, "message_id": message.ID}
 	if status == RecipientSent {
 		values["sent_at"] = date.Now(ctx)
@@ -200,3 +260,7 @@ func FinishCampaignRecipient(ctx context.Context, message *Message) error {
 
 	return FinishCampaignIfDone(ctx, recipient.CampaignID)
 }
+
+// FeedbackID is the short name a campaign or automation goes by in Google Postmaster Tools, which groups spam complaints
+// by it.
+func FeedbackID(id uuid.UUID) string { return id.String()[24:] }

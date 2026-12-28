@@ -123,7 +123,7 @@ func (m *menu) suggest(ctx context.Context, workspace *models.Workspace) error {
 }
 
 func (m *menu) search(ctx context.Context, workspace *models.Workspace, q string) error {
-	like := "%" + strings.TrimLeft(q, "#@") + "%"
+	text := strings.TrimLeft(q, "#@")
 
 	if !strings.HasPrefix(q, "@") {
 		query := model.Related[models.Conversation](workspace, "conversations").With("inbox")
@@ -153,7 +153,7 @@ func (m *menu) search(ctx context.Context, workspace *models.Workspace, q string
 	}
 
 	if !strings.HasPrefix(q, "@") {
-		templates, err := model.Related[models.Template](workspace, "templates").WhereLike("name", like, false).OrderBy("name").Limit(4).Get(ctx)
+		templates, err := model.Related[models.Template](workspace, "templates").WhereContains("name", text).OrderBy("name").Limit(4).Get(ctx)
 		if err != nil {
 			return err
 		}
@@ -164,9 +164,7 @@ func (m *menu) search(ctx context.Context, workspace *models.Workspace, q string
 
 	contacts, err := model.Query[models.Contact]().
 		WhereEq("workspace_id", workspace.ID).
-		WhereGroup(func(q *model.Builder[models.Contact]) *model.Builder[models.Contact] {
-			return q.WhereLike("email", like, false).OrWhereLike("name", like, false)
-		}).
+		Scope(models.Containing[models.Contact](text, "email", "name")).
 		OrderBy("email").
 		Limit(4).
 		Get(ctx)

@@ -487,6 +487,602 @@
                     }
                 }
             }
+        },
+        "/webhooks": {
+            "get": {
+                "summary": "List webhook endpoints",
+                "responses": {
+                    "200": {
+                        "description": "The endpoints",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/Webhook"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            },
+            "post": {
+                "summary": "Add a webhook endpoint",
+                "description": "The answer has the signing secret. Sesame shows it only this once.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WebhookRequest"
+                            },
+                            "example": {
+                                "url": "https://example.com/webhooks/sesame",
+                                "event_types": ["email.bounced", "contact.unsubscribed"]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Webhook"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/webhooks/{webhook}": {
+            "get": {
+                "summary": "Get a webhook endpoint",
+                "parameters": [
+                    {
+                        "name": "webhook",
+                        "in": "path",
+                        "required": true,
+                        "description": "The endpoint's id.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The endpoint",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Webhook"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            },
+            "put": {
+                "summary": "Update a webhook endpoint",
+                "parameters": [
+                    {
+                        "name": "webhook",
+                        "in": "path",
+                        "required": true,
+                        "description": "The endpoint's id.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WebhookRequest"
+                            },
+                            "example": {
+                                "url": "https://example.com/webhooks/sesame",
+                                "event_types": ["email.bounced", "contact.unsubscribed"]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The updated endpoint",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Webhook"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            },
+            "delete": {
+                "summary": "Remove a webhook endpoint",
+                "parameters": [
+                    {
+                        "name": "webhook",
+                        "in": "path",
+                        "required": true,
+                        "description": "The endpoint's id.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Removed"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/send/batch": {
+            "post": {
+                "summary": "Send up to 100 emails",
+                "description": "Each email is accepted or refused on its own, so one mistake doesn't stop the others. The request can be up to 12 MB with its attachments. An Idempotency-Key covers the whole batch.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/BatchRequest"
+                            },
+                            "example": {
+                                "messages": [
+                                    {
+                                        "from": "Acme <hello@acme.io>",
+                                        "to": ["giulia@example.com"],
+                                        "subject": "Your receipt",
+                                        "text": "Thanks for your order."
+                                    },
+                                    {
+                                        "from": "Acme <hello@acme.io>",
+                                        "to": ["marco@example.com"],
+                                        "subject": "See you tomorrow",
+                                        "text": "Your visit is at 9:00.",
+                                        "send_at": "2027-01-15T09:00:00Z"
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "One result per message",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BatchResult"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                },
+                "parameters": [
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "description": "Up to 255 characters. Repeating a request with the same key and body returns the first message instead of sending again.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 255
+                        }
+                    }
+                ]
+            }
+        },
+        "/messages/{message}": {
+            "get": {
+                "summary": "Get an email",
+                "description": "Its state and everything that happened to it.",
+                "parameters": [
+                    {
+                        "name": "message",
+                        "in": "path",
+                        "required": true,
+                        "description": "The id you got when sending it.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The email",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Message"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            },
+            "delete": {
+                "summary": "Cancel an email",
+                "description": "Works while it's scheduled or queued. Once it's on its way the answer is 409.",
+                "parameters": [
+                    {
+                        "name": "message",
+                        "in": "path",
+                        "required": true,
+                        "description": "The id you got when sending it.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Cancelled",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Queued"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/stats": {
+            "get": {
+                "summary": "Get stats",
+                "description": "Counts by when things happened, for as long as Sesame keeps events.",
+                "parameters": [
+                    {
+                        "name": "from",
+                        "in": "query",
+                        "description": "First day, in UTC. 30 days back unless you set it.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "to",
+                        "in": "query",
+                        "description": "Last day, in UTC. Today unless you set it.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "group_by",
+                        "in": "query",
+                        "description": "day, campaign, identity or provider. Without it you get one total.",
+                        "schema": {
+                            "type": "string",
+                            "enum": ["day", "campaign", "identity", "provider"]
+                        }
+                    },
+                    {
+                        "name": "stream",
+                        "in": "query",
+                        "description": "transactional or marketing. External is mail sent straight through SES.",
+                        "schema": {
+                            "type": "string",
+                            "enum": ["transactional", "marketing", "external"]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The numbers",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Stats"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/events": {
+            "post": {
+                "summary": "Report an event",
+                "description": "Tells Sesame what somebody did in your product. Events start automations, move people on in them, show on the contact’s page and can be used in segments. They never put anyone on a list. Kept for a year. The key needs Events access.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TrackEvent"
+                            },
+                            "example": {
+                                "email": "ana@example.com",
+                                "name": "trial_ending",
+                                "properties": {
+                                    "plan": "pro",
+                                    "days_left": 3
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "Accepted. id and contact_id say what was saved.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "contact_id": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/events/batch": {
+            "post": {
+                "summary": "Report up to 100 events",
+                "description": "Each is accepted or refused on its own: data has a result for each event, in the same order, with its id or an error.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TrackBatch"
+                            },
+                            "example": {
+                                "events": [
+                                    {
+                                        "email": "ana@example.com",
+                                        "name": "trial_ending",
+                                        "properties": {
+                                            "plan": "pro",
+                                            "days_left": 3
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "A result for each event.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/automations/{automation}/enrollments": {
+            "post": {
+                "summary": "Start an automation for somebody",
+                "description": "Works for every automation that is on, whatever else starts it. started is false when the person is in it already or had their turn. A key with Events access can do this.",
+                "parameters": [
+                    {
+                        "name": "automation",
+                        "in": "path",
+                        "required": true,
+                        "description": "The automation’s ID, from its Starts when row.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StartAutomation"
+                            },
+                            "example": {
+                                "email": "ana@example.com",
+                                "properties": {
+                                    "plan": "pro"
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "Accepted.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "status": {
+                                            "type": "string"
+                                        },
+                                        "started_at": {
+                                            "type": "string",
+                                            "format": "date-time"
+                                        },
+                                        "started": {
+                                            "type": "boolean"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/automations/{automation}/enrollments/{email}": {
+            "delete": {
+                "summary": "Take somebody out of an automation",
+                "description": "They get nothing more from it. This succeeds too when they aren’t in it.",
+                "parameters": [
+                    {
+                        "name": "automation",
+                        "in": "path",
+                        "required": true,
+                        "description": "The automation’s ID, from its Starts when row.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "email",
+                        "in": "path",
+                        "required": true,
+                        "description": "The person’s email address.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "They’re out."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -563,6 +1159,36 @@
                     "region": {
                         "type": "string",
                         "description": "Send from this region. By default the workspace's home region, or the first region where the sender is verified."
+                    },
+                    "attachments": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "description": "Files to attach. The whole request, attachments included, can be up to 10 MB.",
+                        "items": {
+                            "type": "object",
+                            "required": ["filename", "content"],
+                            "properties": {
+                                "filename": {
+                                    "type": "string",
+                                    "maxLength": 255
+                                },
+                                "content": {
+                                    "type": "string",
+                                    "format": "byte",
+                                    "description": "The file, in base64."
+                                },
+                                "content_type": {
+                                    "type": "string",
+                                    "maxLength": 127,
+                                    "description": "By default, read from the filename."
+                                }
+                            }
+                        }
+                    },
+                    "send_at": {
+                        "type": "string",
+                        "description": "When to send it, up to 30 days ahead, such as 2027-01-15T09:00:00Z. Leave it out to send right away.",
+                        "format": "date-time"
                     }
                 }
             },
@@ -574,7 +1200,8 @@
                         "format": "uuid"
                     },
                     "state": {
-                        "type": "string"
+                        "type": "string",
+                        "enum": ["scheduled", "queued", "sending", "accepted", "rejected", "uncertain", "cancelled"]
                     }
                 }
             },
@@ -598,7 +1225,10 @@
                                     "plan_required",
                                     "not_found",
                                     "list_in_use",
-                                    "unsubscribed"
+                                    "unsubscribed",
+                                    "scope",
+                                    "already_sent",
+                                    "not_active"
                                 ]
                             },
                             "message": {
@@ -786,6 +1416,297 @@
                     "updated_at": {
                         "type": "string",
                         "format": "date-time"
+                    },
+                    "email_check": {
+                        "type": "object",
+                        "description": "What looks wrong with the address. Only when the contact is saved; the contact is saved either way.",
+                        "properties": {
+                            "problem": {
+                                "type": "string",
+                                "description": "Missing when nothing looks wrong.",
+                                "enum": ["mistyped", "unreachable", "disposable"]
+                            },
+                            "suggestion": {
+                                "type": "string",
+                                "description": "What they probably meant."
+                            },
+                            "role": {
+                                "type": "boolean",
+                                "description": "An address like info@ that several people read."
+                            }
+                        }
+                    }
+                }
+            },
+            "WebhookRequest": {
+                "type": "object",
+                "required": ["url"],
+                "properties": {
+                    "url": {
+                        "type": "string",
+                        "description": "Where to send events. Must start with https://.",
+                        "maxLength": 2000
+                    },
+                    "event_types": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "email.sent",
+                                "email.delivered",
+                                "email.delivery_delayed",
+                                "email.bounced",
+                                "email.complained",
+                                "email.rejected",
+                                "email.failed",
+                                "email.opened",
+                                "email.clicked",
+                                "contact.subscribed",
+                                "contact.confirmed",
+                                "contact.unsubscribed",
+                                "inbound.received",
+                                "campaign.started",
+                                "campaign.paused",
+                                "campaign.completed",
+                                "deliverability.provider_status_changed"
+                            ]
+                        },
+                        "description": "Without any, bounces, spam complaints, rejected and failed emails, and unsubscribes."
+                    },
+                    "description": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "enabled": {
+                        "type": "boolean",
+                        "description": "Turning an endpoint back on also clears its record of failures."
+                    }
+                }
+            },
+            "Webhook": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "url": {
+                        "type": "string"
+                    },
+                    "event_types": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "enabled": {
+                        "type": "boolean"
+                    },
+                    "disabled_reason": {
+                        "type": ["string", "null"]
+                    },
+                    "failing_since": {
+                        "type": ["string", "null"],
+                        "format": "date-time"
+                    },
+                    "secret": {
+                        "type": "string",
+                        "description": "Only in the answer that creates the endpoint."
+                    }
+                }
+            },
+            "BatchRequest": {
+                "type": "object",
+                "required": ["messages"],
+                "properties": {
+                    "messages": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                            "$ref": "#/components/schemas/SendRequest"
+                        }
+                    }
+                }
+            },
+            "BatchResult": {
+                "type": "object",
+                "required": ["data"],
+                "properties": {
+                    "data": {
+                        "type": "array",
+                        "description": "One result for each message, in the same order: an id and state, or an error.",
+                        "items": {
+                            "oneOf": [
+                                {
+                                    "$ref": "#/components/schemas/Queued"
+                                },
+                                {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "Message": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "state": {
+                        "type": "string",
+                        "enum": ["scheduled", "queued", "sending", "accepted", "rejected", "uncertain", "cancelled"]
+                    },
+                    "reason": {
+                        "type": ["string", "null"],
+                        "description": "Why it was rejected."
+                    },
+                    "from": {
+                        "type": "string"
+                    },
+                    "to": {
+                        "type": "string",
+                        "description": "The first recipients."
+                    },
+                    "client_ref": {
+                        "type": ["string", "null"]
+                    },
+                    "region": {
+                        "type": "string"
+                    },
+                    "send_at": {
+                        "type": ["string", "null"],
+                        "format": "date-time"
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "events": {
+                        "type": "array",
+                        "description": "What happened to it, oldest first, as webhooks send it.",
+                        "items": {
+                            "type": "object"
+                        }
+                    }
+                }
+            },
+            "Stats": {
+                "type": "object",
+                "properties": {
+                    "from": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "to": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "data": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "group": {
+                                    "type": "string",
+                                    "description": "The day, or the id of the campaign or sender, or the provider."
+                                },
+                                "name": {
+                                    "type": "string",
+                                    "description": "The campaign's or sender's name."
+                                },
+                                "sent": {
+                                    "type": "integer"
+                                },
+                                "delivered": {
+                                    "type": "integer"
+                                },
+                                "delayed": {
+                                    "type": "integer"
+                                },
+                                "hard_bounced": {
+                                    "type": "integer",
+                                    "description": "The address doesn't work."
+                                },
+                                "soft_bounced": {
+                                    "type": "integer",
+                                    "description": "A passing problem, or a block."
+                                },
+                                "complained": {
+                                    "type": "integer",
+                                    "description": "Marked as spam. Gmail doesn't report these."
+                                },
+                                "opened": {
+                                    "type": "integer",
+                                    "description": "Emails a person opened. Automatic opens don't count."
+                                },
+                                "clicked": {
+                                    "type": "integer"
+                                },
+                                "unsubscribed": {
+                                    "type": "integer",
+                                    "description": "Left the list within a week of a campaign."
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "TrackEvent": {
+                "type": "object",
+                "required": ["email", "name"],
+                "properties": {
+                    "email": {
+                        "type": "string",
+                        "description": "Who did it. A contact is made for a new address, on no list.",
+                        "format": "email"
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "What happened, such as trial_ending. Up to 64 small letters, numbers and _ . : -"
+                    },
+                    "properties": {
+                        "type": "object",
+                        "description": "What automations and emails can use, as event.plan for plan. Up to 8 KB."
+                    },
+                    "attributes": {
+                        "type": "object",
+                        "description": "Fields to save on the contact, next to the ones they have."
+                    },
+                    "occurred_at": {
+                        "type": "string",
+                        "description": "When it happened, if that isn't now.",
+                        "format": "date-time"
+                    }
+                }
+            },
+            "TrackBatch": {
+                "type": "object",
+                "required": ["events"],
+                "properties": {
+                    "events": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/TrackEvent"
+                        },
+                        "maxItems": 100
+                    }
+                }
+            },
+            "StartAutomation": {
+                "type": "object",
+                "required": ["email"],
+                "properties": {
+                    "email": {
+                        "type": "string",
+                        "description": "Who to start it for.",
+                        "format": "email"
+                    },
+                    "properties": {
+                        "type": "object",
+                        "description": "What its emails can use, as event.plan for plan."
                     }
                 }
             }

@@ -20,6 +20,7 @@ import (
 	"go.laravel.com/storage"
 	"uuid"
 
+	"app/mailbox"
 	"app/models"
 )
 
@@ -98,6 +99,10 @@ func (j ImportContacts) Handle(ctx context.Context) error {
 		return model.Update(ctx, &imp, db.Values{"status": models.ImportFailed, "error": string(refused), "finished_at": date.Now(ctx)})
 	}
 
+	if err := mailbox.LearnContacts(ctx); err != nil {
+		return err
+	}
+
 	return model.Update(ctx, &imp, db.Values{"status": models.ImportDone, "finished_at": date.Now(ctx)})
 }
 
@@ -142,6 +147,10 @@ func run(ctx context.Context, imp *models.ContactImport, offset int) (int, error
 		invalid:    int(imp.Invalid),
 		duplicates: int(imp.Duplicates),
 		skipped:    int(imp.Suppressed),
+		flagged:    imp.Flagged,
+	}
+	if imp.FlaggedExamples != nil {
+		tally.examples = imp.FlaggedExamples.V
 	}
 	for _, prior := range rows[:offset] {
 		if email := strings.ToLower(cell(prior, emailAt)); plausibleEmail(email) {
@@ -153,9 +162,21 @@ func run(ctx context.Context, imp *models.ContactImport, offset int) (int, error
 	end := min(offset+rowsPerJob, len(rows))
 	for chunk := range slices.Chunk(rows[offset:end], progressEvery) {
 		admitted := make([]importMember, 0, len(chunk))
+		checks := map[string]mailbox.AddressCheck{}
+		if imp.Checked {
+			emails := []string{}
+			for _, row := range chunk {
+				if email := strings.ToLower(cell(row, emailAt)); plausibleEmail(email) {
+					emails = append(emails, email)
+				}
+			}
+			if checks, err = mailbox.CheckAddresses(ctx, emails); err != nil {
+				return 0, err
+			}
+		}
 		for _, row := range chunk {
 			email := strings.ToLower(cell(row, emailAt))
-			if tally.admit(email) {
+			if tally.admit(email, checks[email].Problem != "") {
 				admitted = append(admitted, memberFrom(header, row, email))
 			}
 		}
@@ -365,11 +386,12 @@ type importTally struct {
 	suppressed map[string]bool
 	members    map[string]models.MemberStatus
 
-	imported, updated, invalid, duplicates, skipped int
+	imported, updated, invalid, duplicates, skipped, flagged int
+	examples                                                 []string
 }
 
 // admit reports whether the address should be subscribed, and counts it either way.
-func (t *importTally) admit(email string) bool {
+func (t *importTally) admit(email string, flagged bool) bool {
 	switch {
 	case !plausibleEmail(email):
 		t.invalid++
@@ -386,6 +408,13 @@ func (t *importTally) admit(email string) bool {
 		return false
 	case member:
 		t.updated++
+	case flagged:
+		t.flagged++
+		if len(t.examples) < 10 {
+			t.examples = append(t.examples, email)
+		}
+
+		return false
 	default:
 		t.imported++
 	}
@@ -397,6 +426,7 @@ func (t *importTally) progress(total int) db.Values {
 	return db.Values{
 		"total": total, "imported": t.imported, "updated": t.updated,
 		"invalid": t.invalid, "duplicates": t.duplicates, "suppressed": t.skipped,
+		"flagged": t.flagged, "flagged_examples": db.NewJSON(t.examples),
 	}
 }
 

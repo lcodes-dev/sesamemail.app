@@ -3,15 +3,16 @@ package commands
 import (
 	"context"
 	"flag"
+	"fmt"
 	"time"
 
 	"go.laravel.com/cache"
 	"go.laravel.com/config"
 	"go.laravel.com/console"
-	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/urls"
 
+	"app/actions"
 	"app/aws"
 	"app/models"
 	"app/onboarding"
@@ -64,29 +65,12 @@ func (*AwsSyncWebhooks) sync(ctx context.Context, c *console.Console) error {
 	}
 	for i := range regions {
 		region := &regions[i]
-		if region.WiringStatus == models.WiringReady && region.TopicARN != nil {
-			endpoint, err := urls.Route(ctx, "webhooks.ses.events", "connection_region", region.ID)
-			if err != nil {
-				return err
-			}
-			sub, err := driver.SubscribeHTTPS(ctx, region.Target(), *region.TopicARN, endpoint)
-			if err != nil {
-				return err
-			}
-			if err := model.Update(ctx, region, db.Values{"subscription_arn": sub}); err != nil {
-				return err
-			}
-			c.Line("Events  " + region.Region + " → " + endpoint)
+		subscribed, err := actions.SubscribeRegion(ctx, driver, region)
+		for _, topic := range subscribed {
+			c.Line(fmt.Sprintf("%-7s %s → %s", topic.Topic, region.Region, topic.Endpoint))
 		}
-		if region.ReceivingStatus != nil && *region.ReceivingStatus == models.WiringReady && region.InboundTopicARN != nil {
-			endpoint, err := urls.Route(ctx, "webhooks.ses.inbound", "connection_region", region.ID)
-			if err != nil {
-				return err
-			}
-			if _, err := driver.SubscribeHTTPS(ctx, region.Target(), *region.InboundTopicARN, endpoint); err != nil {
-				return err
-			}
-			c.Line("Inbound " + region.Region + " → " + endpoint)
+		if err != nil {
+			return err
 		}
 	}
 

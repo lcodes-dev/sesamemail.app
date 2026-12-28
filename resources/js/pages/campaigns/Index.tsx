@@ -9,8 +9,9 @@ import Pill from '@/components/ui/Pill';
 import ProgressBar from '@/components/ui/ProgressBar';
 import AppLayout from '@/layouts/AppLayout';
 import { dateTime, number } from '@/lib/format';
+import { label } from '@/lib/labels';
 import { useQuery, useWorkspace } from '@/lib/hooks';
-import type { ApprovedEmail, CampaignStatus, SenderOption } from '@/types';
+import type { ApprovedEmail, CampaignStatus, FilterOptions, LinkTags, Segment, SenderOption, Paces } from '@/types';
 
 interface Row {
     id: string;
@@ -19,9 +20,10 @@ interface Row {
     total: number;
     sent: number;
     failed: number;
-    list: string;
-    template: string;
-    number: number;
+    /** Another app sends the campaign when these are null. */
+    list: string | null;
+    template: string | null;
+    number: number | null;
     scheduled_at: string | null;
 }
 
@@ -32,9 +34,24 @@ interface Props {
     emails: ApprovedEmail[];
     inboxes: { id: string; name: string }[];
     reply_inbox_id: string | null;
+    link_tags: LinkTags;
+    segments: Segment[];
+    filter_options: FilterOptions;
+    paces: Paces;
 }
 
-export default function Index({ campaigns, lists, senders, emails, inboxes, reply_inbox_id }: Props) {
+export default function Index({
+    campaigns,
+    lists,
+    senders,
+    emails,
+    inboxes,
+    reply_inbox_id,
+    link_tags,
+    segments,
+    filter_options,
+    paces,
+}: Props) {
     const { base } = useWorkspace();
     const [creating, setCreating] = useState(useQuery().has('new'));
 
@@ -72,7 +89,7 @@ export default function Index({ campaigns, lists, senders, emails, inboxes, repl
                                         </Link>
                                     </td>
                                     <td>
-                                        <Pill status={campaign.status}>{campaign.status}</Pill>
+                                        <Pill status={campaign.status}>{label(campaign.status)}</Pill>
                                         {campaign.status === 'scheduled' && campaign.scheduled_at && (
                                             <span className="block text-xs text-ink-muted">
                                                 {dateTime(campaign.scheduled_at)}
@@ -93,9 +110,11 @@ export default function Index({ campaigns, lists, senders, emails, inboxes, repl
                                             )}
                                         </span>
                                     </td>
-                                    <td className="max-sm:hidden">{campaign.list}</td>
+                                    <td className="max-sm:hidden">{campaign.list ?? 'API'}</td>
                                     <td className="text-ink-muted max-md:hidden">
-                                        {campaign.template} v{campaign.number}
+                                        {campaign.template
+                                            ? `${campaign.template} v${campaign.number}`
+                                            : 'Sent by your app'}
                                     </td>
                                 </tr>
                             );
@@ -112,6 +131,10 @@ export default function Index({ campaigns, lists, senders, emails, inboxes, repl
                     emails={emails}
                     inboxes={inboxes}
                     reply_inbox_id={reply_inbox_id}
+                    link_tags={link_tags}
+                    segments={segments}
+                    filter_options={filter_options}
+                    paces={paces}
                     remembered={campaigns.length > 0}
                     onClose={() => setCreating(false)}
                 />

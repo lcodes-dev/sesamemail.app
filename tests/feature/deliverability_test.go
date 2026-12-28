@@ -89,7 +89,7 @@ func TestSendsCountTowardTheQuotaBetweenRefreshes(t *testing.T) {
 func TestANewSenderWarmsUp(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)
-	setPolicy(client, models.PolicyWarmupFirstDay, 1)
+	setPolicy(client, models.PolicyWarmupPaces, map[string]any{"moderate": map[string]any{"start": 1, "growth": 1.5, "every": 1}})
 	campaign := s.sending(client)
 	client.Freeze()
 	fake := tests.FakeAWS(client)
@@ -102,7 +102,7 @@ func TestANewSenderWarmsUp(t *testing.T) {
 		t.Fatalf("sent = %d, want 1", len(fake.Sent()))
 	}
 	campaign = reloadCampaign(client, &campaign)
-	if campaign.Status != models.CampaignSending || campaign.HoldReason == nil || !strings.Contains(*campaign.HoldReason, "Warming up acme.io") {
+	if campaign.Status != models.CampaignSending || campaign.HoldReason == nil || !strings.Contains(*campaign.HoldReason, "at today’s warm-up limit of 1 (1 left)") {
 		t.Errorf("campaign = %s %v", campaign.Status, campaign.HoldReason)
 	}
 
@@ -148,7 +148,7 @@ func TestACampaignWhoseEmailsBounceStopsItself(t *testing.T) {
 	}
 
 	// Resuming is the person's call: the campaign doesn't stop itself again for the same bounces.
-	if reason := must(actions.ResumeCampaign(client.Context(), &campaign)); reason != "" {
+	if reason := must(actions.ResumeCampaign(client.Context(), &campaign, &s.owner, false)); reason != "" {
 		t.Fatalf("resume = %s", reason)
 	}
 	check(campaigns.Feed(client.Context()))
@@ -166,13 +166,13 @@ func TestACampaignNeedsDMARCOnItsDomain(t *testing.T) {
 	campaign := s.draft(client)
 	check(model.Update(client.Context(), &campaign, db.Values{"from_address": "hi@news.bare.io"}))
 
-	err := actions.LaunchDraft(client.Context(), &campaign)
+	err := actions.LaunchDraft(client.Context(), &campaign, &s.owner, false)
 
 	if err == nil || !strings.Contains(err.Error(), "_dmarc.bare.io") {
 		t.Errorf("err = %v", err)
 	}
 	tests.FakeAWS(client).Publish(dns.TXT, "_dmarc.bare.io", "v=DMARC1; p=reject")
-	check(actions.LaunchDraft(client.Context(), &campaign))
+	check(actions.LaunchDraft(client.Context(), &campaign, &s.owner, false))
 }
 
 func TestACampaignFromALoneAddressNeedsItsDomainVerified(t *testing.T) {
@@ -185,7 +185,7 @@ func TestACampaignFromALoneAddressNeedsItsDomainVerified(t *testing.T) {
 	campaign := s.draft(client)
 	check(model.Update(client.Context(), &campaign, db.Values{"from_address": "me@gmail.example"}))
 
-	err := actions.LaunchDraft(client.Context(), &campaign)
+	err := actions.LaunchDraft(client.Context(), &campaign, &s.owner, false)
 
 	if err == nil || !strings.Contains(err.Error(), "Verify gmail.example as a domain") {
 		t.Errorf("err = %v", err)
@@ -198,10 +198,12 @@ func pastCampaigns(client *laraveltest.Client, s *campaignSetup, contact models.
 	for range n {
 		past := s.draft(client)
 		check(model.Create(client.Context(), &models.CampaignRecipient{
-			CampaignID: past.ID, WorkspaceID: s.workspace.ID, ContactID: contact.ID, Email: contact.Email,
+			CampaignID: past.ID, WorkspaceID: s.workspace.ID, ContactID: &contact.ID, Email: contact.Email,
 			Status: models.RecipientSent, SentAt: &sentAt,
 		}))
+		check(models.MarkCampaignSent(client.Context(), s.workspace.ID, contact.ID, sentAt))
 	}
+	check(model.Update(client.Context(), &contact, db.Values{"created_at": sentAt.AddDate(0, -6, 0)}))
 }
 
 func TestPeopleWhoStoppedEngagingAreSkipped(t *testing.T) {
@@ -210,7 +212,7 @@ func TestPeopleWhoStoppedEngagingAreSkipped(t *testing.T) {
 	ana, fay := contactNamed(client, &s.workspace, "ana@example.com"), contactNamed(client, &s.workspace, "fay@example.com")
 	pastCampaigns(client, &s, ana, 5)
 	pastCampaigns(client, &s, fay, 5)
-	check(model.Update(client.Context(), &fay, db.Values{"last_engaged_at": date.Now(client.Context()).AddDate(0, 0, -10)}))
+	check(models.MarkEngaged(client.Context(), s.workspace.ID, fay.ID, models.EngagedClick, date.Now(client.Context()).AddDate(0, 0, -10)))
 
 	campaign := s.sending(client)
 
@@ -238,22 +240,20 @@ func TestAnOpenMarksTheContactEngaged(t *testing.T) {
 
 	deliverEvents(client)
 
-	if gil := contactNamed(client, &s.workspace, "gil+open@example.com"); gil.LastEngagedAt == nil {
-		t.Error("gil wasn't marked engaged")
-	}
-	if ana := contactNamed(client, &s.workspace, "ana@example.com"); ana.LastEngagedAt != nil {
-		t.Errorf("ana engaged at %v", ana.LastEngagedAt)
-	}
+	gil := contactNamed(client, &s.workspace, "gil+open@example.com")
+	client.AssertDatabaseHas("contact_engagement", db.Values{"contact_id": gil.ID, "sends_since_engaged": 0})
+	ana := contactNamed(client, &s.workspace, "ana@example.com")
+	client.AssertDatabaseHas("contact_engagement", db.Values{"contact_id": ana.ID, "sends_since_engaged": 1, "last_engaged_at": nil})
 }
 
 func TestEachProviderIsSpreadThroughTheSend(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)
-	campaign := s.sending(client, "ivy@example.com", "jon@example.com", "kim@other.io")
+	campaign := s.sending(client, "ivy@example.com", "jon@example.com", "kim@gmail.com")
 
 	order := must(model.Related[models.CampaignRecipient](&campaign, "recipients").OrderBy("next_attempt_at").Pluck[string](client.Context(), "email"))
 
-	if len(order) != 5 || order[2] != "kim@other.io" {
+	if len(order) != 5 || order[2] != "kim@gmail.com" {
 		t.Errorf("order = %v", order)
 	}
 }

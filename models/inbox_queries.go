@@ -65,13 +65,9 @@ func (f ConversationFilter) Query(workspaceID, userID uuid.UUID) *model.Builder[
 	return query.OrderByDesc("last_message_at").OrderByDesc("id")
 }
 
-// Mentioning narrows the conversations to those whose subject, customer email or customer name contains text.
+// Mentioning keeps the conversations whose subject, customer email or customer name contains text.
 func Mentioning(query *model.Builder[Conversation], text string) *model.Builder[Conversation] {
-	like := "%" + text + "%"
-
-	return query.WhereGroup(func(q *model.Builder[Conversation]) *model.Builder[Conversation] {
-		return q.WhereLike("subject", like, false).OrWhereLike("customer_email", like, false).OrWhereLike("customer_name", like, false)
-	})
+	return query.Scope(Containing[Conversation](text, "subject", "customer_email", "customer_name"))
 }
 
 func inView(view ConversationView) *model.Builder[Conversation] {

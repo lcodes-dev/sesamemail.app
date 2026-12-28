@@ -2,8 +2,10 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,7 +19,10 @@ import (
 
 	"app/billing"
 	"app/dns"
+	"app/events"
+	"app/links"
 	"app/models"
+	"app/segments"
 	"app/services"
 )
 
@@ -30,7 +35,19 @@ type NewCampaign struct {
 	ReplyInboxID      *uuid.UUID
 	ScheduledAt       *time.Time
 	SkipUnengaged     *bool
-	Launch            bool
+	LinkTags          *links.Tags
+	// SegmentID or Filter narrow the list down; without either everyone on it gets the email.
+	SegmentID *uuid.UUID
+	Filter    *models.Filter
+	// SubjectTest compares subject lines; without one everybody gets the email's own.
+	SubjectTest *NewSubjectTest
+	// Pace is how fast it grows at each provider; without one it goes at its sender's.
+	Pace *ChosenPace
+	// Publish puts it in the list's public archive once it starts.
+	Publish bool
+	Launch  bool
+	// SendAnyway launches it although some of its links don't work.
+	SendAnyway bool
 }
 
 // CreateCampaign validates the approved template, sender, and optional reply inbox, creates the campaign in one
@@ -71,11 +88,25 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 		}
 	}
 
+	filter, err := chosenFilter(ctx, workspace, input)
+	if err != nil {
+		return models.Campaign{}, err
+	}
+	subjects, err := subjectsOf(input.SubjectTest)
+	if err != nil {
+		return models.Campaign{}, err
+	}
+
 	if input.Launch {
 		if reason, err := launchReady(ctx, workspace, &sender, input.FromAddress); err != nil {
 			return models.Campaign{}, err
 		} else if reason != "" {
 			return models.Campaign{}, Invalid("campaign", reason)
+		}
+		if !input.SendAnyway {
+			if err := refuseBrokenLinks(ctx, input.TemplateVersionID); err != nil {
+				return models.Campaign{}, err
+			}
 		}
 	}
 
@@ -89,8 +120,8 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 			WorkspaceID:       workspace.ID,
 			Name:              input.Name,
 			Status:            models.CampaignDraft,
-			ListID:            input.ListID,
-			TemplateVersionID: input.TemplateVersionID,
+			ListID:            &input.ListID,
+			TemplateVersionID: &input.TemplateVersionID,
 			FromAddress:       input.FromAddress,
 			IdentityID:        &sender.ID,
 			Region:            sender.Region,
@@ -98,10 +129,33 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 			ReplyInboxID:      input.ReplyInboxID,
 			ScheduledAt:       input.ScheduledAt,
 			SkipUnengaged:     input.SkipUnengaged,
+			LinkTags:          linkTags(input.LinkTags),
+			SegmentID:         input.SegmentID,
+			AudienceFilter:    filter,
+			SendsBrokenLinks:  input.Launch && input.SendAnyway,
 			CreatedBy:         &user.ID,
+		}
+		if input.Publish {
+			campaign.PublishedAt = new(date.Now(ctx))
+		}
+		if len(subjects) > 0 {
+			campaign.SubjectTest = new(db.NewJSON(input.SubjectTest.SubjectTest))
 		}
 		if err := model.Create(ctx, &campaign); err != nil {
 			return campaign, err
+		}
+		if err := addVariants(ctx, &campaign, subjects); err != nil {
+			return campaign, err
+		}
+		if input.Pace != nil {
+			if err := ChangeCampaignPace(ctx, &campaign, &sender, user, *input.Pace); err != nil {
+				return campaign, err
+			}
+		}
+		if campaign.SendsBrokenLinks {
+			if err := auditBrokenLinks(ctx, &campaign, user); err != nil {
+				return campaign, err
+			}
 		}
 		if input.Launch {
 			if err := LaunchCampaign(ctx, &campaign, &sender); err != nil {
@@ -111,6 +165,46 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 
 		return campaign, nil
 	})
+}
+
+// chosenFilter is the filter made for this campaign, after checking it and the segment it could have instead.
+func chosenFilter(ctx context.Context, workspace *models.Workspace, input NewCampaign) (*db.JSON[models.Filter], error) {
+	if input.SegmentID != nil {
+		ours, err := model.Query[models.Segment]().WhereEq("id", *input.SegmentID).WhereEq("workspace_id", workspace.ID).
+			WhereEq("list_id", input.ListID).Exists(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !ours {
+			return nil, Invalid("segment_id", "Pick one of the list's segments.")
+		}
+		return nil, nil
+	}
+	if input.Filter == nil || len(input.Filter.Conditions) == 0 {
+		return nil, nil
+	}
+	_, _, err := segments.Compile(ctx, workspace.ID, input.ListID, *input.Filter)
+	if wrong, ok := errors.AsType[segments.Invalid](err); ok {
+		return nil, Invalid("filter", string(wrong))
+	} else if err != nil {
+		return nil, err
+	}
+	stored := db.NewJSON(*input.Filter)
+
+	return &stored, nil
+}
+
+// freezeSegment copies the segment's filter to the campaign, so editing the segment later doesn't change who gets it.
+func freezeSegment(ctx context.Context, campaign *models.Campaign) error {
+	if campaign.SegmentID == nil {
+		return nil
+	}
+	segment, err := model.Find[models.Segment](ctx, *campaign.SegmentID)
+	if err != nil {
+		return err
+	}
+
+	return model.Update(ctx, campaign, db.Values{"audience_filter": segment.Filter})
 }
 
 // campaignReady checks what a campaign needs to start, at launch and again when a scheduled one comes due. A
@@ -129,7 +223,10 @@ func campaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	if reason, err := launchReady(ctx, &workspace, &sender, campaign.FromAddress); err != nil || reason != "" {
 		return sender, reason, err
 	}
-	approved, err := model.Query[models.TemplateApproval]().WhereEq("template_version_id", campaign.TemplateVersionID).Exists(ctx)
+	if campaign.Relayed() {
+		return sender, "", nil
+	}
+	approved, err := model.Query[models.TemplateApproval]().WhereEq("template_version_id", *campaign.TemplateVersionID).Exists(ctx)
 	if err != nil {
 		return sender, "", err
 	}
@@ -138,6 +235,28 @@ func campaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	}
 
 	return sender, "", nil
+}
+
+// CanSendMarketing is the sender of the workspace's bulk email from an address, or why it can't have any.
+func CanSendMarketing(ctx context.Context, workspace *models.Workspace, from string) (reason string, err error) {
+	sender, err := findSendingIdentity(ctx, workspace, from, "")
+	if refused, ok := errors.AsType[*SendError](err); ok {
+		return refused.Message, nil
+	} else if err != nil {
+		return "", err
+	}
+
+	return launchReady(ctx, workspace, &sender, from)
+}
+
+// CanSend is why the workspace can't send account email from an address, or "".
+func CanSend(ctx context.Context, workspace *models.Workspace, from string) (string, error) {
+	_, err := OpenAdmission(ctx, workspace, from, "")
+	if refused, ok := errors.AsType[*SendError](err); ok {
+		return refused.Message, nil
+	}
+
+	return "", err
 }
 
 func launchReady(ctx context.Context, workspace *models.Workspace, sender *models.Identity, from string) (string, error) {
@@ -192,6 +311,53 @@ func authenticationGap(ctx context.Context, workspace *models.Workspace, sender 
 	return "", nil
 }
 
+// refuseBrokenLinks stops a launch over links that don't work, on a field of its own so the form can offer to send
+// anyway.
+func refuseBrokenLinks(ctx context.Context, versionID uuid.UUID) error {
+	reason, err := brokenLinks(ctx, versionID, linksStayGoodFor, launchBudget)
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		return Invalid("links", reason)
+	}
+
+	return nil
+}
+
+func settleBrokenLinks(ctx context.Context, campaign *models.Campaign, user *models.User, sendAnyway bool) error {
+	if campaign.SendsBrokenLinks || campaign.Relayed() {
+		return nil
+	}
+	if !sendAnyway {
+		return refuseBrokenLinks(ctx, *campaign.TemplateVersionID)
+	}
+	if err := model.Update(ctx, campaign, db.Values{"sends_broken_links": true}); err != nil {
+		return err
+	}
+
+	return auditBrokenLinks(ctx, campaign, user)
+}
+
+func auditBrokenLinks(ctx context.Context, campaign *models.Campaign, user *models.User) error {
+	_, err := models.Audit{
+		ActorType: models.ActorUser, ActorID: &user.ID, Action: "campaign.broken_links_accepted",
+		WorkspaceID: &campaign.WorkspaceID, TargetType: "campaign", TargetID: campaign.ID.String(),
+		Summary: map[string]any{"name": campaign.Name},
+	}.Record(ctx)
+
+	return err
+}
+
+func linkTags(tags *links.Tags) *db.JSON[links.Tags] {
+	if tags == nil {
+		return nil
+	}
+	stored := db.NewJSON(*tags)
+
+	return &stored
+}
+
 func publicAppURL(raw string) bool {
 	parsed, err := url.Parse(raw)
 	if err != nil {
@@ -202,7 +368,10 @@ func publicAppURL(raw string) bool {
 }
 
 // LaunchDraft schedules the draft, or starts it when it has no time set, once its sender can still send.
-func LaunchDraft(ctx context.Context, campaign *models.Campaign) error {
+func LaunchDraft(ctx context.Context, campaign *models.Campaign, user *models.User, sendAnyway bool) error {
+	if err := approveIssue(ctx, campaign, user); err != nil {
+		return err
+	}
 	sender, reason, err := campaignReady(ctx, campaign)
 	if err != nil {
 		return err
@@ -210,17 +379,58 @@ func LaunchDraft(ctx context.Context, campaign *models.Campaign) error {
 	if reason != "" {
 		return Invalid("campaign", reason)
 	}
+	if err := settleBrokenLinks(ctx, campaign, user, sendAnyway); err != nil {
+		return err
+	}
 
 	return LaunchCampaign(ctx, campaign, &sender)
 }
 
+// approveIssue takes sending an issue made from a feed as approving it: its campaign is where people review it.
+func approveIssue(ctx context.Context, campaign *models.Campaign, user *models.User) error {
+	if campaign.FeedID == nil {
+		return nil
+	}
+	approved, err := model.Query[models.TemplateApproval]().WhereEq("template_version_id", *campaign.TemplateVersionID).Exists(ctx)
+	if err != nil || approved {
+		return err
+	}
+	version, err := model.Find[models.TemplateVersion](ctx, *campaign.TemplateVersionID)
+	if err != nil {
+		return err
+	}
+	if version.HasErrors() {
+		return Invalid("campaign", "Fix the errors in this email first.")
+	}
+	template, err := model.Find[models.Template](ctx, version.TemplateID)
+	if err != nil {
+		return err
+	}
+
+	return Approve(ctx, &template, &version, user)
+}
+
 // LaunchCampaign starts the campaign now, or holds it until its time comes.
 func LaunchCampaign(ctx context.Context, campaign *models.Campaign, sender *models.Identity) error {
+	if err := freezeSegment(ctx, campaign); err != nil {
+		return err
+	}
 	if campaign.ScheduledAt != nil && campaign.ScheduledAt.After(date.Now(ctx)) {
 		if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignScheduled}); err != nil {
 			return err
 		}
-		_, err := queue.DelayUntil(*campaign.ScheduledAt).Dispatch(ctx, LaunchScheduledCampaign{CampaignID: campaign.ID})
+		if _, err := queue.DelayUntil(*campaign.ScheduledAt).Dispatch(ctx, LaunchScheduledCampaign{CampaignID: campaign.ID}); err != nil {
+			return err
+		}
+		// One scheduled for sooner than that was checked just now.
+		if campaign.Relayed() {
+			return nil
+		}
+		recheck := campaign.ScheduledAt.Add(-recheckBefore)
+		if !recheck.After(date.Now(ctx)) {
+			return nil
+		}
+		_, err := queue.DelayUntil(recheck).Dispatch(ctx, RecheckLinks{CampaignID: campaign.ID})
 
 		return err
 	}
@@ -240,48 +450,61 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 		if err != nil || claimed == 0 {
 			return -1, err
 		}
+		if campaign.Relayed() {
+			// The app already named everyone.
+			return int64(campaign.Total), nil
+		}
 
 		// One insert-select, so a list of any size becomes recipients without loading it; the builder's InsertUsing
 		// can't skip the rows a retried start already inserted.
-		unengaged, err := unengagedSince(ctx)
+		var filter *models.Filter
+		if campaign.AudienceFilter != nil {
+			filter = &campaign.AudienceFilter.V
+		}
+		audience, audienceArgs, err := segments.Audience(ctx, campaign.WorkspaceID, *campaign.ListID, filter)
 		if err != nil {
 			return 0, err
 		}
-		// Each mailbox provider's recipients are spread evenly through the send, instead of in list order, so
-		// no provider takes a long burst. Contacts who stopped engaging are kept as skipped, so the campaign shows
-		// who it left out.
+		tier, tierArgs, err := models.TierSQL(ctx)
+		if err != nil {
+			return 0, err
+		}
+		// Those most likely to open go first, since mailbox providers judge a campaign by its first emails. Within a
+		// tier each provider's recipients are spread evenly, so no provider takes a long burst. People who stopped
+		// engaging are kept as skipped, so the campaign shows who it left out.
 		inserted, err := db.Exec(ctx, `
 			insert into campaign_recipients
-				(id, campaign_id, workspace_id, contact_id, email, status, last_error, next_attempt_at, created_at, updated_at)
-			select gen_random_uuid(), ?, ?, contacts.id, contacts.email,
-				case when unengaged then ? else ? end,
-				case when unengaged then ? end,
-				?::timestamptz - interval '1000 seconds'
-					+ (row_number() over provider - 0.5) / count(*) over (partition by lower(split_part(contacts.email, '@', 2)))
+				(id, campaign_id, workspace_id, contact_id, email, provider, tier, status, last_error, next_attempt_at, created_at, updated_at)
+			select gen_random_uuid(), ?, ?, reached.id, reached.email, reached.provider, reached.tier,
+				case when ? and reached.tier = 'D' or reached.unreachable then ? else ? end,
+				case when reached.unreachable then ? when ? and reached.tier = 'D' then ? end,
+				?::timestamptz - interval '4000 seconds'
+					+ (ascii(reached.tier) - ascii('A')) * interval '1000 seconds'
+					+ (row_number() over spread - 0.5) / count(*) over (partition by reached.tier, reached.provider)
 						* interval '999 seconds',
 				?, ?
 			from (
-				select contacts.*, ? and (contacts.last_engaged_at is null or contacts.last_engaged_at < ?)
-					and (select count(*) from campaign_recipients past
-					     where past.contact_id = contacts.id and past.status = ? and past.sent_at >= ?) >= ? as unengaged
-				from list_members join contacts on contacts.id = list_members.contact_id
-				where list_members.list_id = ? and list_members.status = ?
-				  and contacts.status = ?
-				  and not exists (select 1 from suppressions
-				                  where suppressions.workspace_id = ? and suppressions.email = contacts.email)
-			) contacts
-			window provider as (partition by lower(split_part(contacts.email, '@', 2)) order by contacts.id)
+				select people.id, people.email, people.tier, coalesce(email_domains.provider, 'other') as provider,
+				       email_domains.has_mx is false as unreachable
+				from (select contacts.id, contacts.email, contacts.domain, `+tier+` as tier `+audience+`) people
+				left join email_domains on email_domains.domain = people.domain
+			) reached
+			window spread as (partition by reached.tier, reached.provider order by reached.id)
 			on conflict do nothing`,
-			campaign.ID, campaign.WorkspaceID,
-			models.RecipientSkipped, models.RecipientQueued, unengagedReason,
-			now, now, now,
-			campaign.SkipsUnengaged(), unengaged.since, models.RecipientSent, unengaged.since, unengaged.minSends,
-			campaign.ListID, models.MemberSubscribed, models.ContactActive, campaign.WorkspaceID)
+			slices.Concat([]any{
+				campaign.ID, campaign.WorkspaceID,
+				campaign.SkipsUnengaged(), models.RecipientSkipped, models.RecipientQueued,
+				unreachableReason, campaign.SkipsUnengaged(), unengagedReason,
+				now, now, now,
+			}, tierArgs, audienceArgs)...)
 		if err != nil {
 			return 0, err
 		}
 		total, err := inserted.RowsAffected()
 		if err != nil {
+			return 0, err
+		}
+		if err := assignVariants(ctx, campaign, now); err != nil {
 			return 0, err
 		}
 		values := db.Values{"total": total}
@@ -300,6 +523,9 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 	if *campaign, err = model.Find[models.Campaign](ctx, campaign.ID); err != nil {
 		return err
 	}
+	if err := campaign.Announce(ctx, events.CampaignStarted); err != nil {
+		return err
+	}
 	if total > 0 {
 		return dispatchCampaignFeed(ctx, campaign.ID)
 	}
@@ -307,27 +533,10 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 	return nil
 }
 
-const unengagedReason = "not engaged lately"
-
-type unengagedRule struct {
-	since    time.Time
-	minSends int
-}
-
-// unengagedSince is who counts as unengaged: contacts sent at least minSends campaign emails since, who opened or
-// clicked none of them. Mailing them anyway drags down the reputation everyone else's mail depends on.
-func unengagedSince(ctx context.Context) (unengagedRule, error) {
-	days, err := models.Policy[int](ctx, models.PolicyAudienceUnengagedDays)
-	if err != nil {
-		return unengagedRule{}, err
-	}
-	minSends, err := models.Policy[int](ctx, models.PolicyAudienceUnengagedMinSends)
-	if err != nil {
-		return unengagedRule{}, err
-	}
-
-	return unengagedRule{since: date.Now(ctx).AddDate(0, 0, -days), minSends: minSends}, nil
-}
+const (
+	unengagedReason   = "not engaged lately"
+	unreachableReason = "its domain receives no email"
+)
 
 // LaunchDueCampaigns starts scheduled campaigns whose time has come; one that can no longer start is paused with
 // the reason logged.
@@ -356,10 +565,25 @@ func startScheduledCampaign(ctx context.Context, campaign *models.Campaign) erro
 	}
 	if reason != "" {
 		slog.WarnContext(ctx, "scheduled campaign couldn't start", "campaign", campaign.ID, "reason", reason)
-		return model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused})
+		return pauseBeforeStart(ctx, campaign, reason)
+	}
+	if !campaign.SendsBrokenLinks && !campaign.Relayed() {
+		if reason, err := brokenLinks(ctx, *campaign.TemplateVersionID, 2*recheckBefore, jobBudget); err != nil {
+			return err
+		} else if reason != "" {
+			return pauseBeforeStart(ctx, campaign, reason)
+		}
 	}
 
 	return StartCampaign(ctx, campaign, &sender)
+}
+
+func pauseBeforeStart(ctx context.Context, campaign *models.Campaign, reason string) error {
+	if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "pause_reason": reason}); err != nil {
+		return err
+	}
+
+	return campaign.Announce(ctx, events.CampaignPaused)
 }
 
 // PauseCampaign stops sending until someone resumes it; queued recipients stay queued.
@@ -368,12 +592,17 @@ func PauseCampaign(ctx context.Context, campaign *models.Campaign, user *models.
 		return false, nil
 	}
 
-	return true, model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "paused_by": user.ID, "pause_reason": nil})
+	err := model.Update(ctx, campaign, db.Values{"status": models.CampaignPaused, "paused_by": user.ID, "pause_reason": nil})
+	if err != nil {
+		return false, err
+	}
+
+	return true, campaign.Announce(ctx, events.CampaignPaused)
 }
 
 // ResumeCampaign picks up where it stopped, after checking it can still send. One paused before it started
 // launches afresh. A non-empty reason means it can't resume.
-func ResumeCampaign(ctx context.Context, campaign *models.Campaign) (string, error) {
+func ResumeCampaign(ctx context.Context, campaign *models.Campaign, user *models.User, sendAnyway bool) (string, error) {
 	if campaign.Status != models.CampaignPaused {
 		return "This campaign isn't paused.", nil
 	}
@@ -383,6 +612,9 @@ func ResumeCampaign(ctx context.Context, campaign *models.Campaign) (string, err
 	}
 
 	if campaign.StartedAt == nil {
+		if err := settleBrokenLinks(ctx, campaign, user, sendAnyway); err != nil {
+			return "", err
+		}
 		if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignDraft}); err != nil {
 			return "", err
 		}

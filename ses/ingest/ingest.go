@@ -9,11 +9,15 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
+	"go.laravel.com/queue"
 	"uuid"
 
 	"app/aws"
+	"app/campaigns"
 	"app/dns"
+	"app/mailbox"
 	"app/models"
 	"app/ses/sending"
 )
@@ -46,6 +50,12 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.SN
 	if err != nil {
 		return err
 	}
+	if event.refusal == models.RefusedIP && event.recipient != nil && event.message != nil && event.message.IdentityID != nil {
+		// Waiting a minute counts the refusals that come in together.
+		if _, err := queue.Delay(time.Minute).Dispatch(ctx, campaigns.CheckSender{IdentityID: *event.message.IdentityID}); err != nil {
+			return err
+		}
+	}
 	if event.kind == models.BounceEvent || event.kind == models.ComplaintEvent {
 		if checkErr := sending.CheckWorkspace(ctx, region.WorkspaceID); checkErr != nil {
 			slog.WarnContext(ctx, "couldn't check sending guardrail", "workspace", region.WorkspaceID, "error", checkErr)
@@ -77,12 +87,18 @@ func attributeEvent(ctx context.Context, region *models.ConnectionRegion, event 
 // storeEventPerRecipient stores the event once for each address it names, and for each counts usage and
 // suppresses the address if it bounced or complained.
 func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion, event *sesEvent) error {
+	// Reading who opened it has to come before the address and app are dropped.
+	machine, dedicated := byMachine(event), fromDedicatedIP(region, event)
 	payload, err := json.Marshal(sanitised(event.body))
 	if err != nil {
 		return err
 	}
 
 	for _, address := range recipients(event.body, event.kind) {
+		provider, err := mailbox.Of(ctx, dns.DomainOf(address))
+		if err != nil {
+			return err
+		}
 		stored := models.EmailEvent{
 			WorkspaceID:  region.WorkspaceID,
 			Region:       region.Region,
@@ -91,10 +107,22 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 			Subtype:      models.OptionalString(subtype(event.body, event.kind)),
 			Recipient:    address,
 			SesMessageID: event.sesMessageID,
+			Provider:     &provider,
+			Machine:      machine,
+			Dedicated:    dedicated,
 			Detail:       models.OptionalString(detail(event.body, event.kind)),
 			Payload:      db.JSON[json.RawMessage]{V: payload},
 			OccurredAt:   event.occurredAt,
 			ReceivedAt:   date.Now(ctx),
+		}
+		if stored.Detail != nil && (event.kind == models.BounceEvent || event.kind == models.DeliveryDelayEvent) {
+			refusal := mailbox.RefusalIn(*stored.Detail)
+			if jsonString(event.body, "bounce", "bounceSubType") == "EmailValidationSuppressed" {
+				refusal = models.NeverSent
+			}
+			if refusal != "" {
+				stored.Refusal, event.refusal = &refusal, refusal
+			}
 		}
 		if event.message != nil {
 			stored.MessageID, stored.ClientRef = &event.message.ID, event.message.ClientRef
@@ -105,13 +133,25 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 		if err := model.Create(ctx, &stored); err != nil {
 			return err
 		}
-		if err := countEventUsage(ctx, region, event.kind); err != nil {
+		if event.refusal == models.NeverSent && event.recipient != nil {
+			err := model.Update(ctx, event.recipient, db.Values{"status": models.RecipientSkipped, "last_error": "Amazon’s check says this address would bounce"})
+			if err != nil {
+				return err
+			}
+		}
+		if err := announce(ctx, &stored, event.contactID()); err != nil {
+			return err
+		}
+		if err := countEventUsage(ctx, region, &stored); err != nil {
+			return err
+		}
+		if err := countSenderDay(ctx, event, provider); err != nil {
 			return err
 		}
 		if err := suppress(ctx, &stored, event.body); err != nil {
 			return err
 		}
-		if err := markEngaged(ctx, &stored, event.recipient); err != nil {
+		if err := markEngaged(ctx, &stored, event.contactID()); err != nil {
 			return err
 		}
 	}
@@ -119,17 +159,48 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 	return nil
 }
 
-// markEngaged remembers that a campaign's recipient opened or clicked, so they aren't taken for someone who stopped
-// reading.
-func markEngaged(ctx context.Context, stored *models.EmailEvent, recipient *models.CampaignRecipient) error {
-	if recipient == nil || stored.EventType != models.OpenEvent && stored.EventType != models.ClickEvent {
+// countSenderDay counts account email toward what its sender sent the provider today. Campaigns count theirs before
+// sending, to stay within the day's allowance.
+func countSenderDay(ctx context.Context, event *sesEvent, provider models.Provider) error {
+	if event.kind != models.SendEvent || event.message == nil || event.message.IdentityID == nil || event.message.Source == models.FromCampaign {
 		return nil
 	}
-	_, err := db.Exec(ctx, `
-		update contacts set last_engaged_at = greatest(coalesce(last_engaged_at, ?), ?) where id = ?`,
-		stored.OccurredAt, stored.OccurredAt, recipient.ContactID)
 
-	return err
+	return models.CountSent(ctx, *event.message.IdentityID, provider, 1, 0)
+}
+
+// contactID is the contact a campaign or an automation wrote to.
+func (e *sesEvent) contactID() *uuid.UUID {
+	switch {
+	case e.recipient != nil:
+		return e.recipient.ContactID
+	case e.message != nil:
+		return e.message.ContactID
+	}
+
+	return nil
+}
+
+func announce(ctx context.Context, stored *models.EmailEvent, contactID *uuid.UUID) error {
+	activity, ok := stored.Activity(contactID)
+	if !ok {
+		return nil
+	}
+
+	return event.Dispatch(ctx, activity)
+}
+
+// markEngaged remembers that a contact opened or clicked, so they aren't taken for someone who stopped
+// reading.
+func markEngaged(ctx context.Context, stored *models.EmailEvent, contactID *uuid.UUID) error {
+	how, engaged := map[models.EventType]models.Engagement{
+		models.OpenEvent: models.EngagedOpen, models.ClickEvent: models.EngagedClick,
+	}[stored.EventType]
+	if contactID == nil || !engaged || stored.Machine {
+		return nil
+	}
+
+	return models.MarkEngaged(ctx, stored.WorkspaceID, *contactID, how, stored.OccurredAt)
 }
 
 // settleWhatTheEventProves treats any event as proof SES took the email: an uncertain message or campaign
@@ -189,16 +260,24 @@ func markRecipientSentFromEvent(ctx context.Context, recipient *models.CampaignR
 	if err != nil {
 		return err
 	}
+	if recipient.ContactID != nil {
+		if err := models.MarkCampaignSent(ctx, recipient.WorkspaceID, *recipient.ContactID, date.Now(ctx)); err != nil {
+			return err
+		}
+	}
 
 	return models.FinishCampaignIfDone(ctx, recipient.CampaignID)
 }
 
-// suppress stops all further mail to an address after a permanent bounce or a complaint, and marks the contact.
+// suppress stops all further mail to an address after a permanent bounce or a complaint, and marks the contact. A
+// provider that refused the sender, not the address, says nothing about the contact.
 func suppress(ctx context.Context, stored *models.EmailEvent, event map[string]any) error {
 	var reason models.SuppressionReason
 	var status models.ContactStatus
 	var detail string
 	switch {
+	case stored.EventType == models.BounceEvent && stored.Refusal != nil:
+		return nil
 	case stored.EventType == models.BounceEvent && jsonString(event, "bounce", "bounceType") == "Permanent":
 		reason, status, detail = models.Bounced, models.ContactBounced, bounceReason(jsonString(event, "bounce", "bounceSubType"))
 	case stored.EventType == models.ComplaintEvent:
@@ -246,9 +325,11 @@ var metrics = map[models.EventType]models.UsageMetric{
 	models.RejectEvent:    models.UsageRejected,
 }
 
-func countEventUsage(ctx context.Context, region *models.ConnectionRegion, kind models.EventType) error {
-	metric, ok := metrics[kind]
-	if !ok {
+// countEventUsage leaves out emails refused because of the sender: they aren't bad addresses, and the guardrail that
+// pauses a workspace for those would only make it worse.
+func countEventUsage(ctx context.Context, region *models.ConnectionRegion, stored *models.EmailEvent) error {
+	metric, ok := metrics[stored.EventType]
+	if !ok || stored.EventType == models.BounceEvent && stored.Refusal != nil {
 		return nil
 	}
 
@@ -264,6 +345,9 @@ func Prune(ctx context.Context) error {
 	now := date.Now(ctx)
 
 	if _, err := model.Query[models.EmailEvent]().Where("occurred_at", "<", now.AddDate(0, 0, -days)).Delete(ctx); err != nil {
+		return err
+	}
+	if _, err := model.Query[models.ContactEvent]().Where("created_at", "<", now.AddDate(-1, 0, 0)).Delete(ctx); err != nil {
 		return err
 	}
 	_, err = model.Query[models.InboundReceipt]().Where("received_at", "<", now.Add(-receiptsKept)).Delete(ctx)

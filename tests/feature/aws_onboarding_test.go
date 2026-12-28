@@ -352,7 +352,7 @@ func TestPublishingUploadsTheTemplateAndOpensTheTopic(t *testing.T) {
 
 	client.Command("aws:publish-template").AssertSuccessful()
 
-	client.Disk("aws_templates").AssertContents(iam.TemplateName(), iam.CloudFormationTemplate("aws", "", "", ""))
+	client.Disk("aws_templates").AssertContents(iam.TemplateName(), iam.CloudFormationTemplate("aws", "", "", "", false))
 	aws := tests.FakeAWS(client)
 	if aws.CallsTo("sns:SetTopicAttributes") != 1 || aws.CallsTo("sns:Subscribe") != 1 {
 		t.Errorf("topic calls = %d, subscriptions = %d", aws.CallsTo("sns:SetTopicAttributes"), aws.CallsTo("sns:Subscribe"))
@@ -368,7 +368,7 @@ func TestTheTemplateIsPublishedOnItsOwnWithoutTouchingTheTopic(t *testing.T) {
 
 	check(onboarding.PublishTemplate(client.Context()))
 
-	client.Disk("aws_templates").AssertContents(iam.TemplateName(), iam.CloudFormationTemplate("aws", "", "", ""))
+	client.Disk("aws_templates").AssertContents(iam.TemplateName(), iam.CloudFormationTemplate("aws", "", "", "", false))
 	if calls := tests.FakeAWS(client).CallsTo("sns:Subscribe"); calls != 0 {
 		t.Errorf("sns:Subscribe calls = %d; want none", calls)
 	}
@@ -499,7 +499,7 @@ func TestUpdatingPermissionsFindsTheDNSProviderOfDomainsStillWaiting(t *testing.
 	finish(client, started)
 
 	connection := connectionOf(client, &workspace)
-	check(model.Update(client.Context(), &connection, db.Values{"template_version": iam.TemplateVersion - 1}))
+	check(model.Update(client.Context(), &connection, db.Values{"template_version": iam.DnsSetupSince - 1}))
 	region := tests.SendingRegion(client, &workspace, "eu-west-1")
 	waiting := tests.Identity(client, &region, models.DomainIdentity, "cloudflare-acme.io")
 	tests.FakeAWS(client).Deny("ses:CreateDnsSetupUrl")
@@ -533,7 +533,7 @@ func TestOutdatedPermissionsNeedTheOwnerOnTheOverviewAndInTheDomainDrawer(t *tes
 
 	client.ActingAs(&owner).Get(overview).AssertProp("permissions_outdated", false).AssertProp("update_permissions_url", nil)
 
-	check(model.Update(client.Context(), &connection, db.Values{"template_version": iam.TemplateVersion - 1}))
+	check(model.Update(client.Context(), &connection, db.Values{"template_version": iam.DnsSetupSince - 1}))
 	link := client.ActingAs(&owner).Get(overview).
 		AssertProp("permissions_outdated", true).
 		AssertProp("needs", nil).

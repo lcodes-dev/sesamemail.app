@@ -18,6 +18,12 @@ var sesActions = []string{
 	"ses:PutEmailIdentityMailFromAttributes",
 	"ses:PutEmailIdentityConfigurationSetAttributes",
 	"ses:CreateDnsSetupUrl",
+	"ses:CreateDedicatedIpPool",
+	"ses:DeleteDedicatedIpPool",
+	"ses:GetDedicatedIps",
+	"ses:PutConfigurationSetDeliveryOptions",
+	"ses:PutConfigurationSetSuppressionOptions",
+	"ses:PutConfigurationSetTrackingOptions",
 	"ses:CreateConfigurationSet",
 	"ses:CreateConfigurationSetEventDestination",
 	"ses:GetConfigurationSetEventDestinations",
@@ -42,8 +48,9 @@ type Policy struct {
 	Statement []Statement `json:"Statement"`
 }
 
-func NewPolicy(partition string) Policy {
-	return Policy{
+// NewPolicy is what Sesame may do in the customer's account. trackingDomains adds what links on their own domain take.
+func NewPolicy(partition string, trackingDomains bool) Policy {
+	policy := Policy{
 		Version: "2012-10-17",
 		Statement: []Statement{
 			{Sid: "SesameSes", Effect: "Allow", Resource: "*", Action: sesActions},
@@ -77,11 +84,20 @@ func NewPolicy(partition string) Policy {
 					"s3:PutBucketPolicy",
 					"s3:PutLifecycleConfiguration",
 					"s3:GetObject",
+					"s3:ListBucket",
 				},
 			},
 			{Sid: "SesameWhoAmI", Effect: "Allow", Resource: "*", Action: "sts:GetCallerIdentity"},
 		},
 	}
+	if trackingDomains {
+		policy.Statement = append(policy.Statement, Statement{
+			Sid: "SesameTrackingDomain", Effect: "Allow", Resource: "*",
+			Action: []string{"acm:RequestCertificate", "acm:DescribeCertificate", "cloudfront:CreateDistribution"},
+		})
+	}
+
+	return policy
 }
 
 func (p Policy) JSON() string {
@@ -92,7 +108,15 @@ func (p Policy) JSON() string {
 
 // TemplateVersion is bumped when the policy changes; connections made from an older version are offered
 // "Update permissions".
-const TemplateVersion = 5
+const TemplateVersion = 6
+
+// The template versions that brought the permissions a feature can't do without: older roles keep every other feature.
+const (
+	DnsSetupSince     = 4
+	ReceivingSince    = 5
+	ListsInboundSince = 6
+	DedicatedIPsSince = 6
+)
 
 func TemplateName() string {
 	return fmt.Sprintf("sesame-role-v%d.yaml", TemplateVersion)
@@ -102,8 +126,8 @@ func TemplateName() string {
 // copy carries them as defaults. principal is this server's role, so only Sesame's own credentials (with the
 // external ID) can assume the customer's role, never the rest of the server's AWS account. Without a callback
 // topic the stack only outputs the role ARN, to paste into Sesame.
-func CloudFormationTemplate(partition, principal, externalID, callbackTopic string) string {
-	policy := strings.ReplaceAll(NewPolicy(partition).JSON(), "\n", "\n            ")
+func CloudFormationTemplate(partition, principal, externalID, callbackTopic string, trackingDomains bool) string {
+	policy := strings.ReplaceAll(NewPolicy(partition, trackingDomains).JSON(), "\n", "\n            ")
 
 	return fmt.Sprintf(`AWSTemplateFormatVersion: "2010-09-09"
 Description: Role that lets Sesame manage Amazon SES in this account (template v%[5]d).

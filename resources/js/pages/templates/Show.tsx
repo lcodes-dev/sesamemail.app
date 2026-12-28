@@ -1,14 +1,17 @@
-import { router, useForm, usePage } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { router, useForm, useHttp, usePage } from '@inertiajs/react';
+import { useEffect, useEffectEvent, useState } from 'react';
 
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import EmailLayoutCard, { type EmailLayout } from '@/components/EmailLayoutCard';
 import CopyField from '@/components/ui/CopyField';
+import SourceField from '@/components/email/SourceField';
+import VariableField from '@/components/email/VariableField';
+import type { VariableSource } from '@/components/email/Variables';
 import EditWithAI, { type AiPanel } from '@/components/EditWithAI';
 import Field, { TextareaField } from '@/components/ui/Field';
 import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
-import { RowAction } from '@/components/ui/primitives';
 import Tabs from '@/components/ui/Tabs';
 import AppLayout from '@/layouts/AppLayout';
 import { ago, number } from '@/lib/format';
@@ -17,18 +20,20 @@ import type { Template, TemplateVersion } from '@/types';
 
 type Preview = { subject: string; html: string; text: string | null } | { error: string };
 
-interface Asset {
-    id: string;
-    filename: string;
-    url: string;
-    bytes: number;
+/** What's in the editor, and the layout when that's being changed too. */
+interface Writing {
+    subject: string;
+    markdown?: string;
+    html?: string;
+    layout?: EmailLayout;
+    sample?: Sample;
 }
 
 type Sample = 'typical' | 'missing';
 
 interface Props {
     template: Template;
-    assets: Asset[];
+    layout: EmailLayout;
     draft: TemplateVersion | null;
     versions: TemplateVersion[];
     preview: Preview | null;
@@ -47,10 +52,19 @@ function source(version: TemplateVersion) {
 const live = ['draft', 'preview', 'versions', 'missing', 'ai'];
 
 export default function Show(props: Props) {
-    const { template, assets, draft, versions, ai } = props;
+    const { template, layout, sample, draft, versions, ai } = props;
     const { base } = useWorkspace();
     const path = `${base}/templates/${template.id}`;
     const [editing, setEditing] = useState(false);
+    const [writing, setWriting] = useState<Writing | null>(null);
+    const [look, setLook] = useState<EmailLayout | null>(null);
+    const saved = draft && {
+        subject: draft.subject,
+        markdown: draft.markdown ?? '',
+        html: draft.markdown === null ? draft.html : '',
+    };
+    const changing = writing ?? (look && saved);
+    const preview = useLivePreview(path, changing && { ...changing, layout: look ?? layout, sample });
     const [panel, setPanel] = useState<'versions' | 'ai'>(ai.connected ? 'versions' : 'ai');
     usePollWhile(Boolean(ai.connected) && !editing, 1500, live);
     const approved = versions.find((version) => version.id === template.approved_version_id);
@@ -77,8 +91,17 @@ export default function Show(props: Props) {
 
             <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
                 <div className="flex flex-col gap-3">
-                    <PreviewCard {...props} path={path} />
-                    {draft && <Editor key={draft.id} path={path} draft={draft} onDirtyChange={setEditing} />}
+                    <PreviewCard {...props} preview={preview ?? props.preview} path={path} />
+                    {draft && (
+                        <Editor
+                            key={draft.id}
+                            path={path}
+                            draft={draft}
+                            onDirtyChange={setEditing}
+                            source={{ app: template.kind === 'transactional', links: template.format === 'html' }}
+                            onWriting={setWriting}
+                        />
+                    )}
                 </div>
 
                 <div className="flex flex-col gap-3">
@@ -88,7 +111,7 @@ export default function Show(props: Props) {
                                 {draft.lint.map((issue) => (
                                     <li key={issue.message} className="flex items-start gap-2">
                                         <Pill tone={issue.level === 'error' ? 'bad' : 'warn'}>{issue.level}</Pill>
-                                        <span>{issue.message}</span>
+                                        <span className="min-w-0 wrap-anywhere">{issue.message}</span>
                                     </li>
                                 ))}
                             </ul>
@@ -131,7 +154,7 @@ export default function Show(props: Props) {
                             </ul>
                         )}
                     </Card>
-                    <Images assets={assets} />
+                    {template.format === 'markdown' && <EmailLayoutCard layout={layout} onChange={setLook} />}
                     <div>
                         <Button variant="danger" onClick={() => router.delete(path)}>
                             Delete template
@@ -201,7 +224,8 @@ function PreviewCard({ path, draft, preview, sample, missing }: Props & { path: 
                                 <li key={field.variable}>
                                     <b>{number(field.contacts)}</b> subscribed{' '}
                                     {field.contacts === 1 ? 'contact has' : 'contacts have'} no{' '}
-                                    <code className="font-mono">{field.variable}</code>. Ask Claude to add a fallback.
+                                    <code className="font-mono">{field.variable}</code>. They see what you wrote for
+                                    them, or nothing.
                                 </li>
                             ))}
                         </ul>
@@ -235,12 +259,27 @@ function Editor({
     path,
     draft,
     onDirtyChange,
+    source,
+    onWriting,
 }: {
     path: string;
     draft: TemplateVersion;
     onDirtyChange: (dirty: boolean) => void;
+    source: VariableSource;
+    onWriting: (writing: Writing | null) => void;
 }) {
-    const form = useForm({ subject: draft.subject, html: draft.html, text: draft.text ?? '', note: '' });
+    const form = useForm({
+        subject: draft.subject,
+        html: draft.html,
+        markdown: draft.markdown,
+        text: draft.text ?? '',
+        note: '',
+    });
+    const { subject, markdown, html } = form.data;
+    useEffect(
+        () => onWriting(form.isDirty ? { subject, ...(markdown === null ? { html } : { markdown }) } : null),
+        [form.isDirty, subject, markdown, html, onWriting],
+    );
     useEffect(() => onDirtyChange(form.isDirty), [form.isDirty, onDirtyChange]);
     const submit = () => form.put(path, { preserveScroll: true, onSuccess: () => form.setData('note', '') });
 
@@ -254,20 +293,30 @@ function Editor({
             }
         >
             <div className="flex flex-col gap-3.5">
-                <Field
+                <VariableField
                     label="Subject"
-                    value={form.data.subject}
-                    onChange={(event) => form.setData('subject', event.target.value)}
+                    source={{ app: source.app }}
+                    value={subject}
+                    onChange={(value) => form.setData('subject', value)}
                     error={form.errors.subject}
                 />
-                <TextareaField
-                    label="HTML"
-                    mono
-                    rows={14}
-                    value={form.data.html}
-                    onChange={(event) => form.setData('html', event.target.value)}
-                    error={form.errors.html}
-                />
+                {markdown === null ? (
+                    <SourceField
+                        format="html"
+                        source={source}
+                        value={html}
+                        onChange={(value) => form.setData('html', value)}
+                        error={form.errors.html}
+                    />
+                ) : (
+                    <SourceField
+                        format="markdown"
+                        source={source}
+                        value={markdown}
+                        onChange={(value) => form.setData('markdown', value)}
+                        error={form.errors.markdown}
+                    />
+                )}
                 <TextareaField
                     label="Plain text (optional)"
                     mono
@@ -281,46 +330,30 @@ function Editor({
                     onChange={(event) => form.setData('note', event.target.value)}
                     hint="Shown next to the version."
                 />
-                <p className="m-0 text-ui text-ink-muted">
-                    Use {'{{ first_name }}'}, {'{{ email }}'}, any contact attribute, and {'{{ unsubscribe_url }}'}.
-                    Missing values render empty; add a fallback with {'{{ first_name | default("there") }}'}.
-                </p>
             </div>
         </Card>
     );
 }
 
-function Images({ assets }: { assets: Asset[] }) {
-    const { base } = useWorkspace();
-    const upload = (image: File | undefined) =>
-        image && router.post(`${base}/template-assets`, { image }, { forceFormData: true, preserveScroll: true });
+/** Shows what's being changed half a second after the last key. */
+function useLivePreview(path: string, change: Writing | null) {
+    const http = useHttp<Record<string, never>, Preview>({});
+    const [preview, setPreview] = useState<Preview | null>(null);
+    const key = change && JSON.stringify(change);
+    const refresh = useEffectEvent(() => {
+        if (!change) {
+            setPreview(null);
+            return;
+        }
+        http.transform(() => change);
+        http.post(`${path}/markdown-previews`, { onSuccess: setPreview }).catch(() => undefined);
+    });
 
-    return (
-        <Card title="Images" description="Upload an image, then copy its address into an <img> tag.">
-            <div className="flex flex-col gap-2.5">
-                {assets.map((asset) => (
-                    <div key={asset.id} className="flex flex-col gap-1">
-                        <span className="flex items-center gap-2 text-ui">
-                            <b className="min-w-0 truncate font-semibold">{asset.filename}</b>
-                            <RowAction
-                                label="Delete"
-                                className="ml-auto text-xs"
-                                onClick={() =>
-                                    router.delete(`${base}/template-assets/${asset.id}`, { preserveScroll: true })
-                                }
-                            />
-                        </span>
-                        <CopyField value={asset.url} />
-                    </div>
-                ))}
-                {assets.length === 0 && <p className="m-0 text-ui text-ink-muted">No images yet.</p>}
-                <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/gif,image/webp"
-                    className="text-ui"
-                    onChange={(event) => upload(event.target.files?.[0])}
-                />
-            </div>
-        </Card>
-    );
+    useEffect(() => {
+        const timer = setTimeout(refresh, key === null ? 0 : 500);
+
+        return () => clearTimeout(timer);
+    }, [key]);
+
+    return preview;
 }

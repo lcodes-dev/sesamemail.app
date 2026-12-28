@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ type sesEvent struct {
 
 	message   *models.Message
 	recipient *models.CampaignRecipient
+	refusal   models.Refusal
 }
 
 // parseEvent reads the event out of its SNS notification, or says why it is dropped: only the region's own topic and
@@ -133,7 +135,7 @@ func detail(event map[string]any, kind models.EventType) string {
 		models.DeliveryEvent:      {"smtpResponse", "reportingMTA"},
 		models.BounceEvent:        {"bounceType", "bounceSubType", "bouncedRecipients.0.diagnosticCode"},
 		models.ComplaintEvent:     {"complaintSubType", "complaintFeedbackType"},
-		models.DeliveryDelayEvent: {"delayType", "delayedRecipients.0.status"},
+		models.DeliveryDelayEvent: {"delayType", "delayedRecipients.0.status", "delayedRecipients.0.diagnosticCode"},
 		models.ClickEvent:         {"link"},
 		models.RejectEvent:        {"reason"},
 	}[kind]
@@ -146,6 +148,34 @@ func detail(event map[string]any, kind models.EventType) string {
 	}
 
 	return strings.Join(parts, " · ")
+}
+
+// atOnce is how soon after sending an open or click can only be a scanner that looks at mail before the person does.
+const atOnce = 5 * time.Second
+
+// byMachine tells the opens and clicks nobody made: Apple Mail loads every image by itself, under a browser name cut
+// down to "Mozilla/5.0", and security scanners go through an email the moment it arrives.
+func byMachine(event *sesEvent) bool {
+	section := map[models.EventType]string{models.OpenEvent: "open", models.ClickEvent: "click"}[event.kind]
+	if section == "" {
+		return false
+	}
+	if event.kind == models.OpenEvent && strings.TrimSpace(jsonString(event.body, section, "userAgent")) == "Mozilla/5.0" {
+		return true
+	}
+	sent, err := time.Parse(time.RFC3339, jsonString(event.body, "mail", "timestamp"))
+
+	return err == nil && !event.occurredAt.Before(sent) && event.occurredAt.Sub(sent) < atOnce
+}
+
+// fromDedicatedIP says whether the email left from one of the customer's own IPs, or nil when they have none.
+func fromDedicatedIP(region *models.ConnectionRegion, event *sesEvent) *bool {
+	ip := jsonString(event.body, "mail", "tags", "ses:outgoing-ip", "0")
+	if region.DedicatedIPs == nil || ip == "" {
+		return nil
+	}
+
+	return new(slices.Contains(region.DedicatedIPs.V, ip))
 }
 
 // sanitised keeps what helps explain a delivery and drops what identifies people beyond the recipient: headers, and

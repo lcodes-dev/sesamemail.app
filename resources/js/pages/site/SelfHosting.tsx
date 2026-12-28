@@ -337,7 +337,7 @@ export default function SelfHosting() {
                                             <td>The first 100,000 a month are free, then $0.60 per million</td>
                                         </tr>
                                         <tr>
-                                            <td className="k">S3 for received mail (kept 30 days)</td>
+                                            <td className="k">S3 for received mail (kept 1 year)</td>
                                             <td>Cents</td>
                                         </tr>
                                     </tbody>

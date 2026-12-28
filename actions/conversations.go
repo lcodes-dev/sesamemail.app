@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 	"strings"
@@ -17,9 +18,9 @@ import (
 // Reply sends a reply to the customer through the inbox's domain, threaded so their answer comes back here. A nil
 // author is the inbox itself, for its automatic reply. The send and the conversation's copy of it are stored in one
 // transaction, so a reply is never sent without showing in the conversation.
-func Reply(ctx context.Context, conversation *models.Conversation, author *models.User, body string) (stored models.ConversationMessage, err error) {
+func Reply(ctx context.Context, conversation *models.Conversation, author *models.User, body string, files []models.Attachment) (stored models.ConversationMessage, err error) {
 	err = db.Transaction(ctx, func(ctx context.Context) error {
-		stored, err = reply(ctx, conversation, author, body)
+		stored, err = reply(ctx, conversation, author, body, files)
 
 		return err
 	})
@@ -27,16 +28,16 @@ func Reply(ctx context.Context, conversation *models.Conversation, author *model
 	return stored, err
 }
 
-func reply(ctx context.Context, conversation *models.Conversation, author *models.User, body string) (models.ConversationMessage, error) {
+func reply(ctx context.Context, conversation *models.Conversation, author *models.User, body string, files []models.Attachment) (models.ConversationMessage, error) {
 	thread, err := loadReplyThread(ctx, conversation)
 	if err != nil {
 		return models.ConversationMessage{}, err
 	}
 	text := body
 	if author != nil && thread.inbox.Signature != nil && strings.TrimSpace(*thread.inbox.Signature) != "" {
-		text = body + "\n\n" + *thread.inbox.Signature
+		text = strings.TrimLeft(body+"\n\n", "\n") + *thread.inbox.Signature
 	}
-	payload, err := composeReply(ctx, conversation, &thread, text, author == nil)
+	payload, err := composeReply(ctx, conversation, &thread, text, files, author == nil)
 	if err != nil {
 		return models.ConversationMessage{}, err
 	}
@@ -44,12 +45,12 @@ func reply(ctx context.Context, conversation *models.Conversation, author *model
 	if err != nil {
 		return models.ConversationMessage{}, err
 	}
-	stored, err := storeReplyCopy(ctx, conversation, &thread, author, payload, message.ID)
+	stored, err := storeReplyCopy(ctx, conversation, &thread, author, payload, files, message.ID)
 	if err != nil || author == nil {
 		return stored, err
 	}
 
-	return stored, markAnsweredBy(ctx, conversation, &thread.inbox, author, body)
+	return stored, markAnsweredBy(ctx, conversation, &thread.inbox, author, cmp.Or(body, fileNames(files)))
 }
 
 // RetryReply sends a reply that failed again, as written, and points the conversation's copy at the new send.
@@ -59,7 +60,7 @@ func RetryReply(ctx context.Context, conversation *models.Conversation, reply *m
 		if err != nil {
 			return err
 		}
-		payload, err := composeReply(ctx, conversation, &thread, reply.Text, reply.AuthorID == nil)
+		payload, err := composeReply(ctx, conversation, &thread, reply.Text, reply.Attachments.V, reply.AuthorID == nil)
 		if err != nil {
 			return err
 		}
@@ -103,7 +104,7 @@ func loadReplyThread(ctx context.Context, conversation *models.Conversation) (re
 
 // composeReply addresses the reply from the inbox, with a signed reply-to so the customer's answer comes back to
 // this conversation.
-func composeReply(ctx context.Context, conversation *models.Conversation, thread *replyThread, text string, automatic bool) (models.Payload, error) {
+func composeReply(ctx context.Context, conversation *models.Conversation, thread *replyThread, text string, files []models.Attachment, automatic bool) (models.Payload, error) {
 	token, err := models.SignedConversationToken(ctx, &thread.inbox, conversation.Number)
 	if err != nil {
 		return models.Payload{}, err
@@ -117,6 +118,11 @@ func composeReply(ctx context.Context, conversation *models.Conversation, thread
 		subject = "Re: " + subject
 	}
 
+	sent := make([]models.File, len(files))
+	for i, file := range files {
+		sent[i] = models.File{Filename: file.Filename, ContentType: file.ContentType, Path: file.Path}
+	}
+
 	return models.Payload{
 		From:    thread.inbox.Name + " <" + thread.inbox.Address(thread.domain.Name) + ">",
 		To:      []string{conversation.CustomerEmail},
@@ -124,11 +130,12 @@ func composeReply(ctx context.Context, conversation *models.Conversation, thread
 		Subject: subject,
 		Text:    &text,
 		Headers: threading(thread.latestInbound, automatic),
+		Files:   sent,
 	}, nil
 }
 
 // storeReplyCopy is the conversation's copy of the reply, linked to the message that sends it.
-func storeReplyCopy(ctx context.Context, conversation *models.Conversation, thread *replyThread, author *models.User, payload models.Payload, messageID uuid.UUID) (models.ConversationMessage, error) {
+func storeReplyCopy(ctx context.Context, conversation *models.Conversation, thread *replyThread, author *models.User, payload models.Payload, files []models.Attachment, messageID uuid.UUID) (models.ConversationMessage, error) {
 	label := "Automatic reply"
 	if author != nil {
 		label = author.Name
@@ -144,7 +151,7 @@ func storeReplyCopy(ctx context.Context, conversation *models.Conversation, thre
 		CcAddresses:    db.NewJSON([]string{}),
 		Subject:        payload.Subject,
 		Text:           *payload.Text,
-		Attachments:    db.NewJSON([]models.Attachment{}),
+		Attachments:    db.NewJSON(append([]models.Attachment{}, files...)),
 		MessageID:      &messageID,
 	}
 	if author != nil {
@@ -152,6 +159,16 @@ func storeReplyCopy(ctx context.Context, conversation *models.Conversation, thre
 	}
 
 	return stored, model.Create(ctx, &stored)
+}
+
+// fileNames stands in for the text of a reply that's only files.
+func fileNames(files []models.Attachment) string {
+	names := make([]string, len(files))
+	for i, file := range files {
+		names[i] = file.Filename
+	}
+
+	return strings.Join(names, ", ")
 }
 
 // markAnsweredBy moves an open conversation to waiting on the customer, and gives it to the member who answered if
@@ -210,7 +227,7 @@ func AutoReply(ctx context.Context, conversation *models.Conversation, inbox *mo
 	if err != nil || answeredLately {
 		return err
 	}
-	_, err = Reply(ctx, conversation, nil, withNumber(*inbox.AutoReplyText, conversation))
+	_, err = Reply(ctx, conversation, nil, withNumber(*inbox.AutoReplyText, conversation), nil)
 
 	return err
 }
@@ -356,7 +373,7 @@ func applyConversationChange(ctx context.Context, conversation *models.Conversat
 	if !closing || !inbox.ForSupport() || !inbox.CloseEmail || inbox.CloseEmailText == nil || strings.TrimSpace(*inbox.CloseEmailText) == "" {
 		return nil
 	}
-	_, err := reply(ctx, conversation, nil, withNumber(*inbox.CloseEmailText, conversation))
+	_, err := reply(ctx, conversation, nil, withNumber(*inbox.CloseEmailText, conversation), nil)
 
 	return err
 }

@@ -3,15 +3,19 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
+	"go.laravel.com/storage"
 	"uuid"
 
 	"app/aws"
+	"app/events"
 	"app/models"
 	"app/services"
 )
@@ -170,6 +174,10 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	if err != nil {
 		return aws.SendOutcome{}, err
 	}
+	files, err := readFiles(ctx, content.Files)
+	if err != nil {
+		return aws.SendOutcome{}, &notSent{err}
+	}
 	attempts, err := model.Related[models.SendAttempt](message, "send_attempts").Count(ctx)
 	if err != nil {
 		return aws.SendOutcome{}, err
@@ -180,11 +188,20 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	}
 
 	email := content.Outgoing()
+	email.Attachments = files
 	email.ConfigurationSet = deref(region.ConfigSet)
-	if content.Marketing {
+	if content.Marketing && !content.Untracked {
 		email.ConfigurationSet = deref(region.MktgConfigSet)
 	}
-	email.Tags = append([][2]string{{"sesame_message_id", message.ID.String()}, {"sesame_workspace", workspace.Slug}}, content.Tags...)
+	kind := "transactional"
+	if content.Marketing {
+		kind = "marketing"
+	}
+	email.Tags = append([][2]string{
+		{"sesame_message_id", message.ID.String()},
+		{"sesame_workspace", workspace.Slug},
+		{"ses:feedback-id-b", kind},
+	}, content.Tags...)
 	outcome, err := driver.SendEmail(ctx, region.Target(), email)
 	if err != nil {
 		// The email never left Sesame, so the attempt didn't happen.
@@ -211,6 +228,22 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	})
 
 	return outcome, err
+}
+
+func readFiles(ctx context.Context, files []models.File) ([]aws.Attachment, error) {
+	attachments := make([]aws.Attachment, len(files))
+	for i, file := range files {
+		body := file.Content
+		if file.Path != "" {
+			var err error
+			if body, err = storage.Get(ctx, file.Path); err != nil {
+				return nil, fmt.Errorf("read %s: %w", file.Filename, err)
+			}
+		}
+		attachments[i] = aws.Attachment{Filename: file.Filename, ContentType: file.ContentType, Body: body}
+	}
+
+	return attachments, nil
 }
 
 // claimMessageForSending locks the message and marks it sending. It returns nil when there's nothing left to do, and claimed false
@@ -278,7 +311,26 @@ func finishMessage(ctx context.Context, message *models.Message, state models.Me
 			return err
 		}
 
+		if state == models.Rejected {
+			if err := announceFailure(ctx, message, reason); err != nil {
+				return err
+			}
+		}
+
 		return models.FinishCampaignRecipient(ctx, message)
+	})
+}
+
+// announceFailure tells whoever listens that an accepted email never went out. SES reports nothing about those.
+func announceFailure(ctx context.Context, message *models.Message, reason string) error {
+	return event.Dispatch(ctx, events.Activity{
+		WorkspaceID: message.WorkspaceID,
+		Type:        events.EmailFailed,
+		OccurredAt:  date.Now(ctx),
+		Data: map[string]any{
+			"message_id": message.ID, "recipient": message.RecipientsPreview, "client_ref": message.ClientRef,
+			"region": message.Region, "detail": reason,
+		},
 	})
 }
 

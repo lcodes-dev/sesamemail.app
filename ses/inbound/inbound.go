@@ -9,16 +9,20 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"uuid"
 
 	"app/actions"
 	"app/aws"
 	"app/billing"
+	"app/dmarc"
 	"app/email"
+	"app/events"
 	"app/models"
 	"app/services"
 )
@@ -46,29 +50,9 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.S
 	if err := models.RestoreConnection(ctx, region.AwsConnectionID, models.CantReadReceivedEmail(region.Region)); err != nil {
 		slog.WarnContext(ctx, "couldn't clear degraded connection", "connection", region.AwsConnectionID, "error", err)
 	}
-	parsed, ok := email.Parse(raw)
-	if !ok {
-		return models.CountDrop(ctx, "inbound_malformed")
-	}
-	inPlan, err := receivesMail(ctx, region.WorkspaceID)
-	if err != nil {
-		return err
-	}
-
-	var opened []openedConversation
-	err = db.Transaction(ctx, func(ctx context.Context) (err error) {
-		if first, err := models.FirstReceipt(ctx, receipt.snsMessageID, region.ID); err != nil || !first {
-			return err
-		}
-		if !inPlan {
-			return hold(ctx, region, receipt, raw)
-		}
-		opened, err = deliverToInboxes(ctx, region, receipt, parsed, date.Now(ctx))
-
-		return err
-	})
+	parsed, opened, err := file(ctx, region, receipt, raw, date.Now(ctx))
 	// A sender failing DMARC is likely forged, and an automatic reply would go to whoever was impersonated.
-	if err != nil || parsed.Automatic() || receipt.verdicts.Dmarc {
+	if err != nil || parsed == nil || parsed.Automatic() || receipt.verdicts.Dmarc {
 		return err
 	}
 	for _, conversation := range opened {
@@ -78,6 +62,40 @@ func Receive(ctx context.Context, region *models.ConnectionRegion, message aws.S
 	}
 
 	return nil
+}
+
+// file puts the email in the inboxes it's for, once: an email already handled is left alone, whether SES told
+// Sesame about it twice or a check of the bucket found it first.
+func file(ctx context.Context, region *models.ConnectionRegion, receipt inboundReceipt, raw []byte, receivedAt time.Time) (parsed *email.Parsed, opened []openedConversation, err error) {
+	inPlan, err := receivesMail(ctx, region.WorkspaceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	err = db.Transaction(ctx, func(ctx context.Context) (err error) {
+		if first, err := models.FirstHandling(ctx, receipt.key, region.ID); err != nil || !first {
+			return err
+		}
+		read, ok := email.Parse(raw)
+		if !ok {
+			return models.CountDrop(ctx, "inbound_malformed")
+		}
+		if slices.ContainsFunc(receipt.recipients, dmarc.IsReport) {
+			if receipt.verdicts.Dmarc {
+				// Somebody pretends to be the provider.
+				return models.CountDrop(ctx, "inbound_malformed")
+			}
+			return dmarc.Receive(ctx, region.WorkspaceID, read)
+		}
+		if !inPlan {
+			return hold(ctx, region, receipt, raw)
+		}
+		parsed = read
+		opened, err = deliverToInboxes(ctx, region, receipt, parsed, receivedAt)
+
+		return err
+	})
+
+	return parsed, opened, err
 }
 
 // receivesMail is false once the workspace's plan no longer has the Inbox add-on: its mail is held until Inbox is
@@ -324,7 +342,7 @@ func confirmsForward(ctx context.Context, inbox *models.Inbox, parsed *email.Par
 
 // storeInboundMessage files the email, and returns the conversation when it opened a new one that isn't spam.
 func storeInboundMessage(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, parsed *email.Parsed, verdicts models.Verdicts, rawKey string, receivedAt time.Time) (*models.Conversation, error) {
-	fromEmail, _ := parsed.From()
+	fromEmail, _ := senderOf(parsed)
 	conversation, err := conversationForReply(ctx, inbox, token, fromEmail, append(parsed.IDs("In-Reply-To"), parsed.IDs("References")...))
 	if err != nil {
 		return nil, err
@@ -343,8 +361,22 @@ func storeInboundMessage(ctx context.Context, inbox *models.Inbox, token models.
 	if err := model.Create(ctx, &stored); err != nil {
 		return nil, err
 	}
-	if !created || conversation.Status == models.ConversationSpam {
+	if conversation.Status == models.ConversationSpam {
 		return nil, nil
+	}
+	err = event.Dispatch(ctx, events.Activity{
+		WorkspaceID: inbox.WorkspaceID,
+		Type:        events.InboundReceived,
+		OccurredAt:  receivedAt,
+		ContactID:   conversation.ContactID,
+		Data: map[string]any{
+			"conversation_id": conversation.ID, "number": conversation.Number, "new": created, "inbox_id": inbox.ID,
+			"inbox": inbox.Name, "from": stored.FromEmail, "from_name": stored.FromName, "subject": stored.Subject,
+			"text": stored.Text, "attachments": len(stored.Attachments.V),
+		},
+	})
+	if err != nil || !created {
+		return nil, err
 	}
 
 	return conversation, nil
@@ -370,8 +402,36 @@ func reopenConversation(ctx context.Context, conversation *models.Conversation, 
 	return model.Update(ctx, conversation, values)
 }
 
+// The longest a header may be to fit its column: a longer one is cut, never a reason to lose the email.
+const (
+	subjectLimit = 998
+	nameLimit    = 255
+	addressLimit = 254
+)
+
+func subjectOf(parsed *email.Parsed) string {
+	return firstRunes(cmp.Or(parsed.Subject(), "(no subject)"), subjectLimit)
+}
+
+func senderOf(parsed *email.Parsed) (address string, name *string) {
+	address, name = parsed.From()
+	if name != nil {
+		name = new(firstRunes(*name, nameLimit))
+	}
+
+	return firstRunes(address, addressLimit), name
+}
+
+func firstRunes(text string, limit int) string {
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+
+	return string([]rune(text)[:limit])
+}
+
 func inboundMessageOf(conversation *models.Conversation, parsed *email.Parsed, verdicts models.Verdicts, rawKey string, receivedAt time.Time) models.ConversationMessage {
-	fromEmail, fromName := parsed.From()
+	fromEmail, fromName := senderOf(parsed)
 	stored := models.ConversationMessage{
 		ConversationID: conversation.ID,
 		WorkspaceID:    conversation.WorkspaceID,
@@ -380,10 +440,10 @@ func inboundMessageOf(conversation *models.Conversation, parsed *email.Parsed, v
 		FromName:       fromName,
 		ToAddresses:    db.NewJSON(parsed.AddressStrings("To")),
 		CcAddresses:    db.NewJSON(parsed.AddressStrings("Cc")),
-		Subject:        cmp.Or(parsed.Subject(), "(no subject)"),
+		Subject:        subjectOf(parsed),
 		Text:           truncate(parsed.Text),
 		Verdicts:       db.NewJSON(verdicts),
-		Attachments:    db.NewJSON(attachmentsOf(parsed.Attachments)),
+		Attachments:    db.NewJSON(attachmentsOf(parsed)),
 		RawKey:         &rawKey,
 		CreatedAt:      receivedAt,
 	}
@@ -391,10 +451,10 @@ func inboundMessageOf(conversation *models.Conversation, parsed *email.Parsed, v
 		stored.HTML = new(truncate(Sanitize(parsed.HTML)))
 	}
 	if ids := parsed.IDs("Message-ID"); len(ids) > 0 {
-		stored.MessageIDHeader = &ids[0]
+		stored.MessageIDHeader = new(firstRunes(ids[0], subjectLimit))
 	}
 	if inReplyTo := parsed.IDs("In-Reply-To"); len(inReplyTo) > 0 {
-		stored.InReplyTo = &inReplyTo[0]
+		stored.InReplyTo = new(firstRunes(inReplyTo[0], subjectLimit))
 	}
 	if references := parsed.IDs("References"); len(references) > 0 {
 		stored.References = new(strings.Join(references, " "))
@@ -403,13 +463,17 @@ func inboundMessageOf(conversation *models.Conversation, parsed *email.Parsed, v
 	return stored
 }
 
-func attachmentsOf(parts []email.Part) []models.Attachment {
+// attachmentsOf lists the email's files, telling the images its HTML shows in place from the rest.
+func attachmentsOf(parsed *email.Parsed) []models.Attachment {
 	attachments := []models.Attachment{}
-	for _, part := range parts {
+	for _, part := range parsed.Attachments {
 		attachments = append(attachments, models.Attachment{
 			Filename:    part.Filename,
 			ContentType: part.ContentType,
 			Size:        int64(len(part.Body)),
+			Part:        &part.Number,
+			ContentID:   part.ContentID,
+			Inline:      part.Shown(parsed.HTML),
 		})
 	}
 
@@ -417,7 +481,7 @@ func attachmentsOf(parts []email.Part) []models.Attachment {
 }
 
 func openConversation(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, parsed *email.Parsed, verdicts models.Verdicts, receivedAt time.Time) (*models.Conversation, error) {
-	fromEmail, fromName := parsed.From()
+	fromEmail, fromName := senderOf(parsed)
 	number, err := models.NextConversationNumber(ctx, inbox.WorkspaceID)
 	if err != nil {
 		return nil, err
@@ -431,7 +495,7 @@ func openConversation(ctx context.Context, inbox *models.Inbox, token models.Rep
 		WorkspaceID:   inbox.WorkspaceID,
 		InboxID:       inbox.ID,
 		Number:        number,
-		Subject:       cmp.Or(parsed.Subject(), "(no subject)"),
+		Subject:       subjectOf(parsed),
 		Status:        models.ConversationOpen,
 		Priority:      models.NoPriority,
 		CustomerEmail: fromEmail,
@@ -451,6 +515,11 @@ func openConversation(ctx context.Context, inbox *models.Inbox, token models.Rep
 		campaign, err := model.Query[models.Campaign]().WhereEq("id", token.Campaign).WhereEq("workspace_id", inbox.WorkspaceID).First(ctx)
 		if err == nil {
 			conversation.CampaignID = &campaign.ID
+			if contact != nil {
+				if err := models.MarkEngaged(ctx, inbox.WorkspaceID, contact.ID, models.EngagedReply, receivedAt); err != nil {
+					return nil, err
+				}
+			}
 		} else if !db.IsNotFound(err) {
 			return nil, err
 		}

@@ -2,12 +2,32 @@ import { useForm } from '@inertiajs/react';
 import { type Ref, useImperativeHandle, useRef, useState } from 'react';
 
 import Button from '@/components/ui/Button';
+import FileChip from '@/components/inboxes/FileChip';
 import Icon from '@/components/ui/Icon';
 import { Kbd } from '@/components/ui/primitives';
 import type { Member, Pane } from '@/components/inboxes/ConversationPane';
 
 export interface ComposerHandle {
     focus: (mode: 'reply' | 'note') => void;
+}
+
+const maxBytes = 25 * 1024 * 1024;
+
+/** Why the files can't go out, or null when they can. */
+function refusal(files: File[], refusedTypes: string[]) {
+    for (const file of files) {
+        const type = file.name.includes('.') ? file.name.split('.').pop()!.toLowerCase() : '';
+        if (refusedTypes.includes(type)) {
+            return `Email providers refuse .${type} files. Remove it, or send a link instead.`;
+        }
+    }
+    if (files.length > 20) {
+        return 'A reply can have up to 20 files.';
+    }
+
+    return files.reduce((total, file) => total + file.size, 0) > maxBytes
+        ? 'Files can add up to 25 MB per reply. Remove one, or send a link instead.'
+        : null;
 }
 
 const suggestion = 'cursor-pointer rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-ui hover:bg-fill';
@@ -26,7 +46,23 @@ export default function ReplyComposer({
     const { conversation, inbox, saved_replies } = pane;
     const [mode, setMode] = useState<'reply' | 'note'>('reply');
     const field = useRef<HTMLTextAreaElement>(null);
-    const form = useForm({ body: '', close: false });
+    const form = useForm<{ body: string; close: boolean; attachments: File[] }>({
+        body: '',
+        close: false,
+        attachments: [],
+    });
+    const picker = useRef<HTMLInputElement>(null);
+    const [dragging, setDragging] = useState(false);
+    const files = form.data.attachments;
+    const refused = refusal(files, pane.refused_types);
+    const empty = form.data.body.trim() === '' && (mode === 'note' || files.length === 0);
+    const blocked = form.processing || empty || (mode === 'reply' && refused !== null);
+    const attach = (added: FileList) => {
+        if (mode === 'reply' && added.length > 0) {
+            form.clearErrors('attachments');
+            form.setData('attachments', [...files, ...added]);
+        }
+    };
     const support = inbox.kind === 'support';
     const customer = conversation.customer_name ?? conversation.customer_email;
     const slash = mode === 'reply' && form.data.body.startsWith('/');
@@ -52,7 +88,7 @@ export default function ReplyComposer({
                 .replaceAll('{{conversation.number}}', String(conversation.number)),
         );
     const send = (close = false) => {
-        if (form.data.body.trim() === '') {
+        if (blocked) {
             return;
         }
         form.transform((data) => (mode === 'reply' ? { ...data, close } : { body: data.body }));
@@ -90,6 +126,24 @@ export default function ReplyComposer({
                 event.preventDefault();
                 send();
             }}
+            onDragOver={(event) => {
+                if (mode === 'reply' && event.dataTransfer.types.includes('Files')) {
+                    event.preventDefault();
+                    setDragging(true);
+                }
+            }}
+            onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                    setDragging(false);
+                }
+            }}
+            onDrop={(event) => {
+                setDragging(false);
+                if (mode === 'reply' && event.dataTransfer.files.length > 0) {
+                    event.preventDefault();
+                    attach(event.dataTransfer.files);
+                }
+            }}
             className={`relative rounded-card border shadow-card ${mode === 'note' ? 'border-primary/40 bg-primary/10' : 'border-line bg-surface'}`}
         >
             <div className="flex items-center gap-2 border-b border-line px-2">
@@ -105,6 +159,16 @@ export default function ReplyComposer({
                 ref={field}
                 value={form.data.body}
                 onChange={(event) => form.setData('body', event.target.value)}
+                onPaste={(event) => {
+                    if (
+                        mode === 'reply' &&
+                        event.clipboardData.files.length > 0 &&
+                        !event.clipboardData.types.includes('text/plain')
+                    ) {
+                        event.preventDefault();
+                        attach(event.clipboardData.files);
+                    }
+                }}
                 onKeyDown={(event) => {
                     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                         send();
@@ -148,8 +212,60 @@ export default function ReplyComposer({
                         ))}
                 </div>
             )}
+            {mode === 'reply' && files.length > 0 && (
+                <div className="flex flex-wrap gap-2 px-3 pb-2">
+                    {files.map((file, index) => (
+                        <FileChip
+                            key={index}
+                            name={file.name}
+                            size={file.size}
+                            onRemove={() =>
+                                form.setData(
+                                    'attachments',
+                                    files.filter((_, other) => other !== index),
+                                )
+                            }
+                        />
+                    ))}
+                </div>
+            )}
+            {mode === 'reply' && (refused ?? form.errors.attachments) && (
+                <p role="alert" className="m-0 px-3 pb-2 text-ui text-bad">
+                    {refused ?? form.errors.attachments}
+                </p>
+            )}
+            {dragging && (
+                <div className="absolute inset-0 z-20 flex items-center justify-center rounded-card border-2 border-dashed border-primary bg-surface/90 text-sm font-semibold">
+                    Drop files to attach
+                </div>
+            )}
             {form.errors.body && <p className="m-0 px-3 pb-2 text-ui text-bad">{form.errors.body}</p>}
             <div className="flex items-center gap-2 px-3 pb-2.5">
+                {mode === 'reply' && (
+                    <>
+                        <input
+                            ref={picker}
+                            type="file"
+                            multiple
+                            hidden
+                            onChange={(event) => {
+                                if (event.target.files) {
+                                    attach(event.target.files);
+                                }
+                                event.target.value = '';
+                            }}
+                        />
+                        <button
+                            type="button"
+                            aria-label="Attach files"
+                            title="Attach files"
+                            onClick={() => picker.current?.click()}
+                            className="flex cursor-pointer items-center rounded-control border-0 bg-transparent p-1.5 text-ink-muted hover:bg-fill hover:text-ink"
+                        >
+                            <Icon name="paperclip" className="size-4" />
+                        </button>
+                    </>
+                )}
                 <span className="mr-auto flex items-center gap-1.5 text-xs text-ink-muted">
                     {mode === 'reply' ? (
                         <>
@@ -161,16 +277,11 @@ export default function ReplyComposer({
                     )}
                 </span>
                 {mode === 'reply' && (
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={form.processing || form.data.body.trim() === ''}
-                        onClick={() => send(true)}
-                    >
+                    <Button variant="secondary" size="sm" disabled={blocked} onClick={() => send(true)}>
                         {support ? 'Send and close' : 'Send and archive'}
                     </Button>
                 )}
-                <Button type="submit" size="sm" disabled={form.processing || form.data.body.trim() === ''}>
+                <Button type="submit" size="sm" disabled={blocked}>
                     {mode === 'reply' ? 'Send' : 'Add note'}
                     <span className="text-[11px] opacity-70">⌘↵</span>
                 </Button>

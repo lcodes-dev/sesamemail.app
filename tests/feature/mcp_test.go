@@ -60,7 +60,7 @@ func TestTheServerListsItsTools(t *testing.T) {
 	slices.Sort(names)
 	// Nothing an AI harness can call approves a version or sends mail.
 	want := []string{
-		"create_template", "get_preview_url", "get_template", "lint_template", "list_assets", "list_templates",
+		"create_template", "draft_automation", "get_preview_url", "get_template", "lint_template", "list_assets", "list_templates",
 		"list_variables", "list_workspaces", "render_preview", "update_template", "upload_asset",
 	}
 	if !slices.Equal(names, want) {

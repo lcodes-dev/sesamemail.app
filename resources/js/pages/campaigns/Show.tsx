@@ -1,23 +1,31 @@
-import { router, useForm, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
-import EventPill from '@/components/EventPill';
+import SettingRow from '@/components/ui/SettingRow';
+import type { DeliveryStats } from '@/components/deliverability/Monitoring';
+import { percent } from '@/components/Stats';
+import { ProgressCard, SendingRows, type Delivery, type Placement } from '@/components/marketing/CampaignWarmUp';
+import LinkCheckCard from '@/components/marketing/LinkCheckCard';
+import SubjectResults from '@/components/marketing/SubjectResults';
 import KeyValueList from '@/components/ui/KeyValueList';
 import Notice from '@/components/ui/Notice';
 import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
 import AppLayout from '@/layouts/AppLayout';
-import { dateTime, number } from '@/lib/format';
+import { dateTime, number, people } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
-import type { Campaign, ContactList, TemplateVersion } from '@/types';
+import { label } from '@/lib/labels';
+import type { Campaign, ContactList, LinkCheck, Paces, Segment, TemplateVersion, VariantResult } from '@/types';
 
 interface Props {
     campaign: Campaign;
-    list: ContactList;
-    version: TemplateVersion;
+    /** Another app sends the campaign when it has no list and version. */
+    list: ContactList | null;
+    version: TemplateVersion | null;
     recipients: { status: string; count: number }[];
-    events: { event_type: string; count: number }[];
+    /** What became of it since it started. */
+    results: DeliveryStats | null;
     failures: {
         email: string;
         attempts: number;
@@ -25,21 +33,46 @@ interface Props {
         updated_at: string;
     }[];
     send_rate: number | null;
+    link_check: LinkCheck | null;
+    segment: Segment | null;
+    variants: VariantResult[];
+    paces: Paces;
+    delivery: Delivery | null;
+    placements: Placement[];
+    last_mailboxes: string[];
 }
 
-export default function Show({ campaign, list, version, recipients, events, failures, send_rate }: Props) {
+export default function Show({
+    campaign,
+    list,
+    version,
+    recipients,
+    results,
+    failures,
+    send_rate,
+    link_check,
+    segment,
+    variants,
+    paces,
+    delivery,
+    placements,
+    last_mailboxes,
+}: Props) {
     const { base } = useWorkspace();
     const { errors } = usePage().props;
     const path = `${base}/campaigns/${campaign.id}`;
     const unsent = campaign.status === 'draft' || campaign.status === 'scheduled';
     const live = ['scheduled', 'sending', 'paused'].includes(campaign.status);
-    const post = (action: string) => router.post(`${path}/${action}`, {}, { preserveScroll: true });
+    const waiting = unsent || (campaign.status === 'paused' && !campaign.started_at);
+    const post = (action: string, data = {}) => router.post(`${path}/${action}`, data, { preserveScroll: true });
+    const resume = (send_anyway: boolean) =>
+        router.delete(`${path}/pause`, { data: { send_anyway }, preserveScroll: true });
 
     return (
         <AppLayout title={campaign.name} parent={{ label: 'Campaigns', href: `${base}/campaigns` }}>
             <PageHeader
                 title={campaign.name}
-                badge={<Pill status={campaign.status}>{campaign.status}</Pill>}
+                badge={<Pill status={campaign.status}>{label(campaign.status)}</Pill>}
                 actions={
                     <>
                         {unsent && (
@@ -57,11 +90,7 @@ export default function Show({ campaign, list, version, recipients, events, fail
                                 Pause
                             </Button>
                         )}
-                        {campaign.status === 'paused' && (
-                            <Button onClick={() => router.delete(`${path}/pause`, { preserveScroll: true })}>
-                                Resume
-                            </Button>
-                        )}
+                        {campaign.status === 'paused' && <Button onClick={() => resume(false)}>Resume</Button>}
                         {campaign.status === 'draft' && (
                             <Button onClick={() => post('launches')}>
                                 {campaign.scheduled_at ? 'Schedule' : 'Launch'}
@@ -89,72 +118,30 @@ export default function Show({ campaign, list, version, recipients, events, fail
                 </Notice>
             )}
 
+            {errors.links && (
+                <Notice
+                    tone="bad"
+                    className="mb-3 text-ui"
+                    action={
+                        <Button
+                            variant="secondary"
+                            onClick={() =>
+                                campaign.status === 'paused' ? resume(true) : post('launches', { send_anyway: true })
+                            }
+                        >
+                            Send anyway
+                        </Button>
+                    }
+                >
+                    <span className="break-words">{errors.links}</span>
+                </Notice>
+            )}
+
             <div className="flex flex-col gap-3">
-                <Card title="Details">
-                    <KeyValueList
-                        labelWidth="84px"
-                        className="text-ui"
-                        items={[
-                            { label: 'List', value: list.name },
-                            {
-                                label: 'From',
-                                value: <span className="font-mono text-ui">{campaign.from_address}</span>,
-                            },
-                            {
-                                label: 'Email',
-                                value: `v${version.number}: ${campaign.subject_override ?? version.subject}`,
-                            },
-                            {
-                                label: campaign.started_at ? 'Started' : 'Starts',
-                                value: campaign.started_at
-                                    ? dateTime(campaign.started_at)
-                                    : campaign.scheduled_at
-                                      ? dateTime(campaign.scheduled_at)
-                                      : 'When launched',
-                            },
-                        ]}
-                    />
-                </Card>
-
-                {live && <Throttle path={path} rate={campaign.rate} sendRate={send_rate} />}
-
-                {!unsent && (
-                    <Card title="Recipients" flush>
-                        <table className="data-table">
-                            <tbody>
-                                {recipients.map((row) => (
-                                    <tr key={row.status}>
-                                        <td>
-                                            <Pill status={row.status}>{row.status}</Pill>
-                                        </td>
-                                        <td className="text-right tabular-nums">{number(row.count)}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                        {recipients.length === 0 && (
-                            <p className="m-0 px-3.5 py-4 text-ink-muted">Nobody on the list was subscribed.</p>
-                        )}
-                    </Card>
+                {campaign.status !== 'cancelled' && (
+                    <ProgressCard campaign={campaign} delivery={delivery} paces={paces} path={path} />
                 )}
-
-                {events.length > 0 && (
-                    <Card title="What happened next" flush>
-                        <table className="data-table">
-                            <tbody>
-                                {events.map((row) => (
-                                    <tr key={row.event_type}>
-                                        <td>
-                                            <EventPill type={row.event_type} />
-                                        </td>
-                                        <td className="text-right tabular-nums">{number(row.count)}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </Card>
-                )}
-
+                {waiting && version && <LinkCheckCard check={link_check} path={path} />}
                 {failures.length > 0 && (
                     <Card
                         title="Didn’t go out"
@@ -184,47 +171,133 @@ export default function Show({ campaign, list, version, recipients, events, fail
                         </table>
                     </Card>
                 )}
+
+                {campaign.started_at && (
+                    <Card title="Results" flush>
+                        <dl className="m-0 grid grid-cols-2 sm:grid-cols-4">
+                            {(
+                                [
+                                    ['Delivered', number(results?.delivered ?? 0)],
+                                    ['Opened', percent(results?.opened ?? 0, results?.delivered ?? 0, 0)],
+                                    ['Clicked', percent(results?.clicked ?? 0, results?.delivered ?? 0, 0)],
+                                    ['Unsubscribed', number(results?.unsubscribed ?? 0)],
+                                ] as const
+                            ).map(([name, value]) => (
+                                <div
+                                    key={name}
+                                    className="flex items-baseline justify-between gap-2 border-divider px-3.5 py-3 not-first:sm:border-l max-sm:even:border-l max-sm:nth-[n+3]:border-t"
+                                >
+                                    <dt className="text-ui text-ink-muted">{name}</dt>
+                                    <dd className="m-0 font-display text-xl font-extrabold tabular-nums">{value}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                    </Card>
+                )}
+
+                {variants.length > 1 && <SubjectResults campaign={campaign} variants={variants} path={path} />}
+
+                <Card flush>
+                    <SettingRow
+                        group
+                        label={unsent ? 'More options' : 'More'}
+                        value={unsent || live ? 'Speed, inbox test, details' : 'Details'}
+                    >
+                        {(unsent || live) && (
+                            <SendingRows
+                                campaign={campaign}
+                                path={path}
+                                sendRate={send_rate}
+                                placements={placements}
+                                mailboxes={last_mailboxes}
+                            />
+                        )}
+                        <div className="border-b border-divider px-3.5 py-3 last:border-b-0">
+                            <KeyValueList
+                                labelWidth="84px"
+                                className="text-ui"
+                                items={[
+                                    {
+                                        label: 'Sent to',
+                                        value: list
+                                            ? `${list.name}${segment ? ` · ${segment.name}` : campaign.audience_filter ? ' · Filtered' : ''}`
+                                            : `${people(campaign.total)} your app chose`,
+                                    },
+                                    {
+                                        label: 'From',
+                                        value: <span className="font-mono text-ui">{campaign.from_address}</span>,
+                                    },
+                                    version
+                                        ? {
+                                              label: 'Email',
+                                              value: (
+                                                  <Link href={`${base}/templates/${version.template_id}`}>
+                                                      v{version.number}: {campaign.subject_override ?? version.subject}
+                                                  </Link>
+                                              ),
+                                          }
+                                        : { label: 'Sent by', value: 'Your app, through the API' },
+                                    {
+                                        label: campaign.started_at ? 'Started' : 'Starts',
+                                        value: campaign.started_at
+                                            ? dateTime(campaign.started_at)
+                                            : campaign.scheduled_at
+                                              ? dateTime(campaign.scheduled_at)
+                                              : 'When launched',
+                                    },
+                                    ...(list?.archive_enabled
+                                        ? [
+                                              {
+                                                  label: 'Archive',
+                                                  value: (
+                                                      <span className="flex items-center gap-2">
+                                                          {campaign.published_at && campaign.started_at ? (
+                                                              <a
+                                                                  href={`/a/${list.archive_slug}/${campaign.id}`}
+                                                                  target="_blank"
+                                                              >
+                                                                  Published
+                                                              </a>
+                                                          ) : campaign.published_at ? (
+                                                              'Published when it starts'
+                                                          ) : (
+                                                              'Not published'
+                                                          )}
+                                                          <Button
+                                                              variant="secondary"
+                                                              onClick={() =>
+                                                                  campaign.published_at
+                                                                      ? router.delete(`${path}/publication`)
+                                                                      : router.post(`${path}/publication`)
+                                                              }
+                                                          >
+                                                              {campaign.published_at ? 'Take out' : 'Publish'}
+                                                          </Button>
+                                                      </span>
+                                                  ),
+                                              },
+                                          ]
+                                        : []),
+                                ]}
+                            />
+                        </div>
+                        {!unsent && (
+                            <table className="data-table">
+                                <tbody>
+                                    {recipients.map((row) => (
+                                        <tr key={row.status}>
+                                            <td>
+                                                <Pill status={row.status}>{label(row.status)}</Pill>
+                                            </td>
+                                            <td className="text-right tabular-nums">{number(row.count)}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        )}
+                    </SettingRow>
+                </Card>
             </div>
         </AppLayout>
-    );
-}
-
-function Throttle({ path, rate, sendRate }: { path: string; rate: number; sendRate: number | null }) {
-    const form = useForm({ rate });
-    const max = Math.max(1, Math.floor(sendRate ?? 50));
-
-    return (
-        <Card
-            title="Pace"
-            footer={
-                <Button
-                    onClick={() => form.put(path, { preserveScroll: true })}
-                    disabled={form.processing || form.data.rate === rate}
-                >
-                    Save pace
-                </Button>
-            }
-        >
-            <label className="flex flex-col gap-2 text-ui">
-                <span>
-                    <b className="tabular-nums">{form.data.rate}</b> emails a second
-                    {sendRate !== null && (
-                        <span className="text-ink-muted">
-                            {' '}
-                            · leaves {Math.max(0, sendRate - form.data.rate).toFixed(1)} a second for transactional mail
-                        </span>
-                    )}
-                </span>
-                <input
-                    type="range"
-                    min={1}
-                    max={max}
-                    step={1}
-                    value={form.data.rate}
-                    onChange={(event) => form.setData('rate', Number(event.target.value))}
-                />
-                {form.errors.rate && <span className="text-xs text-bad">{form.errors.rate}</span>}
-            </label>
-        </Card>
     );
 }
