@@ -116,6 +116,10 @@ func (c *compiler) condition(condition models.Condition) (sql, error) {
 		return attribute(key, condition)
 	}
 
+	if name, ok := strings.CutPrefix(condition.Field, "event."); ok && name != "" {
+		return c.event(name, condition)
+	}
+
 	return sql{}, Invalid("Pick what to filter by.")
 }
 
@@ -234,6 +238,19 @@ func (c *compiler) engagement(condition models.Condition) (sql, error) {
 	}
 
 	return c.moment(last, condition)
+}
+
+// event reads what the customer's own product reported about the contact.
+func (c *compiler) event(name string, condition models.Condition) (sql, error) {
+	happened := sql{"(select max(occurred_at) from contact_events where contact_events.contact_id = contacts.id and contact_events.name = ?)", []any{name}}
+	switch condition.Op {
+	case "ever":
+		return sql{happened.text + " is not null", happened.args}, nil
+	case "never":
+		return sql{happened.text + " is null", happened.args}, nil
+	}
+
+	return c.moment(happened, condition)
 }
 
 func (c *compiler) campaign(condition models.Condition) (sql, error) {

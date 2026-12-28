@@ -127,11 +127,18 @@ function workspaceNav(workspace: SharedWorkspace, base: string, needs: number): 
             locked: noMarketing,
         },
         {
+            label: 'Automations',
+            href: `${base}/automations`,
+            section: 'automations',
+            group: 'Marketing',
+            locked: noMarketing,
+        },
+        {
             label: 'Audience',
             href: `${base}/contact-lists`,
             section: 'audience',
             group: 'Marketing',
-            also: [`${base}/suppressions`],
+            also: [`${base}/suppressions`, `${base}/contacts`],
             locked: noMarketing,
         },
         {

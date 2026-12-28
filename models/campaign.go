@@ -260,3 +260,7 @@ func FinishCampaignRecipient(ctx context.Context, message *Message) error {
 
 	return FinishCampaignIfDone(ctx, recipient.CampaignID)
 }
+
+// FeedbackID is the short name a campaign or automation goes by in Google Postmaster Tools, which groups spam complaints
+// by it.
+func FeedbackID(id uuid.UUID) string { return id.String()[24:] }

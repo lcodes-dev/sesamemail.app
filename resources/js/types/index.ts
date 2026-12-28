@@ -135,6 +135,7 @@ export interface AudienceFilter {
 
 export interface FilterOptions {
     attributes: string[];
+    events: string[];
     campaigns: { id: string; name: string }[];
     lists: { id: string; name: string }[];
     providers: string[];
@@ -527,4 +528,88 @@ export interface ConversationMessage {
     attachments: Attachment[];
     files_gone: boolean;
     created_at: string;
+}
+
+export type AutomationStatus = 'draft' | 'active' | 'paused';
+export type AutomationKind = 'marketing' | 'account';
+export type WaitUnit = 'minutes' | 'hours' | 'days';
+export type StepType = 'send' | 'wait' | 'wait_for' | 'if' | 'update' | 'webhook' | 'exit';
+
+export interface AutomationStep {
+    id: string;
+    type: StepType;
+    name?: string;
+    template_version_id?: string;
+    subject?: string;
+    amount?: number;
+    unit?: WaitUnit;
+    at?: string;
+    weekdays?: boolean;
+    event?: string;
+    filter?: AudienceFilter;
+    last_email?: 'open' | 'click';
+    set?: Record<string, string>;
+    unset?: string[];
+    leave?: boolean;
+    join_id?: string;
+    endpoint_id?: string;
+    yes?: AutomationStep[];
+    no?: AutomationStep[];
+}
+
+export interface AutomationTrigger {
+    type: 'event' | 'joined' | 'api';
+    event?: string;
+    where?: Record<string, string>;
+}
+
+export interface AutomationFlow {
+    trigger: AutomationTrigger;
+    entry: { rule: 'once' | 'again' | 'after_days'; days?: number };
+    leave_on?: string;
+    time_zone: string;
+    steps: AutomationStep[];
+}
+
+export interface Automation {
+    id: string;
+    name: string;
+    kind: AutomationKind;
+    status: AutomationStatus;
+    list_id: string | null;
+    from_address: string;
+    draft: AutomationFlow;
+    version_id: string | null;
+    problem: string | null;
+}
+
+export interface StepCount {
+    step_id: string;
+    waiting: number;
+    sent: number;
+    not_sent: number;
+    yes: number;
+    no: number;
+    done: number;
+    opened: number;
+    clicked: number;
+}
+
+export interface Enrollment {
+    id: string;
+    status: 'running' | 'done' | 'left' | 'failed';
+    reason: string | null;
+    step_id: string | null;
+    waiting_for: string | null;
+    wake_at: string | null;
+    started_at: string;
+    finished_at: string | null;
+    contact: { id: string; email: string; name: string | null };
+    steps: {
+        id: string;
+        step_id: string;
+        outcome: 'sent' | 'waited' | 'yes' | 'no' | 'done' | 'not_sent';
+        detail: string | null;
+        created_at: string;
+    }[];
 }

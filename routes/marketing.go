@@ -29,6 +29,7 @@ func marketingRoutes(route *routing.Router) {
 		route.Singleton("archive", routing.Singleton{Update: contactlists.Archive{}.Update})
 		route.Resource("contact-imports", routing.Resource{Store: contactlists.Imports{}.Store})
 	})
+	route.Resource("contacts", routing.Resource{Show: contactlists.People{}.Show})
 	route.Resource("campaign-estimates", routing.Resource{Store: campaigns.Estimates{}.Store})
 	route.Resource("campaigns", routing.Resource{
 		Index:   campaigns.Index,

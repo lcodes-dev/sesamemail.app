@@ -237,6 +237,28 @@ func campaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	return sender, "", nil
 }
 
+// CanSendMarketing is the sender of the workspace's bulk email from an address, or why it can't have any.
+func CanSendMarketing(ctx context.Context, workspace *models.Workspace, from string) (reason string, err error) {
+	sender, err := findSendingIdentity(ctx, workspace, from, "")
+	if refused, ok := errors.AsType[*SendError](err); ok {
+		return refused.Message, nil
+	} else if err != nil {
+		return "", err
+	}
+
+	return launchReady(ctx, workspace, &sender, from)
+}
+
+// CanSend is why the workspace can't send account email from an address, or "".
+func CanSend(ctx context.Context, workspace *models.Workspace, from string) (string, error) {
+	_, err := OpenAdmission(ctx, workspace, from, "")
+	if refused, ok := errors.AsType[*SendError](err); ok {
+		return refused.Message, nil
+	}
+
+	return "", err
+}
+
 func launchReady(ctx context.Context, workspace *models.Workspace, sender *models.Identity, from string) (string, error) {
 	if !publicAppURL(config.From(ctx).App.URL) {
 		return "Sesame needs a public https address (APP_URL) so unsubscribe links work.", nil

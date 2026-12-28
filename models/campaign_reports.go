@@ -70,7 +70,7 @@ type ApprovedEmail struct {
 	ApprovedAt *time.Time `json:"approved_at"`
 }
 
-func ApprovedEmailsOf(ctx context.Context, workspaceID uuid.UUID) ([]ApprovedEmail, error) {
+func ApprovedEmailsOf(ctx context.Context, workspaceID uuid.UUID, kind TemplateKind) ([]ApprovedEmail, error) {
 	return db.Select[ApprovedEmail](ctx, `
 		select template_versions.id as version_id, templates.id as template_id, templates.name as template,
 		       template_versions.number, template_versions.subject,
@@ -78,7 +78,7 @@ func ApprovedEmailsOf(ctx context.Context, workspaceID uuid.UUID) ([]ApprovedEma
 		        where template_version_id = template_versions.id) as approved_at
 		from templates join template_versions on template_versions.id = templates.approved_version_id
 		where templates.workspace_id = ? and templates.kind = ?
-		order by templates.name`, workspaceID, TemplateMarketing)
+		order by templates.name`, workspaceID, kind)
 }
 
 type RecipientCount struct {

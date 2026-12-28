@@ -48,61 +48,69 @@ export default function ApiDocs({ spec, root }: { spec: Spec; root: string }) {
 
                 {Object.entries(spec.paths).flatMap(([path, methods]) =>
                     Object.entries(methods).map(([method, operation]) => (
-                        <Card
+                        <section
                             key={`${method} ${path}`}
-                            title={
-                                <>
-                                    <span className="rounded-md bg-honey px-1.5 font-mono text-xs text-bubble-ink uppercase">
-                                        {method}
-                                    </span>
-                                    <code className="font-mono text-ui">{path}</code>
-                                </>
-                            }
-                            description={operation.summary}
+                            id={`${method}${path.replace(/[/{}]+/g, '-').replace(/-$/, '')}`}
                         >
-                            <div className="flex flex-col gap-3 text-ui">
-                                {operation.description && <p className="m-0">{operation.description}</p>}
-                                {operation.parameters && (
-                                    <Fields
-                                        rows={operation.parameters.map((parameter) => ({
-                                            name: parameter.name,
-                                            type: `${parameter.in} · ${typeOf(parameter.schema)}`,
-                                            description: parameter.description,
-                                            required: parameter.required,
-                                        }))}
-                                    />
-                                )}
-                                {Object.values(operation.requestBody?.content ?? {}).map(({ schema, example }) => {
-                                    const body = resolve(schema);
+                            <Card
+                                title={
+                                    <>
+                                        <span className="rounded-md bg-honey px-1.5 font-mono text-xs text-bubble-ink uppercase">
+                                            {method}
+                                        </span>
+                                        <code className="font-mono text-ui">{path}</code>
+                                    </>
+                                }
+                                description={operation.summary}
+                            >
+                                <div className="flex flex-col gap-3 text-ui">
+                                    {operation.description && <p className="m-0">{operation.description}</p>}
+                                    {operation.parameters && (
+                                        <Fields
+                                            rows={operation.parameters.map((parameter) => ({
+                                                name: parameter.name,
+                                                type: `${parameter.in} · ${typeOf(parameter.schema)}`,
+                                                description: parameter.description,
+                                                required: parameter.required,
+                                            }))}
+                                        />
+                                    )}
+                                    {Object.values(operation.requestBody?.content ?? {}).map(({ schema, example }) => {
+                                        const body = resolve(schema);
 
-                                    return (
-                                        <div key="body" className="flex flex-col gap-3">
-                                            <Fields
-                                                rows={Object.entries(body.properties ?? {}).map(([name, property]) => ({
-                                                    name,
-                                                    type: typeOf(property),
-                                                    description: property.description,
-                                                    required: body.required?.includes(name),
-                                                }))}
-                                            />
-                                            {example !== undefined && <Code>{JSON.stringify(example, null, 2)}</Code>}
-                                        </div>
-                                    );
-                                })}
-                                <ul className="m-0 flex list-none flex-col gap-1 p-0 text-ui">
-                                    {Object.entries(operation.responses).map(([status, response]) => (
-                                        <li key={status}>
-                                            <code className="font-mono font-semibold">{status}</code>{' '}
-                                            <span className="text-ink-muted">
-                                                {response.description ??
-                                                    spec.components.responses[response.$ref?.split('/').pop() ?? '']
-                                                        ?.description}
-                                            </span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </div>
-                        </Card>
+                                        return (
+                                            <div key="body" className="flex flex-col gap-3">
+                                                <Fields
+                                                    rows={Object.entries(body.properties ?? {}).map(
+                                                        ([name, property]) => ({
+                                                            name,
+                                                            type: typeOf(property),
+                                                            description: property.description,
+                                                            required: body.required?.includes(name),
+                                                        }),
+                                                    )}
+                                                />
+                                                {example !== undefined && (
+                                                    <Code>{JSON.stringify(example, null, 2)}</Code>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                    <ul className="m-0 flex list-none flex-col gap-1 p-0 text-ui">
+                                        {Object.entries(operation.responses).map(([status, response]) => (
+                                            <li key={status}>
+                                                <code className="font-mono font-semibold">{status}</code>{' '}
+                                                <span className="text-ink-muted">
+                                                    {response.description ??
+                                                        spec.components.responses[response.$ref?.split('/').pop() ?? '']
+                                                            ?.description}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            </Card>
+                        </section>
                     )),
                 )}
 

@@ -12,6 +12,7 @@ import (
 
 	"app/access"
 	"app/actions"
+	"app/automations"
 	"app/mcp"
 	"app/models"
 )
@@ -203,6 +204,14 @@ func Destroy(r *web.Request) *web.Response {
 	workspace, template, err := templateFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
+	}
+
+	name, err := automations.UsingEmail(r, template.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if name != "" {
+		return web.Invalid("template", "The automation “"+name+"” sends this email. Pick another there first.")
 	}
 
 	if err := model.Delete(r, &template); err != nil {

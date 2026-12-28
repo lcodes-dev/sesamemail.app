@@ -76,7 +76,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	emails, err := models.ApprovedEmailsOf(r, workspace.ID)
+	emails, err := models.ApprovedEmailsOf(r, workspace.ID, models.TemplateMarketing)
 	if err != nil {
 		return web.Fail(err)
 	}

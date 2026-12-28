@@ -42,6 +42,8 @@ type Message struct {
 	DispatchedAt         *time.Time   `json:"dispatched_at"`
 	SendAfter            *time.Time   `json:"send_after"`
 	CampaignRecipientID  *uuid.UUID   `json:"campaign_recipient_id"`
+	// ContactID is who an automation wrote to.
+	ContactID *uuid.UUID `json:"contact_id"`
 	// Relayed is what an app that speaks Mailgun's API attached to it.
 	Relayed    *db.JSON[Relayed] `json:"-"`
 	TerminalAt *time.Time        `json:"terminal_at"`
@@ -63,6 +65,8 @@ const (
 	FromTest   Source = "test"
 	FromSystem Source = "system"
 	FromInbox  Source = "inbox"
+	// FromAutomation is one step of an automation.
+	FromAutomation Source = "automation"
 	// FromCampaign is one recipient's email of a campaign.
 	FromCampaign Source = "campaign"
 )

@@ -87,6 +87,14 @@ const paths = {
             <path d="M5 9v10h14V9M10 13h4" />
         </>
     ),
+    automations: (
+        <>
+            <circle cx="6" cy="5.5" r="2.5" />
+            <circle cx="6" cy="18.5" r="2.5" />
+            <circle cx="18" cy="12" r="2.5" />
+            <path d="M6 8v8M6 12h9.5" />
+        </>
+    ),
     mail: (
         <>
             <rect x="3" y="5" width="18" height="14" rx="2" />

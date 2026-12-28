@@ -89,7 +89,22 @@ export const starters: { name: string; filter: AudienceFilter }[] = [
 export const blank: AudienceFilter = { match: 'all', conditions: [{ field: 'engaged', op: 'within_days', value: 30 }] };
 
 const kindOf = (field: string): Kind =>
-    field.startsWith('attribute.') ? 'attribute' : (fields[field]?.kind ?? 'text');
+    field.startsWith('attribute.') ? 'attribute' : field.startsWith('event.') ? 'did' : (fields[field]?.kind ?? 'text');
+
+/** A condition in words, such as "plan is pro". */
+export function describe({ field, op, value }: FilterCondition, options: FilterOptions) {
+    const name = fields[field]?.label ?? field.replace(/^(attribute|event)\./, '');
+    const compared = comparisons[kindOf(field)][op] ?? op;
+    if (valueless.includes(op)) {
+        return `${name} ${compared}`;
+    }
+    if (compared.includes('…')) {
+        return `${name} ${compared.replace('…', String(value ?? ''))}`;
+    }
+    const known = [...options.campaigns, ...options.lists].find(({ id }) => id === value)?.name;
+
+    return `${name} ${compared} ${known ?? (field === 'provider' ? label(String(value)) : String(value ?? ''))}`;
+}
 
 function startingValue(kind: Kind, op: string, options: FilterOptions) {
     if (valueless.includes(op)) {
@@ -176,6 +191,15 @@ export default function FilterEditor({
                                     <optgroup label="Your own fields">
                                         {options.attributes.map((name) => (
                                             <option key={name} value={`attribute.${name}`}>
+                                                {name}
+                                            </option>
+                                        ))}
+                                    </optgroup>
+                                )}
+                                {options.events.length > 0 && (
+                                    <optgroup label="Events from your app">
+                                        {options.events.map((name) => (
+                                            <option key={name} value={`event.${name}`}>
                                                 {name}
                                             </option>
                                         ))}

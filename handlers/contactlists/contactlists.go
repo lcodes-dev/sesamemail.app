@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/access"
+	"app/automations"
 	"app/models"
 	"app/segments"
 )
@@ -196,6 +197,14 @@ func Destroy(r *web.Request) *web.Response {
 	workspace, list, err := listFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
+	}
+
+	name, err := automations.UsingList(r, list.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if name != "" {
+		return web.Invalid("list", "The automation “"+name+"” uses this list. Delete it first.")
 	}
 
 	if err := model.Delete(r, &list); err != nil {

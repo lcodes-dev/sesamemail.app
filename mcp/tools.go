@@ -171,6 +171,7 @@ func addTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{Name: "render_preview", Description: "Render the template's draft for the sample contact, or for one contact by email address."}, tool(renderPreview))
 	mcp.AddTool(server, &mcp.Tool{Name: "lint_template", Description: "Check a template for problems: errors block approval, warnings are worth fixing."}, tool(lintTemplate))
 	mcp.AddTool(server, &mcp.Tool{Name: "upload_asset", Description: "Upload an image for templates and get the public URL to put in an <img> tag."}, tool(uploadAsset))
+	mcp.AddTool(server, &mcp.Tool{Name: "draft_automation", Description: "Draft an automation: emails that go to one person at a time once something happens. A person turns it on in Sesame. to_fix says what is still missing."}, tool(draftAutomation))
 	mcp.AddTool(server, &mcp.Tool{Name: "get_preview_url", Description: "Get the link to the template's page in Sesame, where a person sees the live preview and approves it."}, tool(getPreviewURL))
 }
 

@@ -139,7 +139,7 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 				return err
 			}
 		}
-		if err := announce(ctx, &stored, event.recipient); err != nil {
+		if err := announce(ctx, &stored, event.contactID()); err != nil {
 			return err
 		}
 		if err := countEventUsage(ctx, region, &stored); err != nil {
@@ -151,7 +151,7 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 		if err := suppress(ctx, &stored, event.body); err != nil {
 			return err
 		}
-		if err := markEngaged(ctx, &stored, event.recipient); err != nil {
+		if err := markEngaged(ctx, &stored, event.contactID()); err != nil {
 			return err
 		}
 	}
@@ -169,11 +169,19 @@ func countSenderDay(ctx context.Context, event *sesEvent, provider models.Provid
 	return models.CountSent(ctx, *event.message.IdentityID, provider, 1, 0)
 }
 
-func announce(ctx context.Context, stored *models.EmailEvent, recipient *models.CampaignRecipient) error {
-	var contactID *uuid.UUID
-	if recipient != nil {
-		contactID = recipient.ContactID
+// contactID is the contact a campaign or an automation wrote to.
+func (e *sesEvent) contactID() *uuid.UUID {
+	switch {
+	case e.recipient != nil:
+		return e.recipient.ContactID
+	case e.message != nil:
+		return e.message.ContactID
 	}
+
+	return nil
+}
+
+func announce(ctx context.Context, stored *models.EmailEvent, contactID *uuid.UUID) error {
 	activity, ok := stored.Activity(contactID)
 	if !ok {
 		return nil
@@ -182,17 +190,17 @@ func announce(ctx context.Context, stored *models.EmailEvent, recipient *models.
 	return event.Dispatch(ctx, activity)
 }
 
-// markEngaged remembers that a campaign's recipient opened or clicked, so they aren't taken for someone who stopped
+// markEngaged remembers that a contact opened or clicked, so they aren't taken for someone who stopped
 // reading.
-func markEngaged(ctx context.Context, stored *models.EmailEvent, recipient *models.CampaignRecipient) error {
+func markEngaged(ctx context.Context, stored *models.EmailEvent, contactID *uuid.UUID) error {
 	how, engaged := map[models.EventType]models.Engagement{
 		models.OpenEvent: models.EngagedOpen, models.ClickEvent: models.EngagedClick,
 	}[stored.EventType]
-	if recipient == nil || recipient.ContactID == nil || !engaged || stored.Machine {
+	if contactID == nil || !engaged || stored.Machine {
 		return nil
 	}
 
-	return models.MarkEngaged(ctx, stored.WorkspaceID, *recipient.ContactID, how, stored.OccurredAt)
+	return models.MarkEngaged(ctx, stored.WorkspaceID, *contactID, how, stored.OccurredAt)
 }
 
 // settleWhatTheEventProves treats any event as proof SES took the email: an uncertain message or campaign
@@ -337,6 +345,9 @@ func Prune(ctx context.Context) error {
 	now := date.Now(ctx)
 
 	if _, err := model.Query[models.EmailEvent]().Where("occurred_at", "<", now.AddDate(0, 0, -days)).Delete(ctx); err != nil {
+		return err
+	}
+	if _, err := model.Query[models.ContactEvent]().Where("created_at", "<", now.AddDate(-1, 0, 0)).Delete(ctx); err != nil {
 		return err
 	}
 	_, err = model.Query[models.InboundReceipt]().Where("received_at", "<", now.Add(-receiptsKept)).Delete(ctx)

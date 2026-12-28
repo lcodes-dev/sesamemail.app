@@ -14,6 +14,7 @@ export type Section =
     | 'inbox'
     | 'templates'
     | 'campaigns'
+    | 'automations'
     | 'audience'
     | 'events'
     | 'deliverability'
@@ -58,6 +59,7 @@ const sectionTones: Record<Section, string> = {
     inbox: 'bg-(--section-inbox)',
     templates: 'bg-(--section-templates)',
     campaigns: 'bg-(--section-campaigns)',
+    automations: 'bg-(--section-automations)',
     audience: 'bg-(--section-audience)',
     events: 'bg-(--section-events)',
     deliverability: 'bg-(--section-deliverability)',

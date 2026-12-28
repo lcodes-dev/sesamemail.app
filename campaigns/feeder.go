@@ -535,46 +535,23 @@ func skipReason(contact *models.Contact, status models.MemberStatus, suppressed 
 }
 
 func compose(ctx context.Context, f *feeding, contact *models.Contact, recipient *models.CampaignRecipient) (models.Payload, error) {
-	unsubscribeURL, err := audience.UnsubscribeURL(ctx, contact, &f.list)
-	if err != nil {
-		return models.Payload{}, err
-	}
-	preferencesURL, err := audience.PreferencesURL(ctx, contact)
-	if err != nil {
-		return models.Payload{}, err
-	}
-	vars := actions.ContactVars(contact.Email, contact.Name, contact.Attributes.V, unsubscribeURL, preferencesURL)
 	compiled := f.compiled
 	if recipient.VariantID != nil && f.versions[*recipient.VariantID] != nil {
 		compiled = f.versions[*recipient.VariantID]
 	}
-	rendered, err := compiled.Render(vars)
+	payload, err := audience.Write(ctx, compiled, contact, &f.list, nil)
 	if err != nil {
 		return models.Payload{}, err
 	}
+	payload.From, payload.To, payload.ReplyTo = f.campaign.FromAddress, []string{recipient.Email}, f.replyTo
+	payload.Tags = [][2]string{
+		{"sesame_campaign", f.campaign.ID.String()},
+		{"sesame_recipient", recipient.ID.String()},
+		{"ses:feedback-id-a", models.FeedbackID(f.campaign.ID)},
+	}
 
-	return models.Payload{
-		From:      f.campaign.FromAddress,
-		To:        []string{recipient.Email},
-		ReplyTo:   f.replyTo,
-		Subject:   rendered.Subject,
-		HTML:      &rendered.HTML,
-		Text:      rendered.Text,
-		Marketing: true,
-		Tags: [][2]string{
-			{"sesame_campaign", f.campaign.ID.String()},
-			{"sesame_recipient", recipient.ID.String()},
-			{"ses:feedback-id-a", feedbackID(f.campaign.ID)},
-		},
-		Headers: [][2]string{
-			{"List-Unsubscribe", "<" + unsubscribeURL + ">"},
-			{"List-Unsubscribe-Post", "List-Unsubscribe=One-Click"},
-		},
-	}, nil
+	return payload, nil
 }
-
-// feedbackID is the short name a campaign goes by in Google Postmaster Tools, which groups spam complaints by it.
-func feedbackID(id uuid.UUID) string { return id.String()[24:] }
 
 // holdReason is why the campaign waits this tick without being paused, or "": it resumes by itself once the
 // region's quota frees up or SES takes mail again.

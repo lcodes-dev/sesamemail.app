@@ -124,7 +124,12 @@ export default function Show({
                                 {members.data.map((member) => (
                                     <tr key={member.id}>
                                         <td>
-                                            {member.email}
+                                            <Link
+                                                href={`${base}/contacts/${member.id}`}
+                                                className="font-semibold text-ink"
+                                            >
+                                                {member.email}
+                                            </Link>
                                             {member.name && (
                                                 <span className="ml-1.5 text-ink-muted">{member.name}</span>
                                             )}

@@ -9,6 +9,8 @@ import (
 
 	"app/access"
 	"app/handlers/api/contacts"
+	"app/handlers/api/enrollments"
+	"app/handlers/api/events"
 	"app/handlers/api/lists"
 	"app/handlers/api/messages"
 	"app/handlers/api/sends"
@@ -37,6 +39,14 @@ func API(route *routing.Router, cfg *config.Config) {
 			Show:    webhooks.Show,
 			Update:  webhooks.Update,
 			Destroy: webhooks.Destroy,
+		})
+
+		route.Middleware(access.Scope(models.ScopeEvents), access.MarketingAPI{}).Group(func(route *routing.Router) {
+			route.Post("/events", events.Store)
+			route.Post("/events/batch", events.Batches{}.Store)
+			route.Resource("automations/{automation}/enrollments", routing.Resource{
+				Store: enrollments.Store, Destroy: enrollments.Destroy, Parameter: "email",
+			})
 		})
 
 		route.Middleware(access.Scope(models.ScopeMarket), access.MarketingAPI{}).Group(func(route *routing.Router) {

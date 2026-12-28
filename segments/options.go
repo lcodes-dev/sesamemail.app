@@ -12,6 +12,7 @@ import (
 // Options are what the filter editor offers to compare with.
 type Options struct {
 	Attributes []string          `json:"attributes"`
+	Events     []string          `json:"events"`
 	Campaigns  []Named           `json:"campaigns"`
 	Lists      []Named           `json:"lists"`
 	Providers  []models.Provider `json:"providers"`
@@ -34,6 +35,11 @@ func OptionsOf(ctx context.Context, workspaceID uuid.UUID) (Options, error) {
 	options.Attributes = make([]string, len(keys))
 	for i, row := range keys {
 		options.Attributes[i] = row.Key
+	}
+	options.Events, err = db.Select[string](ctx,
+		"select distinct name from contact_events where workspace_id = ? order by name limit 100", workspaceID)
+	if err != nil {
+		return options, err
 	}
 	options.Campaigns, err = db.Table("campaigns").Select("id", "name").WhereEq("workspace_id", workspaceID).
 		WhereNotNull("started_at").OrderByDesc("started_at").Limit(recentCampaigns).Get[Named](ctx)

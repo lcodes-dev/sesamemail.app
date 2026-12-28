@@ -23,18 +23,23 @@ func (Activity) AtDispatch() bool { return true }
 type Type string
 
 const (
-	EmailSent            Type = "email.sent"
-	EmailDelivered       Type = "email.delivered"
-	EmailDelayed         Type = "email.delivery_delayed"
-	EmailBounced         Type = "email.bounced"
-	EmailComplained      Type = "email.complained"
-	EmailRejected        Type = "email.rejected"
-	EmailFailed          Type = "email.failed"
-	EmailOpened          Type = "email.opened"
-	EmailClicked         Type = "email.clicked"
-	ContactSubscribed    Type = "contact.subscribed"
-	ContactConfirmed     Type = "contact.confirmed"
-	ContactUnsubscribed  Type = "contact.unsubscribed"
+	EmailSent           Type = "email.sent"
+	EmailDelivered      Type = "email.delivered"
+	EmailDelayed        Type = "email.delivery_delayed"
+	EmailBounced        Type = "email.bounced"
+	EmailComplained     Type = "email.complained"
+	EmailRejected       Type = "email.rejected"
+	EmailFailed         Type = "email.failed"
+	EmailOpened         Type = "email.opened"
+	EmailClicked        Type = "email.clicked"
+	ContactSubscribed   Type = "contact.subscribed"
+	ContactConfirmed    Type = "contact.confirmed"
+	ContactUnsubscribed Type = "contact.unsubscribed"
+	// ContactTracked is something the customer's own product reported. It isn't offered to webhooks, which would only
+	// tell them what they said themselves.
+	ContactTracked Type = "contact.tracked"
+	// AutomationStep is what an automation tells the customer's app when it gets to a webhook step.
+	AutomationStep       Type = "automation.step"
 	InboundReceived      Type = "inbound.received"
 	CampaignStarted      Type = "campaign.started"
 	CampaignPaused       Type = "campaign.paused"

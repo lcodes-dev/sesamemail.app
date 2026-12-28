@@ -870,6 +870,219 @@
                     }
                 }
             }
+        },
+        "/events": {
+            "post": {
+                "summary": "Report an event",
+                "description": "Tells Sesame what somebody did in your product. Events start automations, move people on in them, show on the contact’s page and can be used in segments. They never put anyone on a list. Kept for a year. The key needs Events access.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TrackEvent"
+                            },
+                            "example": {
+                                "email": "ana@example.com",
+                                "name": "trial_ending",
+                                "properties": {
+                                    "plan": "pro",
+                                    "days_left": 3
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "Accepted. id and contact_id say what was saved.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "contact_id": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/events/batch": {
+            "post": {
+                "summary": "Report up to 100 events",
+                "description": "Each is accepted or refused on its own: data has a result for each event, in the same order, with its id or an error.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TrackBatch"
+                            },
+                            "example": {
+                                "events": [
+                                    {
+                                        "email": "ana@example.com",
+                                        "name": "trial_ending",
+                                        "properties": {
+                                            "plan": "pro",
+                                            "days_left": 3
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "A result for each event.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/automations/{automation}/enrollments": {
+            "post": {
+                "summary": "Start an automation for somebody",
+                "description": "Works for every automation that is on, whatever else starts it. started is false when the person is in it already or had their turn. A key with Events access can do this.",
+                "parameters": [
+                    {
+                        "name": "automation",
+                        "in": "path",
+                        "required": true,
+                        "description": "The automation’s ID, from its Starts when row.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StartAutomation"
+                            },
+                            "example": {
+                                "email": "ana@example.com",
+                                "properties": {
+                                    "plan": "pro"
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "Accepted.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "status": {
+                                            "type": "string"
+                                        },
+                                        "started_at": {
+                                            "type": "string",
+                                            "format": "date-time"
+                                        },
+                                        "started": {
+                                            "type": "boolean"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/automations/{automation}/enrollments/{email}": {
+            "delete": {
+                "summary": "Take somebody out of an automation",
+                "description": "They get nothing more from it. This succeeds too when they aren’t in it.",
+                "parameters": [
+                    {
+                        "name": "automation",
+                        "in": "path",
+                        "required": true,
+                        "description": "The automation’s ID, from its Starts when row.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "email",
+                        "in": "path",
+                        "required": true,
+                        "description": "The person’s email address.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "They’re out."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -1014,7 +1227,8 @@
                                     "list_in_use",
                                     "unsubscribed",
                                     "scope",
-                                    "already_sent"
+                                    "already_sent",
+                                    "not_active"
                                 ]
                             },
                             "message": {
@@ -1437,6 +1651,62 @@
                                 }
                             }
                         }
+                    }
+                }
+            },
+            "TrackEvent": {
+                "type": "object",
+                "required": ["email", "name"],
+                "properties": {
+                    "email": {
+                        "type": "string",
+                        "description": "Who did it. A contact is made for a new address, on no list.",
+                        "format": "email"
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "What happened, such as trial_ending. Up to 64 small letters, numbers and _ . : -"
+                    },
+                    "properties": {
+                        "type": "object",
+                        "description": "What automations and emails can use, as event.plan for plan. Up to 8 KB."
+                    },
+                    "attributes": {
+                        "type": "object",
+                        "description": "Fields to save on the contact, next to the ones they have."
+                    },
+                    "occurred_at": {
+                        "type": "string",
+                        "description": "When it happened, if that isn't now.",
+                        "format": "date-time"
+                    }
+                }
+            },
+            "TrackBatch": {
+                "type": "object",
+                "required": ["events"],
+                "properties": {
+                    "events": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/TrackEvent"
+                        },
+                        "maxItems": 100
+                    }
+                }
+            },
+            "StartAutomation": {
+                "type": "object",
+                "required": ["email"],
+                "properties": {
+                    "email": {
+                        "type": "string",
+                        "description": "Who to start it for.",
+                        "format": "email"
+                    },
+                    "properties": {
+                        "type": "object",
+                        "description": "What its emails can use, as event.plan for plan."
                     }
                 }
             }

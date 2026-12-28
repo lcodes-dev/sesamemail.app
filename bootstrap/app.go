@@ -18,6 +18,7 @@ import (
 	"uuid"
 
 	"app/actions"
+	"app/automations"
 	"app/campaigns"
 	"app/commands"
 	"app/database/migrations"
@@ -123,7 +124,7 @@ func Options() laravel.Options {
 		Commands:  append([]laravel.Command{start, &commands.Doctor{Mail: system}}, commands.All...),
 		Schedule:  commands.Schedule,
 		Listeners: listeners.All,
-		Jobs:      slices.Concat(jobs.All, []any{webhooks.Deliver{}, mailbox.Classify{}, campaigns.CheckSender{}, campaigns.FeedCampaign{}, actions.LaunchScheduledCampaign{}, actions.CheckLinks{}, actions.RecheckLinks{}, actions.PickWinner{}, actions.ReadFeed{}, actions.ReleaseScheduled{}, onboarding.RetryCallback{}}),
+		Jobs:      slices.Concat(jobs.All, []any{webhooks.Deliver{}, mailbox.Classify{}, campaigns.CheckSender{}, campaigns.FeedCampaign{}, actions.LaunchScheduledCampaign{}, actions.CheckLinks{}, actions.RecheckLinks{}, actions.PickWinner{}, actions.ReadFeed{}, actions.ReleaseScheduled{}, automations.Advance{}, onboarding.RetryCallback{}}),
 		Workflows: workflows.All,
 
 		Services: laravel.BuildServices(func(env *config.Env, app *laravel.App) services.Services {

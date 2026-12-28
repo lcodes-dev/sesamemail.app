@@ -79,7 +79,7 @@ func composeRelayed(ctx context.Context, f *feeding, recipient *models.CampaignR
 	payload.Tags = [][2]string{
 		{"sesame_campaign", f.campaign.ID.String()},
 		{"sesame_recipient", recipient.ID.String()},
-		{"ses:feedback-id-a", feedbackID(f.campaign.ID)},
+		{"ses:feedback-id-a", models.FeedbackID(f.campaign.ID)},
 	}
 	if !payload.HasHeader("List-Unsubscribe") {
 		// Gmail and Yahoo turn away bulk email that has no way out.

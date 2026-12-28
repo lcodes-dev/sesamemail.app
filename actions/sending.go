@@ -60,9 +60,10 @@ type Origin struct {
 }
 
 var (
-	TestSend   = Origin{Source: models.FromTest}
-	SystemSend = Origin{Source: models.FromSystem}
-	InboxSend  = Origin{Source: models.FromInbox}
+	TestSend       = Origin{Source: models.FromTest}
+	SystemSend     = Origin{Source: models.FromSystem}
+	InboxSend      = Origin{Source: models.FromInbox}
+	AutomationSend = Origin{Source: models.FromAutomation}
 )
 
 func KeySend(key *models.ApiKey) Origin {
@@ -132,6 +133,7 @@ type Message struct {
 	KeyDigest           *string
 	RequestDigest       string
 	CampaignRecipientID *uuid.UUID
+	ContactID           *uuid.UUID
 	Relayed             *models.Relayed
 	// SendAt is a slot the caller reserved.
 	SendAt *time.Time
@@ -243,6 +245,7 @@ func (a *Admission) messageFor(ctx context.Context, email Message, slot time.Tim
 		DispatchedAt:         new(date.Now(ctx)),
 		SendAfter:            &slot,
 		CampaignRecipientID:  email.CampaignRecipientID,
+		ContactID:            email.ContactID,
 	}
 }
 

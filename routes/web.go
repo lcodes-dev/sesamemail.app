@@ -113,7 +113,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 				sendingRoutes(route)
 				templateRoutes(route)
 				route.Middleware(access.Mailboxes{}).Group(mailboxRoutes)
-				route.Middleware(access.Marketing{}).Group(marketingRoutes)
+				route.Middleware(access.Marketing{}).Group(func(route *routing.Router) {
+					marketingRoutes(route)
+					automationRoutes(route)
+				})
 			})
 		})
 
