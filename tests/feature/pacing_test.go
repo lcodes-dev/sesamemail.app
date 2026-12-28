@@ -197,11 +197,16 @@ func TestEstimatesPlayTheWarmupForward(t *testing.T) {
 	short := must(campaigns.EstimateDelivery(ctx, &s.sender, pace, map[models.Provider]int{models.Google: 80}, date.Now(ctx), 10))
 	long := must(campaigns.EstimateDelivery(ctx, &s.sender, pace, map[models.Provider]int{models.Google: 400, models.Yahoo: 50}, date.Now(ctx), 10))
 
-	if short.Days != 1 || long.Days != 3 || long.Slowest != models.Google {
-		t.Errorf("days = %d and %d, the slowest is %s", short.Days, long.Days, long.Slowest)
+	if short.Days != 1 || long.Days != 3 || *long.Reached[1].DoneBy != models.Today(ctx) || *long.Reached[0].DoneBy != models.Today(ctx).AddDays(2) {
+		t.Errorf("days = %d and %d, reached %v", short.Days, long.Days, long.Reached)
 	}
 	conservative := models.Pace{Start: 100, Growth: 1.5, Every: 2}
 	if days := must(campaigns.EstimateDelivery(ctx, &s.sender, conservative, map[models.Provider]int{models.Google: 400}, date.Now(ctx), 10)).Days; days != 4 {
 		t.Errorf("a slow pace takes %d days, want 4", days)
+	}
+	own := models.Pace{Start: 100, Growth: 1.5, Every: 1, Starts: map[models.Provider]int{models.Google: 400}}
+	reached := must(campaigns.EstimateDelivery(ctx, &s.sender, own, map[models.Provider]int{models.Google: 400, models.Yahoo: 300}, date.Now(ctx), 10)).Reached
+	if reached[0].FirstDay != 400 || *reached[0].DoneBy != models.Today(ctx) || reached[1].FirstDay != 100 || *reached[1].DoneBy != models.Today(ctx).AddDays(2) {
+		t.Errorf("reached = %v, want Google to start with its own number", reached)
 	}
 }

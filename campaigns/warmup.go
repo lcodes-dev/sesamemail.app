@@ -96,7 +96,7 @@ func (a allowance) left(provider models.Provider) int {
 	if a.own == nil || standing.Stage != nil {
 		return max(limit-sent, 0)
 	}
-	own := a.own.DayCap(a.days[provider], a.today)
+	own := a.own.DayCap(provider, a.days[provider], a.today)
 	if own <= limit {
 		return max(min(limit-sent, own-a.mine[provider]), 0)
 	}
@@ -109,7 +109,7 @@ func (a allowance) senderCap(provider models.Provider) int {
 		return a.standings[provider].StageCap
 	}
 
-	return a.standings[provider].DayCap(a.pace, a.days[provider], a.today)
+	return a.standings[provider].DayCap(a.pace, provider, a.days[provider], a.today)
 }
 
 // overCap is how many of n more emails go past the sender's own allowance.

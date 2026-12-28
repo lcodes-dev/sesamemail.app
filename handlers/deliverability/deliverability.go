@@ -156,7 +156,7 @@ func warmupsOf(ctx context.Context, senders []models.Identity) ([]warmup, error)
 				continue
 			}
 			at := standing{
-				Provider: provider, Today: models.SentToday(days[provider], today), Limit: known.DayCap(pace, days[provider], today),
+				Provider: provider, Today: models.SentToday(days[provider], today), Limit: known.DayCap(pace, provider, days[provider], today),
 				Health: models.Healthy, Reason: known.HealthReason, Since: known.HealthSince, Stage: known.Stage, Slowed: seen && known.Rate < 1,
 			}
 			if seen {

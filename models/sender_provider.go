@@ -40,6 +40,17 @@ type Pace struct {
 	Growth float64 `json:"growth"`
 	Every  int     `json:"every"`
 	Max    int     `json:"max"`
+	// Starts are the providers that start with another number than Start.
+	Starts map[Provider]int `json:"starts,omitempty"`
+}
+
+// StartAt is how many emails the provider gets on the first day.
+func (p Pace) StartAt(provider Provider) int {
+	if start, own := p.Starts[provider]; own {
+		return start
+	}
+
+	return p.Start
 }
 
 // PaceOf is the pace by that name, or the moderate one for a sender that never chose.
@@ -115,8 +126,8 @@ func (s RecoveryStage) Reaches(tier Tier) bool {
 
 // DayCap is the most the provider gets today: what the pace allows after the busiest day of the last 30, or less while
 // it is being won back.
-func (s SenderProvider) DayCap(pace Pace, days []SenderDay, today date.Date) int {
-	limit := pace.DayCap(days, today)
+func (s SenderProvider) DayCap(pace Pace, provider Provider, days []SenderDay, today date.Date) int {
+	limit := pace.DayCap(provider, days, today)
 	if s.Stage != nil {
 		limit = min(limit, s.StageCap)
 	}
@@ -137,7 +148,7 @@ type SenderDay struct {
 }
 
 // DayCap is the most the pace allows today, given the days so far. A provider that got nothing for 30 days starts over.
-func (p Pace) DayCap(days []SenderDay, today date.Date) int {
+func (p Pace) DayCap(provider Provider, days []SenderDay, today date.Date) int {
 	every := max(p.Every, 1)
 	busiest, grown := 0, 0
 	var last SenderDay
@@ -154,7 +165,7 @@ func (p Pace) DayCap(days []SenderDay, today date.Date) int {
 			last = day
 		}
 	}
-	limit := max(p.Start, busiest)
+	limit := max(p.StartAt(provider), busiest)
 	if !last.Bad {
 		limit = max(limit, int(float64(grown)*p.Growth))
 	}

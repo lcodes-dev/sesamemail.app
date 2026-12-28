@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"slices"
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -26,6 +27,12 @@ func (p *ChosenPace) Rules() validation.Rules {
 }
 
 func validPace(pace models.Pace) bool {
+	for provider, start := range pace.Starts {
+		if start < 1 || !slices.Contains(models.Providers, provider) {
+			return false
+		}
+	}
+
 	return pace.Start >= 1 && pace.Growth >= 1 && pace.Growth <= 10 && pace.Every >= 1 && pace.Every <= 30 && pace.Max >= 0
 }
 

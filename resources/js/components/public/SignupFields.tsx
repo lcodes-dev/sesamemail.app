@@ -17,14 +17,15 @@ interface Props {
     answers?: Answers;
     done?: boolean;
     siteKey: string;
-    /** Puts the button beside the email, for a band under other content. */
-    compact?: boolean;
+    /** Puts the button beside the email when that's all it asks for. */
+    band?: boolean;
 }
 
-export default function SignupFields({ form, answers, done = false, siteKey, compact = false }: Props) {
+export default function SignupFields({ form, answers, done = false, siteKey, band = false }: Props) {
     const [attempt, setAttempt] = useState(0);
     const email = usePage().flash.signed_up;
     const { settings } = form;
+    const oneLine = band && !settings.ask_name && settings.fields.length === 0;
 
     if (done || email) {
         return (
@@ -46,7 +47,9 @@ export default function SignupFields({ form, answers, done = false, siteKey, com
         >
             {({ errors, processing }) => (
                 <>
-                    <div className="flex items-start gap-2">
+                    <div
+                        className={oneLine ? 'flex items-start gap-2 max-sm:flex-col max-sm:items-stretch' : undefined}
+                    >
                         <div className="min-w-0 flex-1">
                             <Field
                                 label="Email"
@@ -58,8 +61,8 @@ export default function SignupFields({ form, answers, done = false, siteKey, com
                                 error={errors.email}
                             />
                         </div>
-                        {compact && (
-                            <Button type="submit" className="mt-[26px] h-10" disabled={processing}>
+                        {oneLine && (
+                            <Button type="submit" className="h-10 sm:mt-[26px]" disabled={processing}>
                                 Subscribe
                             </Button>
                         )}
@@ -81,7 +84,7 @@ export default function SignupFields({ form, answers, done = false, siteKey, com
                     {siteKey && (
                         <Turnstile siteKey={siteKey} attempt={attempt} error={errors['cf-turnstile-response']} />
                     )}
-                    {!compact && (
+                    {!oneLine && (
                         <div>
                             <Button type="submit" disabled={processing}>
                                 Subscribe

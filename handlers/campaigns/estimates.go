@@ -155,6 +155,10 @@ func deliveryOf(ctx context.Context, workspace *models.Workspace, campaign *mode
 	if progress.Others, err = models.CampaignsWaitingToSendFrom(sender.ID).WhereNe("id", campaign.ID).Reorder().Count(ctx); err != nil {
 		return nil, err
 	}
+	limits := map[models.Provider]int{}
+	for _, reached := range progress.Reached {
+		limits[reached.Provider] = reached.FirstDay
+	}
 	pauses, err := db.Table("provider_pauses").WhereEq("campaign_id", campaign.ID).WhereNull("resumed_at").Get[models.ProviderPause](ctx)
 	if err != nil {
 		return nil, err
@@ -177,7 +181,7 @@ func deliveryOf(ctx context.Context, workspace *models.Workspace, campaign *mode
 		}
 		row := providerProgress{
 			Provider: provider, Waiting: people[provider], Today: models.SentToday(days[provider], models.Today(ctx)),
-			Limit: progress.Limits[provider], Stage: standings[provider].Stage,
+			Limit: limits[provider], Stage: standings[provider].Stage,
 		}
 		if reason, paused := reasons[provider]; paused {
 			row.Paused = &reason

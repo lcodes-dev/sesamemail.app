@@ -77,7 +77,7 @@ func TestTheFirstCampaignSetsItsSendersPace(t *testing.T) {
 	plan := map[string]any{"from_address": "news@acme.io", "people": map[string]int{"google": 40}}
 
 	client.ActingAs(&s.owner).PostJSON("/w/"+s.workspace.Slug+"/campaign-estimates", plan).
-		AssertJSONPath("pace", nil).AssertJSONPath("days", 3).AssertJSONPath("limits.google", 10)
+		AssertJSONPath("pace", nil).AssertJSONPath("days", 3).AssertJSONPath("reached.0.first_day", 10)
 
 	form := s.wizard()
 	form["pace"] = map[string]any{"name": "aggressive"}
