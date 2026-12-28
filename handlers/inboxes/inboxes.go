@@ -251,7 +251,7 @@ func Edit(r *web.Request) *web.Response {
 }
 
 func inboxDomainProps(ctx context.Context, workspace *models.Workspace, inbox *models.Inbox, domain *models.Identity) (inertia.Props, error) {
-	receiving, err := models.ReceivingAt(ctx, workspace, domain)
+	receiving, err := models.ReceivingAt(ctx, domain)
 	if err != nil {
 		return nil, err
 	}

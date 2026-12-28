@@ -94,12 +94,14 @@ func (Segments) Destroy(r *web.Request) *web.Response {
 	} else if !db.IsNotFound(err) {
 		return web.Fail(err)
 	}
-	feeding, err := model.Query[models.Feed]().WhereEq("segment_id", segment.ID).Exists(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if feeding && services.From(r).Sesame.BlogNewsletters {
-		return web.Invalid("segment", "This list’s blog newsletter goes to this segment. Pick another there first.")
+	if services.From(r).Sesame.BlogNewsletters {
+		feeding, err := model.Query[models.Feed]().WhereEq("segment_id", segment.ID).Exists(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if feeding {
+			return web.Invalid("segment", "This list’s blog newsletter goes to this segment. Pick another there first.")
+		}
 	}
 	if err := model.Delete(r, &segment); err != nil {
 		return web.Fail(err)
@@ -133,14 +135,12 @@ type PreviewFilter struct {
 	Filter *models.Filter `json:"filter"`
 }
 
-func (f *PreviewFilter) Rules() validation.Rules { return validation.For(f) }
-
 func (SegmentPreviews) Store(r *web.Request) *web.Response {
 	workspace, list, err := listFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	form, err := r.Validate[PreviewFilter]()
+	form, err := r.Bind[PreviewFilter]()
 	if err != nil {
 		return web.Fail(err)
 	}

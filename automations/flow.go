@@ -231,7 +231,7 @@ func (c *checker) step(ctx context.Context, step *models.Step, last bool) (strin
 		if step.Filter == nil || len(step.Filter.Conditions) == 0 {
 			return "add a condition.", nil
 		}
-		_, _, err := segments.Compile(ctx, c.workspace.ID, listOf(c.automation), *step.Filter)
+		_, _, err := segments.Compile(ctx, listOf(c.automation), *step.Filter)
 		if invalid, ok := err.(segments.Invalid); ok {
 			return string(invalid), nil
 		}

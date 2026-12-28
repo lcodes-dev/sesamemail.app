@@ -1,4 +1,4 @@
-import { usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 import Recipes, { useStart } from '@/components/automations/Recipes';
@@ -135,7 +135,7 @@ function TellUs({ recipe, arrived, onDone }: { recipe: AutomationRecipe; arrived
                 </span>
             </div>
             <p className="m-0 text-ui text-ink-muted">
-                It needs an API key from <a href={`${base}/developers`}>Developers</a>.
+                It needs an API key from <Link href={`${base}/developers`}>Developers</Link>.
             </p>
             {arrived ? (
                 <span className="flex items-center gap-2 font-semibold text-ok" role="status">

@@ -31,9 +31,9 @@ export default function EmailLayoutCard({
     const form = useForm(layout);
     const { data } = form;
     const [picking, setPicking] = useState(false);
-    const tell = useEffectEvent(onChange);
+    const tell = useEffectEvent(() => onChange(form.isDirty ? data : null));
     const key = form.isDirty ? JSON.stringify(data) : '';
-    useEffect(() => tell(key ? (JSON.parse(key) as EmailLayout) : null), [key]);
+    useEffect(() => tell(), [key]);
 
     const save = (
         <div>

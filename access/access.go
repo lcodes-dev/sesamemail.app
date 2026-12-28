@@ -124,12 +124,10 @@ const recordUseEvery = time.Minute
 func APIKey(r *web.Request) (*models.ApiKey, error) {
 	token := r.BearerToken()
 	if token == "" {
-		return nil, nil
+		return nil, auth.ErrUserNotFound
 	}
 	key, err := models.ActiveApiKey(r, token)
-	if db.IsNotFound(err) {
-		return nil, nil
-	} else if err != nil {
+	if err != nil {
 		return nil, err
 	}
 
@@ -140,12 +138,10 @@ func APIKey(r *web.Request) (*models.ApiKey, error) {
 func MCPToken(r *web.Request) (*models.PersonalAccessToken, error) {
 	plaintext := r.BearerToken()
 	if plaintext == "" {
-		return nil, nil
+		return nil, auth.ErrUserNotFound
 	}
 	token, err := models.ActiveAccessToken(r, plaintext)
-	if db.IsNotFound(err) {
-		return nil, nil
-	} else if err != nil {
+	if err != nil {
 		return nil, err
 	}
 
@@ -253,6 +249,9 @@ type MailgunKey struct{}
 
 func (MailgunKey) Handle(r *web.Request, next web.Next) *web.Response {
 	_, plaintext, _ := r.BasicAuth()
+	if plaintext == "" {
+		return web.Fail(&actions.SendError{Status: http.StatusUnauthorized, Message: "Sesame doesn't know this API key. Copy one from the Developers page in Sesame."})
+	}
 	key, err := models.ActiveApiKey(r, plaintext)
 	if db.IsNotFound(err) {
 		return web.Fail(&actions.SendError{Status: http.StatusUnauthorized, Message: "Sesame doesn't know this API key. Copy one from the Developers page in Sesame."})

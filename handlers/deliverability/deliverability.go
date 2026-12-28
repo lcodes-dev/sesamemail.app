@@ -26,8 +26,8 @@ import (
 
 // Look is which part of the numbers the monitoring chart shows.
 type Look struct {
-	Days     int             `query:"days"`
-	Provider models.Provider `query:"provider"`
+	Days     int             `json:"days"`
+	Provider models.Provider `json:"provider"`
 }
 
 func Show(r *web.Request) *web.Response {
@@ -38,6 +38,9 @@ func Show(r *web.Request) *web.Response {
 	}
 	if !slices.Contains([]int{7, 30, 90}, look.Days) {
 		look.Days = 30
+	}
+	if !slices.Contains(models.Providers, look.Provider) {
+		look.Provider = ""
 	}
 	senders, err := model.Related[models.Identity](&workspace, "identities").
 		WhereEq("receiving", false).WhereEq("status", models.IdentityVerified).OrderBy("name").Get(r)
@@ -67,7 +70,7 @@ func Show(r *web.Request) *web.Response {
 	stats := models.StatsQuery{WorkspaceID: workspace.ID, From: now.AddDate(0, 0, -look.Days), To: now}
 
 	return inertia.Render("deliverability/Show", inertia.Props{
-		"look":                   map[string]any{"days": look.Days, "provider": look.Provider},
+		"look":                   look,
 		"paces":                  paces,
 		"can_manage_aws":         canManageAws,
 		"permissions_outdated":   outdated,

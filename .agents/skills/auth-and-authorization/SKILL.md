@@ -14,6 +14,7 @@ Consult the installed framework docs (locate via `.agents/skills/writing-laravel
 - Retrieve the signed-in user with `models.CurrentUser(r)` (which returns `nil` for guests). Protect route groups with auth middleware—don't hand-roll session checks inside handlers.
 - Name core auth routes (such as `.Name("login")`) so guest redirects, password resets, and email verification links resolve to the right URLs.
 - `auth.Attempt` and `auth.Validate` throttle login attempts automatically (5/min per login and network; use `auth.AttemptThrottled` for a different limit). Apply rate limiting to password reset and verification endpoints.
+- In `auth.Via` request guards, return `nil, auth.ErrUserNotFound` when no credential is present and return query errors directly (`auth.Via` treats `db.ErrNotFound`/`sql.ErrNoRows`/`auth.ErrUserNotFound` as unauthenticated).
 
 ## Authorization & Policies
 

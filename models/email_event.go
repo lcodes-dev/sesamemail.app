@@ -195,15 +195,9 @@ type EventFilter struct {
 
 func (f EventFilter) Apply(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
 	return q.
-		When(f.EventType != "", func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
-			return q.WhereEq("event_type", f.EventType)
-		}).
-		When(f.Recipient != "", func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
-			return q.WhereEq("recipient", strings.ToLower(f.Recipient))
-		}).
-		When(f.Source == "direct", func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
-			return q.WhereEq("stream", ExternalStream)
-		}).
+		WhereEqIf(f.EventType != "", "event_type", f.EventType).
+		WhereEqIf(f.Recipient != "", "recipient", strings.ToLower(f.Recipient)).
+		WhereEqIf(f.Source == "direct", "stream", ExternalStream).
 		When(f.Source == string(FromAPI) || f.Source == string(FromCampaign) || f.Source == string(FromInbox), func(q *model.Builder[EmailEvent]) *model.Builder[EmailEvent] {
 			return q.WhereRelationEq("message", "source", f.Source)
 		}).

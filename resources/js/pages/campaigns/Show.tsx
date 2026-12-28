@@ -133,7 +133,7 @@ export default function Show({
                         </Button>
                     }
                 >
-                    <span className="break-words">{errors.links}</span>
+                    <span className="wrap-break-word">{errors.links}</span>
                 </Notice>
             )}
 
@@ -255,6 +255,7 @@ export default function Show({
                                                               <a
                                                                   href={`/a/${list.archive_slug}/${campaign.id}`}
                                                                   target="_blank"
+                                                                  rel="noreferrer"
                                                               >
                                                                   Published
                                                               </a>

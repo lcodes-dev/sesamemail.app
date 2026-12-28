@@ -2,7 +2,6 @@ package models
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
 	"go.laravel.com/date"
@@ -162,20 +161,13 @@ func (r *ConnectionRegion) ReserveSendSlot(ctx context.Context) (time.Time, erro
 func (r *ConnectionRegion) ReserveSendSlots(ctx context.Context, n int, interval time.Duration) (time.Time, error) {
 	now := date.Now(ctx)
 	booked := time.Duration(n) * interval
-	slots, err := db.Select[time.Time](ctx, `
+
+	return db.SelectOne[time.Time](ctx, `
 		update connection_regions
 		set next_send_at = greatest(coalesce(next_send_at, ?), ?) + ? * interval '1 microsecond'
 		where id = ?
 		returning next_send_at - ? * interval '1 microsecond'`,
 		now, now.Add(-time.Second), booked.Microseconds(), r.ID, booked.Microseconds())
-	if err != nil {
-		return time.Time{}, err
-	}
-	if len(slots) == 0 {
-		return time.Time{}, sql.ErrNoRows
-	}
-
-	return slots[0], nil
 }
 
 // Blocked says whether SES refused the region's sends recently enough that Sesame still waits.

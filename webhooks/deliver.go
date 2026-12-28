@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"go.laravel.com/cache"
 	"go.laravel.com/date"
@@ -127,12 +126,7 @@ func attempt(ctx context.Context, delivery *models.WebhookDelivery, now time.Tim
 
 // readable is what of an endpoint's answer can be stored and shown as text.
 func readable(answer []byte) string {
-	text := strings.ReplaceAll(strings.ToValidUTF8(string(answer), ""), "\x00", "")
-	if !utf8.ValidString(text) {
-		return ""
-	}
-
-	return text
+	return strings.ReplaceAll(strings.ToValidUTF8(string(answer), ""), "\x00", "")
 }
 
 // settle records the attempt, and gives a failed delivery its next one or gives up on it.

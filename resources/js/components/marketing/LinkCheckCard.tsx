@@ -81,7 +81,7 @@ export default function LinkCheckCard({ check, path }: { check: LinkCheck | null
                             ))}
                         {check?.notes.map((note) => (
                             <tr key={note}>
-                                <td colSpan={2} className="text-ui break-words text-ink-muted">
+                                <td colSpan={2} className="text-ui wrap-break-word text-ink-muted">
                                     {note}
                                 </td>
                             </tr>

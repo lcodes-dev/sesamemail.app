@@ -7,6 +7,7 @@ import Card from '@/components/ui/Card';
 import Field, { TextareaField } from '@/components/ui/Field';
 import Icon from '@/components/ui/Icon';
 import Pill from '@/components/ui/Pill';
+import { escapeHTML } from '@/components/ui/RichText';
 import SettingRow, { SettingRows } from '@/components/ui/SettingRow';
 import Switch from '@/components/ui/Switch';
 import { useToast } from '@/components/ui/Toast';
@@ -327,20 +328,17 @@ function CopyHTML({ form }: { form: SignupForm }) {
     );
 }
 
-const escaped = (text: string) =>
-    text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-
 function embedCode({ settings }: SignupForm, url: string) {
     return [
         `<form action="${url}" method="post">`,
         '  <label>Email <input type="email" name="email" required></label>',
         ...(settings.ask_name ? ['  <label>Name <input type="text" name="name"></label>'] : []),
         ...settings.fields.map(
-            ({ key, label }) => `  <label>${escaped(label)} <input type="text" name="fields[${key}]"></label>`,
+            ({ key, label }) => `  <label>${escapeHTML(label)} <input type="text" name="fields[${key}]"></label>`,
         ),
         '  <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="display:none">',
         '  <button type="submit">Subscribe</button>',
-        ...(settings.consent ? [`  <p>${escaped(settings.consent)}</p>`] : []),
+        ...(settings.consent ? [`  <p>${escapeHTML(settings.consent)}</p>`] : []),
         '</form>',
     ].join('\n');
 }

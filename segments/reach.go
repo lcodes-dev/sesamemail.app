@@ -30,7 +30,7 @@ func Audience(ctx context.Context, workspaceID, listID uuid.UUID, filter *models
 	if filter == nil {
 		return query, args, nil
 	}
-	condition, values, err := Compile(ctx, workspaceID, listID, *filter)
+	condition, values, err := Compile(ctx, listID, *filter)
 	if err != nil {
 		return "", nil, err
 	}

@@ -14,7 +14,6 @@ import (
 	"uuid"
 
 	"app/access"
-	"app/actions"
 	"app/audience"
 )
 
@@ -66,7 +65,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if field, message := form.problem(date.Now(r)); field != "" {
-		return web.Fail(actions.Invalid(field, message))
+		return web.Invalid(field, message)
 	}
 	event, err := audience.Track(r, workspace.ID, form.tracked())
 	if err != nil {

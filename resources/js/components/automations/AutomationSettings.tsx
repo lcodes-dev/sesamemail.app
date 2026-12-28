@@ -220,7 +220,7 @@ export function TriggerEditor({
                     <CopyField value={`POST /v1/automations/${automation.id}/enrollments`} />
                     <p className="m-0 text-ui text-ink-muted">
                         With an email in the body. See{' '}
-                        <a href="/docs/api#post-automations-automation-enrollments">the API docs</a>.
+                        <Link href="/docs/api#post-automations-automation-enrollments">the API docs</Link>.
                     </p>
                 </>
             )}

@@ -118,7 +118,7 @@ export function regionName(region: string) {
     return regionNames[region] ?? region;
 }
 
-export function regionGroup(region: string): string {
+function regionGroup(region: string): string {
     if (region.startsWith('us-') || region.startsWith('ca-') || region.startsWith('mx-') || region.startsWith('sa-')) {
         return 'Americas';
     }

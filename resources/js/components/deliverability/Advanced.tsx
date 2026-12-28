@@ -261,7 +261,7 @@ function SendingIPs({
                     {region.from_dedicated
                         ? `${region.from_dedicated}% of campaign email left from them in the last 7 days.`
                         : 'Amazon is still setting them up. Your email uses shared IPs meanwhile.'}{' '}
-                    <span className="font-mono text-xs break-words">{region.ips.join(', ')}</span>
+                    <span className="font-mono text-xs wrap-break-word">{region.ips.join(', ')}</span>
                 </span>
             )}
         </SettingRow>

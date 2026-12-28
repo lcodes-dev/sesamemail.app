@@ -48,6 +48,19 @@ func TestReadinessListsWhatADomainStillNeeds(t *testing.T) {
 	}
 }
 
+func TestDeliverabilityMonitoringFiltersByWindowAndProvider(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+
+	client.ActingAs(&s.owner).Get(deliverabilityPath(&s)+"?days=7&provider=google").
+		AssertInertia("deliverability/Show").
+		AssertProp("look", map[string]any{"days": float64(7), "provider": "google"})
+
+	client.ActingAs(&s.owner).Get(deliverabilityPath(&s)+"?days=999&provider=bogus").
+		AssertInertia("deliverability/Show").
+		AssertProp("look", map[string]any{"days": float64(30), "provider": ""})
+}
+
 func TestASendersPaceCanBeChangedFromEitherPage(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)

@@ -346,9 +346,7 @@ func validate(ctx context.Context, payload models.Payload, request []byte) error
 func findSendingIdentity(ctx context.Context, workspace *models.Workspace, from, region string) (models.Identity, error) {
 	identities, err := model.Related[models.Identity](workspace, "identities").
 		Scope(models.SendsAs(from)).
-		When(region != "", func(q *model.Builder[models.Identity]) *model.Builder[models.Identity] {
-			return q.WhereEq("region", region)
-		}).
+		WhereEqIf(region != "", "region", region).
 		Get(ctx)
 	if err != nil {
 		return models.Identity{}, err

@@ -36,11 +36,10 @@ func (v verdict) failed() bool { return v.Status == "FAIL" }
 
 // inboundReceipt is what SES says about one received email, read from its SNS envelope.
 type inboundReceipt struct {
-	snsMessageID string
-	recipients   []string
-	bucket       string
-	key          string
-	verdicts     models.Verdicts
+	recipients []string
+	bucket     string
+	key        string
+	verdicts   models.Verdicts
 }
 
 // parseReceipt reads the receipt out of its SNS notification, or says why the email is dropped. Which workspace mail
@@ -65,10 +64,9 @@ func parseReceipt(region *models.ConnectionRegion, envelope aws.SNSMessage) (inb
 	}
 
 	return inboundReceipt{
-		snsMessageID: envelope.MessageID,
-		recipients:   receipt.Recipients,
-		bucket:       bucket,
-		key:          key,
+		recipients: receipt.Recipients,
+		bucket:     bucket,
+		key:        key,
 		verdicts: models.Verdicts{
 			Spf:   receipt.SpfVerdict.failed(),
 			Dkim:  receipt.DkimVerdict.failed(),

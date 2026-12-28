@@ -283,7 +283,7 @@ func importChunk(
 
 		var memberRows []db.Values
 		var consents []models.ConsentRecord
-		var confirmations []uuid.UUID
+		var confirmations []SendConfirmation
 
 		for _, member := range admitted {
 			contactID := idByEmail[member.Email]
@@ -303,7 +303,7 @@ func importChunk(
 					"created_at":      now,
 					"updated_at":      now,
 				})
-				confirmations = append(confirmations, contactID)
+				confirmations = append(confirmations, SendConfirmation{ListID: list.ID, ContactID: contactID})
 			default:
 				memberRows = append(memberRows, db.Values{
 					"list_id":         list.ID,
@@ -340,8 +340,8 @@ func importChunk(
 				return err
 			}
 		}
-		for _, contactID := range confirmations {
-			if _, err := queue.Dispatch(ctx, SendConfirmation{ListID: list.ID, ContactID: contactID}); err != nil {
+		if len(confirmations) > 0 {
+			if _, err := queue.Bulk(ctx, confirmations); err != nil {
 				return err
 			}
 		}

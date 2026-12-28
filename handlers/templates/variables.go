@@ -1,8 +1,6 @@
 package templates
 
 import (
-	"go.laravel.com/validation"
-	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 	"uuid"
 
@@ -16,10 +14,6 @@ type Variables struct{}
 type VariableOptions struct {
 	// List narrows them to what its people have.
 	List *uuid.UUID `json:"list"`
-}
-
-func (f *VariableOptions) Rules() validation.Rules {
-	return validation.For(f, rule.Field(&f.List))
 }
 
 func (Variables) Index(r *web.Request) *web.Response {

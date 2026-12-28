@@ -203,13 +203,15 @@ func slot(ctx context.Context, automationID uuid.UUID, now time.Time) (time.Time
 	if err != nil {
 		return now, err
 	}
-	rows, err := db.Select[struct{ At time.Time }](ctx, `
+	next, err := db.SelectOne[time.Time](ctx, `
 		update automations set next_entry_at = greatest(coalesce(next_entry_at, ?), ?) + ? * interval '1 microsecond'
-		where id = ? returning next_entry_at as at`, now, now, time.Minute.Microseconds()/int64(max(perMinute, 1)), automationID)
-	if err != nil || len(rows) == 0 {
+		where id = ? returning next_entry_at`, now, now, time.Minute.Microseconds()/int64(max(perMinute, 1)), automationID)
+	if db.IsNotFound(err) {
+		return now, nil
+	} else if err != nil {
 		return now, err
 	}
-	at := rows[0].At.Add(-time.Minute / time.Duration(max(perMinute, 1)))
+	at := next.Add(-time.Minute / time.Duration(max(perMinute, 1)))
 	if at.Before(now.Add(5 * time.Second)) {
 		return now, nil
 	}
@@ -256,22 +258,21 @@ func Resume(ctx context.Context, automationID uuid.UUID) error {
 
 func wake(ctx context.Context, automationID *uuid.UUID, before time.Time) error {
 	late := db.Table("enrollments").Join("automations", "automations.id", "=", "enrollments.automation_id").
-		Select("enrollments.id").
 		WhereEq("enrollments.status", models.Enrolled).WhereEq("automations.status", models.AutomationActive).
 		Where("enrollments.wake_at", "<=", before)
 	if automationID != nil {
 		late = late.WhereEq("automations.id", *automationID)
 	}
-	ids, err := late.Get[struct{ ID uuid.UUID }](ctx)
+	ids, err := late.Pluck[uuid.UUID](ctx, "enrollments.id")
 	if err != nil {
 		return err
 	}
 	for chunk := range slices.Chunk(ids, 500) {
-		jobs := make([]any, len(chunk))
-		for i, row := range chunk {
-			jobs[i] = Advance{EnrollmentID: row.ID}
+		jobs := make([]Advance, len(chunk))
+		for i, id := range chunk {
+			jobs[i] = Advance{EnrollmentID: id}
 		}
-		if _, err := queue.Bulk(ctx, jobs...); err != nil {
+		if _, err := queue.Bulk(ctx, jobs); err != nil {
 			return err
 		}
 	}

@@ -273,7 +273,7 @@ export default function NewCampaignDrawer({
                     {errors.campaign && <span className="text-xs text-bad">{errors.campaign}</span>}
                     {errors.links && (
                         <>
-                            <span className="text-xs break-words text-bad">{errors.links}</span>
+                            <span className="text-xs wrap-break-word text-bad">{errors.links}</span>
                             <CheckboxField
                                 label="Send anyway"
                                 checked={form.data.send_anyway}

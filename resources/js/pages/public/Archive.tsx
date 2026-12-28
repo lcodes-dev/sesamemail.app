@@ -125,7 +125,9 @@ export default function Archive({ list, description, slug, issues, form, feed_ur
 }
 
 function sentOn({ started_at }: Issue) {
-    return new Date(started_at).getFullYear() === new Date().getFullYear() ? day(started_at) : longDay(started_at);
+    return new Date(started_at).getUTCFullYear() === new Date().getUTCFullYear()
+        ? day(started_at)
+        : longDay(started_at);
 }
 
 const column = 'mx-auto box-border w-full max-w-[672px] px-4';

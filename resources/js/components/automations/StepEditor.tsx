@@ -1,3 +1,4 @@
+import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 
 import FilterEditor, { blank } from '@/components/marketing/FilterEditor';
@@ -121,7 +122,7 @@ function Controls(props: ControlsProps) {
                 />
             ) : (
                 <p className="m-0 text-ui text-ink-muted">
-                    Add a webhook endpoint under <a href={options.developers}>Developers</a> first.
+                    Add a webhook endpoint under <Link href={options.developers}>Developers</Link> first.
                 </p>
             );
         default:

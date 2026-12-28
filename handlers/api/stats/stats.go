@@ -35,11 +35,17 @@ func Index(r *web.Request) *web.Response {
 	}
 	// Reading a query is lenient, and a mistyped filter would quietly count everything.
 	asked := r.URL.Query()
-	for name, wrong := range map[string]bool{
-		"from": form.From == nil, "to": form.To == nil, "group_by": form.GroupBy == "", "stream": form.Stream == "",
+	for _, check := range []struct {
+		name  string
+		wrong bool
+	}{
+		{"from", form.From == nil},
+		{"to", form.To == nil},
+		{"group_by", form.GroupBy == ""},
+		{"stream", form.Stream == ""},
 	} {
-		if wrong && asked.Get(name) != "" {
-			return web.Invalid(name, "The "+name+" isn't one of the values it can have.")
+		if check.wrong && asked.Get(check.name) != "" {
+			return web.Invalid(check.name, "The "+check.name+" isn't one of the values it can have.")
 		}
 	}
 	to := date.Of(date.Now(r).UTC())

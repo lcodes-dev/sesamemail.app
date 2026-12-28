@@ -214,8 +214,7 @@ func advance(ctx context.Context, standing *models.SenderProvider, day date.Date
 }
 
 func mailOn(ctx context.Context, standing *models.SenderProvider, day date.Date) (recentMail, error) {
-	since := day.In(time.UTC)
-	rows, err := recentMailOf(ctx, "email_events.occurred_at < '"+day.AddDays(1).String()+"T00:00:00Z' and campaigns.identity_id", standing.IdentityID, since)
+	rows, err := recentMailOf(ctx, "campaigns.identity_id", standing.IdentityID, day.In(time.UTC), day.AddDays(1).In(time.UTC))
 	for _, row := range rows {
 		if row.Provider == standing.Provider {
 			return row, err

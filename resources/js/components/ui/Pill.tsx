@@ -22,6 +22,7 @@ const statusTones: Record<string, Tone> = {
     paused: 'warn',
     checking: 'info',
     review: 'info',
+    running: 'info',
     sending: 'info',
     open: 'info',
     click: 'info',

@@ -131,7 +131,7 @@ func learn(ctx context.Context, domains []string) error {
 // LearnContacts picks up the domains of contacts that came in bulk.
 func LearnContacts(ctx context.Context) error {
 	for {
-		domains, err := db.Select[struct{ Domain string }](ctx, `
+		domains, err := db.Select[string](ctx, `
 			select distinct contacts.domain from contacts
 			where not exists (select 1 from email_domains where email_domains.domain = contacts.domain)
 			  and contacts.domain not in ('example.com', 'example.org', 'example.net') and contacts.domain !~ '\.(example|test|invalid)$'
@@ -139,11 +139,7 @@ func LearnContacts(ctx context.Context) error {
 		if err != nil || len(domains) == 0 {
 			return err
 		}
-		names := make([]string, len(domains))
-		for i, row := range domains {
-			names[i] = row.Domain
-		}
-		if err := Learn(ctx, names...); err != nil {
+		if err := Learn(ctx, domains...); err != nil {
 			return err
 		}
 	}

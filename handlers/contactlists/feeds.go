@@ -1,9 +1,6 @@
 package contactlists
 
 import (
-	"context"
-	"time"
-
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -30,13 +27,7 @@ type ConnectFeed struct {
 func (f *ConnectFeed) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.URL, rule.Required, rule.URL, rule.Max(2048)),
-		rule.Field(&f.TimeZone, rule.Required, rule.Func(func(_ context.Context, field validation.Field) error {
-			if _, err := time.LoadLocation(field.String()); err != nil {
-				return field.Fail("Sesame doesn’t know that time zone.")
-			}
-
-			return nil
-		})),
+		rule.Field(&f.TimeZone, rule.Required, rule.Message(rule.Timezone, "Sesame doesn’t know that time zone.")),
 	)
 }
 

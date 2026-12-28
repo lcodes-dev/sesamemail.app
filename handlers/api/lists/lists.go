@@ -143,7 +143,7 @@ func Update(r *web.Request) *web.Response {
 		from = value
 	}
 	if doubleOptIn && from == nil {
-		return web.Fail(actions.Invalid("from_address", "Pick who sends the confirmation email."))
+		return web.Invalid("from_address", "Pick who sends the confirmation email.")
 	}
 
 	err = model.Update(r, &list, db.Values{

@@ -3,7 +3,6 @@ package developers
 import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
-	"go.laravel.com/validation"
 	"go.laravel.com/web"
 	"uuid"
 
@@ -19,14 +18,12 @@ type SendWebhook struct {
 	DeliveryID *uuid.UUID `json:"delivery_id"`
 }
 
-func (f *SendWebhook) Rules() validation.Rules { return validation.For(f) }
-
 func (WebhookDeliveries) Store(r *web.Request) *web.Response {
 	_, endpoint, err := webhookFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	form, err := r.Validate[SendWebhook]()
+	form, err := r.Bind[SendWebhook]()
 	if err != nil {
 		return web.Fail(err)
 	}

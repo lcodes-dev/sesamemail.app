@@ -18,15 +18,18 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
+	"go.laravel.com/httpclient"
 	"uuid"
 
 	"app/aws"
+	"app/outbound"
 )
 
 type AWS struct {
 	workload    awssdk.Config
 	throttle    func(ctx context.Context, target aws.Target) error
 	credentials func(ctx context.Context, connection uuid.UUID) (aws.Credentials, error)
+	probe       *httpclient.Client
 
 	mu        sync.Mutex
 	providers map[connectionKey]awssdk.CredentialsProvider
@@ -68,6 +71,7 @@ func New(
 		workload:    workload,
 		throttle:    throttle,
 		credentials: connectionCredentials,
+		probe:       outbound.Client(false),
 		providers:   map[connectionKey]awssdk.CredentialsProvider{},
 	}, nil
 }

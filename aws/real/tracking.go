@@ -12,7 +12,6 @@ import (
 	sestypes "github.com/aws/aws-sdk-go-v2/service/sesv2/types"
 
 	"app/aws"
-	"app/outbound"
 )
 
 const (
@@ -114,7 +113,7 @@ func (a *AWS) CreateTrackingDistribution(ctx context.Context, target aws.Target,
 
 // AnswersTracking asks for the file SES documents for this check. A host that can't be reached yet isn't an error.
 func (a *AWS) AnswersTracking(ctx context.Context, target aws.Target, host string) (bool, error) {
-	res, err := outbound.Client(false).Head(ctx, "https://"+host+"/favicon.ico")
+	res, err := a.probe.Head(ctx, "https://"+host+"/favicon.ico")
 	if err != nil {
 		return false, ctx.Err()
 	}

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -23,6 +24,7 @@ import (
 	"uuid"
 
 	"app/models"
+	"app/outbound"
 	"app/services"
 )
 
@@ -74,13 +76,16 @@ type metadataDocument struct {
 	RedirectURIs []string `json:"redirect_uris"`
 }
 
+const maxMetadataBytes = 64 << 10
+
 func metadata(ctx context.Context, address string) (metadataDocument, bool) {
-	res, err := services.From(ctx).Outbound.Timeout(5*time.Second).EnsureSuccessful().Get(ctx, address)
-	if err != nil {
-		slog.WarnContext(ctx, "couldn't fetch an OAuth client's metadata document", "error", err)
+	page, err := outbound.Get(ctx, services.From(ctx).Outbound.Timeout(5*time.Second), address, maxMetadataBytes)
+	if err != nil || page.Status < 200 || page.Status >= 300 {
+		slog.WarnContext(ctx, "couldn't fetch an OAuth client's metadata document", "status", page.Status, "error", err)
 		return metadataDocument{}, false
 	}
-	document, err := res.JSON[metadataDocument]()
+	var document metadataDocument
+	err = json.Unmarshal(page.Body, &document)
 
 	return document, err == nil && document.ClientID == address && len(document.RedirectURIs) > 0 &&
 		!slices.ContainsFunc(document.RedirectURIs, func(uri string) bool { return !models.AcceptableRedirect(uri) })

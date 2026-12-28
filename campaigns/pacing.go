@@ -40,8 +40,13 @@ type recentMail struct {
 	LastBlock  *string
 }
 
-// recentMailOf counts what happened since then, for one sender or one of its campaigns.
-func recentMailOf(ctx context.Context, column string, id uuid.UUID, since time.Time) ([]recentMail, error) {
+// recentMailOf counts what happened in [since, until) (or since onward when until is zero), for one sender or campaign.
+func recentMailOf(ctx context.Context, column string, id uuid.UUID, since, until time.Time) ([]recentMail, error) {
+	end, args := "", []any{id, since}
+	if !until.IsZero() {
+		end, args = " and email_events.occurred_at < ?", append(args, until)
+	}
+
 	return db.Select[recentMail](ctx, `
 		select coalesce(email_events.provider, 'other') as provider,
 		       count(*) filter (where event_type = 'send') as sent,
@@ -51,8 +56,8 @@ func recentMailOf(ctx context.Context, column string, id uuid.UUID, since time.T
 		       count(distinct ses_message_id) filter (where refusal = 'ip') as blocked,
 		       max(email_events.detail) filter (where refusal = 'ip') as last_block
 		from email_events join campaigns on campaigns.id = email_events.campaign_id
-		where `+column+` = ? and email_events.occurred_at >= ?
-		group by 1`, id, since)
+		where `+column+` = ? and email_events.occurred_at >= ?`+end+`
+		group by 1`, args...)
 }
 
 // adjustPacing looks once a minute at how each provider takes the sender's mail. One that delays it gets half the speed,
@@ -67,7 +72,7 @@ func adjustPacing(ctx context.Context, workspace *models.Workspace, identity *mo
 		return err
 	}
 	now := date.Now(ctx)
-	recent, err := recentMailOf(ctx, "campaigns.identity_id", identity.ID, now.Add(-pacingWindow))
+	recent, err := recentMailOf(ctx, "campaigns.identity_id", identity.ID, now.Add(-pacingWindow), time.Time{})
 	if err != nil {
 		return err
 	}
@@ -160,7 +165,7 @@ func pauseBadProviders(ctx context.Context, f *feeding) error {
 	if err != nil {
 		return err
 	}
-	recent, err := recentMailOf(ctx, "campaigns.id", f.campaign.ID, *f.campaign.StartedAt)
+	recent, err := recentMailOf(ctx, "campaigns.id", f.campaign.ID, *f.campaign.StartedAt, time.Time{})
 	if err != nil {
 		return err
 	}

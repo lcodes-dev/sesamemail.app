@@ -259,9 +259,9 @@ func TryFeed(ctx context.Context, feed *models.Feed) (models.Campaign, error) {
 }
 
 func makeIssue(ctx context.Context, feed *models.Feed, items []feeds.Item) (models.Campaign, error) {
-	sender, err := model.Related[models.Identity](feed.Workspace, "identities").Scope(models.SendsAs(feed.FromAddress)).First(ctx)
-	if db.IsNotFound(err) {
-		return models.Campaign{}, Invalid("from_address", feed.FromAddress+" isn't a verified sender of this workspace.")
+	sender, err := findSendingIdentity(ctx, feed.Workspace, feed.FromAddress, "")
+	if refused, ok := errors.AsType[*SendError](err); ok {
+		return models.Campaign{}, Invalid("from_address", refused.Message)
 	} else if err != nil {
 		return models.Campaign{}, err
 	}

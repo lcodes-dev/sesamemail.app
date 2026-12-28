@@ -33,9 +33,12 @@ func (SignupForms) Show(r *web.Request) *web.Response {
 		return failClosed(err)
 	}
 	query := r.URL.Query()
-	answers, _, err := cache.Get[audience.Answers](r, "signup:"+query.Get("with"))
-	if err != nil {
-		return web.Fail(err)
+	var answers audience.Answers
+	if with := query.Get("with"); with != "" {
+		answers, _, err = cache.Get[audience.Answers](r, "signup:"+with)
+		if err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	return inertia.Render("public/SignupForm", inertia.Props{
@@ -164,8 +167,7 @@ func signUpFromScript(r *web.Request, form *models.SignupForm) *web.Response {
 	if err == nil && answers.Website == "" {
 		status, err = audience.SignUp(r, form, answers.Answers)
 	}
-	var invalid *web.InputError
-	if errors.As(err, &invalid) {
+	if invalid, ok := errors.AsType[*web.InputError](err); ok {
 		return allowing(r, form, web.JSON(map[string]string{"message": invalid.Fields[0].Messages[0]}).WithStatus(http.StatusUnprocessableEntity))
 	} else if err != nil {
 		return web.Fail(err)

@@ -126,7 +126,7 @@ func Update(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
 	email := strings.ToLower(r.PathValue("email"))
 	if address, err := mail.ParseAddress(email); err != nil || address.Address != email || len(email) > 254 {
-		return web.Fail(actions.Invalid("email", "The email in the path isn't a valid address."))
+		return web.Invalid("email", "The email in the path isn't a valid address.")
 	}
 	form, err := r.Validate[SaveContact]()
 	if err != nil {

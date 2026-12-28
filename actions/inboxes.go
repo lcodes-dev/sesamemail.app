@@ -203,7 +203,7 @@ func DeleteInbox(ctx context.Context, inbox *models.Inbox) error {
 	sent, err := model.Query[models.ConversationMessage]().
 		WhereEq("kind", models.OutboundMessage).
 		WhereIn("conversation_id", model.Query[models.Conversation]().WhereEq("inbox_id", inbox.ID).Select("id")).
-		WhereRaw("jsonb_array_length(attachments::jsonb) > 0").
+		WhereJSONLength("attachments", ">", 0).
 		Get(ctx)
 	if err != nil {
 		return err
@@ -211,9 +211,11 @@ func DeleteInbox(ctx context.Context, inbox *models.Inbox) error {
 	if err := model.Delete(ctx, inbox); err != nil {
 		return err
 	}
+	var attachments []models.Attachment
 	for _, message := range sent {
-		DeleteAttachments(ctx, message.Attachments.V)
+		attachments = append(attachments, message.Attachments.V...)
 	}
+	DeleteAttachments(ctx, attachments)
 
 	return nil
 }
@@ -228,7 +230,7 @@ func stopReceiving(ctx context.Context, domainID uuid.UUID) error {
 	if domain.ReceivesDirectly {
 		return removeReceiptRule(ctx, &domain, "inbox")
 	}
-	subDomain, err := receivingSubDomain(ctx, &domain)
+	subDomain, err := models.SubDomainOf(ctx, &domain)
 	if subDomain == nil || err != nil {
 		return err
 	}

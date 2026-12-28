@@ -2,7 +2,6 @@ package models
 
 import (
 	"encoding/json"
-	"slices"
 	"time"
 
 	"go.laravel.com/crypt"
@@ -33,10 +32,6 @@ type WebhookEndpoint struct {
 
 	Workspace  *Workspace        `json:"workspace,omitzero" model:"belongs_to"`
 	Deliveries []WebhookDelivery `json:"deliveries,omitzero" model:"has_many,foreign_key=endpoint_id"`
-}
-
-func (e *WebhookEndpoint) ListensTo(kind events.Type) bool {
-	return slices.Contains(e.EventTypes.V, kind)
 }
 
 // Secrets are what requests are signed with now, the current one first.

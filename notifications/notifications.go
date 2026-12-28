@@ -12,62 +12,38 @@ import (
 )
 
 // SendingPaused is a workspace that Sesame stopped sending for, such as after its bounce rate crossed a guardrail.
-type SendingPaused struct {
-	Workspace string
-	Note      string
-	URL       string
-}
+type SendingPaused mails.SendingPaused
 
 func (n SendingPaused) Messages(context.Context, *models.User) (notification.Messages, error) {
-	return notification.Messages{Mail: mails.SendingPaused{Workspace: n.Workspace, Note: n.Note, URL: n.URL}}, nil
+	return notification.Messages{Mail: mails.SendingPaused(n)}, nil
 }
 
 // CampaignPaused is a campaign that Sesame paused, with the reason it gives on the campaign's page.
-type CampaignPaused struct {
-	Workspace string
-	Campaign  string
-	Reason    string
-	URL       string
-}
+type CampaignPaused mails.CampaignPaused
 
 func (n CampaignPaused) Messages(context.Context, *models.User) (notification.Messages, error) {
-	return notification.Messages{Mail: mails.CampaignPaused{Workspace: n.Workspace, Campaign: n.Campaign, Reason: n.Reason, URL: n.URL}}, nil
+	return notification.Messages{Mail: mails.CampaignPaused(n)}, nil
 }
 
 // ConnectionNeedsAttention is an AWS connection Sesame can no longer fully use, such as received mail it may not read.
-type ConnectionNeedsAttention struct {
-	Workspace string
-	Problem   string
-	URL       string
-}
+type ConnectionNeedsAttention mails.ConnectionNeedsAttention
 
 func (n ConnectionNeedsAttention) Messages(context.Context, *models.User) (notification.Messages, error) {
-	return notification.Messages{Mail: mails.ConnectionNeedsAttention{Workspace: n.Workspace, Problem: n.Problem, URL: n.URL}}, nil
+	return notification.Messages{Mail: mails.ConnectionNeedsAttention(n)}, nil
 }
 
 // TrialEnding is a workspace whose free trial ends in two days while it has no plan.
-type TrialEnding struct {
-	Workspace string
-	EndsOn    string
-	URL       string
-}
+type TrialEnding mails.TrialEnding
 
 func (n TrialEnding) Messages(context.Context, *models.User) (notification.Messages, error) {
-	return notification.Messages{Mail: mails.TrialEnding{Workspace: n.Workspace, EndsOn: n.EndsOn, URL: n.URL}}, nil
+	return notification.Messages{Mail: mails.TrialEnding(n)}, nil
 }
 
 // IdentityVerificationFailed is a domain or address SES did not verify, with the reason the identity's page gives.
-type IdentityVerificationFailed struct {
-	Workspace string
-	Identity  string
-	Reason    string
-	URL       string
-}
+type IdentityVerificationFailed mails.IdentityVerificationFailed
 
 func (n IdentityVerificationFailed) Messages(context.Context, *models.User) (notification.Messages, error) {
-	return notification.Messages{Mail: mails.IdentityVerificationFailed{
-		Workspace: n.Workspace, Identity: n.Identity, Reason: n.Reason, URL: n.URL,
-	}}, nil
+	return notification.Messages{Mail: mails.IdentityVerificationFailed(n)}, nil
 }
 
 // TellOwners queues the notification for the workspace's active owners. Inside a transaction it is queued once

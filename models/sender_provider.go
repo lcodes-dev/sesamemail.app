@@ -231,14 +231,12 @@ func ProvidersOf(ctx context.Context, identityID uuid.UUID) (map[Provider]Sender
 
 // StandingWith is how the sender stands with the provider, healthy until something says otherwise.
 func StandingWith(ctx context.Context, identityID uuid.UUID, provider Provider) (SenderProvider, error) {
-	_, err := db.Table("sender_providers").InsertOrIgnore(ctx, db.Values{
-		"id": uuid.NewV7(), "identity_id": identityID, "provider": provider, "created_at": date.Now(ctx), "updated_at": date.Now(ctx),
-	})
-	if err != nil {
-		return SenderProvider{}, err
-	}
+	standing, _, err := model.FirstOrCreate[SenderProvider](ctx, db.Values{
+		"identity_id": identityID,
+		"provider":    provider,
+	}, nil)
 
-	return model.Query[SenderProvider]().WhereEq("identity_id", identityID).WhereEq("provider", provider).First(ctx)
+	return standing, err
 }
 
 // ProviderPause is a provider a campaign stopped sending to, because its mail there bounced or was marked as spam.

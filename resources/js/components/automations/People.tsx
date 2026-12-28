@@ -73,15 +73,7 @@ export default function People({
                                     </button>
                                 </td>
                                 <td>
-                                    <Pill
-                                        tone={
-                                            { running: 'info', done: 'ok', left: 'neutral', failed: 'bad' }[
-                                                enrollment.status
-                                            ] as 'ok'
-                                        }
-                                    >
-                                        {label(enrollment.status)}
-                                    </Pill>
+                                    <Pill status={enrollment.status}>{label(enrollment.status)}</Pill>
                                 </td>
                                 <td className="text-ink-muted max-sm:hidden">{where(enrollment)}</td>
                                 <td className="whitespace-nowrap text-ink-muted max-sm:hidden">
@@ -153,7 +145,7 @@ export function Moment({ at, title, detail }: { at: string; title: React.ReactNo
             <span className="w-28 flex-none text-xs text-ink-muted tabular-nums">{dateTime(at)}</span>
             <span className="min-w-0 flex-1">
                 <b className="font-semibold">{title}</b>
-                {detail && <span className="block break-words text-ink-muted">{detail}</span>}
+                {detail && <span className="block wrap-break-word text-ink-muted">{detail}</span>}
             </span>
         </li>
     );

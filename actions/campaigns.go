@@ -64,9 +64,9 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 		return models.Campaign{}, Invalid("template_version_id", "Pick an approved marketing email.")
 	}
 
-	sender, err := model.Related[models.Identity](workspace, "identities").Scope(models.SendsAs(input.FromAddress)).First(ctx)
-	if db.IsNotFound(err) {
-		return models.Campaign{}, Invalid("from_address", input.FromAddress+" isn't a verified sender of this workspace.")
+	sender, err := findSendingIdentity(ctx, workspace, input.FromAddress, "")
+	if refused, ok := errors.AsType[*SendError](err); ok {
+		return models.Campaign{}, Invalid("from_address", refused.Message)
 	} else if err != nil {
 		return models.Campaign{}, err
 	}
@@ -183,7 +183,7 @@ func chosenFilter(ctx context.Context, workspace *models.Workspace, input NewCam
 	if input.Filter == nil || len(input.Filter.Conditions) == 0 {
 		return nil, nil
 	}
-	_, _, err := segments.Compile(ctx, workspace.ID, input.ListID, *input.Filter)
+	_, _, err := segments.Compile(ctx, input.ListID, *input.Filter)
 	if wrong, ok := errors.AsType[segments.Invalid](err); ok {
 		return nil, Invalid("filter", string(wrong))
 	} else if err != nil {
@@ -214,8 +214,8 @@ func campaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	if err != nil {
 		return sender, "", err
 	}
-	sender, err = model.Related[models.Identity](&workspace, "identities").Scope(models.SendsAs(campaign.FromAddress)).First(ctx)
-	if db.IsNotFound(err) {
+	sender, err = findSendingIdentity(ctx, &workspace, campaign.FromAddress, "")
+	if _, refused := errors.AsType[*SendError](err); refused {
 		return sender, campaign.FromAddress + " isn't a verified sender any more.", nil
 	} else if err != nil {
 		return sender, "", err

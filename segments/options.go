@@ -27,14 +27,11 @@ const recentCampaigns = 50
 
 func OptionsOf(ctx context.Context, workspaceID uuid.UUID) (Options, error) {
 	options := Options{Providers: models.Providers}
-	keys, err := db.Select[struct{ Key string }](ctx,
+	var err error
+	options.Attributes, err = db.Select[string](ctx,
 		"select distinct jsonb_object_keys(attributes) as key from contacts where workspace_id = ? order by key", workspaceID)
 	if err != nil {
 		return options, err
-	}
-	options.Attributes = make([]string, len(keys))
-	for i, row := range keys {
-		options.Attributes[i] = row.Key
 	}
 	options.Events, err = db.Select[string](ctx,
 		"select distinct name from contact_events where workspace_id = ? order by name limit 100", workspaceID)
