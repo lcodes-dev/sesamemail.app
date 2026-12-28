@@ -24,6 +24,7 @@ import (
 func Schedule(ctx context.Context, s *schedule.Schedule) {
 	// Hourly maintenance (all run together at the top of the hour so idle compute sleeps the other ~55 minutes).
 	s.Call("sends.requeue_orphans", jobs.RequeueOrphans).Hourly().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
+	s.Call("sends.release_lost_schedules", actions.ReleaseLostSchedules).Hourly().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
 	s.Call("sends.give_up_stale_claims", jobs.GiveUpStaleClaims).Hourly().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
 	s.Call("sends.prune_expired_payloads", jobs.PruneExpiredPayloads).Hourly().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("billing.remind_trials", billing.RemindTrials).Hourly().OnOneRunner().WithoutOverlappingFor(time.Hour)

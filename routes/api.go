@@ -10,7 +10,9 @@ import (
 	"app/access"
 	"app/handlers/api/contacts"
 	"app/handlers/api/lists"
+	"app/handlers/api/messages"
 	"app/handlers/api/sends"
+	"app/handlers/api/stats"
 	"app/handlers/api/webhooks"
 	"app/handlers/developers"
 	"app/models"
@@ -23,7 +25,11 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Middleware(access.Scope(models.ScopeSend)).Group(func(route *routing.Router) {
 			// A send can be up to 10 MB with its attachments, and JSON adds a little around them.
 			route.Post("/send", sends.Store).Limits(web.Limits{Body: 12 << 20})
+			route.Post("/send/batch", sends.Batches{}.Store).Limits(web.Limits{Body: 12 << 20})
+			route.Resource("messages", routing.Resource{Show: messages.Show, Destroy: messages.Destroy})
 		})
+
+		route.Middleware(access.Scope(models.ScopeStats)).Get("/stats", stats.Index)
 
 		route.Middleware(access.Scope(models.ScopeWebhooks)).Resource("webhooks", routing.Resource{
 			Index:   webhooks.Index,

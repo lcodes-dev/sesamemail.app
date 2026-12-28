@@ -674,6 +674,202 @@
                     }
                 }
             }
+        },
+        "/send/batch": {
+            "post": {
+                "summary": "Send up to 100 emails",
+                "description": "Each email is accepted or refused on its own, so one mistake doesn't stop the others. The request can be up to 12 MB with its attachments. An Idempotency-Key covers the whole batch.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/BatchRequest"
+                            },
+                            "example": {
+                                "messages": [
+                                    {
+                                        "from": "Acme <hello@acme.io>",
+                                        "to": ["giulia@example.com"],
+                                        "subject": "Your receipt",
+                                        "text": "Thanks for your order."
+                                    },
+                                    {
+                                        "from": "Acme <hello@acme.io>",
+                                        "to": ["marco@example.com"],
+                                        "subject": "See you tomorrow",
+                                        "text": "Your visit is at 9:00.",
+                                        "send_at": "2027-01-15T09:00:00Z"
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "One result per message",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BatchResult"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                },
+                "parameters": [
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "description": "Up to 255 characters. Repeating a request with the same key and body returns the first message instead of sending again.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 255
+                        }
+                    }
+                ]
+            }
+        },
+        "/messages/{message}": {
+            "get": {
+                "summary": "Get an email",
+                "description": "Its state and everything that happened to it.",
+                "parameters": [
+                    {
+                        "name": "message",
+                        "in": "path",
+                        "required": true,
+                        "description": "The id you got when sending it.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The email",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Message"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            },
+            "delete": {
+                "summary": "Cancel an email",
+                "description": "Works while it's scheduled or queued. Once it's on its way the answer is 409.",
+                "parameters": [
+                    {
+                        "name": "message",
+                        "in": "path",
+                        "required": true,
+                        "description": "The id you got when sending it.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Cancelled",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Queued"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
+        },
+        "/stats": {
+            "get": {
+                "summary": "Get stats",
+                "description": "Counts by when things happened, for as long as Sesame keeps events.",
+                "parameters": [
+                    {
+                        "name": "from",
+                        "in": "query",
+                        "description": "First day, in UTC. 30 days back unless you set it.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "to",
+                        "in": "query",
+                        "description": "Last day, in UTC. Today unless you set it.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "group_by",
+                        "in": "query",
+                        "description": "day, campaign, identity or provider. Without it you get one total.",
+                        "schema": {
+                            "type": "string",
+                            "enum": ["day", "campaign", "identity", "provider"]
+                        }
+                    },
+                    {
+                        "name": "stream",
+                        "in": "query",
+                        "description": "transactional or marketing. External is mail sent straight through SES.",
+                        "schema": {
+                            "type": "string",
+                            "enum": ["transactional", "marketing", "external"]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The numbers",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Stats"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -775,6 +971,11 @@
                                 }
                             }
                         }
+                    },
+                    "send_at": {
+                        "type": "string",
+                        "description": "When to send it, up to 30 days ahead, such as 2027-01-15T09:00:00Z. Leave it out to send right away.",
+                        "format": "date-time"
                     }
                 }
             },
@@ -786,7 +987,8 @@
                         "format": "uuid"
                     },
                     "state": {
-                        "type": "string"
+                        "type": "string",
+                        "enum": ["scheduled", "queued", "sending", "accepted", "rejected", "uncertain", "cancelled"]
                     }
                 }
             },
@@ -811,7 +1013,8 @@
                                     "not_found",
                                     "list_in_use",
                                     "unsubscribed",
-                                    "scope"
+                                    "scope",
+                                    "already_sent"
                                 ]
                             },
                             "message": {
@@ -1076,6 +1279,145 @@
                     "secret": {
                         "type": "string",
                         "description": "Only in the answer that creates the endpoint."
+                    }
+                }
+            },
+            "BatchRequest": {
+                "type": "object",
+                "required": ["messages"],
+                "properties": {
+                    "messages": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                            "$ref": "#/components/schemas/SendRequest"
+                        }
+                    }
+                }
+            },
+            "BatchResult": {
+                "type": "object",
+                "required": ["data"],
+                "properties": {
+                    "data": {
+                        "type": "array",
+                        "description": "One result for each message, in the same order: an id and state, or an error.",
+                        "items": {
+                            "oneOf": [
+                                {
+                                    "$ref": "#/components/schemas/Queued"
+                                },
+                                {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "Message": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "state": {
+                        "type": "string",
+                        "enum": ["scheduled", "queued", "sending", "accepted", "rejected", "uncertain", "cancelled"]
+                    },
+                    "reason": {
+                        "type": ["string", "null"],
+                        "description": "Why it was rejected."
+                    },
+                    "from": {
+                        "type": "string"
+                    },
+                    "to": {
+                        "type": "string",
+                        "description": "The first recipients."
+                    },
+                    "client_ref": {
+                        "type": ["string", "null"]
+                    },
+                    "region": {
+                        "type": "string"
+                    },
+                    "send_at": {
+                        "type": ["string", "null"],
+                        "format": "date-time"
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "events": {
+                        "type": "array",
+                        "description": "What happened to it, oldest first, as webhooks send it.",
+                        "items": {
+                            "type": "object"
+                        }
+                    }
+                }
+            },
+            "Stats": {
+                "type": "object",
+                "properties": {
+                    "from": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "to": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "data": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "group": {
+                                    "type": "string",
+                                    "description": "The day, or the id of the campaign or sender, or the provider."
+                                },
+                                "name": {
+                                    "type": "string",
+                                    "description": "The campaign's or sender's name."
+                                },
+                                "sent": {
+                                    "type": "integer"
+                                },
+                                "delivered": {
+                                    "type": "integer"
+                                },
+                                "delayed": {
+                                    "type": "integer"
+                                },
+                                "hard_bounced": {
+                                    "type": "integer",
+                                    "description": "The address doesn't work."
+                                },
+                                "soft_bounced": {
+                                    "type": "integer",
+                                    "description": "A passing problem, or a block."
+                                },
+                                "complained": {
+                                    "type": "integer",
+                                    "description": "Marked as spam. Gmail doesn't report these."
+                                },
+                                "opened": {
+                                    "type": "integer",
+                                    "description": "Emails a person opened. Automatic opens don't count."
+                                },
+                                "clicked": {
+                                    "type": "integer"
+                                },
+                                "unsubscribed": {
+                                    "type": "integer",
+                                    "description": "Left the list within a week of a campaign."
+                                }
+                            }
+                        }
                     }
                 }
             }

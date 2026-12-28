@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -46,6 +47,8 @@ type Outgoing struct {
 	Payload   models.Payload
 	Region    string
 	ClientRef *string
+	// SendAt is when to send it, or nil for right away.
+	SendAt *time.Time
 }
 
 // Origin is who asked for a send: an API key, a member's test send from the app, Sesame itself, or an inbox reply.
@@ -121,13 +124,16 @@ func (a *Admission) ReserveSlots(ctx context.Context, n int) (time.Time, time.Du
 
 // Message is one email to admit through an open admission.
 type Message struct {
-	Origin               Origin
-	Payload              models.Payload
-	ClientRef            *string
-	KeyDigest            *string
-	RequestDigest        string
-	CampaignRecipientID  *uuid.UUID
-	SendAt               *time.Time
+	Origin              Origin
+	Payload             models.Payload
+	ClientRef           *string
+	KeyDigest           *string
+	RequestDigest       string
+	CampaignRecipientID *uuid.UUID
+	// SendAt is a slot the caller reserved.
+	SendAt *time.Time
+	// Scheduled is when the sender wants it to go out, which has no slot yet.
+	Scheduled            *time.Time
 	SkipSuppressionCheck bool
 }
 
@@ -148,13 +154,17 @@ func (a *Admission) Send(ctx context.Context, email Message) (models.Message, er
 	var message models.Message
 	prevSent24h := a.region.Sent24h
 	err := db.Transaction(ctx, func(ctx context.Context) error {
-		if err := countTowardQuota(ctx, &a.region, len(recipients)); err != nil {
-			return err
-		}
+		scheduled := email.Scheduled != nil
 		var slot time.Time
-		if email.SendAt != nil {
-			slot = *email.SendAt
-		} else {
+		if at := cmp.Or(email.Scheduled, email.SendAt); at != nil {
+			slot = *at
+		}
+		if !scheduled {
+			if err := countTowardQuota(ctx, &a.region, len(recipients)); err != nil {
+				return err
+			}
+		}
+		if slot.IsZero() {
 			var err error
 			slot, err = a.region.ReserveSendSlots(ctx, 1, a.interval)
 			if err != nil {
@@ -163,6 +173,9 @@ func (a *Admission) Send(ctx context.Context, email Message) (models.Message, er
 		}
 
 		message = a.messageFor(ctx, email, slot)
+		if scheduled {
+			message.State = models.Scheduled
+		}
 		if err := model.Create(ctx, &message); err != nil {
 			return err
 		}
@@ -170,12 +183,16 @@ func (a *Admission) Send(ctx context.Context, email Message) (models.Message, er
 		if err != nil {
 			return err
 		}
-		content := models.TransientPayload{ID: message.ID, ExpiresAt: date.Now(ctx).Add(time.Duration(ttl) * time.Second)}
+		content := models.TransientPayload{ID: message.ID, ExpiresAt: latest(date.Now(ctx), slot).Add(time.Duration(ttl) * time.Second)}
 		content.Content.Value = payload
 		if err := model.Create(ctx, &content); err != nil {
 			return err
 		}
 		if err := models.CountUsage(ctx, message.WorkspaceID, message.Region, models.UsageAccepted, len(recipients)); err != nil {
+			return err
+		}
+		if scheduled {
+			_, err = queue.DelayUntil(slot).Dispatch(ctx, ReleaseScheduled{MessageID: message.ID})
 			return err
 		}
 		_, err = queue.DelayUntil(slot).Dispatch(ctx, services.From(ctx).SendMessageJob(message.ID))
@@ -223,7 +240,11 @@ func (a *Admission) messageFor(ctx context.Context, email Message, slot time.Tim
 // Admit runs every admission gate for one email and, if all pass, stores the message and its content. created is
 // false when an idempotency key replayed an earlier send.
 func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outgoing Outgoing, idempotencyKey string) (message models.Message, created bool, err error) {
-	request, err := json.Marshal([]any{outgoing.Payload, outgoing.Region})
+	asked := []any{outgoing.Payload, outgoing.Region}
+	if outgoing.SendAt != nil {
+		asked = append(asked, outgoing.SendAt.UTC())
+	}
+	request, err := json.Marshal(asked)
 	if err != nil {
 		return message, false, err
 	}
@@ -239,6 +260,10 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 	if err := validate(ctx, outgoing.Payload, request); err != nil {
 		return message, false, err
 	}
+	scheduled, err := scheduledFor(ctx, outgoing.SendAt)
+	if err != nil {
+		return message, false, err
+	}
 	from, err := bareEmailAddress(outgoing.Payload.From)
 	if err != nil {
 		return message, false, err
@@ -249,6 +274,7 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 	}
 	message, err = admission.Send(ctx, Message{
 		Origin: origin, Payload: outgoing.Payload, ClientRef: outgoing.ClientRef, KeyDigest: keyDigest, RequestDigest: requestDigest,
+		Scheduled: scheduled,
 	})
 	if err == nil {
 		return message, true, nil

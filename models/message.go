@@ -49,6 +49,7 @@ type Message struct {
 	Identity         *Identity         `json:"identity,omitzero" model:"belongs_to"`
 	ApiKey           *ApiKey           `json:"api_key,omitzero" model:"belongs_to"`
 	SendAttempts     []SendAttempt     `json:"send_attempts,omitzero" model:"has_many"`
+	EmailEvents      []EmailEvent      `json:"email_events,omitzero" model:"has_many"`
 }
 
 type Source string
@@ -65,11 +66,14 @@ const (
 type MessageState string
 
 const (
+	// Scheduled messages wait for the time the sender picked, and only then take a send slot and quota.
+	Scheduled MessageState = "scheduled"
 	Queued    MessageState = "queued"
 	Sending   MessageState = "sending"
 	Accepted  MessageState = "accepted"
 	Rejected  MessageState = "rejected"
 	Uncertain MessageState = "uncertain"
+	Cancelled MessageState = "cancelled"
 )
 
 type SendAttempt struct {
