@@ -61,6 +61,16 @@ func CompileTemplate(subject, html string, text *string) (*CompiledTemplate, err
 	return compiled, nil
 }
 
+// WithSubject is the same email under another subject line.
+func (c *CompiledTemplate) WithSubject(subject string) (*CompiledTemplate, error) {
+	compiled, err := compile(subject, false)
+	if err != nil {
+		return nil, err
+	}
+
+	return &CompiledTemplate{subject: compiled, html: c.html, text: c.text}, nil
+}
+
 // Render evaluates the compiled template with data, rendering unknown names empty as Jinja does.
 func (c *CompiledTemplate) Render(data map[string]any) (Rendered, error) {
 	vars := integral(data).(map[string]any)

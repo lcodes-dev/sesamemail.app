@@ -303,7 +303,25 @@ export interface Campaign {
     skip_unengaged: boolean;
     segment_id: string | null;
     audience_filter: AudienceFilter | null;
+    test_ends_at: string | null;
+    winner_variant_id: string | null;
     created_at: string;
+}
+
+export interface SubjectTest {
+    subjects: string[];
+    hours: number;
+    by: 'opens' | 'clicks';
+}
+
+export interface VariantResult {
+    id: string;
+    position: number;
+    subject: string;
+    sent: number;
+    waiting: number;
+    opened: number;
+    clicked: number;
 }
 
 export interface ApprovedEmail {

@@ -39,7 +39,9 @@ type NewCampaign struct {
 	// SegmentID or Filter narrow the list down; without either everyone on it gets the email.
 	SegmentID *uuid.UUID
 	Filter    *models.Filter
-	Launch    bool
+	// SubjectTest compares subject lines; without one everybody gets the email's own.
+	SubjectTest *NewSubjectTest
+	Launch      bool
 	// SendAnyway launches it although some of its links don't work.
 	SendAnyway bool
 }
@@ -86,6 +88,10 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 	if err != nil {
 		return models.Campaign{}, err
 	}
+	subjects, err := subjectsOf(input.SubjectTest)
+	if err != nil {
+		return models.Campaign{}, err
+	}
 
 	if input.Launch {
 		if reason, err := launchReady(ctx, workspace, &sender, input.FromAddress); err != nil {
@@ -125,7 +131,13 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 			SendsBrokenLinks:  input.Launch && input.SendAnyway,
 			CreatedBy:         &user.ID,
 		}
+		if len(subjects) > 0 {
+			campaign.SubjectTest = new(db.NewJSON(input.SubjectTest.SubjectTest))
+		}
 		if err := model.Create(ctx, &campaign); err != nil {
+			return campaign, err
+		}
+		if err := addVariants(ctx, &campaign, subjects); err != nil {
 			return campaign, err
 		}
 		if campaign.SendsBrokenLinks {
@@ -418,6 +430,9 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 		}
 		total, err := inserted.RowsAffected()
 		if err != nil {
+			return 0, err
+		}
+		if err := assignVariants(ctx, campaign, now); err != nil {
 			return 0, err
 		}
 		values := db.Values{"total": total}

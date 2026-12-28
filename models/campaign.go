@@ -50,6 +50,11 @@ type Campaign struct {
 	// made just for this campaign.
 	SegmentID      *uuid.UUID       `json:"segment_id"`
 	AudienceFilter *db.JSON[Filter] `json:"audience_filter"`
+	// SubjectTest is how its subject lines are compared, when it has more than one. While TestEndsAt is ahead, most of the
+	// list waits for the winner.
+	SubjectTest     *db.JSON[SubjectTest] `json:"subject_test"`
+	TestEndsAt      *time.Time            `json:"test_ends_at"`
+	WinnerVariantID *uuid.UUID            `json:"winner_variant_id"`
 	// LinkTags are the UTM tags its links get. Campaigns from before there were any have none.
 	LinkTags *db.JSON[links.Tags] `json:"link_tags"`
 	// SendsBrokenLinks is set once a person chose to send it although some links don't work.
@@ -60,6 +65,7 @@ type Campaign struct {
 
 	Workspace  *Workspace          `json:"workspace,omitzero" model:"belongs_to"`
 	Recipients []CampaignRecipient `json:"recipients,omitzero" model:"has_many"`
+	Variants   []CampaignVariant   `json:"variants,omitzero" model:"has_many"`
 }
 
 func (c *Campaign) SkipsUnengaged() bool {
@@ -90,6 +96,7 @@ type CampaignRecipient struct {
 	Email         string          `json:"email"`
 	Provider      Provider        `json:"provider" db:",default"`
 	Tier          Tier            `json:"tier" db:",default"`
+	VariantID     *uuid.UUID      `json:"variant_id"`
 	Status        RecipientStatus `json:"status"`
 	Attempts      int             `json:"attempts"`
 	NextAttemptAt *time.Time      `json:"next_attempt_at"`

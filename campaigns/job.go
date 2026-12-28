@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.laravel.com/cache"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
@@ -13,7 +14,12 @@ import (
 	"app/models"
 )
 
-const feedInterval = time.Second
+const (
+	feedInterval = time.Second
+	// idleInterval is how often a campaign that can't send for now looks again, such as during a subject test or at
+	// the day's warm-up cap.
+	idleInterval = time.Minute
+)
 
 // FeedCampaign feeds one sending campaign at its configured rate, re-dispatching itself until the campaign
 // finishes or pauses. When no campaign is sending, nothing runs.
@@ -28,36 +34,57 @@ func (FeedCampaign) JobOptions() queue.Options {
 }
 
 func (j FeedCampaign) Handle(ctx context.Context) error {
-	var more bool
+	var next time.Duration
 	_, err := cache.Lock("campaigns:feed:"+j.CampaignID.String(), time.Minute).Run(ctx, func(ctx context.Context) error {
 		var feedErr error
-		more, feedErr = FeedOne(ctx, j.CampaignID)
+		next, feedErr = FeedOne(ctx, j.CampaignID)
 		return feedErr
 	})
-	if err != nil || !more {
+	if err != nil || next == 0 {
 		return err
 	}
-	_, err = queue.Delay(feedInterval).Dispatch(ctx, j)
+	_, err = queue.Delay(next).Dispatch(ctx, j)
 
 	return err
 }
 
-// FeedOne runs one feed tick for a single campaign and reports whether it is still sending.
-func FeedOne(ctx context.Context, campaignID uuid.UUID) (bool, error) {
+// FeedOne runs one feed tick for a single campaign and says when the next one is due: never, once it stopped sending.
+func FeedOne(ctx context.Context, campaignID uuid.UUID) (time.Duration, error) {
 	campaign, err := model.Find[models.Campaign](ctx, campaignID)
 	if db.IsNotFound(err) {
-		return false, nil
+		return 0, nil
 	}
 	if err != nil || campaign.Status != models.CampaignSending {
-		return false, err
+		return 0, err
 	}
 	if err := feedOne(ctx, &campaign); err != nil {
-		return false, err
+		return 0, err
 	}
 	updated, err := model.Find[models.Campaign](ctx, campaignID)
 	if db.IsNotFound(err) {
-		return false, nil
+		return 0, nil
 	}
 
-	return updated.Status == models.CampaignSending, err
+	if err != nil || updated.Status != models.CampaignSending {
+		return 0, err
+	}
+	if updated.HoldReason != nil {
+		return idleInterval, nil
+	}
+	due, err := model.Related[models.CampaignRecipient](&updated, "recipients").
+		WhereEq("status", models.RecipientQueued).
+		Where("next_attempt_at", "<=", date.Now(ctx)).
+		Exists(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !due && updated.TestEndsAt != nil && updated.WinnerVariantID == nil {
+		// Picking the winner starts feeding again.
+		return 0, nil
+	}
+	if !due {
+		return idleInterval, nil
+	}
+
+	return feedInterval, nil
 }

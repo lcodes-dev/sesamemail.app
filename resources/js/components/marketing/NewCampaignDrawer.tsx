@@ -2,6 +2,7 @@ import { Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
 import FilterEditor, { blank, useFilterPreview } from '@/components/marketing/FilterEditor';
+import SubjectTestEditor, { subjectTestValue } from '@/components/marketing/SubjectTest';
 import LinkTagsEditor, { linkTagsValue } from '@/components/marketing/LinkTags';
 import { FormDrawer } from '@/components/ui/Drawer';
 import Field, { CheckboxField } from '@/components/ui/Field';
@@ -11,7 +12,15 @@ import SettingRow, { SettingRows, useOpenRow } from '@/components/ui/SettingRow'
 import Tabs from '@/components/ui/Tabs';
 import { day, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
-import type { ApprovedEmail, AudienceFilter, FilterOptions, LinkTags, Segment, SenderOption } from '@/types';
+import type {
+    ApprovedEmail,
+    AudienceFilter,
+    FilterOptions,
+    LinkTags,
+    Segment,
+    SenderOption,
+    SubjectTest,
+} from '@/types';
 
 export interface CampaignAudience {
     id: string;
@@ -73,6 +82,7 @@ export default function NewCampaignDrawer({
         template_version_id: emails[0]?.version_id ?? '',
         reply_inbox_id: remembered ? reply_inbox_id : (inboxes[0]?.id ?? null),
         skip_unengaged: true,
+        subject_test: null as SubjectTest | null,
         link_tags,
         send_anyway: false,
     });
@@ -90,12 +100,18 @@ export default function NewCampaignDrawer({
 
     const people = (reach.preview?.count ?? 0) - (form.data.skip_unengaged ? (reach.preview?.inactive ?? 0) : 0);
 
+    const subjectProblem = Object.entries(errors).find(([field]) => field.startsWith('subject_test'))?.[1];
+
     const submit = () => {
         form.transform((data) => ({
             ...data,
             name,
             scheduled_at: later ? at.toISOString() : null,
             launch: true,
+            subject_test: data.subject_test && {
+                ...data.subject_test,
+                subjects: data.subject_test.subjects.filter((line) => line.trim() !== ''),
+            },
         }));
         form.post(`${base}/campaigns`);
     };
@@ -312,6 +328,20 @@ export default function NewCampaignDrawer({
             </SettingRows>
 
             <SettingRows>
+                <SettingRow
+                    label="A/B test"
+                    value={subjectTestValue(form.data.subject_test)}
+                    problem={Boolean(subjectProblem)}
+                    {...rows.row('subject')}
+                >
+                    <SubjectTestEditor
+                        test={form.data.subject_test}
+                        subject={email?.subject ?? ''}
+                        people={people}
+                        onChange={(test) => form.setData('subject_test', test)}
+                    />
+                    <Problem>{subjectProblem}</Problem>
+                </SettingRow>
                 <SettingRow
                     label="Inactive people"
                     value={form.data.skip_unengaged ? 'Skipped' : 'Included'}

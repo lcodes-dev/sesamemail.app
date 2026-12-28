@@ -4,6 +4,7 @@ import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import EventPill from '@/components/EventPill';
 import LinkCheckCard from '@/components/marketing/LinkCheckCard';
+import SubjectResults from '@/components/marketing/SubjectResults';
 import KeyValueList from '@/components/ui/KeyValueList';
 import Notice from '@/components/ui/Notice';
 import PageHeader from '@/components/ui/PageHeader';
@@ -12,7 +13,7 @@ import AppLayout from '@/layouts/AppLayout';
 import { dateTime, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import { label } from '@/lib/labels';
-import type { Campaign, ContactList, LinkCheck, Segment, TemplateVersion } from '@/types';
+import type { Campaign, ContactList, LinkCheck, Segment, TemplateVersion, VariantResult } from '@/types';
 
 interface Props {
     campaign: Campaign;
@@ -29,6 +30,7 @@ interface Props {
     send_rate: number | null;
     link_check: LinkCheck | null;
     segment: Segment | null;
+    variants: VariantResult[];
 }
 
 export default function Show({
@@ -41,6 +43,7 @@ export default function Show({
     send_rate,
     link_check,
     segment,
+    variants,
 }: Props) {
     const { base } = useWorkspace();
     const { errors } = usePage().props;
@@ -151,6 +154,8 @@ export default function Show({
                         ]}
                     />
                 </Card>
+
+                {variants.length > 1 && <SubjectResults campaign={campaign} variants={variants} path={path} />}
 
                 {live && <Throttle path={path} rate={campaign.rate} sendRate={send_rate} />}
 

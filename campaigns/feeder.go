@@ -36,6 +36,8 @@ type feeding struct {
 	workspace models.Workspace
 	list      models.ContactList
 	compiled  *actions.CompiledTemplate
+	// versions are the subject lines being compared, compiled, by variant.
+	versions  map[uuid.UUID]*actions.CompiledTemplate
 	admission *actions.Admission
 	replyTo   []string
 	warmup    Warmup
@@ -129,6 +131,16 @@ func loadCampaignFeeding(ctx context.Context, campaign *models.Campaign) (*feedi
 	if err != nil {
 		return nil, pause(ctx, &workspace, campaign, "the template doesn't compile: "+err.Error())
 	}
+	variants, err := model.Related[models.CampaignVariant](campaign, "variants").Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	versions := make(map[uuid.UUID]*actions.CompiledTemplate, len(variants))
+	for _, variant := range variants {
+		if versions[variant.ID], err = compiled.WithSubject(variant.Subject); err != nil {
+			return nil, pause(ctx, &workspace, campaign, "a subject line doesn't compile: "+err.Error())
+		}
+	}
 	replyTo, err := campaignReplyTo(ctx, campaign)
 	if err != nil {
 		return nil, err
@@ -139,6 +151,7 @@ func loadCampaignFeeding(ctx context.Context, campaign *models.Campaign) (*feedi
 		workspace: workspace,
 		list:      list,
 		compiled:  compiled,
+		versions:  versions,
 		admission: admission,
 		replyTo:   replyTo,
 		warmup:    warmup,
@@ -410,7 +423,11 @@ func compose(ctx context.Context, f *feeding, contact *models.Contact, recipient
 		return models.Payload{}, err
 	}
 	vars := actions.ContactVars(contact.Email, contact.Name, contact.Attributes.V, unsubscribeURL, preferencesURL)
-	rendered, err := f.compiled.Render(vars)
+	compiled := f.compiled
+	if recipient.VariantID != nil && f.versions[*recipient.VariantID] != nil {
+		compiled = f.versions[*recipient.VariantID]
+	}
+	rendered, err := compiled.Render(vars)
 	if err != nil {
 		return models.Payload{}, err
 	}

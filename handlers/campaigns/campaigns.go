@@ -38,6 +38,8 @@ type NewCampaign struct {
 	// SegmentID or Filter narrow the list down; without either everyone on it gets the email.
 	SegmentID *uuid.UUID     `json:"segment_id"`
 	Filter    *models.Filter `json:"filter"`
+	// SubjectTest compares subject lines; without one everybody gets the email's own.
+	SubjectTest *actions.NewSubjectTest `json:"subject_test"`
 	// Launch starts it as soon as it's saved, rather than leaving a draft.
 	Launch bool `json:"launch"`
 	// SendAnyway launches it although some of its links don't work.
@@ -155,7 +157,13 @@ func Show(r *web.Request) *web.Response {
 		segment = &found
 	}
 
+	variants, err := models.VariantResultsOf(r, campaign.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return inertia.Render("campaigns/Show", inertia.Props{
+		"variants":   variants,
 		"segment":    segment,
 		"link_check": first(check),
 		"list":       list,
