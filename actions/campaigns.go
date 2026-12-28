@@ -42,8 +42,10 @@ type NewCampaign struct {
 	// SubjectTest compares subject lines; without one everybody gets the email's own.
 	SubjectTest *NewSubjectTest
 	// Pace is how fast it grows at each provider; without one it goes at its sender's.
-	Pace   *ChosenPace
-	Launch bool
+	Pace *ChosenPace
+	// Publish puts it in the list's public archive once it starts.
+	Publish bool
+	Launch  bool
 	// SendAnyway launches it although some of its links don't work.
 	SendAnyway bool
 }
@@ -132,6 +134,9 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 			AudienceFilter:    filter,
 			SendsBrokenLinks:  input.Launch && input.SendAnyway,
 			CreatedBy:         &user.ID,
+		}
+		if input.Publish {
+			campaign.PublishedAt = new(date.Now(ctx))
 		}
 		if len(subjects) > 0 {
 			campaign.SubjectTest = new(db.NewJSON(input.SubjectTest.SubjectTest))

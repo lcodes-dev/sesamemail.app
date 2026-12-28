@@ -160,6 +160,39 @@ export default function Show({
                                       ? dateTime(campaign.scheduled_at)
                                       : 'When launched',
                             },
+                            ...(list.archive_enabled
+                                ? [
+                                      {
+                                          label: 'Archive',
+                                          value: (
+                                              <span className="flex items-center gap-2">
+                                                  {campaign.published_at && campaign.started_at ? (
+                                                      <a
+                                                          href={`/a/${list.archive_slug}/${campaign.id}`}
+                                                          target="_blank"
+                                                      >
+                                                          Published
+                                                      </a>
+                                                  ) : campaign.published_at ? (
+                                                      'Published when it starts'
+                                                  ) : (
+                                                      'Not published'
+                                                  )}
+                                                  <Button
+                                                      variant="secondary"
+                                                      onClick={() =>
+                                                          campaign.published_at
+                                                              ? router.delete(`${path}/publication`)
+                                                              : router.post(`${path}/publication`)
+                                                      }
+                                                  >
+                                                      {campaign.published_at ? 'Take out' : 'Publish'}
+                                                  </Button>
+                                              </span>
+                                          ),
+                                      },
+                                  ]
+                                : []),
                         ]}
                     />
                 </Card>

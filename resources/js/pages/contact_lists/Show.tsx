@@ -7,6 +7,7 @@ import { FormDrawer } from '@/components/ui/Drawer';
 import Field, { CheckboxField } from '@/components/ui/Field';
 import ImportContacts from '@/components/marketing/ImportContacts';
 import ListForm from '@/components/marketing/ListForm';
+import PublicPages from '@/components/marketing/PublicPages';
 import SegmentsCard from '@/components/marketing/Segments';
 import Info from '@/components/ui/Info';
 import LoadMore from '@/components/ui/LoadMore';
@@ -25,6 +26,7 @@ import type {
     MemberStatus,
     Segment,
     SenderOption,
+    SignupForm,
 } from '@/types';
 
 type Member = Contact & { join: { status: MemberStatus; subscribed_at: string | null; created_at: string } };
@@ -36,6 +38,7 @@ interface Props {
     import: ContactImport | null;
     senders: SenderOption[];
     segments: Segment[];
+    signup_form: SignupForm | null;
     filter_options: FilterOptions;
 }
 
@@ -45,7 +48,16 @@ const statusLabels: Record<MemberStatus, string> = {
     unsubscribed: 'Unsubscribed',
 };
 
-export default function Show({ list, members, counts, import: latest, senders, segments, filter_options }: Props) {
+export default function Show({
+    list,
+    members,
+    counts,
+    import: latest,
+    senders,
+    segments,
+    signup_form,
+    filter_options,
+}: Props) {
     const { base } = useWorkspace();
     const [drawer, setDrawer] = useState<'add' | 'import' | 'settings' | null>(null);
     const path = `${base}/contact-lists/${list.id}`;
@@ -72,6 +84,7 @@ export default function Show({ list, members, counts, import: latest, senders, s
             <div className="flex flex-col gap-3">
                 {latest && <ImportProgress latest={latest} />}
                 <SegmentsCard path={path} listId={list.id} segments={segments} options={filter_options} />
+                <PublicPages list={list} form={signup_form} path={path} />
                 <Card flush>
                     <div className="flex flex-wrap gap-1.5 border-b border-line px-3.5 py-2.5">
                         {([null, 'subscribed', 'pending', 'unsubscribed'] as const).map((status) => (

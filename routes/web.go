@@ -76,6 +76,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Put("/p/{contact}", public.Preferences{}.Update)
 	})
 
+	route.Get("/f/{signup_form}", public.SignupForms{}.Show).Name("signup-forms.show")
+	route.Post("/f/{signup_form}/signups", public.Signups{}.Store).
+		Middleware(middleware.Throttle{Limit: rate.PerMinute(5), And: []rate.Limit{rate.PerHour(30)}, Bucket: "signups"})
+	route.Get("/a/{archive}", public.Archives{}.Index).Name("archives.show")
+
 	route.Get("/docs/api", developers.APIDocs{}.Show)
 	route.Get("/", site.Home).Name("home")
 	route.Middleware(access.Saas{}).Group(siteRoutes)

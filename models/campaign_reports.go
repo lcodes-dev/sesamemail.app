@@ -39,15 +39,16 @@ func CampaignListOf(ctx context.Context, workspaceID uuid.UUID) ([]CampaignListI
 // Audience is a list with how many people a campaign to it reaches: confirmed subscribers who can still receive
 // mail.
 type Audience struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	FromAddress *string   `json:"from_address"`
-	Subscribed  int64     `json:"subscribed"`
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	FromAddress    *string   `json:"from_address"`
+	Subscribed     int64     `json:"subscribed"`
+	ArchiveEnabled bool      `json:"archive_enabled"`
 }
 
 func AudiencesOf(ctx context.Context, workspaceID uuid.UUID) ([]Audience, error) {
 	return db.Select[Audience](ctx, `
-		select contact_lists.id, contact_lists.name, contact_lists.from_address,
+		select contact_lists.id, contact_lists.name, contact_lists.from_address, contact_lists.archive_enabled,
 		       (select count(*) from list_members join contacts on contacts.id = list_members.contact_id
 		        where list_members.list_id = contact_lists.id and list_members.status = ? and contacts.status = ?
 		          and not exists (select 1 from suppressions

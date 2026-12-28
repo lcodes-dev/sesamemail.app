@@ -69,4 +69,5 @@ var All = []db.Migration{
 	{Name: "2026_12_28_160000_warm_up_each_provider", Run: warmUpEachProvider},
 	{Name: "2026_12_28_170000_watch_deliverability", Run: watchDeliverability},
 	{Name: "2026_12_28_180000_check_imported_addresses", Run: checkImportedAddresses},
+	{Name: "2026_12_28_190000_sign_up_and_read_online", Run: signUpAndReadOnline},
 }

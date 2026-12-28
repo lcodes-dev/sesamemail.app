@@ -8,6 +8,7 @@ declare module '@inertiajs/core' {
             api_key?: string;
             webhook_secret?: string;
             share_url?: string;
+            signed_up?: string;
             dns_setup_url?: string;
             invite_url?: string;
             newsletter?: { email: string; confirm: boolean };

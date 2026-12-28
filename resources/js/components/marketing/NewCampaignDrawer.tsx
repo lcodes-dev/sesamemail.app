@@ -31,6 +31,7 @@ export interface CampaignAudience {
     name: string;
     from_address: string | null;
     subscribed: number;
+    archive_enabled: boolean;
 }
 
 const times = Array.from({ length: 48 }, (_, slot) =>
@@ -91,6 +92,7 @@ export default function NewCampaignDrawer({
         subject_test: null as SubjectTest | null,
         link_tags,
         pace: null as ChosenPace | null,
+        publish: false,
         send_anyway: false,
     });
     const rows = useOpenRow();
@@ -427,6 +429,20 @@ export default function NewCampaignDrawer({
                         onChange={(choice) => form.setData('skip_unengaged', choice === 'skip')}
                     />
                 </SettingRow>
+                {list?.archive_enabled && (
+                    <SettingRow
+                        label="Archive"
+                        value={form.data.publish ? 'Published' : 'Not published'}
+                        info={<span>Anyone can read it on the list’s archive page, without names.</span>}
+                        {...rows.row('archive')}
+                    >
+                        <CheckboxField
+                            label="Publish it in the archive when it starts"
+                            checked={form.data.publish}
+                            onChange={(event) => form.setData('publish', event.target.checked)}
+                        />
+                    </SettingRow>
+                )}
                 {inboxes.length > 0 && (
                     <SettingRow
                         label="Replies"

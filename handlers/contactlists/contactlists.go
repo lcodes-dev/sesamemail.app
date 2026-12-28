@@ -98,6 +98,14 @@ func Show(r *web.Request) *web.Response {
 
 			return page.Appends(url.Values{"status": {string(status)}}), nil
 		}),
+		"signup_form": inertia.Lazy(func(ctx context.Context) (*models.SignupForm, error) {
+			form, err := model.Query[models.SignupForm]().WhereEq("list_id", list.ID).First(ctx)
+			if db.IsNotFound(err) {
+				return nil, nil
+			}
+
+			return &form, err
+		}),
 		"list": list,
 		"segments": inertia.Lazy(func(ctx context.Context) ([]models.Segment, error) {
 			return model.Related[models.Segment](&list, "segments").OrderBy("name").Get(ctx)

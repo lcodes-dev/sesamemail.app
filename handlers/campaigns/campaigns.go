@@ -42,6 +42,8 @@ type NewCampaign struct {
 	SubjectTest *actions.NewSubjectTest `json:"subject_test"`
 	// Pace is how fast it grows at each provider; without one it goes at its sender's.
 	Pace *actions.ChosenPace `json:"pace"`
+	// Publish puts it in the list's public archive once it starts.
+	Publish bool `json:"publish"`
 	// Launch starts it as soon as it's saved, rather than leaving a draft.
 	Launch bool `json:"launch"`
 	// SendAnyway launches it although some of its links don't work.

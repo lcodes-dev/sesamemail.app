@@ -213,7 +213,33 @@ export interface ContactList {
     description: string | null;
     double_opt_in: boolean;
     from_address: string | null;
+    archive_slug: string | null;
+    archive_enabled: boolean;
+    archive_indexable: boolean;
     created_at: string;
+}
+
+export interface SignupSettings {
+    title: string;
+    description: string;
+    ask_name: boolean;
+    fields: { key: string; label: string }[];
+    consent: string;
+    success: string;
+}
+
+export interface SignupForm {
+    id: string;
+    enabled: boolean;
+    settings: SignupSettings;
+    allowed_origins: string[];
+}
+
+/** A sign-up form as visitors see it. */
+export interface PublicForm {
+    id: string;
+    settings: SignupSettings;
+    confirms: boolean;
 }
 
 export type MemberStatus = 'pending' | 'subscribed' | 'unsubscribed';
@@ -306,6 +332,7 @@ export interface Campaign {
     segment_id: string | null;
     audience_filter: AudienceFilter | null;
     pace: PaceName | null;
+    published_at: string | null;
     test_ends_at: string | null;
     winner_variant_id: string | null;
     created_at: string;

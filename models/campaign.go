@@ -55,6 +55,8 @@ type Campaign struct {
 	SubjectTest     *db.JSON[SubjectTest] `json:"subject_test"`
 	TestEndsAt      *time.Time            `json:"test_ends_at"`
 	WinnerVariantID *uuid.UUID            `json:"winner_variant_id"`
+	// PublishedAt is when it was put in its list's public archive, where it shows once it starts.
+	PublishedAt *time.Time `json:"published_at"`
 	// Pace is a pace for this campaign alone, or nil for its sender's.
 	Pace *PaceName `json:"pace"`
 	// LinkTags are the UTM tags its links get. Campaigns from before there were any have none.

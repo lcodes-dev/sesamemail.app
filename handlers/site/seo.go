@@ -28,7 +28,7 @@ var sitemapPaths = []string{
 // private app, auth, and signed-action paths and advertises the XML sitemap.
 func Robots(r *web.Request) *web.Response {
 	if !services.From(r).Sesame.SaasEnabled {
-		return web.Text("User-agent: *\nDisallow: /\n")
+		return web.Text("User-agent: *\nAllow: /a/\nDisallow: /\n")
 	}
 
 	var b strings.Builder

@@ -23,6 +23,8 @@ func marketingRoutes(route *routing.Router) {
 			Destroy: contactlists.Segments{}.Destroy,
 		})
 		route.Resource("segment-previews", routing.Resource{Store: contactlists.SegmentPreviews{}.Store})
+		route.Singleton("signup-form", routing.Singleton{Update: contactlists.SignupForm{}.Update})
+		route.Singleton("archive", routing.Singleton{Update: contactlists.Archive{}.Update})
 		route.Resource("contact-imports", routing.Resource{Store: contactlists.Imports{}.Store})
 	})
 	route.Resource("campaign-estimates", routing.Resource{Store: campaigns.Estimates{}.Store})
@@ -38,6 +40,7 @@ func marketingRoutes(route *routing.Router) {
 		route.Singleton("pace", routing.Singleton{Update: campaigns.Pace{}.Update})
 		route.Resource("placements", routing.Resource{Store: campaigns.Placements{}.Store, Update: campaigns.Placements{}.Update})
 		route.Resource("provider-resumes", routing.Resource{Store: campaigns.ProviderResumes{}.Store})
+		route.Singleton("publication", routing.Singleton{Store: campaigns.Publication{}.Store, Destroy: campaigns.Publication{}.Destroy})
 		route.Resource("winners", routing.Resource{Store: campaigns.Winners{}.Store})
 		route.Resource("launches", routing.Resource{Store: campaigns.Launches{}.Store})
 		route.Singleton("pause", routing.Singleton{Store: campaigns.Pause{}.Store, Destroy: campaigns.Pause{}.Destroy})
