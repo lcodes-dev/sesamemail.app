@@ -79,15 +79,13 @@ func feedSender(ctx context.Context, workspace *models.Workspace, list *models.C
 }
 
 func markSeen(ctx context.Context, feed *models.Feed, items []feeds.Item) error {
-	for _, item := range items {
-		_, err := db.Exec(ctx, `insert into feed_items (feed_id, key, title, created_at) values (?, ?, ?, ?) on conflict do nothing`,
-			feed.ID, clip(item.Key, 255), item.Title, date.Now(ctx))
-		if err != nil {
-			return err
-		}
+	rows := make([]db.Values, len(items))
+	for i, item := range items {
+		rows[i] = db.Values{"feed_id": feed.ID, "key": clip(item.Key, 255), "title": item.Title, "created_at": date.Now(ctx)}
 	}
+	_, err := db.Table("feed_items").InsertOrIgnore(ctx, rows...)
 
-	return nil
+	return err
 }
 
 // ReadDueFeeds queues every feed whose time has come.
@@ -174,7 +172,7 @@ func feedFailed(ctx context.Context, feed *models.Feed, problem string) error {
 func makeNewIssues(ctx context.Context, feed *models.Feed, items []feeds.Item) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
 		now := date.Now(ctx)
-		locked, err := model.Query[models.Feed]().With("workspace", "list").WhereEq("id", feed.ID).LockForUpdate().First(ctx)
+		locked, err := model.Query[models.Feed]().With("workspace", "list").WhereEq("id", feed.ID).LockForNoKeyUpdate().First(ctx)
 		if err != nil || locked.NextAt.After(now) {
 			return err
 		}

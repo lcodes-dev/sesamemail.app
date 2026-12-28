@@ -199,17 +199,20 @@ func addPeople(ctx context.Context, campaign *models.Campaign, relay Relay, cont
 // ForgetRelayed removes what relayed emails said, and people's values in them, once nobody waits for them any more.
 func ForgetRelayed(ctx context.Context) error {
 	before := date.Now(ctx).Add(-relayedFor)
-	_, err := db.Exec(ctx, `
-		update campaign_recipients set vars = null
-		from campaigns where campaigns.id = campaign_recipients.campaign_id and campaigns.relay_key is not null
-		  and campaigns.completed_at < ? and campaign_recipients.vars is not null`, before)
+	done := db.Table("campaigns").WhereNotNull("relay_key").WhereLt("completed_at", before)
+	_, err := db.Table("campaign_recipients").WhereNotNull("campaign_recipients.vars").UpdateFrom(ctx, done, ofCampaign("campaign_recipients"), db.Values{"vars": nil})
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(ctx, `
-		update relayed_emails set content = content || '{"html": null, "text": null, "files": null}'
-		from campaigns where campaigns.id = relayed_emails.campaign_id and campaigns.completed_at < ?
-		  and (content->>'html' is not null or content->>'text' is not null)`, before)
+	_, err = db.Table("relayed_emails").
+		WhereRaw("(relayed_emails.content->>'html' is not null or relayed_emails.content->>'text' is not null)").
+		UpdateFrom(ctx, done, ofCampaign("relayed_emails"), db.Values{
+			"content": db.Raw(`relayed_emails.content || '{"html": null, "text": null, "files": null}'`),
+		})
 
 	return err
+}
+
+func ofCampaign(table string) func(q *db.Query) *db.Query {
+	return func(q *db.Query) *db.Query { return q.WhereColumn("campaigns.id", "=", table+".campaign_id") }
 }

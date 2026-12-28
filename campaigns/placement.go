@@ -52,10 +52,13 @@ func TestPlacement(ctx context.Context, workspace *models.Workspace, campaign *m
 			return err
 		}
 		now := date.Now(ctx)
-		_, err = db.Exec(ctx, `
-			insert into placement_tests (id, campaign_id, email, provider, created_at, updated_at) values (?, ?, ?, ?, ?, ?)
-			on conflict (campaign_id, email) do update set landed = null, updated_at = excluded.updated_at`,
-			uuid.NewV7(), campaign.ID, email, provider, now, now)
+		_, err = db.Table("placement_tests").UpsertSet(ctx,
+			[]db.Values{{
+				"id": uuid.NewV7(), "campaign_id": campaign.ID, "email": email, "provider": provider, "created_at": now, "updated_at": now,
+			}},
+			[]string{"campaign_id", "email"},
+			db.Values{"landed": nil, "updated_at": now},
+		)
 		if err != nil {
 			return err
 		}

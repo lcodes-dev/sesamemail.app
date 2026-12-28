@@ -199,17 +199,8 @@ func waitingAt(ctx context.Context, workspace *models.Workspace, campaign *model
 
 		return preview.Providers, err
 	}
-	rows, err := db.Select[struct {
-		Provider models.Provider
-		Waiting  int
-	}](ctx, `select provider, count(*) as waiting from campaign_recipients where campaign_id = ? and status = ? group by 1`,
-		campaign.ID, models.RecipientQueued)
-	people := map[models.Provider]int{}
-	for _, row := range rows {
-		people[row.Provider] = row.Waiting
-	}
 
-	return people, err
+	return models.WaitingByProvider(ctx, campaign.ID)
 }
 
 func audienceOf(ctx context.Context, campaign *models.Campaign) (*models.Filter, error) {

@@ -172,10 +172,7 @@ func emailsFor(ctx context.Context, workspace *models.Workspace, automation *mod
 	if len(pinned) == 0 {
 		return emails, nil
 	}
-	earlier, err := db.Select[models.ApprovedEmail](ctx, `
-		select template_versions.id as version_id, templates.id as template_id, templates.name as template, template_versions.number, template_versions.subject
-		from template_versions join templates on templates.id = template_versions.template_id
-		where templates.workspace_id = ? and template_versions.id in (?)`, workspace.ID, db.In(pinned))
+	earlier, err := models.EmailVersionsOf(ctx, workspace.ID, pinned)
 
 	return append(emails, earlier...), err
 }

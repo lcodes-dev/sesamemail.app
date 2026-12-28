@@ -37,7 +37,7 @@ func (Advance) JobOptions() queue.Options {
 // Handle does it all in one transaction, so a step that went wrong leaves nothing half done and no email goes out twice.
 func (j Advance) Handle(ctx context.Context) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		enrollment, err := model.Query[models.Enrollment]().WhereEq("id", j.EnrollmentID).LockForUpdate().First(ctx)
+		enrollment, err := model.Query[models.Enrollment]().WhereEq("id", j.EnrollmentID).LockForNoKeyUpdate().First(ctx)
 		if db.IsNotFound(err) {
 			return nil
 		} else if err != nil {

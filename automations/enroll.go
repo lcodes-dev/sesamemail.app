@@ -34,29 +34,39 @@ func React(ctx context.Context, activity events.Activity) error {
 			return trigger.Type == models.OnJoined && automation.ListID != nil && *automation.ListID == listID
 		})
 	case events.ContactUnsubscribed:
-		_, err := db.Exec(ctx, `
-			update enrollments set status = ?, reason = 'unsubscribed', finished_at = ?, waiting_for = null, wake_at = null
-			from automations where automations.id = enrollments.automation_id and automations.kind = ? and automations.list_id = ?
-			  and enrollments.contact_id = ? and enrollments.status = ?`,
-			models.EnrollmentLeft, date.Now(ctx), models.MarketingAutomation, activity.Data["list_id"], *activity.ContactID, models.Enrolled)
+		ofList := db.Table("automations").WhereEq("kind", models.MarketingAutomation).WhereEq("list_id", activity.Data["list_id"])
+		_, err := enrolled(*activity.ContactID).UpdateFrom(ctx, ofList, func(q *db.Query) *db.Query {
+			return q.WhereColumn("automations.id", "=", "enrollments.automation_id")
+		}, left(ctx, "unsubscribed"))
+
 		return err
 	}
 
 	return nil
 }
 
+// enrolled are the automations the contact is going through.
+func enrolled(contactID uuid.UUID) *db.Query {
+	return db.Table("enrollments").WhereEq("enrollments.contact_id", contactID).WhereEq("enrollments.status", models.Enrolled)
+}
+
+func left(ctx context.Context, reason string) db.Values {
+	return db.Values{
+		"status": models.EnrollmentLeft, "reason": reason, "finished_at": date.Now(ctx), "waiting_for": nil, "wake_at": nil,
+	}
+}
+
 func tracked(ctx context.Context, workspaceID, contactID uuid.UUID, name string, properties map[string]any) error {
 	now := date.Now(ctx)
-	_, err := db.Exec(ctx, `
-		update enrollments set status = ?, reason = ?, finished_at = ?, waiting_for = null, wake_at = null
-		from automation_versions where automation_versions.id = enrollments.version_id
-		  and automation_versions.flow->>'leave_on' = ? and enrollments.contact_id = ? and enrollments.status = ?`,
-		models.EnrollmentLeft, name, now, name, contactID, models.Enrolled)
+	leaving := db.Table("automation_versions").WhereRaw("flow->>'leave_on' = ?", name)
+	_, err := enrolled(contactID).UpdateFrom(ctx, leaving, func(q *db.Query) *db.Query {
+		return q.WhereColumn("automation_versions.id", "=", "enrollments.version_id")
+	}, left(ctx, name))
 	if err != nil {
 		return err
 	}
 	waiting, err := model.Query[models.Enrollment]().WhereEq("contact_id", contactID).WhereEq("status", models.Enrolled).
-		WhereEq("waiting_for", name).LockForUpdate().Get(ctx)
+		WhereEq("waiting_for", name).LockForNoKeyUpdate().Get(ctx)
 	if err != nil {
 		return err
 	}

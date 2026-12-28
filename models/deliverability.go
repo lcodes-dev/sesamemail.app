@@ -1,10 +1,12 @@
 package models
 
 import (
+	"context"
 	"time"
 
 	"go.laravel.com/crypt"
 	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"uuid"
 )
 
@@ -77,4 +79,48 @@ type PostmasterDay struct {
 	Day       date.Date `json:"day"`
 	SpamRate  *float64  `json:"spam_rate"`
 	ErrorRate *float64  `json:"error_rate"`
+}
+
+// LastMailboxesOf are the addresses the workspace sent placement tests to, offered again for the next one.
+func LastMailboxesOf(ctx context.Context, workspaceID uuid.UUID) ([]string, error) {
+	return db.Table("placement_tests").Join("campaigns", "campaigns.id", "=", "placement_tests.campaign_id").
+		WhereEq("campaigns.workspace_id", workspaceID).Distinct().OrderBy("email").Limit(10).Pluck[string](ctx, "email")
+}
+
+// RegionVolume is a region's campaign email since a day.
+type RegionVolume struct {
+	Sent int64
+	// Busy counts the days that had at least the number of emails asked about.
+	Busy int64
+	// Held counts the providers being won back.
+	Held int64
+}
+
+func RegionVolumeOf(ctx context.Context, regionID uuid.UUID, since date.Date, busyDay int) (RegionVolume, error) {
+	rows, err := db.Select[RegionVolume](ctx, `
+		select coalesce(sum(sent), 0)::bigint as sent, count(*) filter (where sent >= ?) as busy,
+		       (select count(*) from sender_providers join identities on identities.id = sender_providers.identity_id
+		        where identities.connection_region_id = ? and stage is not null) as held
+		from (
+			select day, sum(sent) as sent from sender_days join identities on identities.id = sender_days.identity_id
+			where identities.connection_region_id = ? and day >= ? group by day
+		) daily`, busyDay, regionID, regionID, since)
+	if err != nil {
+		return RegionVolume{}, err
+	}
+
+	return rows[0], nil
+}
+
+// DedicatedShare is how many of 100 delivered campaign emails left from the region's own IPs.
+func DedicatedShare(ctx context.Context, region *ConnectionRegion, since time.Time) (int64, error) {
+	rows, err := db.Select[int64](ctx, `
+		select coalesce(round(100.0 * count(*) filter (where dedicated) / nullif(count(*), 0)), 0)::bigint from email_events
+		where workspace_id = ? and region = ? and event_type = ? and dedicated is not null and occurred_at >= ?`,
+		region.WorkspaceID, region.Region, DeliveryEvent, since)
+	if err != nil {
+		return 0, err
+	}
+
+	return rows[0], nil
 }

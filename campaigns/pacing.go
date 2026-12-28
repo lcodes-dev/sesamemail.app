@@ -187,13 +187,10 @@ func pauseBadProviders(ctx context.Context, f *feeding) error {
 
 // pauseProvider pauses it once: after a person resumed it, the same numbers don't pause it again.
 func pauseProvider(ctx context.Context, f *feeding, provider models.Provider, reason string) error {
-	added, err := db.Exec(ctx, `
-		insert into provider_pauses (campaign_id, provider, reason, paused_at) values (?, ?, ?, ?) on conflict do nothing`,
-		f.campaign.ID, provider, reason, date.Now(ctx))
-	if err != nil {
-		return err
-	}
-	if rows, err := added.RowsAffected(); err != nil || rows == 0 {
+	added, err := db.Table("provider_pauses").InsertOrIgnore(ctx, db.Values{
+		"campaign_id": f.campaign.ID, "provider": provider, "reason": reason, "paused_at": date.Now(ctx),
+	})
+	if err != nil || added == 0 {
 		return err
 	}
 	page, err := urls.Route(ctx, "campaigns.show", "workspace", f.workspace.Slug, "campaign", f.campaign.ID)

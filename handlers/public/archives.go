@@ -6,13 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"go.laravel.com/db"
 	"go.laravel.com/head"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/urls"
 	"go.laravel.com/web"
-	"uuid"
 
 	"app/actions"
 	"app/audience"
@@ -27,12 +25,6 @@ const (
 
 // Archives are the public pages where a list's published campaigns can be read.
 type Archives struct{}
-
-type issue struct {
-	ID        uuid.UUID `json:"id"`
-	Subject   string    `json:"subject"`
-	StartedAt time.Time `json:"started_at"`
-}
 
 func (Archives) Index(r *web.Request) *web.Response {
 	list, err := archiveFromRoute(r)
@@ -138,24 +130,13 @@ func (Archives) Feed(r *web.Request) *web.Response {
 	return web.Text(xml.Header+string(body)).WithHeader("Content-Type", "application/rss+xml; charset=utf-8")
 }
 
-func issuesOf(r *web.Request, list *models.ContactList, most int) ([]issue, error) {
-	rows, err := db.Select[struct {
-		ID        uuid.UUID
-		Subject   string
-		StartedAt time.Time
-	}](r, `
-		select campaigns.id, coalesce(campaign_variants.subject, campaigns.subject_override, template_versions.subject) as subject, campaigns.started_at
-		from campaigns join template_versions on template_versions.id = campaigns.template_version_id
-		left join campaign_variants on campaign_variants.id = campaigns.winner_variant_id
-		where campaigns.list_id = ? and campaigns.published_at is not null and campaigns.started_at is not null
-		order by campaigns.started_at desc limit ?`, list.ID, most)
-	issues := make([]issue, 0, len(rows))
-	for _, row := range rows {
-		rendered, renderErr := actions.RenderParts(row.Subject, "", nil, actions.ContactVars("", nil, nil, "", ""))
+func issuesOf(r *web.Request, list *models.ContactList, most int) ([]models.PublishedIssue, error) {
+	issues, err := models.PublishedIssuesOf(r, list.ID, most)
+	for i := range issues {
+		rendered, renderErr := actions.RenderParts(issues[i].Subject, "", nil, actions.ContactVars("", nil, nil, "", ""))
 		if renderErr == nil {
-			row.Subject = rendered.Subject
+			issues[i].Subject = rendered.Subject
 		}
-		issues = append(issues, issue(row))
 	}
 
 	return issues, err

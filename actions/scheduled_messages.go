@@ -52,7 +52,7 @@ func (ReleaseScheduled) JobOptions() queue.Options {
 
 func (j ReleaseScheduled) Handle(ctx context.Context) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		message, err := model.Query[models.Message]().WhereEq("id", j.MessageID).WhereEq("state", models.Scheduled).LockForUpdate().First(ctx)
+		message, err := model.Query[models.Message]().WhereEq("id", j.MessageID).WhereEq("state", models.Scheduled).LockForNoKeyUpdate().First(ctx)
 		if db.IsNotFound(err) {
 			return nil
 		} else if err != nil {

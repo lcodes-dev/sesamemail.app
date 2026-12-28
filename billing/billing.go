@@ -269,7 +269,7 @@ func ChangePlan(ctx context.Context, subscription *models.BillingSubscription, p
 		if _, err := model.Query[models.Workspace]().WhereEq("id", subscription.WorkspaceID).LockForNoKeyUpdate().First(ctx); err != nil {
 			return err
 		}
-		fresh, err := model.Query[models.BillingSubscription]().WhereEq("id", subscription.ID).LockForUpdate().First(ctx)
+		fresh, err := model.Query[models.BillingSubscription]().WhereEq("id", subscription.ID).LockForNoKeyUpdate().First(ctx)
 		if err != nil {
 			return err
 		}
@@ -505,7 +505,7 @@ func markDisputed(ctx context.Context, creemSubID string, occurredAt time.Time) 
 	}
 	current, err := model.Query[models.BillingSubscription]().
 		WhereEq("workspace_id", workspace.ID).
-		LockForUpdate().
+		LockForNoKeyUpdate().
 		First(ctx)
 	if db.IsNotFound(err) {
 		return nil
@@ -537,7 +537,7 @@ func syncSubscriptionFromCreem(ctx context.Context, workspaceID uuid.UUID, s sub
 	}
 	current, err := model.Query[models.BillingSubscription]().
 		WhereEq("workspace_id", workspaceID).
-		LockForUpdate().
+		LockForNoKeyUpdate().
 		First(ctx)
 	if db.IsNotFound(err) {
 		current, err = models.BillingSubscription{WorkspaceID: workspaceID}, nil

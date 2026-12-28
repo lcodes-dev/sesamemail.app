@@ -195,11 +195,14 @@ func Today(ctx context.Context) date.Date { return date.Of(date.Now(ctx).UTC()) 
 
 // CountSent adds to what the sender sent the provider today. A negative n takes back emails that didn't go out.
 func CountSent(ctx context.Context, identityID uuid.UUID, provider Provider, n, overCap int) error {
-	_, err := db.Exec(ctx, `
-		insert into sender_days (identity_id, provider, day, sent, over_cap) values (?, ?, ?, ?, ?)
-		on conflict (identity_id, provider, day) do update set
-			sent = greatest(sender_days.sent + excluded.sent, 0), over_cap = greatest(sender_days.over_cap + excluded.over_cap, 0)`,
-		identityID, provider, Today(ctx), n, overCap)
+	_, err := db.Table("sender_days").UpsertSet(ctx,
+		[]db.Values{{"identity_id": identityID, "provider": provider, "day": Today(ctx), "sent": n, "over_cap": overCap}},
+		[]string{"identity_id", "provider", "day"},
+		db.Values{
+			"sent":     db.Raw("greatest(sender_days.sent + ?, 0)", db.Excluded("sent")),
+			"over_cap": db.Raw("greatest(sender_days.over_cap + ?, 0)", db.Excluded("over_cap")),
+		},
+	)
 
 	return err
 }
@@ -217,10 +220,9 @@ func ProvidersOf(ctx context.Context, identityID uuid.UUID) (map[Provider]Sender
 
 // StandingWith is how the sender stands with the provider, healthy until something says otherwise.
 func StandingWith(ctx context.Context, identityID uuid.UUID, provider Provider) (SenderProvider, error) {
-	_, err := db.Exec(ctx, `
-		insert into sender_providers (id, identity_id, provider, created_at, updated_at) values (?, ?, ?, ?, ?)
-		on conflict (identity_id, provider) do nothing`,
-		uuid.NewV7(), identityID, provider, date.Now(ctx), date.Now(ctx))
+	_, err := db.Table("sender_providers").InsertOrIgnore(ctx, db.Values{
+		"id": uuid.NewV7(), "identity_id": identityID, "provider": provider, "created_at": date.Now(ctx), "updated_at": date.Now(ctx),
+	})
 	if err != nil {
 		return SenderProvider{}, err
 	}

@@ -71,11 +71,11 @@ func judge(ctx context.Context, campaign *models.Campaign) error {
 			return err
 		}
 		result.Verdict = verdictOn(*result, others, history)
-		_, err = db.Exec(ctx, `
-			insert into provider_results (campaign_id, provider, identity_id, readers, opened, clicked, open_ratio, click_ratio, verdict, created_at)
-			values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing`,
-			result.CampaignID, result.Provider, result.IdentityID, result.Readers, result.Opened, result.Clicked, result.OpenRatio,
-			result.ClickRatio, result.Verdict, date.Now(ctx))
+		_, err = db.Table("provider_results").InsertOrIgnore(ctx, db.Values{
+			"campaign_id": result.CampaignID, "provider": result.Provider, "identity_id": result.IdentityID,
+			"readers": result.Readers, "opened": result.Opened, "clicked": result.Clicked,
+			"open_ratio": result.OpenRatio, "click_ratio": result.ClickRatio, "verdict": result.Verdict, "created_at": date.Now(ctx),
+		})
 		if err != nil {
 			return err
 		}

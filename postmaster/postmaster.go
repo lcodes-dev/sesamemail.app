@@ -255,10 +255,9 @@ func pullDomain(ctx context.Context, connection *models.PostmasterConnection, to
 			worst = max(worst, *value)
 		}
 		day := date.Date{Year: stat.Date.Year, Month: time.Month(stat.Date.Month), Day: stat.Date.Day}
-		_, err := db.Exec(ctx, `
-			insert into postmaster_days (workspace_id, domain, day, `+column+`) values (?, ?, ?, ?)
-			on conflict (workspace_id, domain, day) do update set `+column+` = excluded.`+column,
-			connection.WorkspaceID, domain, day, *value)
+		_, err := db.Table("postmaster_days").Upsert(ctx,
+			[]db.Values{{"workspace_id": connection.WorkspaceID, "domain": domain, "day": day, column: *value}},
+			[]string{"workspace_id", "domain", "day"}, []string{column})
 		if err != nil {
 			return err
 		}

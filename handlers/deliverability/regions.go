@@ -6,7 +6,6 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
-	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -74,14 +73,11 @@ func regionsOf(ctx context.Context, workspace *models.Workspace) ([]regionSettin
 		}
 		row.Cost = poolCost + float64(row.Emails)*costPerEmail
 		if row.Dedicated {
-			share, err := db.Select[int64](ctx, `
-				select coalesce(round(100.0 * count(*) filter (where dedicated) / nullif(count(*), 0)), 0)::bigint from email_events
-				where workspace_id = ? and region = ? and event_type = ? and dedicated is not null and occurred_at >= ?`,
-				region.WorkspaceID, region.Region, models.DeliveryEvent, date.Now(ctx).AddDate(0, 0, -7))
+			share, err := models.DedicatedShare(ctx, &region, date.Now(ctx).AddDate(0, 0, -7))
 			if err != nil {
 				return nil, err
 			}
-			row.FromDedicated = &share[0]
+			row.FromDedicated = &share
 		}
 		rows[i] = row
 	}
@@ -92,23 +88,10 @@ func regionsOf(ctx context.Context, workspace *models.Workspace) ([]regionSettin
 // steadyVolume counts the region's campaign email of the last 30 days, and says whether it's enough on most days, clean,
 // and not being won back anywhere: IPs of your own don't mend a bad name.
 func steadyVolume(ctx context.Context, region *models.ConnectionRegion) (int64, bool, error) {
-	since := models.Today(ctx).AddDays(-30)
-	rows, err := db.Select[struct {
-		Sent int64
-		Busy int64
-		Held int64
-	}](ctx, `
-		select coalesce(sum(sent), 0)::bigint as sent, count(*) filter (where sent >= ?) as busy,
-		       (select count(*) from sender_providers join identities on identities.id = sender_providers.identity_id
-		        where identities.connection_region_id = ? and stage is not null) as held
-		from (
-			select day, sum(sent) as sent from sender_days join identities on identities.id = sender_days.identity_id
-			where identities.connection_region_id = ? and day >= ? group by day
-		) daily`, busyDay, region.ID, region.ID, since)
+	volume, err := models.RegionVolumeOf(ctx, region.ID, models.Today(ctx).AddDays(-30), busyDay)
 	if err != nil {
 		return 0, false, err
 	}
-	volume := rows[0]
 	if volume.Busy < busyDays || volume.Held > 0 || region.DedicatedPool != nil {
 		return volume.Sent, false, nil
 	}

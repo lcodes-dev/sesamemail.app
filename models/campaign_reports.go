@@ -103,3 +103,45 @@ func EventCountsOf(ctx context.Context, campaignID uuid.UUID) ([]EventCount, err
 		GroupBy("event_type").
 		Get[EventCount](ctx)
 }
+
+// EmailVersionsOf are the versions by their ids, approved or since replaced, as ApprovedEmailsOf lists them.
+func EmailVersionsOf(ctx context.Context, workspaceID uuid.UUID, versionIDs []uuid.UUID) ([]ApprovedEmail, error) {
+	return db.Select[ApprovedEmail](ctx, `
+		select template_versions.id as version_id, templates.id as template_id, templates.name as template,
+		       template_versions.number, template_versions.subject
+		from template_versions join templates on templates.id = template_versions.template_id
+		where templates.workspace_id = ? and template_versions.id in (?)`, workspaceID, db.In(versionIDs))
+}
+
+// WaitingByProvider counts who still gets a started campaign at each provider.
+func WaitingByProvider(ctx context.Context, campaignID uuid.UUID) (map[Provider]int, error) {
+	rows, err := db.Table("campaign_recipients").Select("provider").SelectRaw("count(*) as waiting").
+		WhereEq("campaign_id", campaignID).WhereEq("status", RecipientQueued).GroupBy("provider").
+		Get[struct {
+		Provider Provider
+		Waiting  int
+	}](ctx)
+	people := make(map[Provider]int, len(rows))
+	for _, row := range rows {
+		people[row.Provider] = row.Waiting
+	}
+
+	return people, err
+}
+
+// PublishedIssue is a campaign people can read in its list's archive.
+type PublishedIssue struct {
+	ID        uuid.UUID `json:"id"`
+	Subject   string    `json:"subject"`
+	StartedAt time.Time `json:"started_at"`
+}
+
+// PublishedIssuesOf are the list's latest issues, under the subject that won when it tested several.
+func PublishedIssuesOf(ctx context.Context, listID uuid.UUID, most int) ([]PublishedIssue, error) {
+	return db.Select[PublishedIssue](ctx, `
+		select campaigns.id, coalesce(campaign_variants.subject, campaigns.subject_override, template_versions.subject) as subject, campaigns.started_at
+		from campaigns join template_versions on template_versions.id = campaigns.template_version_id
+		left join campaign_variants on campaign_variants.id = campaigns.winner_variant_id
+		where campaigns.list_id = ? and campaigns.published_at is not null and campaigns.started_at is not null
+		order by campaigns.started_at desc limit ?`, listID, most)
+}
