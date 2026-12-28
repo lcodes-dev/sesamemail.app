@@ -64,8 +64,8 @@ func regionsOf(ctx context.Context, workspace *models.Workspace) ([]regionSettin
 		if row.Dedicated {
 			share, err := db.Select[int64](ctx, `
 				select coalesce(round(100.0 * count(*) filter (where dedicated) / nullif(count(*), 0)), 0)::bigint from email_events
-				where connection_region_id = ? and event_type = ? and dedicated is not null and occurred_at >= ?`,
-				region.ID, models.DeliveryEvent, date.Now(ctx).AddDate(0, 0, -7))
+				where workspace_id = ? and region = ? and event_type = ? and dedicated is not null and occurred_at >= ?`,
+				region.WorkspaceID, region.Region, models.DeliveryEvent, date.Now(ctx).AddDate(0, 0, -7))
 			if err != nil {
 				return nil, err
 			}

@@ -117,6 +117,7 @@ func TestDedicatedIPsCarryCampaignsOnly(t *testing.T) {
 	if pool := aws.DeliveryOf(region.Region, *region.MktgConfigSet).Pool; pool == "" || aws.DeliveryOf(region.Region, *region.ConfigSet).Pool != "" {
 		t.Errorf("campaigns use pool %q, want one, and none for account email", pool)
 	}
+	client.ActingAs(&s.owner).Get(deliverabilityPath(&s)).AssertProp("regions.0.dedicated", true)
 	client.ActingAs(&s.owner).PutJSON(path, map[string]any{"checks_addresses": true}).AssertRedirectContains("")
 	if !aws.Validates(region.Region, *region.MktgConfigSet) {
 		t.Error("SES doesn't check campaign addresses")

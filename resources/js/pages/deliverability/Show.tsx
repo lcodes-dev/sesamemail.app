@@ -26,12 +26,15 @@ interface Props {
     postmaster: PostmasterStatus | null;
 }
 
-const tabs = { readiness: 'Readiness', 'warm-up': 'Warm-up', monitoring: 'Monitoring' };
+const everyTab = { readiness: 'Readiness', 'warm-up': 'Warm-up', monitoring: 'Monitoring' };
 
 export default function Show(props: Props) {
-    const { base } = useWorkspace();
+    const { base, locked } = useWorkspace();
+    const tabs: Partial<typeof everyTab> = locked.includes('marketing')
+        ? { readiness: everyTab.readiness, monitoring: everyTab.monitoring }
+        : everyTab;
     const asked = useQuery().get('tab') ?? '';
-    const tab = (asked in tabs ? asked : 'readiness') as keyof typeof tabs;
+    const tab = (asked in tabs ? asked : 'readiness') as keyof typeof everyTab;
 
     return (
         <AppLayout title="Deliverability">
