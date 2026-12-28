@@ -89,7 +89,7 @@ func TestSendsCountTowardTheQuotaBetweenRefreshes(t *testing.T) {
 func TestANewSenderWarmsUp(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)
-	setPolicy(client, models.PolicyWarmupFirstDay, 1)
+	setPolicy(client, models.PolicyWarmupPaces, map[string]any{"moderate": map[string]any{"start": 1, "growth": 1.5, "every": 1}})
 	campaign := s.sending(client)
 	client.Freeze()
 	fake := tests.FakeAWS(client)
@@ -102,7 +102,7 @@ func TestANewSenderWarmsUp(t *testing.T) {
 		t.Fatalf("sent = %d, want 1", len(fake.Sent()))
 	}
 	campaign = reloadCampaign(client, &campaign)
-	if campaign.Status != models.CampaignSending || campaign.HoldReason == nil || !strings.Contains(*campaign.HoldReason, "Warming up acme.io") {
+	if campaign.Status != models.CampaignSending || campaign.HoldReason == nil || !strings.Contains(*campaign.HoldReason, "at today’s warm-up limit of 1 (1 left)") {
 		t.Errorf("campaign = %s %v", campaign.Status, campaign.HoldReason)
 	}
 

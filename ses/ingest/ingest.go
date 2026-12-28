@@ -11,9 +11,11 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/event"
 	"go.laravel.com/model"
+	"go.laravel.com/queue"
 	"uuid"
 
 	"app/aws"
+	"app/campaigns"
 	"app/dns"
 	"app/mailbox"
 	"app/models"
@@ -47,6 +49,12 @@ func Ingest(ctx context.Context, region *models.ConnectionRegion, message aws.SN
 	})
 	if err != nil {
 		return err
+	}
+	if event.refusal == models.RefusedIP && event.recipient != nil && event.message != nil && event.message.IdentityID != nil {
+		// Waiting a minute counts the refusals that come in together.
+		if _, err := queue.Delay(time.Minute).Dispatch(ctx, campaigns.CheckSender{IdentityID: *event.message.IdentityID}); err != nil {
+			return err
+		}
 	}
 	if event.kind == models.BounceEvent || event.kind == models.ComplaintEvent {
 		if checkErr := sending.CheckWorkspace(ctx, region.WorkspaceID); checkErr != nil {
@@ -106,6 +114,11 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 			OccurredAt:   event.occurredAt,
 			ReceivedAt:   date.Now(ctx),
 		}
+		if stored.Detail != nil && (event.kind == models.BounceEvent || event.kind == models.DeliveryDelayEvent) {
+			if refusal := mailbox.RefusalIn(*stored.Detail); refusal != "" {
+				stored.Refusal, event.refusal = &refusal, refusal
+			}
+		}
 		if event.message != nil {
 			stored.MessageID, stored.ClientRef = &event.message.ID, event.message.ClientRef
 		}
@@ -118,7 +131,10 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 		if err := announce(ctx, &stored, event.recipient); err != nil {
 			return err
 		}
-		if err := countEventUsage(ctx, region, event.kind); err != nil {
+		if err := countEventUsage(ctx, region, &stored); err != nil {
+			return err
+		}
+		if err := countSenderDay(ctx, event, provider); err != nil {
 			return err
 		}
 		if err := suppress(ctx, &stored, event.body); err != nil {
@@ -130,6 +146,16 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 	}
 
 	return nil
+}
+
+// countSenderDay counts account email toward what its sender sent the provider today. Campaigns count theirs before
+// sending, to stay within the day's allowance.
+func countSenderDay(ctx context.Context, event *sesEvent, provider models.Provider) error {
+	if event.kind != models.SendEvent || event.message == nil || event.message.IdentityID == nil || event.message.Source == models.FromCampaign {
+		return nil
+	}
+
+	return models.CountSent(ctx, *event.message.IdentityID, provider, 1, 0)
 }
 
 func announce(ctx context.Context, stored *models.EmailEvent, recipient *models.CampaignRecipient) error {
@@ -222,12 +248,15 @@ func markRecipientSentFromEvent(ctx context.Context, recipient *models.CampaignR
 	return models.FinishCampaignIfDone(ctx, recipient.CampaignID)
 }
 
-// suppress stops all further mail to an address after a permanent bounce or a complaint, and marks the contact.
+// suppress stops all further mail to an address after a permanent bounce or a complaint, and marks the contact. A
+// provider that refused the sender, not the address, says nothing about the contact.
 func suppress(ctx context.Context, stored *models.EmailEvent, event map[string]any) error {
 	var reason models.SuppressionReason
 	var status models.ContactStatus
 	var detail string
 	switch {
+	case stored.EventType == models.BounceEvent && stored.Refusal != nil:
+		return nil
 	case stored.EventType == models.BounceEvent && jsonString(event, "bounce", "bounceType") == "Permanent":
 		reason, status, detail = models.Bounced, models.ContactBounced, bounceReason(jsonString(event, "bounce", "bounceSubType"))
 	case stored.EventType == models.ComplaintEvent:
@@ -275,9 +304,11 @@ var metrics = map[models.EventType]models.UsageMetric{
 	models.RejectEvent:    models.UsageRejected,
 }
 
-func countEventUsage(ctx context.Context, region *models.ConnectionRegion, kind models.EventType) error {
-	metric, ok := metrics[kind]
-	if !ok {
+// countEventUsage leaves out emails refused because of the sender: they aren't bad addresses, and the guardrail that
+// pauses a workspace for those would only make it worse.
+func countEventUsage(ctx context.Context, region *models.ConnectionRegion, stored *models.EmailEvent) error {
+	metric, ok := metrics[stored.EventType]
+	if !ok || stored.EventType == models.BounceEvent && stored.Refusal != nil {
 		return nil
 	}
 

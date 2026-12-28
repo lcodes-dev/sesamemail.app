@@ -95,7 +95,7 @@ func DeliveryStatsOf(ctx context.Context, q StatsQuery) ([]DeliveryStats, error)
 
 	return db.Select[DeliveryStats](ctx, `
 		with moments as (
-			select email_events.occurred_at as at, email_events.event_type as what, email_events.subtype, email_events.machine,
+			select email_events.occurred_at as at, email_events.event_type as what, case when email_events.refusal is null then email_events.subtype end as subtype, email_events.machine,
 			       email_events.stream, email_events.campaign_id, coalesce(email_events.provider, 'other') as provider,
 			       coalesce(messages.identity_id, campaigns.identity_id) as identity_id,
 			       email_events.ses_message_id || email_events.recipient as email

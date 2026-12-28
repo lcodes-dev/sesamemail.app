@@ -24,6 +24,7 @@ type sesEvent struct {
 
 	message   *models.Message
 	recipient *models.CampaignRecipient
+	refusal   models.Refusal
 }
 
 // parseEvent reads the event out of its SNS notification, or says why it is dropped: only the region's own topic and
@@ -133,7 +134,7 @@ func detail(event map[string]any, kind models.EventType) string {
 		models.DeliveryEvent:      {"smtpResponse", "reportingMTA"},
 		models.BounceEvent:        {"bounceType", "bounceSubType", "bouncedRecipients.0.diagnosticCode"},
 		models.ComplaintEvent:     {"complaintSubType", "complaintFeedbackType"},
-		models.DeliveryDelayEvent: {"delayType", "delayedRecipients.0.status"},
+		models.DeliveryDelayEvent: {"delayType", "delayedRecipients.0.status", "delayedRecipients.0.diagnosticCode"},
 		models.ClickEvent:         {"link"},
 		models.RejectEvent:        {"reason"},
 	}[kind]

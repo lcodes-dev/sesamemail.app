@@ -55,6 +55,8 @@ type Campaign struct {
 	SubjectTest     *db.JSON[SubjectTest] `json:"subject_test"`
 	TestEndsAt      *time.Time            `json:"test_ends_at"`
 	WinnerVariantID *uuid.UUID            `json:"winner_variant_id"`
+	// Pace is a pace for this campaign alone, or nil for its sender's.
+	Pace *PaceName `json:"pace"`
 	// LinkTags are the UTM tags its links get. Campaigns from before there were any have none.
 	LinkTags *db.JSON[links.Tags] `json:"link_tags"`
 	// SendsBrokenLinks is set once a person chose to send it although some links don't work.

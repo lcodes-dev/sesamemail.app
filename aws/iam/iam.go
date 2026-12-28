@@ -18,6 +18,12 @@ var sesActions = []string{
 	"ses:PutEmailIdentityMailFromAttributes",
 	"ses:PutEmailIdentityConfigurationSetAttributes",
 	"ses:CreateDnsSetupUrl",
+	"ses:CreateDedicatedIpPool",
+	"ses:DeleteDedicatedIpPool",
+	"ses:GetDedicatedIps",
+	"ses:PutConfigurationSetDeliveryOptions",
+	"ses:PutConfigurationSetSuppressionOptions",
+	"ses:PutConfigurationSetTrackingOptions",
 	"ses:CreateConfigurationSet",
 	"ses:CreateConfigurationSetEventDestination",
 	"ses:GetConfigurationSetEventDestinations",
@@ -100,6 +106,7 @@ const (
 	DnsSetupSince     = 4
 	ReceivingSince    = 5
 	ListsInboundSince = 6
+	DedicatedIPsSince = 6
 )
 
 func TemplateName() string {

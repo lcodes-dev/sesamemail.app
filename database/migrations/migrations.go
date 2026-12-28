@@ -66,4 +66,5 @@ var All = []db.Migration{
 	{Name: "2026_12_28_130000_segment_contacts", Run: segmentContacts},
 	{Name: "2026_12_28_140000_test_subjects", Run: testSubjects},
 	{Name: "2026_12_28_150000_schedule_messages", Run: scheduleMessages},
+	{Name: "2026_12_28_160000_warm_up_each_provider", Run: warmUpEachProvider},
 }

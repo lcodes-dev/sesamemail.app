@@ -33,7 +33,7 @@ func campaignStopReason(ctx context.Context, campaign *models.Campaign) (string,
 		Bounced    int
 		Complained int
 	}](ctx, `
-		select count(distinct recipient) filter (where event_type = ? and subtype = 'Permanent')::bigint as bounced,
+		select count(distinct recipient) filter (where event_type = ? and subtype = 'Permanent' and refusal is null)::bigint as bounced,
 		       count(distinct recipient) filter (where event_type = ?)::bigint as complained
 		from email_events where campaign_id = ? and event_type in (?, ?)`,
 		models.BounceEvent, models.ComplaintEvent, campaign.ID, models.BounceEvent, models.ComplaintEvent)

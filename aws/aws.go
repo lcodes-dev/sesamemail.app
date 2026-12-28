@@ -55,6 +55,18 @@ type Driver interface {
 	DeleteEmailIdentity(ctx context.Context, target Target, identity string) error
 	// AccountSuppressions lists the account-level suppression list SES keeps for this region.
 	AccountSuppressions(ctx context.Context, target Target) ([]AccountSuppression, error)
+	// Unsuppress takes an address off the account-level suppression list, and succeeds when it isn't on it.
+	Unsuppress(ctx context.Context, target Target, email string) error
+	// CreateDedicatedPool makes a pool of IPs that AWS warms and scales itself. It succeeds when the pool exists.
+	CreateDedicatedPool(ctx context.Context, target Target, name string) error
+	// DeleteDedicatedPool ends the pool and its charges, and succeeds when it's already gone.
+	DeleteDedicatedPool(ctx context.Context, target Target, name string) error
+	// DedicatedIPs are the addresses in the pool now. AWS adds and removes them with volume.
+	DedicatedIPs(ctx context.Context, target Target, pool string) ([]string, error)
+	// PutDelivery sets which IPs the configuration set sends from: the pool, or the shared ones when it's "".
+	PutDelivery(ctx context.Context, target Target, configurationSet string, delivery Delivery) error
+	// PutValidation turns SES's own address check, which it charges for, on or off for the configuration set.
+	PutValidation(ctx context.Context, target Target, configurationSet string, on bool) error
 	// SendEmail must never retry: a retried send can deliver the same email twice... It returns an error only when
 	// the email never left Sesame, such as when the credentials couldn't be loaded, so sending again is safe.
 	SendEmail(ctx context.Context, target Target, email OutgoingEmail) (SendOutcome, error)
@@ -166,6 +178,13 @@ type CallerIdentity struct {
 	ARN       string `json:"arn"`
 }
 
+// Delivery is where a configuration set's email leaves from.
+type Delivery struct {
+	Pool string
+	// EveryRegion lets SES use well-known shared IPs of other regions when that delivers better.
+	EveryRegion bool
+}
+
 type SesAccount struct {
 	ProductionAccess  bool           `json:"production_access"`
 	SendingEnabled    bool           `json:"sending_enabled"`
@@ -174,6 +193,10 @@ type SesAccount struct {
 	MaxRate           float64        `json:"max_rate"`
 	Sent24h           float64        `json:"sent_24h"`
 	Review            *AccountReview `json:"review"`
+	// Plan is the account's SES pricing plan, such as PRO, or "" when it pays per email.
+	Plan string `json:"plan"`
+	// EveryRegion says the account already uses shared IPs of other regions.
+	EveryRegion bool `json:"every_region"`
 }
 
 type AccountReview struct {

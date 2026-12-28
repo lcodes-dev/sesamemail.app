@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -48,8 +49,11 @@ type Identity struct {
 	SesCheckedAt     *time.Time `json:"ses_checked_at"`
 	VerifyDeadlineAt time.Time  `json:"verify_deadline_at"`
 	VerifiedAt       *time.Time `json:"verified_at"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	// Pace is how fast its campaigns grow, or nil until someone chose it. Custom paces keep their numbers in CustomPace.
+	Pace       *PaceName      `json:"pace"`
+	CustomPace *db.JSON[Pace] `json:"custom_pace"`
+	CreatedAt  time.Time      `json:"created_at"`
+	UpdatedAt  time.Time      `json:"updated_at"`
 
 	Workspace        *Workspace        `json:"workspace,omitzero" model:"belongs_to"`
 	ConnectionRegion *ConnectionRegion `json:"connection_region,omitzero" model:"belongs_to"`

@@ -56,9 +56,17 @@ type ConnectionRegion struct {
 	InboundKeepDays *int32 `json:"-"`
 	// InboundCheckedAt is up to when every email in the bucket is known to have been handled.
 	InboundCheckedAt *time.Time `json:"-"`
-	ArchivedAt       *time.Time `json:"archived_at"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	// DedicatedPool is the pool of the customer's own IPs campaigns go out from, or nil on the shared ones.
+	DedicatedPool  *string            `json:"dedicated_pool"`
+	DedicatedSince *time.Time         `json:"dedicated_since"`
+	DedicatedIPs   *db.JSON[[]string] `json:"dedicated_ips" db:"dedicated_ips"`
+	// EveryRegion lets SES deliver campaigns from shared IPs of other regions too.
+	EveryRegion bool `json:"every_region" db:",default"`
+	// ChecksAddresses is SES's own paid address check, on campaigns.
+	ChecksAddresses bool       `json:"checks_addresses" db:",default"`
+	ArchivedAt      *time.Time `json:"archived_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 
 	AwsConnection *AwsConnection `json:"aws_connection,omitzero" model:"belongs_to"`
 	Workspace     *Workspace     `json:"workspace,omitzero" model:"belongs_to"`

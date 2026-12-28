@@ -28,8 +28,12 @@ type EmailEvent struct {
 	SesMessageID        string     `json:"ses_message_id"`
 	Provider            *Provider  `json:"provider"`
 	// Machine is an open or click made by a mail app or security scanner, not the person.
-	Machine    bool                     `json:"machine"`
-	Detail     *string                  `json:"detail"`
+	Machine bool    `json:"machine"`
+	Detail  *string `json:"detail"`
+	// Dedicated says whether it left from one of the customer's own IPs, when they have some.
+	Dedicated *bool `json:"dedicated"`
+	// Refusal is why the provider refused or delayed it, when that wasn't about the address.
+	Refusal    *Refusal                 `json:"refusal"`
 	ClientRef  *string                  `json:"client_ref"`
 	Payload    db.JSON[json.RawMessage] `json:"payload"`
 	OccurredAt time.Time                `json:"occurred_at"`
