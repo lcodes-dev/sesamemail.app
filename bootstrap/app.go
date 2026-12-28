@@ -25,6 +25,7 @@ import (
 	"app/database/seeders"
 	"app/jobs"
 	"app/listeners"
+	"app/mailbox"
 	"app/mails"
 	"app/models"
 	"app/onboarding"
@@ -122,7 +123,7 @@ func Options() laravel.Options {
 		Commands:  append([]laravel.Command{start, &commands.Doctor{Mail: system}}, commands.All...),
 		Schedule:  commands.Schedule,
 		Listeners: listeners.All,
-		Jobs:      slices.Concat(jobs.All, []any{webhooks.Deliver{}, campaigns.FeedCampaign{}, actions.LaunchScheduledCampaign{}, actions.CheckLinks{}, actions.RecheckLinks{}, onboarding.RetryCallback{}}),
+		Jobs:      slices.Concat(jobs.All, []any{webhooks.Deliver{}, mailbox.Classify{}, campaigns.FeedCampaign{}, actions.LaunchScheduledCampaign{}, actions.CheckLinks{}, actions.RecheckLinks{}, onboarding.RetryCallback{}}),
 		Workflows: workflows.All,
 
 		Services: laravel.BuildServices(func(env *config.Env, app *laravel.App) services.Services {

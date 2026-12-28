@@ -20,6 +20,7 @@ import (
 	"go.laravel.com/storage"
 	"uuid"
 
+	"app/mailbox"
 	"app/models"
 )
 
@@ -96,6 +97,10 @@ func (j ImportContacts) Handle(ctx context.Context) error {
 
 	if refused != "" {
 		return model.Update(ctx, &imp, db.Values{"status": models.ImportFailed, "error": string(refused), "finished_at": date.Now(ctx)})
+	}
+
+	if err := mailbox.LearnContacts(ctx); err != nil {
+		return err
 	}
 
 	return model.Update(ctx, &imp, db.Values{"status": models.ImportDone, "finished_at": date.Now(ctx)})

@@ -25,6 +25,7 @@ const (
 type Type string
 
 const (
+	A     Type = "A"
 	CNAME Type = "CNAME"
 	MX    Type = "MX"
 	TXT   Type = "TXT"
@@ -175,6 +176,8 @@ func (System) Lookup(ctx context.Context, recordType Type, host string) ([]strin
 	var err error
 
 	switch recordType {
+	case A:
+		answers, err = resolver.LookupHost(ctx, host+".")
 	case CNAME:
 		var cname string
 		if cname, err = resolver.LookupCNAME(ctx, host+"."); err == nil && normalize(cname) != normalize(host) {

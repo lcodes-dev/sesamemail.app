@@ -15,22 +15,25 @@ import (
 )
 
 type EmailEvent struct {
-	ID                  uuid.UUID                `json:"id"`
-	WorkspaceID         uuid.UUID                `json:"workspace_id"`
-	Region              string                   `json:"region"`
-	MessageID           *uuid.UUID               `json:"message_id"`
-	CampaignID          *uuid.UUID               `json:"campaign_id"`
-	CampaignRecipientID *uuid.UUID               `json:"campaign_recipient_id"`
-	Stream              Stream                   `json:"stream"`
-	EventType           EventType                `json:"event_type"`
-	Subtype             *string                  `json:"subtype"`
-	Recipient           string                   `json:"recipient"`
-	SesMessageID        string                   `json:"ses_message_id"`
-	Detail              *string                  `json:"detail"`
-	ClientRef           *string                  `json:"client_ref"`
-	Payload             db.JSON[json.RawMessage] `json:"payload"`
-	OccurredAt          time.Time                `json:"occurred_at"`
-	ReceivedAt          time.Time                `json:"received_at"`
+	ID                  uuid.UUID  `json:"id"`
+	WorkspaceID         uuid.UUID  `json:"workspace_id"`
+	Region              string     `json:"region"`
+	MessageID           *uuid.UUID `json:"message_id"`
+	CampaignID          *uuid.UUID `json:"campaign_id"`
+	CampaignRecipientID *uuid.UUID `json:"campaign_recipient_id"`
+	Stream              Stream     `json:"stream"`
+	EventType           EventType  `json:"event_type"`
+	Subtype             *string    `json:"subtype"`
+	Recipient           string     `json:"recipient"`
+	SesMessageID        string     `json:"ses_message_id"`
+	Provider            *Provider  `json:"provider"`
+	// Machine is an open or click made by a mail app or security scanner, not the person.
+	Machine    bool                     `json:"machine"`
+	Detail     *string                  `json:"detail"`
+	ClientRef  *string                  `json:"client_ref"`
+	Payload    db.JSON[json.RawMessage] `json:"payload"`
+	OccurredAt time.Time                `json:"occurred_at"`
+	ReceivedAt time.Time                `json:"received_at"`
 
 	Workspace *Workspace `json:"workspace,omitzero" model:"belongs_to"`
 	Message   *Message   `json:"message,omitzero" model:"belongs_to"`
@@ -60,7 +63,8 @@ func (e *EmailEvent) Activity(contactID *uuid.UUID) (events.Activity, bool) {
 		ContactID:   contactID,
 		Data: map[string]any{
 			"message_id": e.MessageID, "ses_message_id": e.SesMessageID, "recipient": e.Recipient, "source": e.Stream,
-			"campaign_id": e.CampaignID, "client_ref": e.ClientRef, "region": e.Region, "subtype": e.Subtype, "detail": e.Detail,
+			"campaign_id": e.CampaignID, "client_ref": e.ClientRef, "region": e.Region, "subtype": e.Subtype, "detail": e.Detail, "provider": e.Provider,
+			"machine": e.Machine,
 		},
 	}, ok
 }

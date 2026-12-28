@@ -46,6 +46,10 @@ type Campaign struct {
 	HealthStop *string `json:"health_stop"`
 	// SkipUnengaged leaves out contacts who got several campaigns and opened or clicked none in months.
 	SkipUnengaged *bool `json:"skip_unengaged" db:",default"`
+	// SegmentID is the part of the list it goes to. AudienceFilter is the segment's filter as it was at launch, or one
+	// made just for this campaign.
+	SegmentID      *uuid.UUID       `json:"segment_id"`
+	AudienceFilter *db.JSON[Filter] `json:"audience_filter"`
 	// LinkTags are the UTM tags its links get. Campaigns from before there were any have none.
 	LinkTags *db.JSON[links.Tags] `json:"link_tags"`
 	// SendsBrokenLinks is set once a person chose to send it although some links don't work.
@@ -84,6 +88,8 @@ type CampaignRecipient struct {
 	WorkspaceID   uuid.UUID       `json:"workspace_id"`
 	ContactID     uuid.UUID       `json:"contact_id"`
 	Email         string          `json:"email"`
+	Provider      Provider        `json:"provider" db:",default"`
+	Tier          Tier            `json:"tier" db:",default"`
 	Status        RecipientStatus `json:"status"`
 	Attempts      int             `json:"attempts"`
 	NextAttemptAt *time.Time      `json:"next_attempt_at"`
@@ -197,6 +203,11 @@ func FinishCampaignRecipient(ctx context.Context, message *Message) error {
 		return err
 	}
 	previous := recipient.Status
+	if status == RecipientSent && previous != RecipientSent {
+		if err := MarkCampaignSent(ctx, recipient.WorkspaceID, recipient.ContactID, date.Now(ctx)); err != nil {
+			return err
+		}
+	}
 	values := db.Values{"status": status, "ses_message_id": message.SesMessageID, "message_id": message.ID}
 	if status == RecipientSent {
 		values["sent_at"] = date.Now(ctx)

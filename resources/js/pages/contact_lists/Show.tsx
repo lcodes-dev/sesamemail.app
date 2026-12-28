@@ -7,13 +7,24 @@ import { FormDrawer } from '@/components/ui/Drawer';
 import Field, { CheckboxField } from '@/components/ui/Field';
 import ImportContacts from '@/components/marketing/ImportContacts';
 import ListForm from '@/components/marketing/ListForm';
+import SegmentsCard from '@/components/marketing/Segments';
 import LoadMore from '@/components/ui/LoadMore';
 import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
 import AppLayout from '@/layouts/AppLayout';
 import { dateTime, number } from '@/lib/format';
 import { usePollWhile, useQuery, useWorkspace } from '@/lib/hooks';
-import type { Contact, ContactImport, ContactList, MemberCounts, MemberStatus, SenderOption } from '@/types';
+import { label } from '@/lib/labels';
+import type {
+    Contact,
+    ContactImport,
+    ContactList,
+    FilterOptions,
+    MemberCounts,
+    MemberStatus,
+    Segment,
+    SenderOption,
+} from '@/types';
 
 type Member = Contact & { join: { status: MemberStatus; subscribed_at: string | null; created_at: string } };
 
@@ -23,6 +34,8 @@ interface Props {
     counts: MemberCounts | null;
     import: ContactImport | null;
     senders: SenderOption[];
+    segments: Segment[];
+    filter_options: FilterOptions;
 }
 
 const statusLabels: Record<MemberStatus, string> = {
@@ -31,7 +44,7 @@ const statusLabels: Record<MemberStatus, string> = {
     unsubscribed: 'Unsubscribed',
 };
 
-export default function Show({ list, members, counts, import: latest, senders }: Props) {
+export default function Show({ list, members, counts, import: latest, senders, segments, filter_options }: Props) {
     const { base } = useWorkspace();
     const [drawer, setDrawer] = useState<'add' | 'import' | 'settings' | null>(null);
     const path = `${base}/contact-lists/${list.id}`;
@@ -57,6 +70,7 @@ export default function Show({ list, members, counts, import: latest, senders }:
 
             <div className="flex flex-col gap-3">
                 {latest && <ImportProgress latest={latest} />}
+                <SegmentsCard path={path} listId={list.id} segments={segments} options={filter_options} />
                 <Card flush>
                     <div className="flex flex-wrap gap-1.5 border-b border-line px-3.5 py-2.5">
                         {([null, 'subscribed', 'pending', 'unsubscribed'] as const).map((status) => (
@@ -92,7 +106,7 @@ export default function Show({ list, members, counts, import: latest, senders }:
                                             )}
                                             {member.status !== 'active' && (
                                                 <span className="ml-1.5">
-                                                    <Pill status={member.status}>{member.status}</Pill>
+                                                    <Pill status={member.status}>{label(member.status)}</Pill>
                                                 </span>
                                             )}
                                         </td>
@@ -191,7 +205,10 @@ function ImportProgress({ latest }: { latest: ContactImport }) {
     ].filter(([count]) => count);
 
     return (
-        <Card title={`Import of ${latest.filename}`} actions={<Pill status={latest.status}>{latest.status}</Pill>}>
+        <Card
+            title={`Import of ${latest.filename}`}
+            actions={<Pill status={latest.status}>{label(latest.status)}</Pill>}
+        >
             <p className="m-0 text-ui text-ink-muted">
                 {latest.error ??
                     `${number(latest.imported)} new, ${number(latest.updated)} already here` +

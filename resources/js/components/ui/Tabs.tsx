@@ -1,5 +1,5 @@
 interface Props<T extends string> {
-    options: readonly T[] | Record<T, string>;
+    options: readonly T[] | Partial<Record<T, string>>;
     value: T;
     onChange: (value: T) => void;
     fullWidth?: boolean;

@@ -148,6 +148,24 @@ func detail(event map[string]any, kind models.EventType) string {
 	return strings.Join(parts, " · ")
 }
 
+// atOnce is how soon after sending an open or click can only be a scanner that looks at mail before the person does.
+const atOnce = 5 * time.Second
+
+// byMachine tells the opens and clicks nobody made: Apple Mail loads every image by itself, under a browser name cut
+// down to "Mozilla/5.0", and security scanners go through an email the moment it arrives.
+func byMachine(event *sesEvent) bool {
+	section := map[models.EventType]string{models.OpenEvent: "open", models.ClickEvent: "click"}[event.kind]
+	if section == "" {
+		return false
+	}
+	if event.kind == models.OpenEvent && strings.TrimSpace(jsonString(event.body, section, "userAgent")) == "Mozilla/5.0" {
+		return true
+	}
+	sent, err := time.Parse(time.RFC3339, jsonString(event.body, "mail", "timestamp"))
+
+	return err == nil && !event.occurredAt.Before(sent) && event.occurredAt.Sub(sent) < atOnce
+}
+
 // sanitised keeps what helps explain a delivery and drops what identifies people beyond the recipient: headers, and
 // the IP address and user agent of whoever opened or clicked.
 func sanitised(event map[string]any) map[string]any {

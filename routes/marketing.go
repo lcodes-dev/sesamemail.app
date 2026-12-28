@@ -17,6 +17,12 @@ func marketingRoutes(route *routing.Router) {
 	})
 	route.Prefix("/contact-lists/{contact_list}").Name("contact-lists.").Group(func(route *routing.Router) {
 		route.Resource("contacts", routing.Resource{Store: contactlists.Contacts{}.Store, Destroy: contactlists.Contacts{}.Destroy})
+		route.Resource("segments", routing.Resource{
+			Store:   contactlists.Segments{}.Store,
+			Update:  contactlists.Segments{}.Update,
+			Destroy: contactlists.Segments{}.Destroy,
+		})
+		route.Resource("segment-previews", routing.Resource{Store: contactlists.SegmentPreviews{}.Store})
 		route.Resource("contact-imports", routing.Resource{Store: contactlists.Imports{}.Store})
 	})
 	route.Resource("campaigns", routing.Resource{

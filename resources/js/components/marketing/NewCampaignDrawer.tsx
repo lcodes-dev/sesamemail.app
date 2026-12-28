@@ -1,6 +1,7 @@
 import { Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
+import FilterEditor, { blank, useFilterPreview } from '@/components/marketing/FilterEditor';
 import LinkTagsEditor, { linkTagsValue } from '@/components/marketing/LinkTags';
 import { FormDrawer } from '@/components/ui/Drawer';
 import Field, { CheckboxField } from '@/components/ui/Field';
@@ -10,7 +11,7 @@ import SettingRow, { SettingRows, useOpenRow } from '@/components/ui/SettingRow'
 import Tabs from '@/components/ui/Tabs';
 import { day, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
-import type { ApprovedEmail, LinkTags, SenderOption } from '@/types';
+import type { ApprovedEmail, AudienceFilter, FilterOptions, LinkTags, Segment, SenderOption } from '@/types';
 
 export interface CampaignAudience {
     id: string;
@@ -39,6 +40,8 @@ export default function NewCampaignDrawer({
     inboxes,
     reply_inbox_id,
     link_tags,
+    segments,
+    filter_options,
     remembered,
     onClose,
 }: {
@@ -48,6 +51,8 @@ export default function NewCampaignDrawer({
     inboxes: { id: string; name: string }[];
     reply_inbox_id: string | null;
     link_tags: LinkTags;
+    segments: Segment[];
+    filter_options: FilterOptions;
     remembered: boolean;
     onClose: () => void;
 }) {
@@ -62,6 +67,8 @@ export default function NewCampaignDrawer({
     const form = useForm({
         name: '',
         list_id: lists[0]?.id ?? '',
+        segment_id: null as string | null,
+        filter: null as AudienceFilter | null,
         from_address: fromFor(lists[0]),
         template_version_id: emails[0]?.version_id ?? '',
         reply_inbox_id: remembered ? reply_inbox_id : (inboxes[0]?.id ?? null),
@@ -74,9 +81,14 @@ export default function NewCampaignDrawer({
     const errors: Partial<Record<string, string>> = form.errors;
     const list = lists.find((list) => list.id === form.data.list_id);
     const email = emails.find((email) => email.version_id === form.data.template_version_id);
+    const segment = segments.find((segment) => segment.id === form.data.segment_id);
+    const mine = segments.filter((segment) => segment.list_id === form.data.list_id);
+    const reach = useFilterPreview(form.data.list_id, segment?.filter ?? form.data.filter);
     const name = form.data.name.trim() || (email?.template ?? '');
     const at = new Date(`${when.date}T${when.time}`);
     const ready = list && email && form.data.from_address !== '';
+
+    const people = (reach.preview?.count ?? 0) - (form.data.skip_unengaged ? (reach.preview?.inactive ?? 0) : 0);
 
     const submit = () => {
         form.transform((data) => ({
@@ -95,13 +107,14 @@ export default function NewCampaignDrawer({
             onSubmit={submit}
             submitLabel={later ? 'Schedule' : 'Send now'}
             submitting={form.processing}
-            disabled={!ready || (Boolean(errors.links) && !form.data.send_anyway)}
+            disabled={!ready || reach.problem !== null || (Boolean(errors.links) && !form.data.send_anyway)}
             footerTop={
                 <>
-                    {ready && (
+                    {ready && reach.problem && <span className="text-xs text-bad">{reach.problem}</span>}
+                    {ready && reach.preview && (
                         <span className="text-ui">
                             <b>
-                                {number(list.subscribed)} {list.subscribed === 1 ? 'person' : 'people'}
+                                {number(people)} {people === 1 ? 'person' : 'people'}
                             </b>
                             , {later ? `${weekday.format(at)} at ${when.time}` : 'right away'}
                         </span>
@@ -123,8 +136,12 @@ export default function NewCampaignDrawer({
             <SettingRows>
                 <SettingRow
                     label="Send to"
-                    value={list ? list.name : 'Create a list first'}
-                    problem={!list}
+                    value={
+                        list
+                            ? `${list.name}${segment ? ` · ${segment.name}` : form.data.filter ? ' · Filtered' : ''}`
+                            : 'Create a list first'
+                    }
+                    problem={!list || Boolean(errors.segment_id ?? errors.filter)}
                     {...rows.row('list')}
                 >
                     {lists.length === 0 ? (
@@ -138,6 +155,8 @@ export default function NewCampaignDrawer({
                                 form.setData((data) => ({
                                     ...data,
                                     list_id: id,
+                                    segment_id: null,
+                                    filter: null,
                                     from_address: fromFor(lists.find((list) => list.id === id)),
                                 }))
                             }
@@ -147,7 +166,40 @@ export default function NewCampaignDrawer({
                             }))}
                         />
                     )}
-                    <Problem>{errors.list_id}</Problem>
+                    {list && (
+                        <Tabs
+                            fullWidth
+                            options={{
+                                all: 'Everyone',
+                                ...(mine.length > 0 ? { segment: 'A segment' } : {}),
+                                filter: 'A filter',
+                            }}
+                            value={form.data.segment_id ? 'segment' : form.data.filter ? 'filter' : 'all'}
+                            onChange={(choice) =>
+                                form.setData((data) => ({
+                                    ...data,
+                                    segment_id: choice === 'segment' ? mine[0].id : null,
+                                    filter: choice === 'filter' ? blank : null,
+                                }))
+                            }
+                        />
+                    )}
+                    {segment && (
+                        <RadioCards
+                            name="segment"
+                            value={segment.id}
+                            onChange={(id) => form.setData('segment_id', id)}
+                            options={mine.map((segment) => ({ value: segment.id, title: segment.name }))}
+                        />
+                    )}
+                    {form.data.filter && (
+                        <FilterEditor
+                            filter={form.data.filter}
+                            options={filter_options}
+                            onChange={(filter) => form.setData('filter', filter)}
+                        />
+                    )}
+                    <Problem>{errors.list_id ?? errors.segment_id ?? errors.filter}</Problem>
                 </SettingRow>
                 <SettingRow
                     label="Email"

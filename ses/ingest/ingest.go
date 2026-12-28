@@ -15,6 +15,7 @@ import (
 
 	"app/aws"
 	"app/dns"
+	"app/mailbox"
 	"app/models"
 	"app/ses/sending"
 )
@@ -78,12 +79,18 @@ func attributeEvent(ctx context.Context, region *models.ConnectionRegion, event 
 // storeEventPerRecipient stores the event once for each address it names, and for each counts usage and
 // suppresses the address if it bounced or complained.
 func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion, event *sesEvent) error {
+	// Reading who opened it has to come before the address and app are dropped.
+	machine := byMachine(event)
 	payload, err := json.Marshal(sanitised(event.body))
 	if err != nil {
 		return err
 	}
 
 	for _, address := range recipients(event.body, event.kind) {
+		provider, err := mailbox.Of(ctx, dns.DomainOf(address))
+		if err != nil {
+			return err
+		}
 		stored := models.EmailEvent{
 			WorkspaceID:  region.WorkspaceID,
 			Region:       region.Region,
@@ -92,6 +99,8 @@ func storeEventPerRecipient(ctx context.Context, region *models.ConnectionRegion
 			Subtype:      models.OptionalString(subtype(event.body, event.kind)),
 			Recipient:    address,
 			SesMessageID: event.sesMessageID,
+			Provider:     &provider,
+			Machine:      machine,
 			Detail:       models.OptionalString(detail(event.body, event.kind)),
 			Payload:      db.JSON[json.RawMessage]{V: payload},
 			OccurredAt:   event.occurredAt,
@@ -139,14 +148,14 @@ func announce(ctx context.Context, stored *models.EmailEvent, recipient *models.
 // markEngaged remembers that a campaign's recipient opened or clicked, so they aren't taken for someone who stopped
 // reading.
 func markEngaged(ctx context.Context, stored *models.EmailEvent, recipient *models.CampaignRecipient) error {
-	if recipient == nil || stored.EventType != models.OpenEvent && stored.EventType != models.ClickEvent {
+	how, engaged := map[models.EventType]models.Engagement{
+		models.OpenEvent: models.EngagedOpen, models.ClickEvent: models.EngagedClick,
+	}[stored.EventType]
+	if recipient == nil || !engaged || stored.Machine {
 		return nil
 	}
-	_, err := db.Exec(ctx, `
-		update contacts set last_engaged_at = greatest(coalesce(last_engaged_at, ?), ?) where id = ?`,
-		stored.OccurredAt, stored.OccurredAt, recipient.ContactID)
 
-	return err
+	return models.MarkEngaged(ctx, stored.WorkspaceID, recipient.ContactID, how, stored.OccurredAt)
 }
 
 // settleWhatTheEventProves treats any event as proof SES took the email: an uncertain message or campaign
@@ -204,6 +213,9 @@ func markRecipientSentFromEvent(ctx context.Context, recipient *models.CampaignR
 	}
 	err := model.Update(ctx, recipient, db.Values{"status": models.RecipientSent, "ses_message_id": sesMessageID, "sent_at": date.Now(ctx)})
 	if err != nil {
+		return err
+	}
+	if err := models.MarkCampaignSent(ctx, recipient.WorkspaceID, recipient.ContactID, date.Now(ctx)); err != nil {
 		return err
 	}
 

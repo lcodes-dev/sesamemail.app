@@ -122,6 +122,33 @@ export interface ApiKey {
     created_at: string;
 }
 
+export interface FilterCondition {
+    field: string;
+    op: string;
+    value?: string | number | string[];
+}
+
+export interface AudienceFilter {
+    match: 'all' | 'any';
+    conditions: FilterCondition[];
+}
+
+export interface FilterOptions {
+    attributes: string[];
+    campaigns: { id: string; name: string }[];
+    lists: { id: string; name: string }[];
+    providers: string[];
+}
+
+export interface Segment {
+    id: string;
+    list_id: string;
+    name: string;
+    filter: AudienceFilter;
+    count: number | null;
+    counted_at: string | null;
+}
+
 export interface LinkTags {
     mode: 'missing' | 'overwrite' | 'off';
     source: string;
@@ -274,6 +301,8 @@ export interface Campaign {
     pause_reason: string | null;
     hold_reason: string | null;
     skip_unengaged: boolean;
+    segment_id: string | null;
+    audience_filter: AudienceFilter | null;
     created_at: string;
 }
 

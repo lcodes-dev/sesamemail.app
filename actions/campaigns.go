@@ -2,8 +2,10 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"app/events"
 	"app/links"
 	"app/models"
+	"app/segments"
 	"app/services"
 )
 
@@ -33,7 +36,10 @@ type NewCampaign struct {
 	ScheduledAt       *time.Time
 	SkipUnengaged     *bool
 	LinkTags          *links.Tags
-	Launch            bool
+	// SegmentID or Filter narrow the list down; without either everyone on it gets the email.
+	SegmentID *uuid.UUID
+	Filter    *models.Filter
+	Launch    bool
 	// SendAnyway launches it although some of its links don't work.
 	SendAnyway bool
 }
@@ -76,6 +82,11 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 		}
 	}
 
+	filter, err := chosenFilter(ctx, workspace, input)
+	if err != nil {
+		return models.Campaign{}, err
+	}
+
 	if input.Launch {
 		if reason, err := launchReady(ctx, workspace, &sender, input.FromAddress); err != nil {
 			return models.Campaign{}, err
@@ -109,6 +120,8 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 			ScheduledAt:       input.ScheduledAt,
 			SkipUnengaged:     input.SkipUnengaged,
 			LinkTags:          linkTags(input.LinkTags),
+			SegmentID:         input.SegmentID,
+			AudienceFilter:    filter,
 			SendsBrokenLinks:  input.Launch && input.SendAnyway,
 			CreatedBy:         &user.ID,
 		}
@@ -128,6 +141,46 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 
 		return campaign, nil
 	})
+}
+
+// chosenFilter is the filter made for this campaign, after checking it and the segment it could have instead.
+func chosenFilter(ctx context.Context, workspace *models.Workspace, input NewCampaign) (*db.JSON[models.Filter], error) {
+	if input.SegmentID != nil {
+		ours, err := model.Query[models.Segment]().WhereEq("id", *input.SegmentID).WhereEq("workspace_id", workspace.ID).
+			WhereEq("list_id", input.ListID).Exists(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !ours {
+			return nil, Invalid("segment_id", "Pick one of the list's segments.")
+		}
+		return nil, nil
+	}
+	if input.Filter == nil || len(input.Filter.Conditions) == 0 {
+		return nil, nil
+	}
+	_, _, err := segments.Compile(ctx, workspace.ID, input.ListID, *input.Filter)
+	if wrong, ok := errors.AsType[segments.Invalid](err); ok {
+		return nil, Invalid("filter", string(wrong))
+	} else if err != nil {
+		return nil, err
+	}
+	stored := db.NewJSON(*input.Filter)
+
+	return &stored, nil
+}
+
+// freezeSegment copies the segment's filter to the campaign, so editing the segment later doesn't change who gets it.
+func freezeSegment(ctx context.Context, campaign *models.Campaign) error {
+	if campaign.SegmentID == nil {
+		return nil
+	}
+	segment, err := model.Find[models.Segment](ctx, *campaign.SegmentID)
+	if err != nil {
+		return err
+	}
+
+	return model.Update(ctx, campaign, db.Values{"audience_filter": segment.Filter})
 }
 
 // campaignReady checks what a campaign needs to start, at launch and again when a scheduled one comes due. A
@@ -283,6 +336,9 @@ func LaunchDraft(ctx context.Context, campaign *models.Campaign, user *models.Us
 
 // LaunchCampaign starts the campaign now, or holds it until its time comes.
 func LaunchCampaign(ctx context.Context, campaign *models.Campaign, sender *models.Identity) error {
+	if err := freezeSegment(ctx, campaign); err != nil {
+		return err
+	}
 	if campaign.ScheduledAt != nil && campaign.ScheduledAt.After(date.Now(ctx)) {
 		if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignScheduled}); err != nil {
 			return err
@@ -318,40 +374,45 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 
 		// One insert-select, so a list of any size becomes recipients without loading it; the builder's InsertUsing
 		// can't skip the rows a retried start already inserted.
-		unengaged, err := unengagedSince(ctx)
+		var filter *models.Filter
+		if campaign.AudienceFilter != nil {
+			filter = &campaign.AudienceFilter.V
+		}
+		audience, audienceArgs, err := segments.Audience(ctx, campaign.WorkspaceID, campaign.ListID, filter)
 		if err != nil {
 			return 0, err
 		}
-		// Each mailbox provider's recipients are spread evenly through the send, instead of in list order, so
-		// no provider takes a long burst. Contacts who stopped engaging are kept as skipped, so the campaign shows
-		// who it left out.
+		tier, tierArgs, err := models.TierSQL(ctx)
+		if err != nil {
+			return 0, err
+		}
+		// Those most likely to open go first, since mailbox providers judge a campaign by its first emails. Within a
+		// tier each provider's recipients are spread evenly, so no provider takes a long burst. People who stopped
+		// engaging are kept as skipped, so the campaign shows who it left out.
 		inserted, err := db.Exec(ctx, `
 			insert into campaign_recipients
-				(id, campaign_id, workspace_id, contact_id, email, status, last_error, next_attempt_at, created_at, updated_at)
-			select gen_random_uuid(), ?, ?, contacts.id, contacts.email,
-				case when unengaged then ? else ? end,
-				case when unengaged then ? end,
-				?::timestamptz - interval '1000 seconds'
-					+ (row_number() over provider - 0.5) / count(*) over (partition by lower(split_part(contacts.email, '@', 2)))
+				(id, campaign_id, workspace_id, contact_id, email, provider, tier, status, last_error, next_attempt_at, created_at, updated_at)
+			select gen_random_uuid(), ?, ?, reached.id, reached.email, reached.provider, reached.tier,
+				case when ? and reached.tier = 'D' then ? else ? end,
+				case when ? and reached.tier = 'D' then ? end,
+				?::timestamptz - interval '4000 seconds'
+					+ (ascii(reached.tier) - ascii('A')) * interval '1000 seconds'
+					+ (row_number() over spread - 0.5) / count(*) over (partition by reached.tier, reached.provider)
 						* interval '999 seconds',
 				?, ?
 			from (
-				select contacts.*, ? and (contacts.last_engaged_at is null or contacts.last_engaged_at < ?)
-					and (select count(*) from campaign_recipients past
-					     where past.contact_id = contacts.id and past.status = ? and past.sent_at >= ?) >= ? as unengaged
-				from list_members join contacts on contacts.id = list_members.contact_id
-				where list_members.list_id = ? and list_members.status = ?
-				  and contacts.status = ?
-				  and not exists (select 1 from suppressions
-				                  where suppressions.workspace_id = ? and suppressions.email = contacts.email)
-			) contacts
-			window provider as (partition by lower(split_part(contacts.email, '@', 2)) order by contacts.id)
+				select people.id, people.email, people.tier, coalesce(email_domains.provider, 'other') as provider
+				from (select contacts.id, contacts.email, contacts.domain, `+tier+` as tier `+audience+`) people
+				left join email_domains on email_domains.domain = people.domain
+			) reached
+			window spread as (partition by reached.tier, reached.provider order by reached.id)
 			on conflict do nothing`,
-			campaign.ID, campaign.WorkspaceID,
-			models.RecipientSkipped, models.RecipientQueued, unengagedReason,
-			now, now, now,
-			campaign.SkipsUnengaged(), unengaged.since, models.RecipientSent, unengaged.since, unengaged.minSends,
-			campaign.ListID, models.MemberSubscribed, models.ContactActive, campaign.WorkspaceID)
+			slices.Concat([]any{
+				campaign.ID, campaign.WorkspaceID,
+				campaign.SkipsUnengaged(), models.RecipientSkipped, models.RecipientQueued,
+				campaign.SkipsUnengaged(), unengagedReason,
+				now, now, now,
+			}, tierArgs, audienceArgs)...)
 		if err != nil {
 			return 0, err
 		}
@@ -386,26 +447,6 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 }
 
 const unengagedReason = "not engaged lately"
-
-type unengagedRule struct {
-	since    time.Time
-	minSends int
-}
-
-// unengagedSince is who counts as unengaged: contacts sent at least minSends campaign emails since, who opened or
-// clicked none of them. Mailing them anyway drags down the reputation everyone else's mail depends on.
-func unengagedSince(ctx context.Context) (unengagedRule, error) {
-	days, err := models.Policy[int](ctx, models.PolicyAudienceUnengagedDays)
-	if err != nil {
-		return unengagedRule{}, err
-	}
-	minSends, err := models.Policy[int](ctx, models.PolicyAudienceUnengagedMinSends)
-	if err != nil {
-		return unengagedRule{}, err
-	}
-
-	return unengagedRule{since: date.Now(ctx).AddDate(0, 0, -days), minSends: minSends}, nil
-}
 
 // LaunchDueCampaigns starts scheduled campaigns whose time has come; one that can no longer start is paused with
 // the reason logged.

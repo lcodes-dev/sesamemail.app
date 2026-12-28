@@ -12,7 +12,7 @@ import AppLayout from '@/layouts/AppLayout';
 import { dateTime, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import { label } from '@/lib/labels';
-import type { Campaign, ContactList, LinkCheck, TemplateVersion } from '@/types';
+import type { Campaign, ContactList, LinkCheck, Segment, TemplateVersion } from '@/types';
 
 interface Props {
     campaign: Campaign;
@@ -28,9 +28,20 @@ interface Props {
     }[];
     send_rate: number | null;
     link_check: LinkCheck | null;
+    segment: Segment | null;
 }
 
-export default function Show({ campaign, list, version, recipients, events, failures, send_rate, link_check }: Props) {
+export default function Show({
+    campaign,
+    list,
+    version,
+    recipients,
+    events,
+    failures,
+    send_rate,
+    link_check,
+    segment,
+}: Props) {
     const { base } = useWorkspace();
     const { errors } = usePage().props;
     const path = `${base}/campaigns/${campaign.id}`;
@@ -117,7 +128,10 @@ export default function Show({ campaign, list, version, recipients, events, fail
                         labelWidth="84px"
                         className="text-ui"
                         items={[
-                            { label: 'List', value: list.name },
+                            {
+                                label: 'Sent to',
+                                value: `${list.name}${segment ? ` · ${segment.name}` : campaign.audience_filter ? ' · Filtered' : ''}`,
+                            },
                             {
                                 label: 'From',
                                 value: <span className="font-mono text-ui">{campaign.from_address}</span>,

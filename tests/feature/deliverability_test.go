@@ -201,7 +201,9 @@ func pastCampaigns(client *laraveltest.Client, s *campaignSetup, contact models.
 			CampaignID: past.ID, WorkspaceID: s.workspace.ID, ContactID: contact.ID, Email: contact.Email,
 			Status: models.RecipientSent, SentAt: &sentAt,
 		}))
+		check(models.MarkCampaignSent(client.Context(), s.workspace.ID, contact.ID, sentAt))
 	}
+	check(model.Update(client.Context(), &contact, db.Values{"created_at": sentAt.AddDate(0, -6, 0)}))
 }
 
 func TestPeopleWhoStoppedEngagingAreSkipped(t *testing.T) {
@@ -210,7 +212,7 @@ func TestPeopleWhoStoppedEngagingAreSkipped(t *testing.T) {
 	ana, fay := contactNamed(client, &s.workspace, "ana@example.com"), contactNamed(client, &s.workspace, "fay@example.com")
 	pastCampaigns(client, &s, ana, 5)
 	pastCampaigns(client, &s, fay, 5)
-	check(model.Update(client.Context(), &fay, db.Values{"last_engaged_at": date.Now(client.Context()).AddDate(0, 0, -10)}))
+	check(models.MarkEngaged(client.Context(), s.workspace.ID, fay.ID, models.EngagedClick, date.Now(client.Context()).AddDate(0, 0, -10)))
 
 	campaign := s.sending(client)
 
@@ -238,22 +240,20 @@ func TestAnOpenMarksTheContactEngaged(t *testing.T) {
 
 	deliverEvents(client)
 
-	if gil := contactNamed(client, &s.workspace, "gil+open@example.com"); gil.LastEngagedAt == nil {
-		t.Error("gil wasn't marked engaged")
-	}
-	if ana := contactNamed(client, &s.workspace, "ana@example.com"); ana.LastEngagedAt != nil {
-		t.Errorf("ana engaged at %v", ana.LastEngagedAt)
-	}
+	gil := contactNamed(client, &s.workspace, "gil+open@example.com")
+	client.AssertDatabaseHas("contact_engagement", db.Values{"contact_id": gil.ID, "sends_since_engaged": 0})
+	ana := contactNamed(client, &s.workspace, "ana@example.com")
+	client.AssertDatabaseHas("contact_engagement", db.Values{"contact_id": ana.ID, "sends_since_engaged": 1, "last_engaged_at": nil})
 }
 
 func TestEachProviderIsSpreadThroughTheSend(t *testing.T) {
 	client := tests.New(t)
 	s := setupCampaign(client)
-	campaign := s.sending(client, "ivy@example.com", "jon@example.com", "kim@other.io")
+	campaign := s.sending(client, "ivy@example.com", "jon@example.com", "kim@gmail.com")
 
 	order := must(model.Related[models.CampaignRecipient](&campaign, "recipients").OrderBy("next_attempt_at").Pluck[string](client.Context(), "email"))
 
-	if len(order) != 5 || order[2] != "kim@other.io" {
+	if len(order) != 5 || order[2] != "kim@gmail.com" {
 		t.Errorf("order = %v", order)
 	}
 }

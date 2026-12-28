@@ -20,6 +20,7 @@ type ContactList struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 
 	Workspace *Workspace      `json:"workspace,omitzero" model:"belongs_to"`
+	Segments  []Segment       `json:"segments,omitzero" model:"has_many,foreign_key=list_id"`
 	Contacts  []ListedContact `json:"contacts,omitzero" model:"belongs_to_many,table=list_members,parent_column=list_id,related_column=contact_id"`
 }
 

@@ -11,7 +11,7 @@ import AppLayout from '@/layouts/AppLayout';
 import { dateTime, number } from '@/lib/format';
 import { label } from '@/lib/labels';
 import { useQuery, useWorkspace } from '@/lib/hooks';
-import type { ApprovedEmail, CampaignStatus, LinkTags, SenderOption } from '@/types';
+import type { ApprovedEmail, CampaignStatus, FilterOptions, LinkTags, Segment, SenderOption } from '@/types';
 
 interface Row {
     id: string;
@@ -34,9 +34,21 @@ interface Props {
     inboxes: { id: string; name: string }[];
     reply_inbox_id: string | null;
     link_tags: LinkTags;
+    segments: Segment[];
+    filter_options: FilterOptions;
 }
 
-export default function Index({ campaigns, lists, senders, emails, inboxes, reply_inbox_id, link_tags }: Props) {
+export default function Index({
+    campaigns,
+    lists,
+    senders,
+    emails,
+    inboxes,
+    reply_inbox_id,
+    link_tags,
+    segments,
+    filter_options,
+}: Props) {
     const { base } = useWorkspace();
     const [creating, setCreating] = useState(useQuery().has('new'));
 
@@ -115,6 +127,8 @@ export default function Index({ campaigns, lists, senders, emails, inboxes, repl
                     inboxes={inboxes}
                     reply_inbox_id={reply_inbox_id}
                     link_tags={link_tags}
+                    segments={segments}
+                    filter_options={filter_options}
                     remembered={campaigns.length > 0}
                     onClose={() => setCreating(false)}
                 />

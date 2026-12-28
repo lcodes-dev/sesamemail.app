@@ -507,6 +507,11 @@ func openConversation(ctx context.Context, inbox *models.Inbox, token models.Rep
 		campaign, err := model.Query[models.Campaign]().WhereEq("id", token.Campaign).WhereEq("workspace_id", inbox.WorkspaceID).First(ctx)
 		if err == nil {
 			conversation.CampaignID = &campaign.ID
+			if contact != nil {
+				if err := models.MarkEngaged(ctx, inbox.WorkspaceID, contact.ID, models.EngagedReply, receivedAt); err != nil {
+					return nil, err
+				}
+			}
 		} else if !db.IsNotFound(err) {
 			return nil, err
 		}

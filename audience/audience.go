@@ -15,8 +15,10 @@ import (
 	"go.laravel.com/urls"
 	"uuid"
 
+	"app/dns"
 	"app/events"
 	"app/jobs"
+	"app/mailbox"
 	"app/models"
 )
 
@@ -177,6 +179,11 @@ func Upsert(ctx context.Context, workspaceID uuid.UUID, member NewMember) (model
 	)
 	if err != nil {
 		return contact, created, err
+	}
+	if created {
+		if err := mailbox.Learn(ctx, dns.DomainOf(email)); err != nil {
+			return contact, created, err
+		}
 	}
 
 	attributes := maps.Clone(contact.Attributes.V)

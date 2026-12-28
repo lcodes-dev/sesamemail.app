@@ -35,6 +35,7 @@ type Workspace struct {
 	BillingSubscription *BillingSubscription `json:"billing_subscription,omitzero" model:"has_one"`
 	ConnectionRegions   []ConnectionRegion   `json:"connection_regions,omitzero" model:"has_many,scope=Active"`
 	ApiKeys             []ApiKey             `json:"api_keys,omitzero" model:"has_many"`
+	Segments            []Segment            `json:"segments,omitzero" model:"has_many"`
 	WebhookEndpoints    []WebhookEndpoint    `json:"webhook_endpoints,omitzero" model:"has_many"`
 	Messages            []Message            `json:"messages,omitzero" model:"has_many"`
 	Suppressions        []Suppression        `json:"suppressions,omitzero" model:"has_many"`

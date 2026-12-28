@@ -20,6 +20,7 @@ import (
 	"app/billing"
 	"app/links"
 	"app/models"
+	"app/segments"
 )
 
 type NewCampaign struct {
@@ -34,6 +35,9 @@ type NewCampaign struct {
 	SkipUnengaged *bool `json:"skip_unengaged"`
 	// LinkTags are the UTM tags its links get.
 	LinkTags *links.Tags `json:"link_tags"`
+	// SegmentID or Filter narrow the list down; without either everyone on it gets the email.
+	SegmentID *uuid.UUID     `json:"segment_id"`
+	Filter    *models.Filter `json:"filter"`
 	// Launch starts it as soon as it's saved, rather than leaving a draft.
 	Launch bool `json:"launch"`
 	// SendAnyway launches it although some of its links don't work.
@@ -55,6 +59,10 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	lists, err := models.AudiencesOf(r, workspace.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	saved, err := model.Related[models.Segment](&workspace, "segments").OrderBy("name").Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -87,10 +95,14 @@ func Index(r *web.Request) *web.Response {
 		"inboxes":        inboxes,
 		"reply_inbox_id": replyInboxID,
 		"link_tags":      tags,
-		"campaigns":      campaigns,
-		"lists":          lists,
-		"senders":        senders,
-		"emails":         emails,
+		"segments":       saved,
+		"filter_options": inertia.Lazy(func(ctx context.Context) (segments.Options, error) {
+			return segments.OptionsOf(ctx, workspace.ID)
+		}),
+		"campaigns": campaigns,
+		"lists":     lists,
+		"senders":   senders,
+		"emails":    emails,
 	})
 }
 
@@ -134,7 +146,17 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	var segment *models.Segment
+	if campaign.SegmentID != nil {
+		found, err := model.Find[models.Segment](r, *campaign.SegmentID)
+		if err != nil {
+			return web.Fail(err)
+		}
+		segment = &found
+	}
+
 	return inertia.Render("campaigns/Show", inertia.Props{
+		"segment":    segment,
 		"link_check": first(check),
 		"list":       list,
 		"version":    version,

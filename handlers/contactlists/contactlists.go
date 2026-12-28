@@ -13,6 +13,7 @@ import (
 
 	"app/access"
 	"app/models"
+	"app/segments"
 )
 
 type SaveList struct {
@@ -98,6 +99,12 @@ func Show(r *web.Request) *web.Response {
 			return page.Appends(url.Values{"status": {string(status)}}), nil
 		}),
 		"list": list,
+		"segments": inertia.Lazy(func(ctx context.Context) ([]models.Segment, error) {
+			return model.Related[models.Segment](&list, "segments").OrderBy("name").Get(ctx)
+		}),
+		"filter_options": inertia.Lazy(func(ctx context.Context) (segments.Options, error) {
+			return segments.OptionsOf(ctx, workspace.ID)
+		}),
 		"counts": inertia.Lazy(func(ctx context.Context) (*models.MemberCounts, error) {
 			counts, err := models.MemberCountsOf(ctx, workspace.ID, list.ID)
 			if err != nil || len(counts) == 0 {
