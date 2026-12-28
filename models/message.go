@@ -114,6 +114,17 @@ type Payload struct {
 	Marketing bool `json:"marketing,omitempty"`
 	// Tags are added to the ones every send carries, such as a campaign's.
 	Tags [][2]string `json:"tags,omitempty"`
+	// Files are the email's attachments.
+	Files []File `json:"files,omitempty"`
+}
+
+// File is a file to send: a reply's is on the storage disk, where the conversation keeps it, and one sent through
+// the API comes with the email and goes with it.
+type File struct {
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type"`
+	Path        string `json:"path,omitempty"`
+	Content     []byte `json:"content,omitempty"`
 }
 
 func (p Payload) Recipients() []string {

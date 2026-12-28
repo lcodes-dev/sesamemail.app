@@ -36,6 +36,7 @@ const (
 	PolicyCampaignStopMinSent         PolicyKey = "campaign.stop_min_sent"
 	PolicyCampaignStopBounceRate      PolicyKey = "campaign.stop_bounce_rate"
 	PolicyCampaignStopComplaintRate   PolicyKey = "campaign.stop_complaint_rate"
+	PolicyInboundKeepDays             PolicyKey = "inbound.keep_days"
 	PolicyEventsRetentionDays         PolicyKey = "events.retention_days"
 )
 

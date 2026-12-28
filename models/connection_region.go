@@ -52,9 +52,13 @@ type ConnectionRegion struct {
 	InboundBucket   *string       `json:"inbound_bucket"`
 	InboundTopicARN *string       `json:"inbound_topic_arn" db:"inbound_topic_arn"`
 	InboundRuleSet  *string       `json:"inbound_rule_set"`
-	ArchivedAt      *time.Time    `json:"archived_at"`
-	CreatedAt       time.Time     `json:"created_at"`
-	UpdatedAt       time.Time     `json:"updated_at"`
+	// InboundKeepDays is how long the bucket was last told to keep received email.
+	InboundKeepDays *int32 `json:"-"`
+	// InboundCheckedAt is up to when every email in the bucket is known to have been handled.
+	InboundCheckedAt *time.Time `json:"-"`
+	ArchivedAt       *time.Time `json:"archived_at"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 
 	AwsConnection *AwsConnection `json:"aws_connection,omitzero" model:"belongs_to"`
 	Workspace     *Workspace     `json:"workspace,omitzero" model:"belongs_to"`

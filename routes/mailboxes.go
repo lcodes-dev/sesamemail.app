@@ -2,7 +2,9 @@ package routes
 
 import (
 	"go.laravel.com/routing"
+	"go.laravel.com/web"
 
+	"app/actions"
 	"app/handlers/conversations"
 	"app/handlers/inboxes"
 )
@@ -25,7 +27,8 @@ func mailboxRoutes(route *routing.Router) {
 	route.Resource("conversations", routing.Resource{Show: conversations.Show, Update: conversations.Update})
 	route.Resource("conversation-batches", routing.Resource{Store: inboxes.Batches{}.Store})
 	route.Prefix("/conversations/{conversation}").Name("conversations.").Group(func(route *routing.Router) {
-		route.Resource("replies", routing.Resource{Store: conversations.Replies{}.Store})
+		route.Limits(web.Limits{Uploads: actions.MaxAttachmentBytes + 1<<20}).
+			Resource("replies", routing.Resource{Store: conversations.Replies{}.Store})
 		route.Resource("retries", routing.Resource{Store: conversations.Retries{}.Store})
 		route.Resource("notes", routing.Resource{Store: conversations.Notes{}.Store})
 		route.Singleton("attachment", routing.Singleton{Show: conversations.Attachment{}.Show})

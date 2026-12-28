@@ -107,7 +107,12 @@ func (c *AwsConnection) LinkExpired(ctx context.Context) bool {
 
 // PermissionsOutdated says the role was made from an older template, so it lacks permissions newer features need.
 func (c *AwsConnection) PermissionsOutdated() bool {
-	return c.StackID != nil && c.TemplateVersion != nil && *c.TemplateVersion < iam.TemplateVersion
+	return c.Lacks(iam.TemplateVersion)
+}
+
+// Lacks says the role was made from a template older than version since, so what that version added isn't allowed.
+func (c *AwsConnection) Lacks(since int) bool {
+	return c.StackID != nil && c.TemplateVersion != nil && int(*c.TemplateVersion) < since
 }
 
 // ConnectionOf is the workspace's own connection, or nil before it has one.

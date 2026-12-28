@@ -84,9 +84,10 @@ export default function Privacy() {
                             bounced.
                         </p>
                         <p>
-                            Email you receive is stored in a private S3 bucket in your AWS account. We also keep a copy
-                            of each conversation (sender, recipients, subject, message text and attachment names), with
-                            your team's replies and notes, so you can read and answer it in Sesame Mail.
+                            Email you receive is stored in a private S3 bucket in your AWS account for one year. We also
+                            keep a copy of each conversation (sender, recipients, subject, message text and attachment
+                            names), with your team's replies, the files attached to them, and notes, so you can read and
+                            answer it in Sesame Mail.
                         </p>
                         <p>Contacts, lists, templates and campaigns are stored with us.</p>
                         <p>

@@ -499,7 +499,7 @@ func TestUpdatingPermissionsFindsTheDNSProviderOfDomainsStillWaiting(t *testing.
 	finish(client, started)
 
 	connection := connectionOf(client, &workspace)
-	check(model.Update(client.Context(), &connection, db.Values{"template_version": iam.TemplateVersion - 1}))
+	check(model.Update(client.Context(), &connection, db.Values{"template_version": iam.DnsSetupSince - 1}))
 	region := tests.SendingRegion(client, &workspace, "eu-west-1")
 	waiting := tests.Identity(client, &region, models.DomainIdentity, "cloudflare-acme.io")
 	tests.FakeAWS(client).Deny("ses:CreateDnsSetupUrl")
@@ -533,7 +533,7 @@ func TestOutdatedPermissionsNeedTheOwnerOnTheOverviewAndInTheDomainDrawer(t *tes
 
 	client.ActingAs(&owner).Get(overview).AssertProp("permissions_outdated", false).AssertProp("update_permissions_url", nil)
 
-	check(model.Update(client.Context(), &connection, db.Values{"template_version": iam.TemplateVersion - 1}))
+	check(model.Update(client.Context(), &connection, db.Values{"template_version": iam.DnsSetupSince - 1}))
 	link := client.ActingAs(&owner).Get(overview).
 		AssertProp("permissions_outdated", true).
 		AssertProp("needs", nil).

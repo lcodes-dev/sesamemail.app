@@ -23,6 +23,7 @@ export interface Pane {
     sent: { ses_message_id: string; subject: string | null; sent_at: string; events: string[] }[];
     previous: Conversation[];
     saved_replies: { id: string; name: string; body: string }[];
+    refused_types: string[];
 }
 
 export interface Member {

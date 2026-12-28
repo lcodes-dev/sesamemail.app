@@ -1,7 +1,11 @@
 package sends
 
 import (
+	"cmp"
+	"encoding/base64"
+	"mime"
 	"net/http"
+	"path"
 
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -9,6 +13,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/email"
 	"app/models"
 )
 
@@ -25,6 +30,22 @@ type SendEmail struct {
 	Data      map[string]any `json:"data"`
 	ClientRef *string        `json:"client_ref"`
 	Region    string         `json:"region"`
+	// Attachments carry their content in base64, which counts toward the size of the send.
+	Attachments []Attachment `json:"attachments"`
+}
+
+type Attachment struct {
+	Filename    string `json:"filename"`
+	Content     string `json:"content"`
+	ContentType string `json:"content_type"`
+}
+
+func (f *Attachment) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Filename, rule.Required, rule.Max(255)),
+		rule.Field(&f.Content, rule.Required),
+		rule.Field(&f.ContentType, rule.Max(127)),
+	)
 }
 
 func (f *SendEmail) Rules() validation.Rules {
@@ -40,6 +61,7 @@ func (f *SendEmail) Rules() validation.Rules {
 		rule.Field(&f.Template, rule.Max(255)),
 		rule.Field(&f.ClientRef, rule.Max(255)),
 		rule.Field(&f.Region, rule.Max(32)),
+		rule.Field(&f.Attachments, rule.Max(20)),
 	)
 }
 
@@ -72,6 +94,21 @@ func Store(r *web.Request) *web.Response {
 		subject, html, text = rendered.Subject, &rendered.HTML, rendered.Text
 	}
 
+	files := make([]models.File, len(form.Attachments))
+	for i, attachment := range form.Attachments {
+		content, err := base64.StdEncoding.DecodeString(attachment.Content)
+		if err != nil {
+			return web.Fail(invalid("The content of " + attachment.Filename + " isn't valid base64."))
+		}
+		if refused := email.RefusedType(attachment.Filename); refused != "" {
+			return web.Fail(invalid("Email providers refuse ." + refused + " files, so " + attachment.Filename + " can't be sent."))
+		}
+		files[i] = models.File{Filename: attachment.Filename, Content: content, ContentType: attachment.ContentType}
+		if files[i].ContentType == "" {
+			files[i].ContentType = cmp.Or(mime.TypeByExtension(path.Ext(attachment.Filename)), "application/octet-stream")
+		}
+	}
+
 	outgoing := actions.Outgoing{
 		Payload: models.Payload{
 			From:    form.From,
@@ -82,6 +119,7 @@ func Store(r *web.Request) *web.Response {
 			Subject: subject,
 			HTML:    html,
 			Text:    text,
+			Files:   files,
 		},
 		Region:    form.Region,
 		ClientRef: form.ClientRef,

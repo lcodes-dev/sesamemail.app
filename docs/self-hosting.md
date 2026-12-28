@@ -25,7 +25,7 @@ You don't create anything else in AWS by hand. Sesame's setup page connects the 
 | Outbound email | $0.10 per 1,000 à la carte, or $0.16 on Essentials. Attachments are $0.12 per GB. |
 | Inbound email | $0.10 per 1,000, plus $0.09 per 1,000 chunks of 256 KB |
 | SNS notifications to Sesame | The first 100,000 a month are free, then $0.60 per million |
-| S3 for received mail (kept 30 days) | Cents |
+| S3 for received mail (kept 1 year) | Cents |
 
 For example, 20,000 emails a month cost about $2 à la carte, plus the server.
 

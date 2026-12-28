@@ -327,6 +327,14 @@ export interface Conversation {
     campaign?: { id: string; name: string } | null;
 }
 
+export interface Attachment {
+    filename: string;
+    content_type: string;
+    size: number;
+    content_id?: string;
+    inline?: boolean;
+}
+
 export interface ConversationMessage {
     id: string;
     conversation_id: string;
@@ -341,6 +349,7 @@ export interface ConversationMessage {
     text: string;
     html: string | null;
     verdicts: { spf: boolean; dkim: boolean; dmarc: boolean; spam: boolean; virus: boolean };
-    attachments: { filename: string; content_type: string; size: number }[];
+    attachments: Attachment[];
+    files_gone: boolean;
     created_at: string;
 }

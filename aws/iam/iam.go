@@ -77,6 +77,7 @@ func NewPolicy(partition string) Policy {
 					"s3:PutBucketPolicy",
 					"s3:PutLifecycleConfiguration",
 					"s3:GetObject",
+					"s3:ListBucket",
 				},
 			},
 			{Sid: "SesameWhoAmI", Effect: "Allow", Resource: "*", Action: "sts:GetCallerIdentity"},
@@ -92,7 +93,14 @@ func (p Policy) JSON() string {
 
 // TemplateVersion is bumped when the policy changes; connections made from an older version are offered
 // "Update permissions".
-const TemplateVersion = 5
+const TemplateVersion = 6
+
+// The template versions that brought the permissions a feature can't do without: older roles keep every other feature.
+const (
+	DnsSetupSince     = 4
+	ReceivingSince    = 5
+	ListsInboundSince = 6
+)
 
 func TemplateName() string {
 	return fmt.Sprintf("sesame-role-v%d.yaml", TemplateVersion)

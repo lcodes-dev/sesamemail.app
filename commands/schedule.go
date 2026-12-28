@@ -34,6 +34,8 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("regions.refresh_quotas", sending.RefreshQuotas).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("guardrails.pause_unhealthy", sending.PauseUnhealthy).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("aws.unsubscribe_lapsed", actions.UnsubscribeLapsedWorkspaces).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
+	s.Call("inbound.keep_mail", inbound.KeepMail).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
+	s.Call("inbound.recover_missed", inbound.RecoverMissed).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("events.prune", ingest.Prune).Daily().OnOneRunner().WithoutOverlapping()
 	s.Call("mcp_calls.prune", models.PruneMcpCalls).Daily().OnOneRunner().WithoutOverlapping()
 }

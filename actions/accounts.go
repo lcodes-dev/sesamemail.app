@@ -23,7 +23,7 @@ type AccountDeletion struct {
 	Workspaces []DeletedWorkspace
 	// LeftWorkspaces have another owner, so they stay and only lose the user.
 	LeftWorkspaces []models.Workspace
-	// Files are the stored files of the deleted workspaces: template images and contact imports.
+	// Files are the stored files of the deleted workspaces: template images, contact imports and the files of replies.
 	Files []StoredFile
 	// Blockers say why the account can't be deleted yet.
 	Blockers []string
@@ -251,6 +251,15 @@ func storedFiles(ctx context.Context, workspaceIDs []uuid.UUID) ([]StoredFile, e
 	}
 	for _, imp := range imports {
 		files = append(files, StoredFile{Path: imp.Path()})
+	}
+
+	for _, id := range workspaceIDs {
+		for path, err := range storage.AllFiles(ctx, attachmentsFolder(id)) {
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, StoredFile{Path: path})
+		}
 	}
 
 	return files, nil

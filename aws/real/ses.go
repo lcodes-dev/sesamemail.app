@@ -414,6 +414,13 @@ func (a *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 	for _, header := range email.Headers {
 		message.Headers = append(message.Headers, sestypes.MessageHeader{Name: &header[0], Value: &header[1]})
 	}
+	for _, file := range email.Attachments {
+		message.Attachments = append(message.Attachments, sestypes.Attachment{
+			FileName: &file.Filename, ContentType: &file.ContentType, RawContent: file.Body,
+			ContentDisposition:      sestypes.AttachmentContentDispositionAttachment,
+			ContentTransferEncoding: sestypes.AttachmentContentTransferEncodingBase64,
+		})
+	}
 	tags := make([]sestypes.MessageTag, len(email.Tags))
 	for i, tag := range email.Tags {
 		tags[i] = sestypes.MessageTag{Name: &tag[0], Value: &tag[1]}

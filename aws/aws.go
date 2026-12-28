@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"time"
 
 	"uuid"
 )
@@ -77,6 +78,8 @@ type Driver interface {
 	// SES receiving & S3 inbound bucket
 	// CreateInboundBucket makes a private bucket SES may write into. It succeeds when the bucket already exists.
 	CreateInboundBucket(ctx context.Context, target Target, bucket, accountID string) error
+	// KeepInboundMail has the bucket delete each email after days.
+	KeepInboundMail(ctx context.Context, target Target, bucket string, days int) error
 	// AllowSesPublish lets SES in this account publish to the topic.
 	AllowSesPublish(ctx context.Context, target Target, topicARN, accountID string) error
 	// ActiveRuleSet is "" when the region has none. Only one can be active: an account that already receives
@@ -90,7 +93,10 @@ type Driver interface {
 	PutReceiptRule(ctx context.Context, target Target, ruleSet string, rule ReceiptRule) error
 	// DeleteReceiptRule succeeds when the rule is already gone.
 	DeleteReceiptRule(ctx context.Context, target Target, ruleSet, name string) error
+	// InboundObject reads one received email, or returns ErrObjectGone once the bucket has deleted it.
 	InboundObject(ctx context.Context, target Target, bucket, key string) ([]byte, error)
+	// InboundObjects lists the emails stored under prefix since then, in no particular order.
+	InboundObjects(ctx context.Context, target Target, bucket, prefix string, since time.Time) ([]StoredObject, error)
 }
 
 // ReceiptRule stores email in Bucket under Prefix and reports it to TopicARN. Read back, Bucket, Prefix and
@@ -102,6 +108,14 @@ type ReceiptRule struct {
 	Prefix     string
 	TopicARN   string
 	Disabled   bool
+}
+
+// ErrObjectGone means the bucket no longer has the email.
+var ErrObjectGone = errors.New("the bucket no longer has this email")
+
+type StoredObject struct {
+	Key      string
+	StoredAt time.Time
 }
 
 type EventDestination struct {
@@ -234,6 +248,12 @@ const (
 	DkimNotStarted       DkimStatus = "not_started"
 )
 
+type Attachment struct {
+	Filename    string
+	ContentType string
+	Body        []byte
+}
+
 type OutgoingEmail struct {
 	From             string
 	To               []string
@@ -246,6 +266,7 @@ type OutgoingEmail struct {
 	ConfigurationSet string
 	Tags             [][2]string
 	Headers          [][2]string
+	Attachments      []Attachment
 }
 
 func (e OutgoingEmail) Recipients() []string {

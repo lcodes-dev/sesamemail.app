@@ -3,12 +3,14 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
+	"go.laravel.com/storage"
 	"uuid"
 
 	"app/aws"
@@ -170,6 +172,10 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	if err != nil {
 		return aws.SendOutcome{}, err
 	}
+	files, err := readFiles(ctx, content.Files)
+	if err != nil {
+		return aws.SendOutcome{}, &notSent{err}
+	}
 	attempts, err := model.Related[models.SendAttempt](message, "send_attempts").Count(ctx)
 	if err != nil {
 		return aws.SendOutcome{}, err
@@ -180,6 +186,7 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	}
 
 	email := content.Outgoing()
+	email.Attachments = files
 	email.ConfigurationSet = deref(region.ConfigSet)
 	if content.Marketing {
 		email.ConfigurationSet = deref(region.MktgConfigSet)
@@ -211,6 +218,22 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	})
 
 	return outcome, err
+}
+
+func readFiles(ctx context.Context, files []models.File) ([]aws.Attachment, error) {
+	attachments := make([]aws.Attachment, len(files))
+	for i, file := range files {
+		body := file.Content
+		if file.Path != "" {
+			var err error
+			if body, err = storage.Get(ctx, file.Path); err != nil {
+				return nil, fmt.Errorf("read %s: %w", file.Filename, err)
+			}
+		}
+		attachments[i] = aws.Attachment{Filename: file.Filename, ContentType: file.ContentType, Body: body}
+	}
+
+	return attachments, nil
 }
 
 // claimMessageForSending locks the message and marks it sending. It returns nil when there's nothing left to do, and claimed false

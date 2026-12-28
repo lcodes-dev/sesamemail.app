@@ -169,3 +169,9 @@ export function when(value: string) {
 
     return date === calendarDay(Date.now() - 86_400_000) ? 'Yesterday' : day(value);
 }
+
+export function fileSize(bytes: number) {
+    return bytes < 1024 * 1024
+        ? `${Math.max(1, Math.ceil(bytes / 1024))} KB`
+        : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}

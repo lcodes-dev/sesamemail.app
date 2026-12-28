@@ -5,30 +5,46 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/base64"
+	"html"
 	"io"
 	"mime"
 	"mime/multipart"
 	"mime/quotedprintable"
 	"net/mail"
+	"net/textproto"
+	"net/url"
 	"slices"
 	"strings"
 )
 
-// Parsed is a received MIME message, read once: its headers, first text and HTML bodies, and attachments.
+// Parsed is a received MIME message, read once: its headers, its text and HTML bodies, and every other part as an
+// attachment.
 type Parsed struct {
 	Header      mail.Header
 	Text        string
 	HTML        string
 	Attachments []Part
+	leaves      int
 }
 
+// Part is a file in the message. Number is its place among all the message's parts, which stays the same however the
+// parser sorts bodies from files.
 type Part struct {
+	Number      int
 	Filename    string
 	ContentType string
+	ContentID   string
 	Body        []byte
 }
 
-var mimeWords = mime.WordDecoder{}
+// Shown says whether the message's HTML shows the image in place.
+func (p Part) Shown(html string) bool {
+	return p.ContentID != "" && strings.HasPrefix(p.ContentType, "image/") &&
+		(strings.Contains(html, "cid:"+p.ContentID) || strings.Contains(html, "cid:"+url.PathEscape(p.ContentID)))
+}
+
+// maxDepth is deeper than any real message nests its parts.
+const maxDepth = 20
 
 // Parse reads raw MIME. It returns false only when the headers can't be read at all.
 func Parse(raw []byte) (*Parsed, bool) {
@@ -36,43 +52,123 @@ func Parse(raw []byte) (*Parsed, bool) {
 	if err != nil {
 		return nil, false
 	}
+	cleanHeader(message.Header)
 	parsed := &Parsed{Header: message.Header}
-	parsed.walk(message.Header.Get("Content-Type"), message.Header.Get("Content-Transfer-Encoding"),
-		message.Header.Get("Content-Disposition"), message.Body)
+	found := parsed.walk(textproto.MIMEHeader(message.Header), message.Body, 0)
+	parsed.Text, parsed.HTML = found.text, found.html
 
 	return parsed, true
 }
 
-func (e *Parsed) walk(contentType, encoding, disposition string, body io.Reader) {
-	mediaType, params, err := mime.ParseMediaType(contentType)
-	if err != nil {
+// body is what a part adds to the message itself, rather than to its files.
+type body struct{ text, html string }
+
+func (e *Parsed) walk(header textproto.MIMEHeader, content io.Reader, depth int) body {
+	mediaType, params := parameters(header, "Content-Type")
+	if !strings.Contains(mediaType, "/") {
 		mediaType = "text/plain"
 	}
-
 	if strings.HasPrefix(mediaType, "multipart/") {
-		reader := multipart.NewReader(body, params["boundary"])
-		for {
+		var parts []body
+		reader := multipart.NewReader(content, params["boundary"])
+		for depth < maxDepth {
 			part, err := reader.NextRawPart()
 			if err != nil {
-				return
+				break
 			}
-			e.walk(part.Header.Get("Content-Type"), part.Header.Get("Content-Transfer-Encoding"),
-				part.Header.Get("Content-Disposition"), part)
+			parts = append(parts, e.walk(part.Header, part, depth+1))
+		}
+		if mediaType == "multipart/alternative" {
+			return either(parts)
+		}
+		return joined(parts)
+	}
+
+	number := e.leaves
+	e.leaves++
+	decoded, _ := io.ReadAll(decodeMIME(header.Get("Content-Transfer-Encoding"), content))
+	disposition, dispositionParams := parameters(header, "Content-Disposition")
+	filename := cmp.Or(dispositionParams["filename"], params["name"])
+	if disposition != "attachment" && filename == "" {
+		switch mediaType {
+		case "text/plain":
+			return body{text: toUTF8(decoded, params["charset"])}
+		case "text/html":
+			return body{html: toUTF8(decoded, cmp.Or(params["charset"], charsetOf(decoded)))}
+		}
+	}
+	e.Attachments = append(e.Attachments, Part{
+		Number:      number,
+		Filename:    cmp.Or(filename, nameFor(mediaType)),
+		ContentType: mediaType,
+		ContentID:   strings.Trim(strings.TrimSpace(header.Get("Content-Id")), "<>"),
+		Body:        decoded,
+	})
+
+	return body{}
+}
+
+// either takes the first text and the first HTML of parts that say the same thing twice.
+func either(parts []body) body {
+	var chosen body
+	for _, part := range parts {
+		chosen.text = cmp.Or(chosen.text, part.text)
+		chosen.html = cmp.Or(chosen.html, part.html)
+	}
+
+	return chosen
+}
+
+// joined puts the pieces of a message split around its files back together. A piece only one version has, such as a
+// mailing list's plain text footer under an HTML email, is added to the other too.
+func joined(parts []body) body {
+	var hasText, hasHTML bool
+	for _, part := range parts {
+		hasText = hasText || part.text != ""
+		hasHTML = hasHTML || part.html != ""
+	}
+	var texts, htmls []string
+	for _, part := range parts {
+		if part.text == "" && part.html != "" && hasText {
+			part.text = PlainText(part.html)
+		} else if part.html == "" && strings.TrimSpace(part.text) != "" && hasHTML {
+			part.html = `<div style="white-space: pre-wrap">` + html.EscapeString(part.text) + "</div>"
+		}
+		if part.text != "" {
+			texts = append(texts, part.text)
+		}
+		if part.html != "" {
+			htmls = append(htmls, part.html)
 		}
 	}
 
-	decoded, _ := io.ReadAll(decodeMIME(encoding, body))
-	dispositionType, dispositionParams, _ := mime.ParseMediaType(disposition)
-	filename := cmp.Or(dispositionParams["filename"], params["name"])
-	switch {
-	case dispositionType == "attachment" || filename != "" && !strings.HasPrefix(mediaType, "text/"):
-		name, _ := mimeWords.DecodeHeader(cmp.Or(filename, "attachment"))
-		e.Attachments = append(e.Attachments, Part{Filename: name, ContentType: mediaType, Body: decoded})
-	case mediaType == "text/plain" && e.Text == "":
-		e.Text = string(decoded)
-	case mediaType == "text/html" && e.HTML == "":
-		e.HTML = string(decoded)
+	return body{text: strings.Join(texts, "\n"), html: strings.Join(htmls, "\n")}
+}
+
+// nameFor names a part that came without a filename after its type.
+func nameFor(mediaType string) string {
+	switch mediaType {
+	case "message/rfc822":
+		return "forwarded.eml"
+	case "text/calendar":
+		return "invite.ics"
+	case "text/plain", "message/delivery-status":
+		return "attachment.txt"
+	case "text/html":
+		return "attachment.html"
+	case "image/jpeg":
+		return "image.jpg"
 	}
+	kind, subtype, _ := strings.Cut(mediaType, "/")
+	if kind == "image" {
+		subtype, _, _ = strings.Cut(subtype, "+")
+		return "image." + strings.TrimPrefix(subtype, "x-")
+	}
+	if extensions, _ := mime.ExtensionsByType(mediaType); len(extensions) > 0 {
+		return "attachment" + extensions[0]
+	}
+
+	return "attachment"
 }
 
 func decodeMIME(encoding string, body io.Reader) io.Reader {
@@ -106,12 +202,7 @@ func (l *lineless) Read(p []byte) (int, error) {
 }
 
 func (e *Parsed) Subject() string {
-	subject, err := mimeWords.DecodeHeader(e.Header.Get("Subject"))
-	if err != nil {
-		return e.Header.Get("Subject")
-	}
-
-	return subject
+	return decodeWords(e.Header.Get("Subject"))
 }
 
 // From is the first sender, its address lowercased.
@@ -128,7 +219,11 @@ func (e *Parsed) From() (address string, name *string) {
 }
 
 func (e *Parsed) Addresses(header string) []*mail.Address {
-	addresses, _ := e.Header.AddressList(header)
+	parser := mail.AddressParser{WordDecoder: &headerWords}
+	addresses, _ := parser.ParseList(e.Header.Get(header))
+	for _, address := range addresses {
+		address.Name, address.Address = clean(address.Name), clean(address.Address)
+	}
 
 	return addresses
 }

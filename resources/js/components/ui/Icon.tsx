@@ -53,6 +53,7 @@ const paths = {
         </>
     ),
     menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+    paperclip: <path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17a1.7 1.7 0 0 1-2.4-2.4L15 7" />,
     close: <path d="M6 6l12 12M18 6L6 18" />,
     moon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />,
     sun: (

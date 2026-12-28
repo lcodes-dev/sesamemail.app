@@ -5,6 +5,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
+	"go.laravel.com/web"
 
 	"app/access"
 	"app/handlers/api/contacts"
@@ -17,7 +18,7 @@ func API(route *routing.Router, cfg *config.Config) {
 	route.Get("/openapi.json", developers.APIDocs{}.Spec)
 
 	route.Name("api.").Middleware(auth.Via(access.APIKey), middleware.ThrottlePerMinute(600)).Group(func(route *routing.Router) {
-		route.Post("/send", sends.Store)
+		route.Post("/send", sends.Store).Limits(web.Limits{Body: 12 << 20})
 
 		route.Middleware(access.MarketingAPI{}).Group(func(route *routing.Router) {
 			route.Resource("lists", routing.Resource{

@@ -563,6 +563,31 @@
                     "region": {
                         "type": "string",
                         "description": "Send from this region. By default the workspace's home region, or the first region where the sender is verified."
+                    },
+                    "attachments": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "description": "Files to attach. The whole request, attachments included, can be up to 10 MB.",
+                        "items": {
+                            "type": "object",
+                            "required": ["filename", "content"],
+                            "properties": {
+                                "filename": {
+                                    "type": "string",
+                                    "maxLength": 255
+                                },
+                                "content": {
+                                    "type": "string",
+                                    "format": "byte",
+                                    "description": "The file, in base64."
+                                },
+                                "content_type": {
+                                    "type": "string",
+                                    "maxLength": 127,
+                                    "description": "By default, read from the filename."
+                                }
+                            }
+                        }
                     }
                 }
             },
