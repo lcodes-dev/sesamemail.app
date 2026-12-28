@@ -55,6 +55,8 @@ type AWS struct {
 	activeRuleSets map[string]string
 	receiptRules   map[key][]aws.ReceiptRule
 	objects        map[key]object
+	// subscriptions are the ARNs of webhook endpoints, by topic and address.
+	subscriptions map[key]string
 	// keepDays is how long each bucket keeps received email.
 	keepDays map[string]int
 	// published are DNS answers the customer has outside Sesame, such as a mail provider's MX, keyed by type and host.
@@ -90,6 +92,7 @@ func New(productionRegion string, throttle func(ctx context.Context, target aws.
 		activeRuleSets:      map[string]string{},
 		receiptRules:        map[key][]aws.ReceiptRule{},
 		objects:             map[key]object{},
+		subscriptions:       map[key]string{},
 		keepDays:            map[string]int{},
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"go.laravel.com/str"
@@ -97,12 +98,20 @@ func (f *AWS) OpenTopic(ctx context.Context, target aws.Target, _ string) error 
 	return f.call(ctx, "sns:SetTopicAttributes", target)
 }
 
-func (f *AWS) SubscribeHTTPS(ctx context.Context, target aws.Target, topicARN, _ string) (string, error) {
+func (f *AWS) SubscribeHTTPS(ctx context.Context, target aws.Target, topicARN, endpoint string) (string, error) {
 	if err := f.call(ctx, "sns:Subscribe", target); err != nil {
 		return "", err
 	}
 
-	return topicARN + ":" + str.UUID7(), nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	k := key{topicARN, endpoint}
+	if f.subscriptions[k] == "" {
+		f.subscriptions[k] = topicARN + ":" + str.UUID7()
+	}
+
+	return f.subscriptions[k], nil
 }
 
 func (f *AWS) Unsubscribe(ctx context.Context, target aws.Target, subscriptionARN string) error {
@@ -112,6 +121,7 @@ func (f *AWS) Unsubscribe(ctx context.Context, target aws.Target, subscriptionAR
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	maps.DeleteFunc(f.subscriptions, func(_ key, arn string) bool { return arn == subscriptionARN })
 	f.unsubscribedARNs = append(f.unsubscribedARNs, subscriptionARN)
 
 	return nil

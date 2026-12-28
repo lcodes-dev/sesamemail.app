@@ -257,23 +257,50 @@ func TestOwnersCanDisconnectAwsAccountAndUnsubscribeWebhooks(t *testing.T) {
 	client.AssertDatabaseHas("audit_logs", db.Values{"action": "aws_connection.disconnected", "workspace_id": workspace.ID})
 }
 
-func TestStaleWebhookNotificationsSelfUnsubscribe(t *testing.T) {
+func TestOnlyRegionsTheAppKnowsUnsubscribe(t *testing.T) {
 	client := tests.New(t)
-	unsubURL := "https://sns.eu-west-1.amazonaws.com/?Action=Unsubscribe&SubscriptionArn=arn:aws:sns:eu-west-1:123:sesame-events:old"
+	_, region := ingestible(client)
+	check(model.Update(client.Context(), &region, db.Values{"archived_at": client.Now()}))
 	msg := aws.SNSMessage{
 		Type:           "Notification",
 		MessageID:      "stale-1",
-		TopicARN:       "arn:aws:sns:eu-west-1:123456789012:sesame-events",
+		TopicARN:       *region.TopicARN,
 		Message:        `{"eventType":"Delivery"}`,
 		Signature:      "fake-signature",
-		UnsubscribeURL: unsubURL,
+		UnsubscribeURL: "https://sns.eu-west-1.amazonaws.com/?Action=Unsubscribe&SubscriptionArn=old",
 	}
 
-	// Deleted region ID triggers self-unsubscribe via SNS UnsubscribeURL.
 	client.PostJSON("/webhooks/ses/events/"+uuid.NewV7().String(), msg).AssertOK()
+	if got := tests.FakeAWS(client).UnsubscribedURLs(); len(got) != 0 {
+		t.Errorf("an unknown region unsubscribed %v", got)
+	}
+	client.PostJSON("/webhooks/ses/events/"+region.ID.String(), msg).AssertOK()
+	if got := tests.FakeAWS(client).UnsubscribedURLs(); len(got) != 1 || got[0] != msg.UnsubscribeURL {
+		t.Errorf("unsubscribed URLs = %v; want [%s]", got, msg.UnsubscribeURL)
+	}
+}
 
-	if got := tests.FakeAWS(client).UnsubscribedURLs(); len(got) != 1 || got[0] != unsubURL {
-		t.Errorf("unsubscribed URLs = %v; want [%s]", got, unsubURL)
+func TestALostSubscriptionComesBack(t *testing.T) {
+	client := tests.New(t)
+	_, broken := ingestible(client)
+	_, region := ingestible(client)
+	ctx := client.Context()
+	keep := func() string {
+		check(actions.KeepSubscriptions(ctx))
+		client.Refresh(&region)
+
+		return *region.SubscriptionARN
+	}
+	first := keep()
+	if again := keep(); again != first {
+		t.Errorf("a subscription that was there changed from %s to %s", first, again)
+	}
+	check(tests.FakeAWS(client).Unsubscribe(ctx, region.Target(), first))
+	// One account that can't be reached doesn't keep the others from being looked at.
+	check(model.Update(ctx, &broken, db.Values{"region": "eu-north-1"}))
+	tests.FakeAWS(client).DenyIn("eu-north-1", "sns:Subscribe")
+	if again := keep(); again == first {
+		t.Error("the lost subscription didn't come back")
 	}
 }
 
