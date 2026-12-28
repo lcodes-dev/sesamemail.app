@@ -19,6 +19,7 @@ import (
 	"app/ses/inbound"
 	"app/ses/ingest"
 	"app/ses/sending"
+	"app/tracking"
 	"app/webhooks"
 )
 
@@ -53,6 +54,7 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("mailbox.classify", mailbox.Refresh).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("events.prune", ingest.Prune).Daily().OnOneRunner().WithoutOverlapping()
 	s.Call("suppressions.restore_blocked", ingest.RestoreBlocked).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
+	s.Call("tracking.watch", tracking.Watch).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("dmarc.prune", dmarc.Prune).Daily().OnOneRunner().WithoutOverlapping()
 	s.Call("webhooks.prune", webhooks.Prune).Daily().OnOneRunner().WithoutOverlapping()
 	s.Call("campaigns.forget_relayed", actions.ForgetRelayed).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)

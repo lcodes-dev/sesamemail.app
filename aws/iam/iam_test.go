@@ -17,13 +17,13 @@ func TestAssumedRoleSessionsBecomeTheirRole(t *testing.T) {
 }
 
 func TestThePolicyUsesTheCallersPartition(t *testing.T) {
-	if got := NewPolicy("aws-us-gov").Statement[1].Resource; got != "arn:aws-us-gov:sns:*:*:sesame-*" {
+	if got := NewPolicy("aws-us-gov", false).Statement[1].Resource; got != "arn:aws-us-gov:sns:*:*:sesame-*" {
 		t.Errorf("resource = %q", got)
 	}
 }
 
 func TestThePolicyRequiresNoSQSPermissions(t *testing.T) {
-	for _, stmt := range NewPolicy("aws").Statement {
+	for _, stmt := range NewPolicy("aws", false).Statement {
 		if stmt.Sid == "SesameEventQueue" {
 			t.Error("unexpected SesameEventQueue SQS statement in IAM policy")
 		}

@@ -8,6 +8,8 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/config v1.34.3
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.3
+	github.com/aws/aws-sdk-go-v2/service/acm v1.56.2
+	github.com/aws/aws-sdk-go-v2/service/cloudfront v1.81.1
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.3
 	github.com/aws/aws-sdk-go-v2/service/ses v1.45.3
 	github.com/aws/aws-sdk-go-v2/service/sesv2 v1.83.2

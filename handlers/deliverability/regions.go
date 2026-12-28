@@ -2,6 +2,7 @@ package deliverability
 
 import (
 	"context"
+	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
@@ -15,6 +16,7 @@ import (
 	"app/access"
 	"app/actions"
 	"app/aws/iam"
+	"app/dns"
 	"app/models"
 )
 
@@ -36,11 +38,14 @@ type regionSettings struct {
 	// Suggested is a region that sends enough, steadily enough, for dedicated IPs to help.
 	Suggested bool `json:"suggested"`
 	// Emails and Cost are the last 30 days' campaigns and what they would have cost from dedicated IPs.
-	Emails          int64   `json:"emails"`
-	Cost            float64 `json:"cost"`
-	FromDedicated   *int64  `json:"from_dedicated"`
-	EveryRegion     bool    `json:"every_region"`
-	ChecksAddresses bool    `json:"checks_addresses"`
+	Emails            int64             `json:"emails"`
+	Cost              float64           `json:"cost"`
+	FromDedicated     *int64            `json:"from_dedicated"`
+	Listings          []dns.Listing     `json:"listings"`
+	ListingsCheckedAt *time.Time        `json:"listings_checked_at"`
+	EveryRegion       bool              `json:"every_region"`
+	ChecksAddresses   bool              `json:"checks_addresses"`
+	Tracking          *trackingSettings `json:"tracking"`
 }
 
 func regionsOf(ctx context.Context, workspace *models.Workspace) ([]regionSettings, error) {
@@ -52,10 +57,17 @@ func regionsOf(ctx context.Context, workspace *models.Workspace) ([]regionSettin
 	for i, region := range regions {
 		row := regionSettings{
 			ID: region.ID, Region: region.Region, Dedicated: region.DedicatedPool != nil, IPs: []string{},
+			Listings: []dns.Listing{}, ListingsCheckedAt: region.ListingsCheckedAt,
 			EveryRegion: region.EveryRegion, ChecksAddresses: region.ChecksAddresses,
 		}
 		if region.DedicatedIPs != nil {
 			row.IPs = region.DedicatedIPs.V
+		}
+		if region.Listings != nil {
+			row.Listings = region.Listings.V
+		}
+		if row.Tracking, err = trackingOf(ctx, &region); err != nil {
+			return nil, err
 		}
 		if row.Emails, row.Suggested, err = steadyVolume(ctx, &region); err != nil {
 			return nil, err

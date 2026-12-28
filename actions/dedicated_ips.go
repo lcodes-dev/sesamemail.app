@@ -3,13 +3,16 @@ package actions
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
 	"app/aws"
+	"app/dns"
 	"app/models"
+	"app/notifications"
 	"app/services"
 )
 
@@ -102,7 +105,8 @@ func changeRegion(ctx context.Context, region *models.ConnectionRegion, user *mo
 	})
 }
 
-// RefreshDedicatedIPs reads which IPs each pool has now, since AWS adds and removes them with volume.
+// RefreshDedicatedIPs reads which IPs each pool has now, since AWS adds and removes them with volume, and whether a
+// block list has them.
 func RefreshDedicatedIPs(ctx context.Context) error {
 	regions, err := model.Query[models.ConnectionRegion]().WhereNotNull("dedicated_pool").WhereNull("archived_at").Get(ctx)
 	if err != nil || len(regions) == 0 {
@@ -125,6 +129,51 @@ func RefreshDedicatedIPs(ctx context.Context) error {
 		if err := model.Update(ctx, &regions[i], db.Values{"dedicated_ips": db.NewJSON(ips)}); err != nil {
 			return err
 		}
+		if err := checkBlockLists(ctx, &regions[i], ips); err != nil {
+			slog.WarnContext(ctx, "couldn't check the block lists", "region", regions[i].ID, "error", err)
+		}
+	}
+
+	return nil
+}
+
+// checkBlockLists tells the owners about a listing once, when it's new: getting off the list is theirs to ask for.
+func checkBlockLists(ctx context.Context, region *models.ConnectionRegion, ips []string) error {
+	domains, err := model.Query[models.Identity]().WhereEq("connection_region_id", region.ID).WhereEq("kind", models.DomainIdentity).
+		WhereEq("receiving", false).WhereEq("status", models.IdentityVerified).Pluck[string](ctx, "name")
+	if err != nil {
+		return err
+	}
+	services := services.From(ctx)
+	listings, err := dns.Listings(ctx, services.DNS, services.Sesame.SpamhausKey, ips, domains)
+	if err != nil {
+		return err
+	}
+	var known []dns.Listing
+	if region.Listings != nil {
+		known = region.Listings.V
+	}
+	if err := model.Update(ctx, region, db.Values{"listings": db.NewJSON(listings), "listings_checked_at": date.Now(ctx)}); err != nil {
+		return err
+	}
+	for _, listing := range listings {
+		if slices.Contains(known, listing) {
+			continue
+		}
+		workspace, err := model.Find[models.Workspace](ctx, region.WorkspaceID)
+		if err != nil {
+			return err
+		}
+
+		return notifications.TellOwners(ctx, &workspace, notifications.Notice{
+			Subject: listing.Name + " is on a block list",
+			Title:   "On " + listing.List + "’s block list",
+			Body: []string{
+				listing.List + " says " + listing.Name + " sent spam, so some providers may refuse your campaigns.",
+				"Look for what caused it first, such as an old list or a jump in volume. Then ask " + listing.List + " to remove it: only you can.",
+			},
+			Action: "Open " + listing.List, URL: listing.URL,
+		})
 	}
 
 	return nil

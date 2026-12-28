@@ -352,7 +352,7 @@ func TestPublishingUploadsTheTemplateAndOpensTheTopic(t *testing.T) {
 
 	client.Command("aws:publish-template").AssertSuccessful()
 
-	client.Disk("aws_templates").AssertContents(iam.TemplateName(), iam.CloudFormationTemplate("aws", "", "", ""))
+	client.Disk("aws_templates").AssertContents(iam.TemplateName(), iam.CloudFormationTemplate("aws", "", "", "", false))
 	aws := tests.FakeAWS(client)
 	if aws.CallsTo("sns:SetTopicAttributes") != 1 || aws.CallsTo("sns:Subscribe") != 1 {
 		t.Errorf("topic calls = %d, subscriptions = %d", aws.CallsTo("sns:SetTopicAttributes"), aws.CallsTo("sns:Subscribe"))
@@ -368,7 +368,7 @@ func TestTheTemplateIsPublishedOnItsOwnWithoutTouchingTheTopic(t *testing.T) {
 
 	check(onboarding.PublishTemplate(client.Context()))
 
-	client.Disk("aws_templates").AssertContents(iam.TemplateName(), iam.CloudFormationTemplate("aws", "", "", ""))
+	client.Disk("aws_templates").AssertContents(iam.TemplateName(), iam.CloudFormationTemplate("aws", "", "", "", false))
 	if calls := tests.FakeAWS(client).CallsTo("sns:Subscribe"); calls != 0 {
 		t.Errorf("sns:Subscribe calls = %d; want none", calls)
 	}

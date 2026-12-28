@@ -67,6 +67,16 @@ type Driver interface {
 	PutDelivery(ctx context.Context, target Target, configurationSet string, delivery Delivery) error
 	// PutValidation turns SES's own address check, which it charges for, on or off for the configuration set.
 	PutValidation(ctx context.Context, target Target, configurationSet string, on bool) error
+	// RequestCertificate asks for a certificate CloudFront can use for host. The same token gets the same certificate.
+	RequestCertificate(ctx context.Context, target Target, host, token string) (string, error)
+	Certificate(ctx context.Context, target Target, arn string) (Certificate, error)
+	// CreateTrackingDistribution puts host in front of the region's tracking servers over HTTPS. The same token gets
+	// the same distribution.
+	CreateTrackingDistribution(ctx context.Context, target Target, host, certificateARN, token string) (Distribution, error)
+	// AnswersTracking says host reaches the region's tracking servers over HTTPS, from the outside.
+	AnswersTracking(ctx context.Context, target Target, host string) (bool, error)
+	// PutTracking sends the configuration set's tracked links through host, or Amazon's own domain when it's "".
+	PutTracking(ctx context.Context, target Target, configurationSet, host string) error
 	// SendEmail must never retry: a retried send can deliver the same email twice... It returns an error only when
 	// the email never left Sesame, such as when the credentials couldn't be loaded, so sending again is safe.
 	SendEmail(ctx context.Context, target Target, email OutgoingEmail) (SendOutcome, error)
@@ -134,6 +144,19 @@ type EventDestination struct {
 	Name       string
 	TopicARN   string
 	EventTypes []string
+}
+
+// Certificate is a TLS certificate AWS issues once the CNAME at Host has Value, which AWS names within seconds.
+type Certificate struct {
+	Host   string
+	Value  string
+	Issued bool
+	Failed bool
+}
+
+type Distribution struct {
+	ID   string
+	Host string
 }
 
 // ErrDnsSetupUnsupported means the domain's DNS provider can't publish records on the owner's approval.

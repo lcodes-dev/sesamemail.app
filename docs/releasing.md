@@ -17,6 +17,20 @@ The tag runs `.github/workflows/release.yml`, which:
 
 Only `vX.Y.Z` tags release. Merging into `main` deploys nothing.
 
+## Before a release
+
+Refresh the list of throwaway email domains that sign-up forms refuse and imports flag. It comes from the npm package [disposable-email-domains](https://www.npmjs.com/package/disposable-email-domains) (MIT):
+
+```sh
+npm pack disposable-email-domains --silent | xargs tar -xzf
+node -e 'const p = "./package/"; console.log([...new Set([...require(p + "index.json"), ...require(p + "wildcard.json")])].sort().join("\n"))' \
+  | gzip -9 > mailbox/disposable.txt.gz
+rm -r package disposable-email-domains-*.tgz
+go test ./mailbox
+```
+
+When the AWS permissions changed (`TemplateVersion` in `aws/iam`), the new template is published by the hourly schedule. Running `aws:publish-template` after deploying does it right away.
+
 ## One-time setup
 
 **Laravel Cloud.** In the production environment, open Settings → Deployments, turn off *Push to deploy*, turn on *Deploy hook*, and copy its URL. In the GitHub repository, under Settings → Secrets and variables → Actions, add it as the secret `LARAVEL_CLOUD_DEPLOY_HOOK`.

@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"app/aws"
+	"app/dns"
 )
 
 type ConnectionRegion struct {
@@ -60,6 +61,9 @@ type ConnectionRegion struct {
 	DedicatedPool  *string            `json:"dedicated_pool"`
 	DedicatedSince *time.Time         `json:"dedicated_since"`
 	DedicatedIPs   *db.JSON[[]string] `json:"dedicated_ips" db:"dedicated_ips"`
+	// Listings are the block lists its dedicated IPs or domains were on when last checked.
+	Listings          *db.JSON[[]dns.Listing] `json:"listings"`
+	ListingsCheckedAt *time.Time              `json:"listings_checked_at"`
 	// EveryRegion lets SES deliver campaigns from shared IPs of other regions too.
 	EveryRegion bool `json:"every_region" db:",default"`
 	// ChecksAddresses is SES's own paid address check, on campaigns.

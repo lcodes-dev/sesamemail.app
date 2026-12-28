@@ -48,6 +48,7 @@ type AWS struct {
 	pools               map[key]bool
 	deliveries          map[key]aws.Delivery
 	validated           map[key]bool
+	trackedAt           map[key]string
 	sent                []aws.OutgoingEmail
 	// sent24h counts recipients by region, as SES counts them against the daily quota.
 	sent24h        map[string]float64
@@ -84,6 +85,7 @@ func New(productionRegion string, throttle func(ctx context.Context, target aws.
 		pools:               map[key]bool{},
 		deliveries:          map[key]aws.Delivery{},
 		validated:           map[key]bool{},
+		trackedAt:           map[key]string{},
 		sent24h:             map[string]float64{},
 		activeRuleSets:      map[string]string{},
 		receiptRules:        map[key][]aws.ReceiptRule{},

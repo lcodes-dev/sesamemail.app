@@ -18,6 +18,10 @@ github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20 h1:6w1/IgCQ1c1Z6MqCd8
 github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20/go.mod h1:A1jumYEo8ceKoQlC9WXX4lBGSJHrjEUthYGZDhDSOeg=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.20 h1:zXQAwhRiycHJYRk70aDVq5+1aAa07GFW6MMByNKOmfY=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.20/go.mod h1:qKCDzTCKRN+i50+Z0TlvmgaQ/VMEWwFVIn/NpkTRB50=
+github.com/aws/aws-sdk-go-v2/service/acm v1.56.2 h1:Q+e6EY617/8crpn2WTOSwnMIWXXWt0gshjUZHj48BNg=
+github.com/aws/aws-sdk-go-v2/service/acm v1.56.2/go.mod h1:V6Li2WBfkBF4U7PQ4srx3rPcZx2asMAacqIYWcU5sdw=
+github.com/aws/aws-sdk-go-v2/service/cloudfront v1.81.1 h1:hR1yxwgE+IKghrd11G5XY5fkzJUqL76+C5FVnZVPyC8=
+github.com/aws/aws-sdk-go-v2/service/cloudfront v1.81.1/go.mod h1:Wgjb9DZe1rB36naFH5nrZW15ItpEGr0K4toNQBG+Qac=
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.32 h1:Uzg9h+4UW+oUPB4Y+TEFJ//1FmPwfIVCYLQT66HA0vE=
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.32/go.mod h1:IWECmFyVO7hKQCCAFyymmu/SfupMcybqaLPgAHnGeY8=
 github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.21 h1:aFCq0HRx/U1xJNe9qhRg0tY4Uol01anSDiG04Sl7xIY=

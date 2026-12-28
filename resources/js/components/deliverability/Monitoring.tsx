@@ -77,7 +77,7 @@ export default function Monitoring({
                     aria-label="What to show"
                     value={metric}
                     onChange={(event) => setMetric(event.target.value as MetricName)}
-                    className="h-8 cursor-pointer rounded-control border border-line bg-surface px-2 text-ui font-semibold"
+                    className="h-8 cursor-pointer rounded-control border border-line bg-surface px-2 text-ui font-semibold max-sm:w-24"
                 >
                     {Object.entries(metrics).map(([value, { name }]) => (
                         <option key={value} value={value}>
@@ -92,7 +92,7 @@ export default function Monitoring({
                         aria-label="Provider"
                         value={look.provider}
                         onChange={(event) => show({ provider: event.target.value })}
-                        className="h-8 max-w-40 cursor-pointer rounded-control border border-line bg-surface px-2 text-ui"
+                        className="h-8 w-40 cursor-pointer max-sm:w-24 rounded-control border border-line bg-surface px-2 text-ui"
                     >
                         <option value="">All providers</option>
                         {(providers ?? []).map((row) => (
@@ -117,7 +117,7 @@ export default function Monitoring({
                         <tr>
                             <th>Provider</th>
                             <th className="text-right">Sent</th>
-                            <th className="text-right">Delivered</th>
+                            <th className="text-right max-sm:hidden">Delivered</th>
                             <th className="text-right">Opened</th>
                             <th className="text-right max-sm:hidden">Clicked</th>
                             <th className="text-right">Bounced</th>
@@ -129,7 +129,7 @@ export default function Monitoring({
                             <tr key={row.group} className="tabular-nums">
                                 <td className="font-semibold">{label(row.group)}</td>
                                 <td className="text-right">{number(row.sent)}</td>
-                                <td className="text-right">{written(row, 'delivered')}</td>
+                                <td className="text-right max-sm:hidden">{written(row, 'delivered')}</td>
                                 <td className="text-right">{written(row, 'opened')}</td>
                                 <td className="text-right max-sm:hidden">{written(row, 'clicked')}</td>
                                 <td className="text-right">{written(row, 'hard_bounced')}</td>

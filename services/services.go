@@ -76,6 +76,13 @@ type Sesame struct {
 	TurnstileSiteKey   string
 	TurnstileSecretKey string
 
+	// TrackingDomains lets workspaces put tracked links on their own domain. It adds CloudFront and certificate
+	// permissions to the role customers create, so it's off until an installation wants them.
+	TrackingDomains bool
+
+	// SpamhausKey is a Data Query Service key, without which Spamhaus isn't among the block lists checked.
+	SpamhausKey string
+
 	// GoogleClientID and GoogleClientSecret let workspaces connect Google Postmaster Tools.
 	GoogleClientID     string
 	GoogleClientSecret string
@@ -116,6 +123,8 @@ func New(env *config.Env, app *laravel.App) Services {
 			AllowPrivateURLs:   env.Bool("SESAME_ALLOW_PRIVATE_URLS", false),
 			TurnstileSiteKey:   env.String("TURNSTILE_SITE_KEY", ""),
 			TurnstileSecretKey: env.String("TURNSTILE_SECRET_KEY", ""),
+			TrackingDomains:    env.Bool("SESAME_TRACKING_DOMAINS", false),
+			SpamhausKey:        env.String("SPAMHAUS_DQS_KEY", ""),
 			GoogleClientID:     env.String("GOOGLE_POSTMASTER_CLIENT_ID", ""),
 			GoogleClientSecret: env.String("GOOGLE_POSTMASTER_CLIENT_SECRET", ""),
 		},

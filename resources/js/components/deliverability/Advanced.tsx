@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { useState } from 'react';
 
+import TrackingDomain, { type TrackingSettings } from '@/components/deliverability/TrackingDomain';
 import { percent } from '@/components/Stats';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
@@ -21,6 +22,10 @@ export interface RegionSettings {
     from_dedicated: number | null;
     every_region: boolean;
     checks_addresses: boolean;
+    /** The block lists its IPs or domains are on, checked daily while it has dedicated IPs. */
+    listings: { name: string; list: string; url: string }[];
+    listings_checked_at: string | null;
+    tracking: TrackingSettings | null;
 }
 
 export interface PostmasterStatus {
@@ -45,7 +50,7 @@ export default function Advanced({
 }) {
     const { base } = useWorkspace();
     const [moving, setMoving] = useState<RegionSettings | null>(null);
-    const change = (region: RegionSettings, values: Partial<RegionSettings>) =>
+    const change = (region: RegionSettings, values: { every_region?: boolean; checks_addresses?: boolean }) =>
         router.put(`${base}/deliverability/regions/${region.id}`, values, { preserveScroll: true });
     const named = (name: string, region: RegionSettings) =>
         regions.length > 1 ? `${name} · ${regionName(region.region)}` : name;
@@ -135,6 +140,15 @@ export default function Advanced({
                             </>
                         )}
                     </SettingRow>
+                    {region.dedicated && <BlockLists region={region} label={named('Block lists', region)} />}
+                    {region.tracking && (
+                        <TrackingDomain
+                            label={named('Link domain', region)}
+                            path={`${base}/deliverability/regions/${region.id}/tracking-domain`}
+                            settings={region.tracking}
+                            canManage={canManage}
+                        />
+                    )}
                     {!region.dedicated && (
                         <SettingRow
                             label={named('Shared IPs', region)}
@@ -190,6 +204,40 @@ export default function Advanced({
                 </Dialog>
             )}
         </Card>
+    );
+}
+
+function BlockLists({ region, label }: { region: RegionSettings; label: string }) {
+    const listed = region.listings.length > 0;
+
+    return (
+        <SettingRow
+            label={label}
+            value={
+                listed
+                    ? `On ${region.listings.length} ${region.listings.length === 1 ? 'list' : 'lists'}`
+                    : region.listings_checked_at
+                      ? `On none, checked ${ago(region.listings_checked_at)}`
+                      : 'First check within a day'
+            }
+            problem={listed}
+            info={
+                <span>
+                    Providers look up your IPs and domains in these lists of spam senders. Sesame checks them once a
+                    day.
+                </span>
+            }
+        >
+            {listed &&
+                region.listings.map((listing) => (
+                    <span key={listing.name + listing.list} className="flex items-center gap-3 text-ui">
+                        <b className="min-w-0 flex-1 truncate font-semibold">{listing.name}</b>
+                        <a href={listing.url} target="_blank" rel="noreferrer">
+                            Ask {listing.list} to remove it ↗
+                        </a>
+                    </span>
+                ))}
+        </SettingRow>
     );
 }
 
