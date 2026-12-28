@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"uuid"
 )
 
@@ -31,6 +32,34 @@ func AutomationsOf(ctx context.Context, workspaceID uuid.UUID) ([]AutomationSumm
 		from automations left join contact_lists on contact_lists.id = automations.list_id
 		where automations.workspace_id = ?
 		order by automations.name`, Enrolled, Enrolled, StepSent, workspaceID)
+}
+
+// WelcomeOf is the automation that greets people who join the list, or nil.
+func WelcomeOf(ctx context.Context, listID uuid.UUID) (*Automation, error) {
+	automation, err := model.Query[Automation]().WhereEq("list_id", listID).WhereRaw("draft->'trigger'->>'type' = ?", OnJoined).
+		OrderByRaw("status = 'active' desc, created_at").First(ctx)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+
+	return &automation, err
+}
+
+// Started is since when an automation is on, and how many people it took in.
+type Started struct {
+	On     *time.Time `json:"on"`
+	People int64      `json:"people"`
+}
+
+func StartedOf(ctx context.Context, automationID uuid.UUID) (Started, error) {
+	rows, err := db.Select[Started](ctx, `
+		select (select min(created_at) from automation_versions where automation_id = ?) as "on",
+		       (select count(*) from enrollments where automation_id = ?) as people`, automationID, automationID)
+	if err != nil || len(rows) == 0 {
+		return Started{}, err
+	}
+
+	return rows[0], nil
 }
 
 // StepCount is what happened at one step of an automation, over all its versions.

@@ -41,6 +41,10 @@ export default function People({
         }
         const next = names.get(enrollment.step_id ?? '') ?? 'An earlier version';
 
+        if (enrollment.waiting_for === 'a reader') {
+            return 'Has time to read the last email';
+        }
+
         return enrollment.waiting_for ? `Waits for ${enrollment.waiting_for}` : `Next: ${next}`;
     };
 

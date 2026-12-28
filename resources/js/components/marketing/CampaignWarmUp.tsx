@@ -30,11 +30,15 @@ export function useEstimate(plan: {
     const [estimate, setEstimate] = useState<PlannedDelivery | null>(null);
     const key = plan.people && plan.from_address ? JSON.stringify(plan) : '';
 
+    const [answered, setAnswered] = useState('');
+
     const ask = useEffectEvent(() => {
         http.transform(() => plan);
-        http.post(`${base}/campaign-estimates`, { onSuccess: setEstimate, onError: () => setEstimate(null) }).catch(
-            () => undefined,
-        );
+        http.post(`${base}/campaign-estimates`, {
+            onSuccess: setEstimate,
+            onError: () => setEstimate(null),
+            onFinish: () => setAnswered(key),
+        }).catch(() => undefined);
     });
 
     useEffect(() => {
@@ -46,7 +50,7 @@ export function useEstimate(plan: {
         return () => clearTimeout(timer);
     }, [key]);
 
-    return estimate;
+    return { estimate, waiting: key !== answered };
 }
 
 /** "Goes out over 7 days, done about Jan 4". */
@@ -301,7 +305,7 @@ function ChangePace({
         custom: delivery.custom,
         for_sender: campaign.pace === null,
     });
-    const estimate = useEstimate({
+    const { estimate } = useEstimate({
         from_address: campaign.from_address,
         people: Object.fromEntries(delivery.reached.map(({ provider, people }) => [provider, people])),
         starts_at: campaign.scheduled_at,

@@ -40,6 +40,33 @@ func React(ctx context.Context, activity events.Activity) error {
 		}, left(ctx, "unsubscribed"))
 
 		return err
+	case events.EmailOpened, events.EmailClicked:
+		return read(ctx, *activity.ContactID, activity.Data)
+	}
+
+	return nil
+}
+
+// aReader is what people wait for at a choice about their last email. No tracked event has a space in its name.
+const aReader = "a reader"
+
+// read moves on people whose choice waits for them to open or click the email.
+func read(ctx context.Context, contactID uuid.UUID, email map[string]any) error {
+	messageID, _ := email["message_id"].(*uuid.UUID)
+	if machine, _ := email["machine"].(bool); machine || messageID == nil {
+		return nil
+	}
+	waiting, err := model.Query[models.Enrollment]().WhereEq("contact_id", contactID).WhereEq("status", models.Enrolled).
+		WhereEq("waiting_for", aReader).
+		WhereRaw("exists (select 1 from enrollment_steps where enrollment_id = enrollments.id and message_id = ?)", *messageID).
+		LockForNoKeyUpdate().Get(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range waiting {
+		if err := wakeAt(ctx, &waiting[i], date.Now(ctx), db.Values{}); err != nil {
+			return err
+		}
 	}
 
 	return nil

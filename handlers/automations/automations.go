@@ -23,10 +23,8 @@ import (
 type NewAutomation struct {
 	Recipe   string `json:"recipe"`
 	TimeZone string `json:"time_zone"`
-}
-
-func (f *NewAutomation) Rules() validation.Rules {
-	return validation.For(f, rule.Field(&f.Recipe, rule.Required), rule.Field(&f.TimeZone, rule.Required, rule.Timezone))
+	// ListID is whose people it writes to. Left out, it's picked when there is only one.
+	ListID *uuid.UUID `json:"list_id"`
 }
 
 type SaveAutomation struct {
@@ -47,22 +45,76 @@ func Index(r *web.Request) *web.Response {
 	return inertia.Render("automations/Index", inertia.Props{"automations": made, "recipes": automations.Recipes})
 }
 
-func Store(r *web.Request) *web.Response {
+type Start struct {
+	Recipe string `json:"recipe"`
+}
+
+func (f *Start) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Recipe, rule.Max(50)))
+}
+
+// Create picks what to start from, and then what that recipe needs: a list, or an event from the customer's app.
+func Create(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
-	form, err := r.Validate[NewAutomation]()
+	form, err := r.Query[Start]()
 	if err != nil {
 		return web.Fail(err)
 	}
-	at := slices.IndexFunc(automations.Recipes, func(recipe automations.Recipe) bool { return recipe.Key == form.Recipe })
+	recipe, _ := recipeOf(form.Recipe)
+
+	return inertia.Render("automations/Create", inertia.Props{
+		"recipes": automations.Recipes,
+		"recipe":  form.Recipe,
+		// Whether the customer's app has reported the event yet.
+		"arrived": func(ctx context.Context) (bool, error) {
+			if recipe.Event == "" {
+				return false, nil
+			}
+
+			return model.Query[models.ContactEvent]().WhereEq("workspace_id", workspace.ID).WhereEq("name", recipe.Event).Exists(ctx)
+		},
+		"lists": model.Related[models.ContactList](&workspace, "contact_lists").OrderBy("name").Get,
+		"counts": func(ctx context.Context) ([]models.MemberCounts, error) {
+			return models.MemberCountsOf(ctx, workspace.ID)
+		},
+		"senders": func(ctx context.Context) ([]models.SenderOption, error) {
+			return models.SenderOptions(ctx, &workspace)
+		},
+	})
+}
+
+func recipeOf(key string) (automations.Recipe, bool) {
+	at := slices.IndexFunc(automations.Recipes, func(recipe automations.Recipe) bool { return recipe.Key == key })
 	if at < 0 {
+		return automations.Recipe{}, false
+	}
+
+	return automations.Recipes[at], true
+}
+
+func Store(r *web.Request) *web.Response {
+	workspace := access.Workspace(r)
+	var form NewAutomation
+	err := r.ValidateInto(&form,
+		rule.Field(&form.Recipe, rule.Required),
+		rule.Field(&form.TimeZone, rule.Required, rule.Timezone),
+		rule.Field(&form.ListID, rule.Message(model.Exists[models.ContactList]().Where("workspace_id", workspace.ID), "Pick one of this workspace's lists.")),
+	)
+	if err != nil {
+		return web.Fail(err)
+	}
+	recipe, ok := recipeOf(form.Recipe)
+	if !ok {
 		return web.Invalid("recipe", "Pick what to start from.")
 	}
-	recipe := automations.Recipes[at]
 	automation := models.Automation{
 		WorkspaceID: workspace.ID, Name: recipe.Name, Kind: recipe.Kind, CreatedBy: &models.CurrentUser(r).ID,
 	}
 	if recipe.Key == "blank" {
 		automation.Name = "New automation"
+	}
+	if recipe.Kind == models.MarketingAutomation {
+		automation.ListID = form.ListID
 	}
 	flow := recipe.Flow
 	flow.TimeZone, flow.Entry = form.TimeZone, models.Entry{Rule: models.EnterOnce}
@@ -80,7 +132,11 @@ func Store(r *web.Request) *web.Response {
 // prefill picks the list and sender when there's only one to pick.
 func prefill(ctx context.Context, workspace *models.Workspace, automation *models.Automation) error {
 	if automation.Kind == models.MarketingAutomation {
-		lists, err := model.Related[models.ContactList](workspace, "contact_lists").Limit(2).Get(ctx)
+		lists, err := model.Related[models.ContactList](workspace, "contact_lists").
+			When(automation.ListID != nil, func(q *model.Builder[models.ContactList]) *model.Builder[models.ContactList] {
+				return q.WhereEq("id", *automation.ListID)
+			}).
+			Limit(2).Get(ctx)
 		if err != nil {
 			return err
 		}
@@ -125,7 +181,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	fix, err := automations.Check(r, &workspace, &automation)
+	todos, err := automations.Unfinished(r, &workspace, &automation)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -134,8 +190,9 @@ func Show(r *web.Request) *web.Response {
 		"automation": automation,
 		"version":    version,
 		"changed":    version == nil || !reflect.DeepEqual(version.Flow.V, automation.Draft.V),
-		"fix":        fix,
+		"todos":      todos,
 		"emails":     emails,
+		"started":    inertia.Lazy(func(ctx context.Context) (models.Started, error) { return models.StartedOf(ctx, automation.ID) }),
 		"running": inertia.Lazy(func(ctx context.Context) (int, error) {
 			return model.Query[models.Enrollment]().WhereEq("automation_id", automation.ID).WhereEq("status", models.Enrolled).Count(ctx)
 		}),

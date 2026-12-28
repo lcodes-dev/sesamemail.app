@@ -1,14 +1,16 @@
+import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 
-import { entrySummary, triggerSummary } from '@/components/automations/flow';
+import { entrySummary } from '@/components/automations/flow';
 import { EventField } from '@/components/automations/StepEditor';
+import CreateList from '@/components/marketing/CreateList';
 import Button from '@/components/ui/Button';
-import Card from '@/components/ui/Card';
 import CopyField from '@/components/ui/CopyField';
 import Field, { SelectField } from '@/components/ui/Field';
 import RadioCards from '@/components/ui/RadioCards';
 import Select from '@/components/ui/Select';
 import SettingRow, { useOpenRow } from '@/components/ui/SettingRow';
+import { useWorkspace } from '@/lib/hooks';
 import type { Automation, AutomationFlow, AutomationTrigger, ContactList, FilterOptions, SenderOption } from '@/types';
 
 export type AutomationChanges = Partial<Pick<Automation, 'name' | 'kind' | 'list_id' | 'from_address' | 'draft'>>;
@@ -20,11 +22,23 @@ interface Props {
     filters: FilterOptions;
     saving: boolean;
     errors: Partial<Record<string, string>>;
+    /** The row to open first. */
+    first: string | null;
     onSave: (changes: AutomationChanges, done: () => void) => void;
 }
 
-export default function AutomationSettings({ automation, lists, senders, filters, saving, errors, onSave }: Props) {
-    const open = useOpenRow();
+/** Who it writes to and how often, for when the defaults don't fit. */
+export default function AutomationSettings({
+    automation,
+    lists,
+    senders,
+    filters,
+    saving,
+    errors,
+    first,
+    onSave,
+}: Props) {
+    const open = useOpenRow(first);
     const { draft } = automation;
     const list = lists.find(({ id }) => id === automation.list_id) ?? null;
     const addresses = [
@@ -33,20 +47,45 @@ export default function AutomationSettings({ automation, lists, senders, filters
             ...senders.filter((sender) => sender.verified).flatMap((sender) => sender.addresses),
         ]),
     ];
-    const saveDraft = (changes: Partial<AutomationFlow>, close: () => void) =>
-        onSave({ draft: { ...draft, ...changes } }, close);
 
     return (
-        <Card flush>
-            <SettingRow label="Starts when" value={triggerSummary(draft.trigger, list)} {...open.row('trigger')}>
+        <>
+            <SettingRow
+                label="From"
+                value={automation.from_address || 'Pick an address'}
+                problem={!automation.from_address}
+                {...open.row('from')}
+            >
+                {(close) =>
+                    addresses.length > 0 ? (
+                        <Select
+                            label="Address"
+                            options={addresses.map((address) => ({ value: address, label: address }))}
+                            value={automation.from_address}
+                            onChange={(from_address) => onSave({ from_address }, close)}
+                            error={errors.from_address}
+                        />
+                    ) : (
+                        <NoSender />
+                    )
+                }
+            </SettingRow>
+            <SettingRow
+                label="Each person"
+                value={[
+                    draft.entry.rule === 'once' ? 'Once' : entrySummary(draft),
+                    draft.leave_on ? `leaves on ${draft.leave_on}` : '',
+                ]
+                    .filter(Boolean)
+                    .join(', ')}
+                {...open.row('entry')}
+            >
                 {(close) => (
-                    <TriggerEditor
-                        id={automation.id}
-                        trigger={draft.trigger}
-                        hasList={automation.kind === 'marketing'}
+                    <EntryEditor
+                        flow={draft}
                         known={filters.events}
                         saving={saving}
-                        onSave={(trigger) => saveDraft({ trigger }, close)}
+                        onSave={(changes) => onSave({ draft: { ...draft, ...changes } }, close)}
                     />
                 )}
             </SettingRow>
@@ -78,65 +117,56 @@ export default function AutomationSettings({ automation, lists, senders, filters
                     />
                 )}
             </SettingRow>
-            <SettingRow
-                label="From"
-                value={automation.from_address || 'Pick an address'}
-                problem={!automation.from_address}
-                {...open.row('from')}
-            >
-                {(close) => (
-                    <Select
-                        label="Address"
-                        options={addresses.map((address) => ({ value: address, label: address }))}
-                        value={automation.from_address}
-                        onChange={(from_address) => onSave({ from_address }, close)}
-                        error={errors.from_address}
-                    />
-                )}
-            </SettingRow>
-            <SettingRow
-                label="Each person"
-                value={[entrySummary(draft), draft.leave_on ? `leaves on ${draft.leave_on}` : '']
-                    .filter(Boolean)
-                    .join(', ')}
-                {...open.row('entry')}
-            >
-                {(close) => (
-                    <EntryEditor
-                        flow={draft}
-                        known={filters.events}
-                        saving={saving}
-                        onSave={(changes) => saveDraft(changes, close)}
-                    />
-                )}
-            </SettingRow>
-        </Card>
+        </>
     );
 }
 
-function TriggerEditor({
-    id,
-    trigger: saved,
-    hasList,
+function NoSender() {
+    const { base } = useWorkspace();
+
+    return (
+        <Link href={`${base}/identities`} className="text-ui font-semibold text-ink">
+            Verify an address or domain first
+        </Link>
+    );
+}
+
+/** What starts it, and on which list. */
+export function TriggerEditor({
+    automation,
+    lists,
+    senders,
     known,
     saving,
+    error,
     onSave,
+    onCancel,
 }: {
-    id: string;
-    trigger: AutomationTrigger;
-    hasList: boolean;
+    automation: Automation;
+    lists: ContactList[];
+    senders: SenderOption[];
     known: string[];
     saving: boolean;
-    onSave: (trigger: AutomationTrigger) => void;
+    error?: string;
+    onSave: (changes: AutomationChanges) => void;
+    onCancel: () => void;
 }) {
+    const saved = automation.draft.trigger;
+    const hasList = automation.kind === 'marketing';
     const [trigger, setTrigger] = useState(saved);
+    const [list, setList] = useState(automation.list_id ?? lists[0]?.id ?? '');
     const [[name, value], setWhere] = useState(Object.entries(saved.where ?? {})[0] ?? ['', '']);
     const save = () =>
-        onSave(
-            trigger.type === 'event'
-                ? { ...trigger, where: name.trim() ? { [name.trim()]: value.trim() } : undefined }
-                : { type: trigger.type },
-        );
+        onSave({
+            ...(hasList ? { list_id: list || null } : {}),
+            draft: {
+                ...automation.draft,
+                trigger:
+                    trigger.type === 'event'
+                        ? { ...trigger, where: name.trim() ? { [name.trim()]: value.trim() } : undefined }
+                        : { type: trigger.type },
+            },
+        });
 
     return (
         <>
@@ -145,13 +175,21 @@ function TriggerEditor({
                 value={trigger.type}
                 onChange={(event) => setTrigger({ ...trigger, type: event.target.value as AutomationTrigger['type'] })}
             >
-                {hasList && <option value="joined">Somebody joins the list</option>}
+                {hasList && <option value="joined">Somebody joins a list</option>}
                 <option value="event">Your app reports an event</option>
                 <option value="api">Your app starts it for somebody</option>
             </SelectField>
-            {trigger.type === 'joined' && (
-                <p className="m-0 text-ui text-ink-muted">Imported contacts don’t start it. People who confirm do.</p>
+            {hasList && lists.length > 0 && (
+                <Select
+                    label={trigger.type === 'joined' ? 'Which list?' : 'Only for people on'}
+                    options={lists.map(({ id, name }) => ({ value: id, label: name }))}
+                    value={list}
+                    onChange={setList}
+                    hint={trigger.type === 'joined' ? 'Imported people don’t start it. People who confirm do.' : ''}
+                    error={error}
+                />
             )}
+            {hasList && <CreateList senders={senders} startOpen={lists.length === 0} onCreated={setList} />}
             {trigger.type === 'event' && (
                 <>
                     <EventField
@@ -179,15 +217,18 @@ function TriggerEditor({
             )}
             {trigger.type === 'api' && (
                 <>
-                    <CopyField value={`POST /v1/automations/${id}/enrollments`} />
+                    <CopyField value={`POST /v1/automations/${automation.id}/enrollments`} />
                     <p className="m-0 text-ui text-ink-muted">
                         With an email in the body. See{' '}
                         <a href="/docs/api#post-automations-automation-enrollments">the API docs</a>.
                     </p>
                 </>
             )}
-            <div>
-                <Button disabled={saving} onClick={save}>
+            <div className="flex justify-end gap-2">
+                <Button variant="secondary" onClick={onCancel}>
+                    Cancel
+                </Button>
+                <Button disabled={saving || (hasList && !list)} onClick={save}>
                     Save
                 </Button>
             </div>

@@ -14,21 +14,27 @@ export interface EditorOptions {
     timeZone: string;
     /** Whether people are on a list the automation writes to. */
     hasList: boolean;
-    templates: string;
     developers: string;
 }
 
-/** The controls of one step. Nothing is kept until Save. */
+/** The controls of one step. Nothing is kept until it's saved. */
 export default function StepEditor({
     step: saved,
     options,
+    afterEmail,
     saving,
+    saveLabel = 'Save',
     onSave,
+    onCancel,
 }: {
     step: AutomationStep;
     options: EditorOptions;
+    /** Whether an email comes before it that it can ask about. */
+    afterEmail: boolean;
     saving: boolean;
+    saveLabel?: string;
     onSave: (step: AutomationStep) => void;
+    onCancel: () => void;
 }) {
     const [step, setStep] = useState(saved);
     const set = (changes: Partial<AutomationStep>) => setStep((current) => ({ ...current, ...changes }));
@@ -41,14 +47,15 @@ export default function StepEditor({
                 onSave(step);
             }}
         >
-            <Controls step={step} set={set} options={options} />
-            {step.type !== 'exit' && (
-                <div>
-                    <Button type="submit" disabled={saving}>
-                        Save
-                    </Button>
-                </div>
-            )}
+            <Controls step={step} set={set} options={options} afterEmail={afterEmail} />
+            <div className="flex justify-end gap-2">
+                <Button variant="secondary" onClick={onCancel}>
+                    Cancel
+                </Button>
+                <Button type="submit" disabled={saving}>
+                    {saveLabel}
+                </Button>
+            </div>
         </form>
     );
 }
@@ -57,20 +64,19 @@ interface ControlsProps {
     step: AutomationStep;
     set: (changes: Partial<AutomationStep>) => void;
     options: EditorOptions;
+    afterEmail: boolean;
 }
 
 function Controls(props: ControlsProps) {
     const { step, set, options } = props;
     switch (step.type) {
-        case 'send':
-            return <SendControls {...props} />;
         case 'wait':
             return (
                 <>
                     <Duration step={step} set={set} />
                     <div className="grid grid-cols-2 items-end gap-2.5">
                         <Field
-                            label="Then until"
+                            label="Until"
                             type="time"
                             value={step.at ?? ''}
                             onChange={(event) => set({ at: event.target.value })}
@@ -118,60 +124,9 @@ function Controls(props: ControlsProps) {
                     Add a webhook endpoint under <a href={options.developers}>Developers</a> first.
                 </p>
             );
-        case 'exit':
-            return <p className="m-0 text-ui text-ink-muted">Nothing after this happens for them.</p>;
+        default:
+            return null;
     }
-}
-
-function SendControls({ step, set, options }: ControlsProps) {
-    const [ownSubject, setOwnSubject] = useState(Boolean(step.subject));
-    const picked = options.emails.find((email) => email.version_id === step.template_version_id);
-    const newest =
-        picked &&
-        options.emails.find((email) => email.template_id === picked.template_id && email.number > picked.number);
-
-    if (options.emails.length === 0) {
-        return (
-            <p className="m-0 text-ui text-ink-muted">
-                Approve an email under <a href={options.templates}>Templates</a> first.
-            </p>
-        );
-    }
-
-    return (
-        <>
-            <Select
-                label="Email"
-                searchable
-                options={options.emails.map((email) => ({
-                    value: email.version_id,
-                    label: `${email.template} v${email.number}`,
-                    detail: email.subject,
-                }))}
-                value={step.template_version_id ?? ''}
-                onChange={(template_version_id) => set({ template_version_id })}
-                hint={newest ? `Version ${newest.number} is approved. Pick it to send that one.` : undefined}
-            />
-            <CheckboxField
-                label="Use another subject"
-                checked={ownSubject}
-                onChange={(event) => {
-                    setOwnSubject(event.target.checked);
-                    if (!event.target.checked) {
-                        set({ subject: undefined });
-                    }
-                }}
-            />
-            {ownSubject && (
-                <Field
-                    label="Subject"
-                    value={step.subject ?? ''}
-                    placeholder={picked?.subject}
-                    onChange={(event) => set({ subject: event.target.value })}
-                />
-            )}
-        </>
-    );
 }
 
 function Duration({ label = 'For', step, set }: { label?: string } & Pick<ControlsProps, 'step' | 'set'>) {
@@ -233,30 +188,81 @@ export function EventField({
     );
 }
 
-function IfControls({ step, set, options }: ControlsProps) {
+function IfControls({ step, set, options, afterEmail }: ControlsProps) {
     const asks = step.last_email ?? 'contact';
+    const ask = (question: 'open' | 'click' | 'contact') =>
+        set(
+            question === 'contact'
+                ? { last_email: undefined, amount: undefined, unit: undefined, filter: step.filter ?? blank }
+                : {
+                      last_email: question,
+                      amount: step.last_email ? step.amount : 3,
+                      unit: step.last_email ? step.unit : 'days',
+                      filter: undefined,
+                  },
+        );
 
     return (
         <>
-            <SelectField
-                label="Ask"
-                value={asks}
-                onChange={(event) =>
-                    set(
-                        event.target.value === 'contact'
-                            ? { last_email: undefined, filter: step.filter ?? blank }
-                            : { last_email: event.target.value as 'open' | 'click', filter: undefined },
-                    )
-                }
-            >
-                <option value="open">Did they open the last email?</option>
-                <option value="click">Did they click in the last email?</option>
-                <option value="contact">Something about the contact</option>
-            </SelectField>
+            <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+                <legend className="mb-2 p-0 text-ui font-semibold">What should it check?</legend>
+                {afterEmail && (
+                    <>
+                        <Question checked={asks === 'open'} onPick={() => ask('open')}>
+                            Did they open the last email?
+                        </Question>
+                        <Question checked={asks === 'click'} onPick={() => ask('click')}>
+                            Did they click in it?
+                        </Question>
+                    </>
+                )}
+                <Question checked={asks === 'contact'} onPick={() => ask('contact')} hint="A field, a list or a tag">
+                    Something about the contact
+                </Question>
+            </fieldset>
             {step.filter && (
                 <FilterEditor filter={step.filter} options={options.filters} onChange={(filter) => set({ filter })} />
             )}
+            {step.last_email && (
+                <label className="flex flex-wrap items-center gap-2 text-ui">
+                    Wait up to
+                    <input
+                        type="number"
+                        min={0}
+                        max={365}
+                        aria-label="How long to wait for an answer"
+                        value={step.amount ?? 0}
+                        onChange={(event) => set({ amount: Number(event.target.value), unit: step.unit ?? 'days' })}
+                        className="h-9 w-16 rounded-lg border border-line bg-surface px-2 text-center text-ui outline-none focus:border-primary"
+                    />
+                    {step.unit ?? 'days'} for an answer
+                </label>
+            )}
         </>
+    );
+}
+
+function Question({
+    checked,
+    onPick,
+    hint,
+    children,
+}: {
+    checked: boolean;
+    onPick: () => void;
+    hint?: string;
+    children: React.ReactNode;
+}) {
+    return (
+        <label
+            className={`flex cursor-pointer items-start gap-2.5 rounded-control border px-3 py-2.5 text-ui ${checked ? 'border-primary bg-fill' : 'border-line hover:bg-fill'}`}
+        >
+            <input type="radio" name="question" checked={checked} onChange={onPick} className="mt-1" />
+            <span>
+                <span className="font-semibold">{children}</span>
+                {hint && <span className="block text-ink-muted">{hint}</span>}
+            </span>
+        </label>
     );
 }
 

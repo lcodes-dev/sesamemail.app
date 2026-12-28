@@ -181,6 +181,70 @@ func TestAnAutomationAsksWhetherTheLastEmailWasOpened(t *testing.T) {
 	}
 }
 
+func TestAnAutomationGivesPeopleTimeToOpen(t *testing.T) {
+	for name, after := range map[string]struct {
+		opens bool
+		steps string
+	}{
+		"they open it": {true, "hello:sent ask:waited ask:yes fan:done"},
+		"they don't":   {false, "hello:sent ask:waited ask:no nudge:done"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := tests.New(t)
+			s := automate(client, models.Flow{Steps: []models.Step{
+				{ID: "hello", Type: models.SendStep},
+				{ID: "ask", Type: models.IfStep, LastEmail: models.OpenEvent, Amount: 3, Unit: models.Days,
+					Yes: []models.Step{{ID: "fan", Type: models.UpdateStep, Set: map[string]string{"fan": "yes"}}},
+					No:  []models.Step{{ID: "nudge", Type: models.UpdateStep, Set: map[string]string{"fan": "no"}}}},
+			}})
+			s.track(client, "ana@example.com", "signed_up", nil)
+			person := s.goOn(client)
+			if outcomes(person) != "hello:sent ask:waited" {
+				t.Fatalf("steps %s", outcomes(person))
+			}
+			if !after.opens {
+				client.Travel(73 * time.Hour)
+			} else {
+				client.Travel(time.Hour)
+				open := models.EmailEvent{
+					WorkspaceID: s.workspace.ID, Region: s.sender.Region, MessageID: person.Steps[0].MessageID, Stream: models.MarketingStream,
+					EventType: models.OpenEvent, Recipient: "ana@example.com", SesMessageID: "x", Payload: db.NewJSON(json.RawMessage("{}")),
+					OccurredAt: client.Now(), ReceivedAt: client.Now(),
+				}
+				check(model.Create(client.Context(), &open))
+				activity, _ := open.Activity(&person.ContactID)
+				check(automations.React(client.Context(), activity))
+			}
+			if person := s.goOn(client); outcomes(person) != after.steps {
+				t.Errorf("steps %s", outcomes(person))
+			}
+		})
+	}
+}
+
+func TestAnAutomationStartsFromAListAndSaysWhatIsLeft(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	ctx := client.Context()
+	other := models.ContactList{WorkspaceID: s.workspace.ID, Name: "Customers"}
+	check(model.Create(ctx, &other))
+	owner := client.ActingAs(&s.owner)
+	base := "/w/" + s.workspace.Slug + "/automations"
+
+	owner.Get(base + "/create").AssertOK()
+	owner.Get(base+"/create?recipe=trial").AssertOK().AssertProp("arrived", false)
+	must(audience.Track(ctx, s.workspace.ID, audience.Tracked{Member: audience.NewMember{Email: "ana@example.com"}, Name: "trial_ending"}))
+	owner.Get(base+"/create?recipe=trial").AssertProp("arrived", true)
+
+	owner.PostJSON(base, map[string]any{"recipe": "welcome", "time_zone": "Europe/Rome", "list_id": other.ID})
+	automation := must(model.Query[models.Automation]().First(ctx))
+	if automation.ListID == nil || *automation.ListID != other.ID {
+		t.Errorf("list = %v", automation.ListID)
+	}
+	owner.Get(base+"/"+automation.ID.String()).AssertProp("todos.0.where", "s1").AssertProp("todos.1.where", "s3")
+	owner.Get(listPath(&s.workspace, &other)).AssertProp("welcome.id", automation.ID.String())
+}
+
 func TestPeopleLeaveAnAutomationEarly(t *testing.T) {
 	flow := func() models.Flow {
 		return models.Flow{LeaveOn: "bought", Steps: []models.Step{
@@ -448,7 +512,7 @@ func TestAnAIAppDraftsAnAutomation(t *testing.T) {
 		},
 	}))
 	automation := must(model.Query[models.Automation]().WhereEq("workspace_id", workspace.ID).First(client.Context()))
-	if automation.Status != models.AutomationDraft || len(automation.Draft.V.Steps[0].No) != 1 || !strings.Contains(result["to_fix"].(string), "pick an email") {
+	if automation.Status != models.AutomationDraft || len(automation.Draft.V.Steps[0].No) != 1 || !strings.Contains(result["to_fix"].(string), "not written yet") {
 		t.Errorf("result = %v, automation = %+v", result, automation)
 	}
 }

@@ -9,6 +9,7 @@ import (
 func automationRoutes(route *routing.Router) {
 	route.Resource("automations", routing.Resource{
 		Index:   automations.Index,
+		Create:  automations.Create,
 		Show:    automations.Show,
 		Store:   automations.Store,
 		Update:  automations.Update,

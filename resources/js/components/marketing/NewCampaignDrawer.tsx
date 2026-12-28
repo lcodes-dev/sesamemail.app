@@ -129,7 +129,7 @@ export default function NewCampaignDrawer({
 
     const people = (reach.preview?.count ?? 0) - (form.data.skip_unengaged ? (reach.preview?.inactive ?? 0) : 0);
 
-    const estimate = useEstimate({
+    const { estimate, waiting } = useEstimate({
         from_address: form.data.from_address,
         people: reach.preview?.providers ?? null,
         starts_at: later ? at.toISOString() : null,
@@ -259,7 +259,13 @@ export default function NewCampaignDrawer({
             onSubmit={submit}
             submitLabel={reach.preview ? `Send to ${number(people)} ${people === 1 ? 'person' : 'people'}` : 'Send'}
             submitting={form.processing}
-            disabled={!ready || unasked || reach.problem !== null || (Boolean(errors.links) && !form.data.send_anyway)}
+            disabled={
+                !ready ||
+                waiting ||
+                unasked ||
+                reach.problem !== null ||
+                (Boolean(errors.links) && !form.data.send_anyway)
+            }
             footerTop={
                 <>
                     {ready && reach.problem && <span className="text-xs text-bad">{reach.problem}</span>}

@@ -595,6 +595,21 @@ export interface Automation {
     problem: string | null;
 }
 
+/** Something to fix before it can start. Where is a step's ID, or "trigger", "steps" or "from". */
+export interface AutomationToDo {
+    where: string;
+    text: string;
+}
+
+export interface AutomationRecipe {
+    key: string;
+    name: string;
+    description: string;
+    kind: AutomationKind;
+    /** What the customer's app reports to start it, or "". */
+    event: string;
+}
+
 export interface StepCount {
     step_id: string;
     waiting: number;

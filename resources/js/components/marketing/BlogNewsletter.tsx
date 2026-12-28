@@ -1,9 +1,10 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 
 import Button from '@/components/ui/Button';
+import Card from '@/components/ui/Card';
 import Field, { CheckboxField, SelectField } from '@/components/ui/Field';
+import Notice from '@/components/ui/Notice';
 import Select from '@/components/ui/Select';
-import SettingRow from '@/components/ui/SettingRow';
 import Tabs from '@/components/ui/Tabs';
 import { dateTime } from '@/lib/format';
 import type { Feed, FeedMode, Segment, SenderOption } from '@/types';
@@ -11,16 +12,6 @@ import type { Feed, FeedMode, Segment, SenderOption } from '@/types';
 const modes: Record<FeedMode, string> = { weekly: 'Weekly', daily: 'Daily', each: 'Every post' };
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const hours = Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, '0')}:00`);
-
-function summary(feed: Feed) {
-    const when = {
-        weekly: `${weekdays[feed.weekday]}s at ${hours[feed.hour]}`,
-        daily: `Every day at ${hours[feed.hour]}`,
-        each: 'Every new post',
-    }[feed.mode];
-
-    return `${when}, ${feed.auto_send ? 'sent for you' : 'you send it'}`;
-}
 
 /** Turns new posts of a blog into campaigns to the list. */
 export default function BlogNewsletter({
@@ -35,23 +26,24 @@ export default function BlogNewsletter({
     segments: Segment[];
 }) {
     return (
-        <SettingRow
-            label="From your blog"
-            value={feed ? (feed.problem ?? summary(feed)) : 'Off'}
-            problem={Boolean(feed?.problem)}
-            info={
-                <span>
-                    Sesame reads your blog’s RSS feed and makes a campaign from what’s new, in your Markdown layout. It
-                    waits for you to send it, unless you say otherwise.
-                </span>
-            }
-        >
-            {feed ? (
-                <Settings key={feed.id} feed={feed} path={path} senders={senders} segments={segments} />
-            ) : (
-                <Connect path={path} />
-            )}
-        </SettingRow>
+        <Card>
+            <div className="flex flex-col gap-3">
+                {feed ? (
+                    <>
+                        {feed.problem && <Notice tone="bad">{feed.problem}</Notice>}
+                        <Settings key={feed.id} feed={feed} path={path} senders={senders} segments={segments} />
+                    </>
+                ) : (
+                    <>
+                        <p className="m-0">
+                            Sesame reads your blog’s feed and makes a campaign from what’s new. You send it, unless you
+                            say otherwise.
+                        </p>
+                        <Connect path={path} />
+                    </>
+                )}
+            </div>
+        </Card>
     );
 }
 

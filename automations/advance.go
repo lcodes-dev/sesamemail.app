@@ -152,11 +152,7 @@ func (t *traveller) take(ctx context.Context, step, after *models.Step) (next *m
 	case models.WaitForStep:
 		return t.waitFor(ctx, step, after, now)
 	case models.IfStep:
-		yes, err := t.meets(ctx, step)
-		if err != nil {
-			return nil, nil, err
-		}
-		return t.choose(ctx, step, after, yes)
+		return t.ask(ctx, step, after, now)
 	case models.SendStep:
 		again, err := t.send(ctx, step)
 		if err != nil || !again {
@@ -201,6 +197,31 @@ func (t *traveller) waitFor(ctx context.Context, step, after *models.Step, now t
 	}
 
 	return nil, &pause{step: step, until: until(step, now, t.flow.TimeZone), event: step.Event}, nil
+}
+
+// ask answers a choice. One about the last email can give people a while to read it first.
+func (t *traveller) ask(ctx context.Context, step, after *models.Step, now time.Time) (*models.Step, *pause, error) {
+	yes, err := t.meets(ctx, step)
+	if err != nil {
+		return nil, nil, err
+	}
+	if yes || step.LastEmail == "" || step.Amount == 0 {
+		return t.choose(ctx, step, after, yes)
+	}
+	started, err := model.Query[models.EnrollmentStep]().WhereEq("enrollment_id", t.enrollment.ID).WhereEq("step_id", step.ID).
+		WhereEq("outcome", models.StepWaited).First(ctx)
+	switch {
+	case db.IsNotFound(err):
+		started.CreatedAt = now
+		err = t.log(ctx, step, models.StepWaited, "", nil)
+	case err == nil && !until(step, started.CreatedAt, t.flow.TimeZone).After(now):
+		return t.choose(ctx, step, after, false)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return nil, &pause{step: step, until: until(step, started.CreatedAt, t.flow.TimeZone), event: aReader}, nil
 }
 
 func (t *traveller) choose(ctx context.Context, step, after *models.Step, yes bool) (*models.Step, *pause, error) {

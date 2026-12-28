@@ -1,7 +1,8 @@
-import { Link } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 
 import { Moment } from '@/components/automations/People';
 import Card from '@/components/ui/Card';
+import Icon from '@/components/ui/Icon';
 import KeyValueList from '@/components/ui/KeyValueList';
 import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
@@ -84,6 +85,19 @@ export default function Show({ contact, timeline }: Props) {
                                                                 : 'Unsubscribed'}
                                                         </Pill>
                                                     )}
+                                                    <button
+                                                        type="button"
+                                                        aria-label={`Take off ${list.name}`}
+                                                        title={`Take off ${list.name}`}
+                                                        className="grid size-5 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-ink-muted hover:bg-fill hover:text-ink"
+                                                        onClick={() =>
+                                                            router.delete(
+                                                                `${base}/contact-lists/${list.id}/contacts/${contact.id}`,
+                                                            )
+                                                        }
+                                                    >
+                                                        <Icon name="close" className="size-3" />
+                                                    </button>
                                                 </span>
                                             ))}
                                         </span>

@@ -77,9 +77,26 @@ func until(step *models.Step, now time.Time, zone string) time.Time {
 }
 
 const (
-	mostSteps = 100
-	mostWait  = 365 * 24 * time.Hour
+	mostSteps   = 100
+	mostChoices = 5
+	mostWait    = 365 * 24 * time.Hour
 )
+
+// ToDo is something to fix before an automation can start.
+type ToDo struct {
+	// Where is the ID of the step it's about, or "trigger", "steps" or "from".
+	Where string `json:"where"`
+	Text  string `json:"text"`
+	step  string
+}
+
+func (t ToDo) String() string {
+	if t.step == "" {
+		return t.Text
+	}
+
+	return t.step + ": " + t.Text
+}
 
 // checker looks for what keeps a flow from working.
 type checker struct {
@@ -87,24 +104,44 @@ type checker struct {
 	workspace  *models.Workspace
 	seen       map[string]bool
 	sends      int
+	todos      []ToDo
 }
 
-// Check is the first thing to fix before the automation can start, for the person who made it.
+// Check is the first thing to fix before the automation can start, or "".
 func Check(ctx context.Context, workspace *models.Workspace, automation *models.Automation) (string, error) {
+	todos, err := Unfinished(ctx, workspace, automation)
+	if err != nil || len(todos) == 0 {
+		return "", err
+	}
+
+	return todos[0].String(), nil
+}
+
+// Unfinished is everything to fix before the automation can start, from top to bottom.
+func Unfinished(ctx context.Context, workspace *models.Workspace, automation *models.Automation) ([]ToDo, error) {
 	flow := automation.Draft.V
+	c := &checker{automation: automation, workspace: workspace, seen: map[string]bool{}, todos: []ToDo{}}
 	if reason := checkTrigger(automation, flow); reason != "" {
-		return reason, nil
+		c.todos = append(c.todos, ToDo{Where: "trigger", Text: reason})
 	}
 	if len(flow.Steps) == 0 {
-		return "Add at least one step.", nil
+		c.todos = append(c.todos, ToDo{Where: "steps", Text: "Add at least one step."})
 	}
-	c := &checker{automation: automation, workspace: workspace, seen: map[string]bool{}}
-	if reason, err := c.steps(ctx, flow.Steps, 0); err != nil || reason != "" {
-		return reason, err
+	if err := c.steps(ctx, flow.Steps, 0); err != nil {
+		return nil, err
 	}
 	if c.sends == 0 {
-		return "", nil
+		return c.todos, nil
 	}
+	reason, err := checkSender(ctx, workspace, automation)
+	if reason != "" {
+		c.todos = append(c.todos, ToDo{Where: "from", Text: reason})
+	}
+
+	return c.todos, err
+}
+
+func checkSender(ctx context.Context, workspace *models.Workspace, automation *models.Automation) (string, error) {
 	if automation.FromAddress == "" {
 		return "Pick the address it sends from.", nil
 	}
@@ -134,33 +171,36 @@ func checkTrigger(automation *models.Automation, flow models.Flow) string {
 	return ""
 }
 
-func (c *checker) steps(ctx context.Context, steps []models.Step, depth int) (string, error) {
-	if depth > 5 {
-		return "Put fewer choices inside each other.", nil
-	}
+func (c *checker) steps(ctx context.Context, steps []models.Step, depth int) error {
 	for i := range steps {
 		step := &steps[i]
-		if step.ID == "" || c.seen[step.ID] {
-			return "Two steps have the same ID.", nil
-		}
-		if c.seen[step.ID] = true; len(c.seen) > mostSteps {
-			return fmt.Sprintf("Use up to %d steps.", mostSteps), nil
-		}
 		reason, err := c.step(ctx, step, i == len(steps)-1 && depth > 0)
 		if err != nil {
-			return "", err
+			return err
 		}
+		switch {
+		case step.ID == "" || c.seen[step.ID]:
+			reason = "two steps have the same ID."
+		case len(c.seen) == mostSteps:
+			reason = fmt.Sprintf("use up to %d steps.", mostSteps)
+		case depth > mostChoices:
+			reason = "put fewer choices inside each other."
+		}
+		c.seen[step.ID] = true
 		if reason != "" {
-			return nameOf(step) + ": " + reason, nil
+			c.todos = append(c.todos, ToDo{Where: step.ID, Text: reason, step: nameOf(step)})
+		}
+		if depth > mostChoices || len(c.seen) > mostSteps {
+			return nil
 		}
 		for _, side := range [][]models.Step{step.Yes, step.No} {
-			if reason, err := c.steps(ctx, side, depth+1); err != nil || reason != "" {
-				return reason, err
+			if err := c.steps(ctx, side, depth+1); err != nil {
+				return err
 			}
 		}
 	}
 
-	return "", nil
+	return nil
 }
 
 func (c *checker) step(ctx context.Context, step *models.Step, last bool) (string, error) {
@@ -182,6 +222,9 @@ func (c *checker) step(ctx context.Context, step *models.Step, last bool) (strin
 		if step.LastEmail == models.OpenEvent || step.LastEmail == models.ClickEvent {
 			if c.sends == 0 {
 				return "add an email before asking about it.", nil
+			}
+			if step.Amount != 0 {
+				return checkWait(step, false), nil
 			}
 			return "", nil
 		}
@@ -209,7 +252,7 @@ func (c *checker) step(ctx context.Context, step *models.Step, last bool) (strin
 
 func (c *checker) email(ctx context.Context, step *models.Step) (string, error) {
 	if step.TemplateVersionID == nil {
-		return "pick an email.", nil
+		return "not written yet.", nil
 	}
 	kind := models.TemplateMarketing
 	if c.automation.Kind == models.AccountAutomation {

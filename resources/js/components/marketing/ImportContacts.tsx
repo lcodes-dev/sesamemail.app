@@ -29,7 +29,18 @@ function preview(text: string) {
     return { hasEmail: at >= 0, rows: rows.length, ready, invalid: rows.length - ready };
 }
 
-export default function ImportContacts({ lists, onClose }: { lists: ContactList[]; onClose: () => void }) {
+export default function ImportContacts({
+    lists,
+    title = 'Import contacts',
+    tabs,
+    onClose,
+}: {
+    lists: ContactList[];
+    title?: string;
+    /** Other ways to add people, shown on top. */
+    tabs?: React.ReactNode;
+    onClose: () => void;
+}) {
     const { base } = useWorkspace();
     const [listId, setListId] = useState(lists[0].id);
     const list = lists.find((list) => list.id === listId) ?? lists[0];
@@ -48,13 +59,14 @@ export default function ImportContacts({ lists, onClose }: { lists: ContactList[
 
     return (
         <FormDrawer
-            title="Import contacts"
+            title={title}
             onClose={onClose}
             onSubmit={submit}
             submitLabel={`Import ${counts ? number(counts.ready) : ''}`}
             submitting={form.processing}
             disabled={!counts?.ready || form.data.attested === null}
         >
+            {tabs}
             {lists.length > 1 && (
                 <SelectField label="Into list" value={listId} onChange={(event) => setListId(event.target.value)}>
                     {lists.map((list) => (

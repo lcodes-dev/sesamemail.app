@@ -1,5 +1,6 @@
-import { describe } from '@/components/marketing/FilterEditor';
+import { blank, describe } from '@/components/marketing/FilterEditor';
 import type { IconName } from '@/components/ui/Icon';
+import { number } from '@/lib/format';
 import type {
     ApprovedEmail,
     AutomationFlow,
@@ -13,13 +14,13 @@ import type {
 } from '@/types';
 
 export const stepTypes: Record<StepType, { label: string; icon: IconName }> = {
-    send: { label: 'Send email', icon: 'mail' },
+    send: { label: 'Send an email', icon: 'mail' },
     wait: { label: 'Wait', icon: 'clock' },
+    if: { label: 'Yes or no', icon: 'split' },
     wait_for: { label: 'Wait for an event', icon: 'events' },
-    if: { label: 'Yes or no', icon: 'sort' },
-    update: { label: 'Update contact', icon: 'person' },
+    update: { label: 'Update the contact', icon: 'person' },
     webhook: { label: 'Tell your app', icon: 'developers' },
-    exit: { label: 'End here', icon: 'check' },
+    exit: { label: 'End here', icon: 'flag' },
 };
 
 /** Puts the step after another one, or at the start of one of its branches. */
@@ -83,12 +84,12 @@ export function all(steps: AutomationStep[]): AutomationStep[] {
     return steps.flatMap((step) => [step, ...all(step.yes ?? []), ...all(step.no ?? [])]);
 }
 
-export function newStep(type: StepType): AutomationStep {
+export function newStep(type: StepType, afterEmail: boolean): AutomationStep {
     const id = crypto.randomUUID().slice(0, 8);
     const starts: Partial<Record<StepType, Partial<AutomationStep>>> = {
-        wait: { amount: 1, unit: 'days' },
+        wait: { amount: 3, unit: 'days', at: '09:00' },
         wait_for: { event: '', amount: 3, unit: 'days' },
-        if: { filter: { match: 'all', conditions: [{ field: 'opened', op: 'within_days', value: 7 }] } },
+        if: afterEmail ? { last_email: 'open', amount: 3, unit: 'days' } : { filter: blank },
     };
 
     return { id, type, ...starts[type] };
@@ -106,72 +107,96 @@ export function nameOf(step: AutomationStep) {
     return step.name || stepTypes[step.type].label;
 }
 
-export function summary(step: AutomationStep, emails: ApprovedEmail[], filters: FilterOptions): string {
+/** A step in words. The email is the last one before it, when that's certain. */
+export function titleOf(
+    step: AutomationStep,
+    { emails, filters, email }: { emails: ApprovedEmail[]; filters: FilterOptions; email: AutomationStep | null },
+): string {
     switch (step.type) {
-        case 'send': {
-            const email = emails.find(({ version_id }) => version_id === step.template_version_id);
-
-            return email ? step.subject || email.subject : 'Pick an email';
-        }
+        case 'send':
+            return `Send ${emailName(step, emails) ?? 'an email'}`;
         case 'wait':
             return [
-                step.amount ? duration(step) : '',
-                step.at ? `${step.amount ? 'then ' : ''}until ${step.at}` : '',
-                step.weekdays ? 'on a weekday' : '',
-            ]
-                .filter(Boolean)
-                .join(', ');
+                step.amount ? `Wait ${duration(step)}` : 'Wait',
+                step.at ? `${step.amount ? ', ' : ' '}until ${clockTime(step.at)}` : '',
+                step.weekdays ? ', on a weekday' : '',
+            ].join('');
         case 'wait_for':
-            return step.event ? `${step.event}, up to ${duration(step)}` : 'Name the event';
-        case 'if':
-            return step.last_email
-                ? `Did they ${step.last_email} the last email?`
-                : (step.filter?.conditions ?? [])
-                      .map((condition) => describe(condition, filters))
-                      .join(step.filter?.match === 'any' ? ' or ' : ' and ');
-        case 'update': {
-            const changes = [...Object.keys(step.set ?? {}), ...(step.unset ?? [])];
-            const parts = [
-                changes.join(', '),
-                step.leave ? 'leave the list' : '',
-                step.join_id ? 'ask to join a list' : '',
-            ];
+            return step.event ? `Wait for ${step.event}` : 'Wait for an event';
+        case 'if': {
+            const read = (email && emailName(email, emails)) ?? 'the last email';
+            if (step.last_email) {
+                return `${step.last_email === 'open' ? 'Opened' : 'Clicked in'} ${read}?`;
+            }
+            const conditions = (step.filter?.conditions ?? []).map((condition) => describe(condition, filters));
 
-            return parts.filter(Boolean).join(', ') || 'Pick what to change';
+            return conditions.length > 0
+                ? `${conditions.join(step.filter?.match === 'any' ? ' or ' : ' and ')}?`
+                : 'Yes or no';
         }
-        case 'webhook':
-            return step.endpoint_id ? 'Sends a webhook' : 'Pick an endpoint';
-        case 'exit':
-            return 'They’re done';
+        default:
+            return stepTypes[step.type].label;
     }
 }
 
-/** What people did at a step so far, or "". */
-export function counted(step: AutomationStep, count: StepCount | undefined): string {
-    if (!count) {
-        return '';
-    }
-    const parts: [number, string][] = {
-        send: [
-            [count.sent, 'sent'],
-            [count.opened, 'opened'],
-            [count.clicked, 'clicked'],
-            [count.not_sent, 'not sent'],
-        ] as [number, string][],
-        wait_for: [
-            [count.yes, 'yes'],
-            [count.no, 'no'],
-        ] as [number, string][],
-        if: [
-            [count.yes, 'yes'],
-            [count.no, 'no'],
-        ] as [number, string][],
-    }[step.type as string] ?? [[count.done, 'done']];
+function emailName(step: AutomationStep, emails: ApprovedEmail[]) {
+    return step.name || emails.find(({ version_id }) => version_id === step.template_version_id)?.template;
+}
 
-    return [...parts, [count.waiting, step.type === 'wait_for' ? 'waiting' : 'on their way'] as [number, string]]
-        .filter(([amount]) => amount > 0)
-        .map(([amount, what]) => `${amount.toLocaleString('en')} ${what}`)
-        .join(' · ');
+const clockTime = (time: string) => time.replace(/^0/, '');
+
+/** The quieter line under a step's title, or "". */
+export function detailOf(step: AutomationStep, emails: ApprovedEmail[]): string {
+    switch (step.type) {
+        case 'send':
+            return (
+                step.subject ||
+                (emails.find(({ version_id }) => version_id === step.template_version_id)?.subject ?? '')
+            );
+        case 'wait_for':
+            return `Up to ${duration(step)}`;
+        case 'if':
+            return step.last_email && step.amount ? `Yes or no, after up to ${duration(step)}` : 'Yes or no';
+        case 'update':
+            return [
+                [...Object.keys(step.set ?? {}), ...(step.unset ?? [])].join(', '),
+                step.leave ? 'leave the list' : '',
+                step.join_id ? 'ask to join a list' : '',
+            ]
+                .filter(Boolean)
+                .join(', ');
+        default:
+            return '';
+    }
+}
+
+/** What people did at a step so far, or "". People in a wait are counted at the step they go on to. */
+export function counted(step: AutomationStep, next: AutomationStep | null, counts: StepCount[]): string {
+    const at = (id?: string) => counts.find((count) => count.step_id === id);
+    const count = at(step.id);
+    const parts: [number, string][] = [];
+    switch (step.type) {
+        case 'send':
+            parts.push([count?.sent ?? 0, 'sent'], [count?.not_sent ?? 0, 'not sent']);
+            break;
+        case 'wait': {
+            const waitsItself = next?.type === 'wait_for' || next?.type === 'if';
+            parts.push([waitsItself ? 0 : (at(next?.id)?.waiting ?? 0), 'waiting']);
+            break;
+        }
+        case 'wait_for':
+        case 'if':
+            parts.push([count?.waiting ?? 0, 'waiting']);
+            break;
+        default:
+            parts.push([count?.done ?? 0, 'done']);
+    }
+    const words = parts.filter(([amount]) => amount > 0).map(([amount, what]) => `${number(amount)} ${what}`);
+    if (step.type === 'send' && count?.sent) {
+        words.splice(1, 0, `${Math.round((count.opened / count.sent) * 100)}% opened`);
+    }
+
+    return words.join(' · ');
 }
 
 export function triggerSummary(trigger: AutomationTrigger, list?: Pick<ContactList, 'name'> | null) {
@@ -188,8 +213,8 @@ export function triggerSummary(trigger: AutomationTrigger, list?: Pick<ContactLi
 
 export function entrySummary({ entry }: AutomationFlow) {
     return {
-        once: 'Once',
-        again: 'Every time it starts',
-        after_days: `Again after ${entry.days ?? 0} days`,
+        once: 'once per person',
+        again: 'every time it starts',
+        after_days: `again after ${entry.days ?? 0} days`,
     }[entry.rule];
 }

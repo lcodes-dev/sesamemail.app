@@ -117,7 +117,7 @@ type Step struct {
 	Event string `json:"event,omitempty"`
 
 	// Filter is what a choice asks about the contact. LastEmail asks instead whether they opened or clicked the email
-	// before it.
+	// before it, and Amount and Unit are how long they have to do so.
 	Filter    *Filter   `json:"filter,omitempty"`
 	LastEmail EventType `json:"last_email,omitempty"`
 

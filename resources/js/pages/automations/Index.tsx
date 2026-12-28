@@ -1,17 +1,15 @@
-import { Link, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { Link } from '@inertiajs/react';
 
 import { triggerSummary } from '@/components/automations/flow';
-import Button from '@/components/ui/Button';
+import Recipes from '@/components/automations/Recipes';
+import { ButtonLink } from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
-import { FormDrawer } from '@/components/ui/Drawer';
 import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
-import RadioCards from '@/components/ui/RadioCards';
 import AppLayout from '@/layouts/AppLayout';
 import { number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
-import type { AutomationStatus, AutomationTrigger } from '@/types';
+import type { AutomationRecipe, AutomationStatus, AutomationTrigger } from '@/types';
 
 interface Row {
     id: string;
@@ -25,24 +23,25 @@ interface Row {
     sent: number;
 }
 
-interface Recipe {
-    key: string;
-    name: string;
-    description: string;
-}
+export const statuses: Record<AutomationStatus, string> = { draft: 'Off', active: 'On', paused: 'Off' };
 
-export const statuses: Record<AutomationStatus, string> = { draft: 'Draft', active: 'On', paused: 'Paused' };
-
-export default function Index({ automations, recipes }: { automations: Row[]; recipes: Recipe[] }) {
+export default function Index({ automations, recipes }: { automations: Row[]; recipes: AutomationRecipe[] }) {
     const { base } = useWorkspace();
-    const [creating, setCreating] = useState(false);
+    if (automations.length === 0) {
+        return (
+            <AppLayout title="Automations">
+                <PageHeader title="Automations" description="Emails that go out by themselves." />
+                <Recipes recipes={recipes} />
+            </AppLayout>
+        );
+    }
 
     return (
         <AppLayout title="Automations">
             <PageHeader
                 title="Automations"
-                description="Emails that go out one person at a time, once something happens."
-                actions={<Button onClick={() => setCreating(true)}>New automation</Button>}
+                description="Emails that go out by themselves."
+                actions={<ButtonLink href={`${base}/automations/create`}>New automation</ButtonLink>}
             />
 
             <Card flush>
@@ -77,7 +76,9 @@ export default function Index({ automations, recipes }: { automations: Row[]; re
                                     {automation.problem && automation.status === 'active' ? (
                                         <Pill tone="bad">Waiting</Pill>
                                     ) : (
-                                        <Pill status={automation.status}>{statuses[automation.status]}</Pill>
+                                        <Pill tone={automation.status === 'active' ? 'ok' : 'neutral'}>
+                                            {statuses[automation.status]}
+                                        </Pill>
                                     )}
                                 </td>
                                 <td className="tabular-nums">{number(automation.running)}</td>
@@ -87,33 +88,7 @@ export default function Index({ automations, recipes }: { automations: Row[]; re
                         ))}
                     </tbody>
                 </table>
-                {automations.length === 0 && <p className="m-0 px-3.5 py-4 text-ink-muted">No automations yet.</p>}
             </Card>
-
-            {creating && (
-                <NewAutomation recipes={recipes} path={`${base}/automations`} onClose={() => setCreating(false)} />
-            )}
         </AppLayout>
-    );
-}
-
-function NewAutomation({ recipes, path, onClose }: { recipes: Recipe[]; path: string; onClose: () => void }) {
-    const [recipe, setRecipe] = useState(recipes[0].key);
-
-    return (
-        <FormDrawer
-            title="New automation"
-            description="Pick where to start. You can change everything, and nothing is sent until you turn it on."
-            submitLabel="Continue"
-            onClose={onClose}
-            onSubmit={() => router.post(path, { recipe, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}
-        >
-            <RadioCards
-                name="recipe"
-                value={recipe}
-                onChange={setRecipe}
-                options={recipes.map(({ key, name, description }) => ({ value: key, title: name, description }))}
-            />
-        </FormDrawer>
     );
 }
