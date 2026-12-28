@@ -86,6 +86,28 @@ func HTML(source string, layout Layout, marketing bool) (string, error) {
 	literal := func(part string) string { return strings.ReplaceAll(part, "{", "&#123;") }
 	page := around(literal(body), literal(footer), literal(html.EscapeString(layout.LogoURL)), marketing)
 
+	return putBack(page, tags), nil
+}
+
+// Editable is the source as plain HTML for an editor that shows it formatted. Buttons are links titled sesame-button.
+func Editable(source string) (string, error) {
+	var tags []string
+	source = jinja.ReplaceAllStringFunc(source, func(tag string) string {
+		tags = append(tags, html.EscapeString(tag))
+
+		return "SESAMEJINJA" + strconv.Itoa(len(tags)-1) + "END"
+	})
+	source = buttons.ReplaceAllString(source, `[$1]($2 "`+buttonTitle+`")`)
+	var converted bytes.Buffer
+	if err := converter.Convert([]byte(source), &converted); err != nil {
+		return "", err
+	}
+
+	return putBack(converted.String(), tags), nil
+}
+
+// putBack restores the Jinja tags that were kept aside.
+func putBack(page string, tags []string) string {
 	return kept.ReplaceAllStringFunc(page, func(token string) string {
 		at, err := strconv.Atoi(kept.FindStringSubmatch(token)[1])
 		if err != nil || at >= len(tags) {
@@ -93,7 +115,7 @@ func HTML(source string, layout Layout, marketing bool) (string, error) {
 		}
 
 		return tags[at]
-	}), nil
+	})
 }
 
 func styled(source, color string) (string, error) {

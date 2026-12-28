@@ -75,9 +75,8 @@ func TestACampaignToAConfirmedListCompletesAndItsFalloutIsReflected(t *testing.T
 	if len(events) != 8 || slices.ContainsFunc(events, func(e models.EmailEvent) bool { return e.CampaignRecipientID == nil }) {
 		t.Errorf("events = %d", len(events))
 	}
-	if counts := client.ActingAs(&owner).Get(campaignPath(&workspace, &campaign)).Prop[[]any]("events"); len(counts) != 4 {
-		t.Errorf("event counts = %v", counts)
-	}
+	client.ActingAs(&owner).Get(campaignPath(&workspace, &campaign)).
+		AssertProp("results.sent", 4).AssertProp("results.hard_bounced", 1).AssertProp("results.complained", 1)
 	for email, want := range map[string]models.ContactStatus{"bo+bounce@example.com": models.ContactBounced, "cy+complaint@example.com": models.ContactComplained} {
 		if got := must(model.Related[models.Contact](&workspace, "contacts").WhereEq("email", email).First(ctx)).Status; got != want {
 			t.Errorf("%s = %s", email, got)

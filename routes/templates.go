@@ -20,6 +20,12 @@ func templateRoutes(route *routing.Router) {
 		route.Resource("markdown-previews", routing.Resource{Store: templates.MarkdownPreviews{}.Store})
 		route.Resource("preview-shares", routing.Resource{Store: templates.PreviewShares{}.Store})
 	})
+	route.Resource("emails", routing.Resource{
+		Show:   templates.Emails{}.Show,
+		Store:  templates.Emails{}.Store,
+		Update: templates.Emails{}.Update,
+	})
+	route.Resource("email-previews", routing.Resource{Store: templates.EmailPreviews{}.Store})
 	route.Singleton("template-layout", routing.Singleton{Update: templates.Layout{}.Update})
 	route.Resource("template-assets", routing.Resource{
 		Store:   templates.Assets{}.Store,

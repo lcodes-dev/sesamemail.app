@@ -38,13 +38,12 @@ export default function TrackingDomain({
     return (
         <SettingRow
             label={label}
-            value={!domain ? 'Off' : domain.status === 'on' ? domain.host : 'Waiting for DNS'}
+            value={!domain ? 'Not set' : domain.status === 'on' ? domain.host : 'Waiting for DNS'}
             problem={!!domain?.error}
             info={
                 <>
                     <span>
-                        Links in your emails go through Amazon’s domain to count clicks. On your own domain they look
-                        like yours, and filters trust them more.
+                        Links in your emails use your own domain instead of Amazon’s, so filters trust them more.
                     </span>
                     <span>
                         Sesame adds a certificate and a CloudFront distribution to your AWS account. Small volumes stay

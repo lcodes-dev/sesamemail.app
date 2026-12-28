@@ -20,6 +20,8 @@ type Assets struct{}
 
 type UploadImage struct {
 	Image *web.Upload `json:"image"`
+	// Quiet leaves out the tip about the address, for an editor that puts the image in by itself.
+	Quiet bool `json:"quiet"`
 }
 
 func (f *UploadImage) Rules() validation.Rules {
@@ -51,10 +53,18 @@ func (Assets) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	user := models.CurrentUser(r)
-	if _, err := actions.StoreAsset(r, &workspace, form.Image.Name, form.Image.ContentType(), content, user.ID); err != nil {
+	asset, err := actions.StoreAsset(r, &workspace, form.Image.Name, form.Image.ContentType(), content, user.ID)
+	if err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Image uploaded. Copy its address into the HTML.")
+	link, err := storage.Use(models.TemplateAssetDisk).URL(r, asset.Path)
+	if err != nil {
+		return web.Fail(err)
+	}
+	inertia.Flash(r, "image_url", link)
+	if !form.Quiet {
+		inertia.Flash(r, "toast", "Image uploaded. Copy its address into the HTML.")
+	}
 
 	return web.Back()
 }

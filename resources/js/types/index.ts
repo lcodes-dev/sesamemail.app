@@ -370,6 +370,8 @@ export interface Pace {
     growth: number;
     every: number;
     max: number;
+    /** The providers that start with another number than `start`. */
+    starts?: Record<string, number>;
 }
 
 export type Paces = Record<'conservative' | 'moderate' | 'aggressive', Pace>;
@@ -380,11 +382,19 @@ export interface ChosenPace {
     for_sender: boolean;
 }
 
+export interface Reached {
+    provider: string;
+    people: number;
+    first_day: number;
+    /** The UTC day the last of them get it, or null when that's too far away to tell. */
+    done_by: string | null;
+}
+
 export interface Estimate {
     finishes_at: string | null;
     days: number;
-    slowest: string;
-    limits: Record<string, number>;
+    /** The providers it goes to, those with the most people first. */
+    reached: Reached[];
 }
 
 export interface SubjectTest {

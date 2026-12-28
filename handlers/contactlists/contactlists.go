@@ -22,6 +22,8 @@ type SaveList struct {
 	Description *string `json:"description"`
 	DoubleOptIn bool    `json:"double_opt_in"`
 	FromAddress *string `json:"from_address" transform:"lowercase"`
+	// InPlace stays on the page that needed the list, and tells it which one was made.
+	InPlace bool `json:"in_place"`
 }
 
 func (f *SaveList) Rules(r *web.Request) (validation.Rules, error) {
@@ -163,6 +165,11 @@ func Store(r *web.Request) *web.Response {
 	}
 	if err := model.Create(r, &list); err != nil {
 		return web.Fail(err)
+	}
+	if form.InPlace {
+		inertia.Flash(r, "list_id", list.ID)
+
+		return web.Back()
 	}
 	inertia.Flash(r, "toast", "List created.")
 

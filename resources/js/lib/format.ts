@@ -138,6 +138,11 @@ export function day(value: string) {
     return dateFormat('en', { month: 'short', day: 'numeric' }).format(new Date(value));
 }
 
+/** The day of a date without a time, such as "2026-12-28", whatever the reader's time zone. */
+export function dateDay(value: string) {
+    return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(value));
+}
+
 /** "Monday". */
 export function weekday(value: string) {
     return dateFormat('en', { weekday: 'long' }).format(new Date(value));

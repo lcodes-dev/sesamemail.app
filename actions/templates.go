@@ -228,6 +228,35 @@ func Approve(ctx context.Context, template *models.Template, version *models.Tem
 	})
 }
 
+// WriteEmail saves an email written where it's used and approves it at once. Without a template it makes a new one.
+func WriteEmail(ctx context.Context, workspace *models.Workspace, user *models.User, template *models.Template, email NewTemplate) (version models.TemplateVersion, err error) {
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		author := Author{User: user}
+		if template == nil {
+			var made models.Template
+			made, version, err = CreateTemplate(ctx, workspace, author, email)
+			template = &made
+		} else {
+			version, err = SaveVersion(ctx, template, email.Draft, author)
+		}
+		if err != nil {
+			return err
+		}
+		for _, issue := range version.Lint.V {
+			if issue.Level == models.LintError {
+				return Invalid("markdown", issue.Message)
+			}
+		}
+		if template.ApprovedVersionID != nil && *template.ApprovedVersionID == version.ID {
+			return nil
+		}
+
+		return Approve(ctx, template, &version, user)
+	})
+
+	return version, err
+}
+
 // TemplateAssetsOf lists the workspace's uploaded template images, newest first, with their public URLs.
 func TemplateAssetsOf(ctx context.Context, workspace *models.Workspace) ([]TemplateAssetView, error) {
 	stored, err := model.Related[models.TemplateAsset](workspace, "template_assets").Latest("created_at").Get(ctx)

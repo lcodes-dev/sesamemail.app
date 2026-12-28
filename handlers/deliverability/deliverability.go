@@ -16,6 +16,7 @@ import (
 
 	"app/access"
 	"app/aws/iam"
+	"app/campaigns"
 	"app/dmarc"
 	"app/models"
 	"app/onboarding"
@@ -102,7 +103,45 @@ type warmup struct {
 	Pace      *models.PaceName `json:"pace"`
 	Custom    *models.Pace     `json:"custom"`
 	Providers []standing       `json:"providers"`
-	Campaigns []campaignLink   `json:"campaigns"`
+	// Progress is the campaign the warm-up spreads over several days, or nil when none is.
+	Progress *progress `json:"progress"`
+}
+
+type progress struct {
+	CampaignID uuid.UUID  `json:"campaign_id"`
+	Day        int        `json:"day"`
+	Days       int        `json:"days"`
+	FinishesAt *time.Time `json:"finishes_at"`
+}
+
+// progressOf is how far the first of the campaigns that takes more than a day is.
+func progressOf(ctx context.Context, sender *models.Identity, sending []models.Campaign) (*progress, error) {
+	for _, campaign := range sending {
+		if campaign.StartedAt == nil {
+			continue
+		}
+		pace, err := models.PaceOf(ctx, sender.Pace, sender.CustomPace)
+		if err == nil && campaign.Pace != nil {
+			pace, err = models.PaceOf(ctx, campaign.Pace, nil)
+		}
+		if err != nil {
+			return nil, err
+		}
+		waiting, err := models.WaitingByProvider(ctx, campaign.ID)
+		if err != nil {
+			return nil, err
+		}
+		left, err := campaigns.EstimateDelivery(ctx, sender, pace, waiting, date.Now(ctx), campaign.Rate)
+		if err != nil {
+			return nil, err
+		}
+		day := date.Of(campaign.StartedAt.UTC()).DaysUntil(models.Today(ctx)) + 1
+		if days := day - 1 + left.Days; days > 1 && len(left.Reached) > 0 {
+			return &progress{CampaignID: campaign.ID, Day: day, Days: days, FinishesAt: left.FinishesAt}, nil
+		}
+	}
+
+	return nil, nil
 }
 
 type standing struct {
@@ -116,12 +155,6 @@ type standing struct {
 	Stage    *models.RecoveryStage `json:"stage"`
 	// Slowed is a provider that delays mail, which gets less of it a second until it stops.
 	Slowed bool `json:"slowed"`
-}
-
-type campaignLink struct {
-	ID     uuid.UUID             `json:"id"`
-	Name   string                `json:"name"`
-	Status models.CampaignStatus `json:"status"`
 }
 
 func warmupsOf(ctx context.Context, senders []models.Identity) ([]warmup, error) {
@@ -143,12 +176,12 @@ func warmupsOf(ctx context.Context, senders []models.Identity) ([]warmup, error)
 		if err != nil {
 			return nil, err
 		}
-		row := warmup{ID: sender.ID, Name: sender.Name, Pace: sender.Pace, Providers: []standing{}, Campaigns: []campaignLink{}}
+		row := warmup{ID: sender.ID, Name: sender.Name, Pace: sender.Pace, Providers: []standing{}}
+		if row.Progress, err = progressOf(ctx, &sender, waiting); err != nil {
+			return nil, err
+		}
 		if sender.CustomPace != nil {
 			row.Custom = &sender.CustomPace.V
-		}
-		for _, campaign := range waiting {
-			row.Campaigns = append(row.Campaigns, campaignLink{campaign.ID, campaign.Name, campaign.Status})
 		}
 		for _, provider := range models.Providers {
 			known, seen := standings[provider]

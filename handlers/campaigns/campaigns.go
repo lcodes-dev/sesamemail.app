@@ -127,10 +127,6 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	events, err := models.EventCountsOf(r, campaign.ID)
-	if err != nil {
-		return web.Fail(err)
-	}
 	failures, err := model.Query[models.CampaignRecipient]().
 		WhereEq("campaign_id", campaign.ID).
 		WhereEq("status", models.RecipientFailed).
@@ -173,15 +169,24 @@ func Show(r *web.Request) *web.Response {
 		"last_mailboxes": inertia.Lazy(func(ctx context.Context) ([]string, error) {
 			return models.LastMailboxesOf(ctx, workspace.ID)
 		}),
-		"paces":      paces,
-		"delivery":   inertia.Lazy(func(ctx context.Context) (*delivery, error) { return deliveryOf(ctx, &workspace, &campaign, rate) }),
+		"paces":    paces,
+		"delivery": inertia.Lazy(func(ctx context.Context) (*delivery, error) { return deliveryOf(ctx, &workspace, &campaign, rate) }),
+		"results": inertia.Lazy(func(ctx context.Context) (*models.DeliveryStats, error) {
+			if campaign.StartedAt == nil {
+				return nil, nil
+			}
+			rows, err := models.DeliveryStatsOf(ctx, models.StatsQuery{
+				WorkspaceID: workspace.ID, From: *campaign.StartedAt, To: date.Now(ctx).Add(time.Second), CampaignID: &campaign.ID,
+			})
+
+			return first(rows), err
+		}),
 		"variants":   variants,
 		"segment":    segment,
 		"link_check": made.check,
 		"list":       made.list,
 		"version":    made.version,
 		"recipients": recipients,
-		"events":     events,
 		"failures":   failures,
 		"send_rate":  rate,
 		"campaign":   campaign,

@@ -38,15 +38,20 @@ func (MarkdownPreviews) Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	html, err := markdown.HTML(form.Markdown, workspace.Layout(), template.Kind == models.TemplateMarketing)
+
+	return previewOf(r, &workspace, form, template.Kind)
+}
+
+func previewOf(ctx context.Context, workspace *models.Workspace, writing Writing, kind models.TemplateKind) *web.Response {
+	html, err := markdown.HTML(writing.Markdown, workspace.Layout(), kind == models.TemplateMarketing)
 	if err != nil {
 		return web.Fail(err)
 	}
-	vars, err := actions.SampleVars(r, &workspace)
+	vars, err := actions.SampleVars(ctx, workspace)
 	if err != nil {
 		return web.Fail(err)
 	}
-	rendered, err := actions.RenderParts(form.Subject, html, nil, vars)
+	rendered, err := actions.RenderParts(writing.Subject, html, nil, vars)
 	if err != nil {
 		return web.JSON(preview{Error: err.Error()})
 	}

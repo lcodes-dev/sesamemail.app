@@ -1,147 +1,174 @@
-import Field from '@/components/ui/Field';
-import Info from '@/components/ui/Info';
-import RadioCards from '@/components/ui/RadioCards';
-import { number } from '@/lib/format';
-import type { ChosenPace, Pace, PaceName, Paces } from '@/types';
+import { dateDay, number } from '@/lib/format';
+import { label } from '@/lib/labels';
+import type { ChosenPace, Pace, PaceName, Paces, Reached } from '@/types';
 
 export const paceNames: Record<PaceName, string> = {
-    conservative: 'Conservative',
-    moderate: 'Moderate',
-    aggressive: 'Aggressive',
-    custom: 'Custom',
+    conservative: 'Careful',
+    moderate: 'Normal',
+    aggressive: 'Fast',
+    custom: 'My own numbers',
 };
 
-const about = {
-    conservative: 'For a new domain, or one that had trouble before',
-    moderate: 'For a domain that never sent newsletters',
-    aggressive: 'For a domain people already get newsletters from',
+const about: Record<PaceName, string> = {
+    conservative: 'New domain, or trouble before',
+    moderate: 'Never sent newsletters',
+    aggressive: 'People already get newsletters from it',
+    custom: 'Set each provider',
 };
 
-/** The most emails a provider gets on a day of the warm-up, when every day sends as much as it may. */
-function onDay(pace: Pace, day: number) {
-    let limit = pace.start;
-    for (let passed = pace.every; passed < day; passed += pace.every) {
-        limit = Math.floor(limit * pace.growth);
-    }
+/** The providers to show when no campaign says who gets it. */
+const usual = ['google', 'microsoft', 'yahoo', 'other'].map((provider) => ({ provider }));
 
-    return pace.max > 0 ? Math.min(limit, pace.max) : limit;
+/** The same speed with the two numbers people set: how it starts and how much it grows each day. */
+function simple(pace: Pace): Pace {
+    return {
+        start: pace.start,
+        starts: pace.starts,
+        growth: Math.round(pace.growth ** (1 / pace.every) * 100) / 100,
+        every: 1,
+        max: 0,
+    };
 }
 
-const short = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
-
-export function PaceInfo({ paces }: { paces: Paces }) {
-    return (
-        <>
-            <span>
-                Gmail, Outlook and the others distrust a sender whose volume jumps, so each one gets a little more every
-                day. These are emails a day, for each of them.
-            </span>
-            <table className="w-full text-right text-xs tabular-nums [&_td]:py-0.5">
-                <thead>
-                    <tr className="text-ink-muted">
-                        <th className="text-left font-semibold">Day</th>
-                        {[1, 3, 7, 14, 21].map((day) => (
-                            <th key={day} className="font-semibold">
-                                {day}
-                            </th>
-                        ))}
-                    </tr>
-                </thead>
-                <tbody>
-                    {(['conservative', 'moderate', 'aggressive'] as const).map((name) => (
-                        <tr key={name}>
-                            <td className="text-left">{paceNames[name]}</td>
-                            {[1, 3, 7, 14, 21].map((day) => (
-                                <td key={day}>{short.format(onDay(paces[name], day))}</td>
-                            ))}
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-        </>
-    );
-}
-
+/** How fast a sender's campaigns grow at each provider, and what that means for the campaign at hand. */
 export default function PacePicker({
     paces,
     pace,
+    sender,
+    reached,
+    canDiffer = false,
     onChange,
 }: {
     paces: Paces;
     pace: ChosenPace;
+    sender: string;
+    reached?: Reached[];
+    /** Whether this campaign alone may go at another pace than the rest of its sender's. */
+    canDiffer?: boolean;
     onChange: (pace: ChosenPace) => void;
 }) {
-    const custom = pace.custom ?? paces.moderate;
-    const set = (values: Partial<Pace>) => onChange({ ...pace, custom: { ...custom, ...values } });
-    const faster =
-        custom.start > paces.aggressive.start || custom.growth ** (1 / custom.every) > paces.aggressive.growth;
+    const own = pace.name === 'custom';
+    const numbers = own && pace.custom ? simple(pace.custom) : null;
+    const rows: (Partial<Reached> & { provider: string })[] = reached ?? usual;
+    const startAt = (from: Pace, provider: string) => from.starts?.[provider] ?? from.start;
+    const set = (changes: Partial<Pace>) => numbers && onChange({ ...pace, custom: { ...numbers, ...changes } });
+    // Where each provider stands today, so that own numbers start from what happens anyway.
+    const startsNow = reached && Object.fromEntries(reached.map((row) => [row.provider, Math.max(1, row.first_day)]));
+    const pick = (name: PaceName) =>
+        onChange(
+            name === 'custom'
+                ? {
+                      name,
+                      custom: pace.custom
+                          ? simple(pace.custom)
+                          : { ...simple(paces[pace.name as keyof Paces]), starts: startsNow },
+                      for_sender: true,
+                  }
+                : { ...pace, name },
+        );
+    const fastest = paces.aggressive.growth ** (1 / paces.aggressive.every);
+    const risky =
+        numbers &&
+        (numbers.growth > fastest || rows.some((row) => startAt(numbers, row.provider) > paces.aggressive.start));
 
     return (
         <>
-            <RadioCards
-                name="pace"
-                value={pace.name}
-                onChange={(name) => onChange({ ...pace, name, custom: name === 'custom' ? custom : null })}
-                options={[
-                    ...(['conservative', 'moderate', 'aggressive'] as const).map((name) => ({
-                        value: name as PaceName,
-                        title: paceNames[name],
-                        description: about[name],
-                    })),
-                    { value: 'custom' as PaceName, title: 'Custom' },
-                ]}
-            />
-            {pace.name === 'custom' && (
-                <>
-                    <div className="grid grid-cols-2 gap-2">
-                        <Field
-                            label="First day"
-                            type="number"
-                            min={1}
-                            value={custom.start}
-                            onChange={(event) => set({ start: Number(event.target.value) })}
-                        />
-                        <Field
-                            label="Times more"
-                            type="number"
-                            min={1}
-                            max={10}
-                            step={0.1}
-                            value={custom.growth}
-                            onChange={(event) => set({ growth: Number(event.target.value) })}
-                        />
-                        <Field
-                            label="Every … days"
-                            type="number"
-                            min={1}
-                            max={30}
-                            value={custom.every}
-                            onChange={(event) => set({ every: Number(event.target.value) })}
-                        />
-                        <Field
-                            label="At most a day"
-                            type="number"
-                            min={0}
-                            placeholder="No limit"
-                            value={custom.max || ''}
-                            onChange={(event) => set({ max: Number(event.target.value) })}
-                        />
-                    </div>
-                    <span className={`text-xs ${faster ? 'text-warn' : 'text-ink-muted'}`}>
-                        {faster
-                            ? 'Faster than Aggressive. Providers may start to delay or refuse your mail.'
-                            : `${number(onDay(custom, 7))} emails a day for each provider after a week.`}
-                    </span>
-                </>
+            <div
+                role="radiogroup"
+                aria-label="Warm-up pace"
+                className="grid grid-cols-[1fr_1fr_1fr_1.6fr] gap-1 rounded-control bg-page p-1"
+            >
+                {(Object.keys(paceNames) as PaceName[]).map((name) => (
+                    <button
+                        key={name}
+                        type="button"
+                        role="radio"
+                        aria-checked={name === pace.name}
+                        onClick={() => name !== pace.name && pick(name)}
+                        className={`h-8 cursor-pointer rounded-lg border-0 px-1 text-ui font-semibold whitespace-nowrap ${name === pace.name ? 'bg-fill text-ink shadow-card' : 'bg-transparent text-ink-muted'}`}
+                    >
+                        {paceNames[name]}
+                    </button>
+                ))}
+            </div>
+            <span className="text-ui text-ink-muted">{about[pace.name]}</span>
+
+            <table className="w-full table-fixed text-right text-ui tabular-nums [&_td]:py-1">
+                <thead>
+                    <tr className="text-xs text-ink-muted">
+                        <th className="w-[34%] text-left font-normal">Provider</th>
+                        {reached && <th className="font-normal">People</th>}
+                        <th className="font-normal">First day</th>
+                        {reached && <th className="font-normal">Done by</th>}
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows.map((row) => (
+                        <tr key={row.provider}>
+                            <td className="truncate text-left font-semibold">{label(row.provider)}</td>
+                            {reached && <td>{number(row.people ?? 0)}</td>}
+                            <td>
+                                {numbers ? (
+                                    <input
+                                        type="number"
+                                        inputMode="numeric"
+                                        min={1}
+                                        aria-label={`${label(row.provider)}, first day`}
+                                        value={startAt(numbers, row.provider) || ''}
+                                        onChange={(event) =>
+                                            set({
+                                                starts: {
+                                                    ...numbers.starts,
+                                                    [row.provider]: Number(event.target.value),
+                                                },
+                                            })
+                                        }
+                                        className={smallInput + ' w-[68px]'}
+                                    />
+                                ) : (
+                                    number(row.first_day ?? startAt(paces[pace.name as keyof Paces], row.provider))
+                                )}
+                            </td>
+                            {reached && <td>{row.done_by ? dateDay(row.done_by) : 'Too long'}</td>}
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+            {numbers && (
+                <label className="flex items-center gap-1.5 text-ui">
+                    Then grow by
+                    <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={900}
+                        value={Math.round((numbers.growth - 1) * 100)}
+                        onChange={(event) => set({ growth: 1 + Number(event.target.value) / 100 })}
+                        className={smallInput + ' w-14'}
+                    />
+                    % a day
+                </label>
             )}
+            {risky && (
+                <span className="text-ui text-warn">
+                    That’s faster than Fast. Providers may delay or refuse your email.
+                </span>
+            )}
+            <span className="text-ui text-ink-muted">
+                {pace.for_sender ? `Used for every campaign from ${sender}.` : 'Used for this campaign only.'}
+                {canDiffer && !own && (
+                    <button
+                        type="button"
+                        onClick={() => onChange({ ...pace, for_sender: !pace.for_sender })}
+                        className="ml-1.5 cursor-pointer border-0 bg-transparent p-0 font-semibold text-ink underline"
+                    >
+                        {pace.for_sender ? 'Only this one' : 'Every campaign'}
+                    </button>
+                )}
+            </span>
         </>
     );
 }
 
-export function AboutPaces({ paces }: { paces: Paces }) {
-    return (
-        <Info label="Warm-up">
-            <PaceInfo paces={paces} />
-        </Info>
-    );
-}
+const smallInput =
+    'h-7 rounded-md border border-line bg-page px-1.5 text-right text-ui outline-none focus:border-primary focus:font-semibold';

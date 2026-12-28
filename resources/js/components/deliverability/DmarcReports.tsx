@@ -19,11 +19,31 @@ export interface DmarcDomain {
     sources: { name: string; total: number; passed: number; sesame: boolean }[];
 }
 
+const fine = (domain: DmarcDomain) => domain.total > 0 && domain.passed / domain.total >= 0.98;
+const waiting = (domain: DmarcDomain) => domain.published && domain.total === 0;
+
+function summary(domain: DmarcDomain) {
+    if (fine(domain)) {
+        return `${domain.name} passing`;
+    }
+    if (domain.total > 0) {
+        return `${domain.name} ${percent(domain.passed, domain.total, 0)} passing`;
+    }
+
+    return waiting(domain) ? `${domain.name} on, first reports in a day or two` : `${domain.name} not on`;
+}
+
 /** Who sends in the name of each domain, as mailbox providers report it. */
-export default function DmarcReports({ domains }: { domains?: DmarcDomain[] }) {
-    const total = (domains ?? []).reduce((sum, domain) => sum + domain.total, 0);
-    const passed = (domains ?? []).reduce((sum, domain) => sum + domain.passed, 0);
-    const waiting = domains?.some((domain) => domain.published);
+export default function DmarcReports({
+    domains,
+    open,
+    onToggle,
+}: {
+    domains?: DmarcDomain[];
+    open: boolean;
+    onToggle: (open: boolean) => void;
+}) {
+    const unsure = (domains ?? []).some((domain) => !fine(domain) && !waiting(domain));
 
     if (domains?.length === 0) {
         return null;
@@ -32,21 +52,16 @@ export default function DmarcReports({ domains }: { domains?: DmarcDomain[] }) {
     return (
         <SettingRow
             label="DMARC reports"
+            open={open}
+            onToggle={onToggle}
             value={
-                !domains
-                    ? 'Checking…'
-                    : total > 0
-                      ? `${percent(passed, total)} proved it’s yours`
-                      : waiting
-                        ? 'On, the first come within a day or two'
-                        : 'Off'
+                <span className={unsure ? 'text-warn' : ''}>
+                    {domains ? domains.map(summary).join(' · ') : 'Checking…'}
+                </span>
             }
             info={
                 <>
-                    <span>
-                        Gmail, Outlook and others report which servers send in your domain’s name, and whether that mail
-                        proves it’s really yours.
-                    </span>
+                    <span>Who sends email as your domains, and whether it passes.</span>
                     <span>
                         Once everything you use passes, you can change <b>p=none</b> to <b>p=quarantine</b> so that
                         forged mail goes to spam.

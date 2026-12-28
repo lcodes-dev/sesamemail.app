@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 
 import Button from '@/components/ui/Button';
 
@@ -12,8 +12,10 @@ interface ShellProps {
 }
 
 function DrawerShell({ title, subtitle, badge, onClose, children }: ShellProps) {
+    const dialog = useRef<HTMLElement>(null);
     const handleEscape = useEffectEvent((event: KeyboardEvent) => {
-        if (event.key === 'Escape') {
+        // A drawer can open on top of another one; only the last closes.
+        if (event.key === 'Escape' && [...document.querySelectorAll('[role=dialog]')].at(-1) === dialog.current) {
             onClose();
         }
     });
@@ -30,6 +32,7 @@ function DrawerShell({ title, subtitle, badge, onClose, children }: ShellProps) 
             role="presentation"
         >
             <aside
+                ref={dialog}
                 role="dialog"
                 aria-modal="true"
                 aria-label={title}

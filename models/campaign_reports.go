@@ -95,15 +95,6 @@ func RecipientCountsOf(ctx context.Context, campaignID uuid.UUID) ([]RecipientCo
 		Get[RecipientCount](ctx)
 }
 
-func EventCountsOf(ctx context.Context, campaignID uuid.UUID) ([]EventCount, error) {
-	return db.Table("email_events").
-		Select("event_type").
-		SelectRaw("count(*) as count").
-		WhereEq("campaign_id", campaignID).
-		GroupBy("event_type").
-		Get[EventCount](ctx)
-}
-
 // EmailVersionsOf are the versions by their ids, approved or since replaced, as ApprovedEmailsOf lists them.
 func EmailVersionsOf(ctx context.Context, workspaceID uuid.UUID, versionIDs []uuid.UUID) ([]ApprovedEmail, error) {
 	return db.Select[ApprovedEmail](ctx, `

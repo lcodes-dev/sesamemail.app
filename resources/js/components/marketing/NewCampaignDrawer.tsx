@@ -1,11 +1,13 @@
 import { Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
-import PacePicker, { PaceInfo, paceNames } from '@/components/deliverability/PacePicker';
-import { ApplyTo, finish, useEstimate } from '@/components/marketing/CampaignWarmUp';
+import PacePicker from '@/components/deliverability/PacePicker';
+import { goesOut, useEstimate } from '@/components/marketing/CampaignWarmUp';
+import CreateList from '@/components/marketing/CreateList';
 import FilterEditor, { blank, useFilterPreview } from '@/components/marketing/FilterEditor';
 import SubjectTestEditor, { subjectTestValue } from '@/components/marketing/SubjectTest';
 import LinkTagsEditor, { linkTagsValue } from '@/components/marketing/LinkTags';
+import WriteEmail from '@/components/marketing/WriteEmail';
 import { FormDrawer } from '@/components/ui/Drawer';
 import Field, { CheckboxField } from '@/components/ui/Field';
 import Icon from '@/components/ui/Icon';
@@ -33,6 +35,22 @@ export interface CampaignAudience {
     subscribed: number;
     archive_enabled: boolean;
 }
+
+/** Which row a problem belongs to. */
+const where: Record<string, [group: 'rows' | 'options', row: string]> = {
+    list_id: ['rows', 'list'],
+    segment_id: ['rows', 'list'],
+    filter: ['rows', 'list'],
+    links: ['rows', 'email'],
+    template_version_id: ['rows', 'email'],
+    from_address: ['rows', 'from'],
+    scheduled_at: ['rows', 'when'],
+    pace: ['rows', 'pace'],
+    subject_test: ['options', 'subject'],
+    reply_inbox_id: ['options', 'replies'],
+    link_tags: ['options', 'tags'],
+    name: ['options', 'name'],
+};
 
 const times = Array.from({ length: 48 }, (_, slot) =>
     [Math.floor(slot / 2), (slot % 2) * 30].map((part) => String(part).padStart(2, '0')).join(':'),
@@ -96,6 +114,8 @@ export default function NewCampaignDrawer({
         send_anyway: false,
     });
     const rows = useOpenRow();
+    const options = useOpenRow();
+    const [writing, setWriting] = useState(false);
     const replyInbox = inboxes.find((inbox) => inbox.id === form.data.reply_inbox_id);
     const errors: Partial<Record<string, string>> = form.errors;
     const list = lists.find((list) => list.id === form.data.list_id);
@@ -117,46 +137,132 @@ export default function NewCampaignDrawer({
     });
     const sender = addresses.find(({ address }) => address === form.data.from_address)?.sender.name ?? '';
     const firstTime = estimate !== null && estimate.pace === null;
-    const pace = form.data.pace?.name ?? estimate?.pace ?? 'moderate';
-    const ends = finish(estimate);
+    const unasked = firstTime && form.data.pace === null;
+    const pace: ChosenPace = form.data.pace ?? {
+        name: estimate?.pace ?? 'moderate',
+        custom: estimate?.custom ?? null,
+        for_sender: true,
+    };
+    const slow = estimate !== null && (estimate.days > 1 || !estimate.finishes_at);
 
     const subjectProblem = Object.entries(errors).find(([field]) => field.startsWith('subject_test'))?.[1];
+
+    const pickEmail = (id: string) => {
+        form.setData((data) => ({ ...data, template_version_id: id, send_anyway: false }));
+        form.clearErrors();
+    };
 
     const submit = () => {
         form.transform((data) => ({
             ...data,
             name,
             scheduled_at: later ? at.toISOString() : null,
-            pace: data.pace ?? (firstTime ? { name: 'moderate' as const, custom: null, for_sender: true } : null),
             launch: true,
             subject_test: data.subject_test && {
                 ...data.subject_test,
                 subjects: data.subject_test.subjects.filter((line) => line.trim() !== ''),
             },
         }));
-        form.post(`${base}/campaigns`);
+        form.post(`${base}/campaigns`, {
+            onError: (problems) => {
+                const field = Object.keys(problems)[0]?.split('.')[0];
+                const [group, row] = where[field] ?? [];
+                if (group === 'options') {
+                    rows.show('options');
+                    options.show(row);
+                } else if (row) {
+                    rows.show(row);
+                }
+            },
+        });
     };
+
+    const timing = (
+        <>
+            <SettingRow
+                label="When"
+                value={later ? `${weekday.format(at)}, ${when.time}` : 'Right away'}
+                problem={Boolean(errors.scheduled_at)}
+                {...rows.row('when')}
+            >
+                <Tabs
+                    fullWidth
+                    options={{ now: 'Right away', later: 'Pick a time' }}
+                    value={later ? 'later' : 'now'}
+                    onChange={(choice) => setLater(choice === 'later')}
+                />
+                {later && (
+                    <>
+                        <div className="grid grid-cols-[1fr_7rem] gap-2">
+                            <input
+                                type="date"
+                                aria-label="Date"
+                                value={when.date}
+                                min={new Date().toISOString().slice(0, 10)}
+                                onChange={(event) => setWhen({ ...when, date: event.target.value })}
+                                className="h-10 rounded-lg border border-line bg-surface px-3 text-ui outline-none focus:border-primary"
+                            />
+                            <select
+                                aria-label="Time"
+                                value={when.time}
+                                onChange={(event) => setWhen({ ...when, time: event.target.value })}
+                                className="h-10 rounded-lg border border-line bg-surface px-3 text-ui outline-none focus:border-primary"
+                            >
+                                {times.map((time) => (
+                                    <option key={time}>{time}</option>
+                                ))}
+                            </select>
+                        </div>
+                        <span className="text-xs text-ink-muted">
+                            Your time ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+                        </span>
+                    </>
+                )}
+                <Problem>{errors.scheduled_at}</Problem>
+            </SettingRow>
+            {!unasked && estimate && (slow || firstTime || Boolean(errors.pace)) && (
+                <SettingRow
+                    label={
+                        <span className="flex items-center gap-2">
+                            <Icon name="clock" className="size-4" />
+                            {goesOut(estimate)}
+                        </span>
+                    }
+                    name="Warm-up"
+                    info={
+                        <span>
+                            {firstTime
+                                ? `${sender} is new to newsletters, so we start slowly with each provider.`
+                                : `Providers distrust a sudden jump, so each one gets a little more from ${sender} every day.`}
+                        </span>
+                    }
+                    {...rows.row('pace')}
+                >
+                    <PacePicker
+                        paces={paces}
+                        pace={pace}
+                        sender={sender}
+                        reached={estimate.reached}
+                        canDiffer={!firstTime}
+                        onChange={(pace) => form.setData('pace', pace)}
+                    />
+                    <Problem>{errors.pace}</Problem>
+                </SettingRow>
+            )}
+        </>
+    );
 
     return (
         <FormDrawer
             title="New campaign"
             onClose={onClose}
             onSubmit={submit}
-            submitLabel={later ? 'Schedule' : 'Send now'}
+            submitLabel={reach.preview ? `Send to ${number(people)} ${people === 1 ? 'person' : 'people'}` : 'Send'}
             submitting={form.processing}
-            disabled={!ready || reach.problem !== null || (Boolean(errors.links) && !form.data.send_anyway)}
+            disabled={!ready || unasked || reach.problem !== null || (Boolean(errors.links) && !form.data.send_anyway)}
             footerTop={
                 <>
                     {ready && reach.problem && <span className="text-xs text-bad">{reach.problem}</span>}
-                    {ready && reach.preview && (
-                        <span className="text-ui">
-                            <b>
-                                {number(people)} {people === 1 ? 'person' : 'people'}
-                            </b>
-                            , {later ? `${weekday.format(at)} at ${when.time}` : 'right away'}
-                            {ends && `, ${ends}`}
-                        </span>
-                    )}
                     {errors.campaign && <span className="text-xs text-bad">{errors.campaign}</span>}
                     {errors.links && (
                         <>
@@ -176,15 +282,13 @@ export default function NewCampaignDrawer({
                     label="Send to"
                     value={
                         list
-                            ? `${list.name}${segment ? ` · ${segment.name}` : form.data.filter ? ' · Filtered' : ''}`
-                            : 'Create a list first'
+                            ? `${list.name}${segment ? ` · ${segment.name}` : form.data.filter ? ' · Filtered' : ''}${reach.preview ? ` · ${number(reach.preview.count)} people` : ''}`
+                            : 'Create a list'
                     }
                     problem={!list || Boolean(errors.segment_id ?? errors.filter)}
                     {...rows.row('list')}
                 >
-                    {lists.length === 0 ? (
-                        <Empty href={`${base}/contact-lists`}>Create a list first.</Empty>
-                    ) : (
+                    {lists.length > 0 && (
                         <Select
                             label="List"
                             icon="audience"
@@ -204,7 +308,22 @@ export default function NewCampaignDrawer({
                             }))}
                         />
                     )}
-                    {list && (
+                    <CreateList
+                        senders={senders}
+                        startOpen={lists.length === 0}
+                        onCreated={(id) =>
+                            form.setData((data) => ({ ...data, list_id: id, segment_id: null, filter: null }))
+                        }
+                    />
+                    {list?.subscribed === 0 && (
+                        <span className="text-ui text-warn">
+                            Nobody’s on it yet.{' '}
+                            <Link href={`${base}/contact-lists/${list.id}`} className="font-semibold text-ink">
+                                Add people
+                            </Link>
+                        </span>
+                    )}
+                    {list && list.subscribed > 0 && (
                         <Tabs
                             fullWidth
                             options={{
@@ -241,50 +360,43 @@ export default function NewCampaignDrawer({
                 </SettingRow>
                 <SettingRow
                     label="Email"
-                    value={email ? `${email.template} v${email.number}` : 'Approve a template first'}
+                    value={email?.template ?? 'Write one'}
                     problem={!email || Boolean(errors.links)}
                     {...rows.row('email')}
                 >
-                    {emails.length === 0 && (
-                        <Empty href={`${base}/templates`}>Approve a marketing template first.</Empty>
-                    )}
-                    {emails.map((option) => (
-                        <label
-                            key={option.version_id}
-                            className="flex cursor-pointer items-center gap-3 rounded-control border border-line bg-surface px-3 py-2.5 has-checked:border-ink"
-                        >
-                            <input
-                                type="radio"
-                                name="email"
-                                className="accent-ink"
-                                checked={option.version_id === form.data.template_version_id}
-                                onChange={() => {
-                                    form.setData((data) => ({
-                                        ...data,
-                                        template_version_id: option.version_id,
-                                        send_anyway: false,
-                                    }));
-                                    form.clearErrors();
-                                }}
-                            />
-                            <span className="min-w-0 flex-1">
-                                <b className="block text-ui">
-                                    {option.template} v{option.number}
-                                </b>
-                                <span className="block truncate text-xs text-ink-muted">
-                                    “{option.subject}”{option.approved_at && ` · approved ${day(option.approved_at)}`}
-                                </span>
-                            </span>
-                            <a
-                                href={`${base}/templates/${option.template_id}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-ui font-semibold text-ink"
+                    <div role="radiogroup" aria-label="Approved emails" className="flex flex-col gap-0.5">
+                        {emails.map((option) => (
+                            <label
+                                key={option.version_id}
+                                className="flex cursor-pointer items-center gap-3 rounded-control px-2.5 py-2 hover:bg-fill has-checked:bg-fill"
                             >
-                                Preview
-                            </a>
-                        </label>
-                    ))}
+                                <input
+                                    type="radio"
+                                    name="email"
+                                    className="accent-primary"
+                                    checked={option.version_id === form.data.template_version_id}
+                                    onChange={() => pickEmail(option.version_id)}
+                                />
+                                <span className="min-w-0 flex-1 text-ui">
+                                    <b className="block truncate font-semibold">{option.template}</b>
+                                    <span className="block truncate text-ink-muted">{option.subject}</span>
+                                </span>
+                                {option.approved_at && (
+                                    <span className="flex-none text-ui text-ink-muted">
+                                        Edited {day(option.approved_at)}
+                                    </span>
+                                )}
+                            </label>
+                        ))}
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setWriting(true)}
+                        className="flex cursor-pointer items-center gap-2 self-start border-0 bg-transparent p-0 text-ui font-semibold text-ink"
+                    >
+                        <Icon name="plus" className="size-4" />
+                        Write a new one
+                    </button>
                     <Problem>{errors.template_version_id}</Problem>
                 </SettingRow>
                 <SettingRow
@@ -306,193 +418,171 @@ export default function NewCampaignDrawer({
                     )}
                     <Problem>{errors.from_address}</Problem>
                 </SettingRow>
-                <SettingRow
-                    label="When"
-                    value={later ? `${weekday.format(at)}, ${when.time}` : 'Right away'}
-                    problem={Boolean(errors.scheduled_at)}
-                    {...rows.row('when')}
-                >
-                    <Tabs
-                        fullWidth
-                        options={{ now: 'Right away', later: 'Pick a time' }}
-                        value={later ? 'later' : 'now'}
-                        onChange={(choice) => setLater(choice === 'later')}
-                    />
-                    {later && (
-                        <>
-                            <div className="grid grid-cols-[1fr_7rem] gap-2">
-                                <input
-                                    type="date"
-                                    aria-label="Date"
-                                    value={when.date}
-                                    min={new Date().toISOString().slice(0, 10)}
-                                    onChange={(event) => setWhen({ ...when, date: event.target.value })}
-                                    className="h-10 rounded-lg border border-line bg-surface px-3 text-ui outline-none focus:border-primary"
-                                />
-                                <select
-                                    aria-label="Time"
-                                    value={when.time}
-                                    onChange={(event) => setWhen({ ...when, time: event.target.value })}
-                                    className="h-10 rounded-lg border border-line bg-surface px-3 text-ui outline-none focus:border-primary"
-                                >
-                                    {times.map((time) => (
-                                        <option key={time}>{time}</option>
-                                    ))}
-                                </select>
-                            </div>
-                            <span className="text-xs text-ink-muted">
-                                Your time ({Intl.DateTimeFormat().resolvedOptions().timeZone})
-                            </span>
-                        </>
-                    )}
-                    <Problem>{errors.scheduled_at}</Problem>
-                </SettingRow>
+                {!unasked && timing}
             </SettingRows>
 
-            <SettingRows>
-                <SettingRow
-                    label="A/B test"
-                    value={subjectTestValue(form.data.subject_test)}
-                    problem={Boolean(subjectProblem)}
-                    {...rows.row('subject')}
-                >
-                    <SubjectTestEditor
-                        test={form.data.subject_test}
-                        subject={email?.subject ?? ''}
-                        people={people}
-                        onChange={(test) => form.setData('subject_test', test)}
-                    />
-                    <Problem>{subjectProblem}</Problem>
-                </SettingRow>
-                <SettingRow
-                    label="Warm-up"
-                    value={`${paceNames[pace]}${ends ? `, ${ends}` : ''}`}
-                    info={<PaceInfo paces={paces} />}
-                    problem={Boolean(errors.pace)}
-                    {...rows.row('pace')}
-                >
-                    {firstTime ? (
-                        <>
-                            <span className="text-ui font-semibold">Has {sender} sent newsletters before?</span>
+            {unasked && (
+                <>
+                    <div className="flex flex-col gap-3 rounded-card border border-primary bg-warn-bg p-3.5">
+                        <h3 className="m-0 font-display text-[15px] font-bold">
+                            Has {sender} sent newsletters before?
+                        </h3>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            {(
+                                [
+                                    ['moderate', 'No', 'We’ll start slowly'],
+                                    ['aggressive', 'Yes', 'We’ll send at full speed'],
+                                ] as const
+                            ).map(([name, answer, then]) => (
+                                <button
+                                    key={name}
+                                    type="button"
+                                    onClick={() => form.setData('pace', { name, custom: null, for_sender: true })}
+                                    className="flex h-[76px] cursor-pointer flex-col items-center justify-center rounded-control border border-b-2 border-primary bg-surface text-ink hover:bg-fill"
+                                >
+                                    <b className="text-base">{answer}</b>
+                                    <span className="text-ui text-ink-muted">{then}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    <SettingRows>{timing}</SettingRows>
+                </>
+            )}
+
+            {!unasked && (
+                <SettingRows>
+                    <SettingRow
+                        group
+                        label="More options"
+                        value={[
+                            form.data.subject_test && 'A/B test',
+                            form.data.skip_unengaged ? 'Inactive people skipped' : 'Inactive people included',
+                            form.data.link_tags.mode === 'off' ? 'links not tagged' : 'links tagged',
+                        ]
+                            .filter(Boolean)
+                            .join(', ')}
+                        {...rows.row('options')}
+                    >
+                        <SettingRow
+                            label="A/B test"
+                            info={
+                                <span>
+                                    Try two subject lines on a small group first. The better one goes to everyone else.
+                                </span>
+                            }
+                            value={subjectTestValue(form.data.subject_test)}
+                            problem={Boolean(subjectProblem)}
+                            {...options.row('subject')}
+                        >
+                            <SubjectTestEditor
+                                test={form.data.subject_test}
+                                subject={email?.subject ?? ''}
+                                people={people}
+                                onChange={(test) => form.setData('subject_test', test)}
+                            />
+                            <Problem>{subjectProblem}</Problem>
+                        </SettingRow>
+                        <SettingRow
+                            label="Inactive people"
+                            info={
+                                <span>
+                                    Mailing people who never open can send your emails to spam. These got 5 or more
+                                    campaigns in 6 months and opened none.
+                                </span>
+                            }
+                            value={form.data.skip_unengaged ? 'Skipped (no opens in 6 months)' : 'Included'}
+                            {...options.row('inactive')}
+                        >
                             <Tabs
                                 fullWidth
-                                options={{ moderate: 'No', aggressive: 'Yes' }}
-                                value={pace === 'aggressive' ? 'aggressive' : 'moderate'}
-                                onChange={(name) => form.setData('pace', { name, custom: null, for_sender: true })}
+                                options={{ skip: 'Skip them', include: 'Include them' }}
+                                value={form.data.skip_unengaged ? 'skip' : 'include'}
+                                onChange={(choice) => form.setData('skip_unengaged', choice === 'skip')}
                             />
-                            <span className="text-xs text-ink-muted">
-                                {pace === 'aggressive'
-                                    ? `Providers know it, so it starts with ${number(paces.aggressive.start)} emails a day for each.`
-                                    : 'It starts small and grows every day, so providers learn to trust it.'}
-                            </span>
-                        </>
-                    ) : (
-                        <>
-                            <PacePicker
-                                paces={paces}
-                                pace={
-                                    form.data.pace ?? {
-                                        name: pace,
-                                        custom: estimate?.custom ?? null,
-                                        for_sender: false,
-                                    }
-                                }
-                                onChange={(pace) => form.setData('pace', pace)}
-                            />
-                            {form.data.pace && (
-                                <ApplyTo
-                                    sender={sender}
-                                    others={estimate?.others ?? 0}
-                                    pace={form.data.pace}
-                                    onChange={(pace) => form.setData('pace', pace)}
+                        </SettingRow>
+                        {inboxes.length > 0 && (
+                            <SettingRow
+                                label="Replies"
+                                info={<span>When someone answers this email, you see it there.</span>}
+                                value={replyInbox ? `Go to ${replyInbox.name}` : 'Go to the From address'}
+                                problem={Boolean(errors.reply_inbox_id)}
+                                {...options.row('replies')}
+                            >
+                                <RadioCards
+                                    name="replies"
+                                    value={form.data.reply_inbox_id ?? ''}
+                                    onChange={(id) => form.setData('reply_inbox_id', id || null)}
+                                    options={[
+                                        ...inboxes.map((inbox) => ({ value: inbox.id, title: inbox.name })),
+                                        { value: '', title: `${form.data.from_address || 'the From address'}` },
+                                    ]}
                                 />
-                            )}
-                        </>
-                    )}
-                    <Problem>{errors.pace}</Problem>
-                </SettingRow>
-                <SettingRow
-                    label="Inactive people"
-                    value={form.data.skip_unengaged ? 'Skipped' : 'Included'}
-                    info={
-                        <span>
-                            People who got 5 or more campaigns in the last 6 months and opened or clicked none. Sending
-                            to them makes inboxes trust you less.
-                        </span>
-                    }
-                    {...rows.row('inactive')}
-                >
-                    <Tabs
-                        fullWidth
-                        options={{ skip: 'Skip them', include: 'Include them' }}
-                        value={form.data.skip_unengaged ? 'skip' : 'include'}
-                        onChange={(choice) => form.setData('skip_unengaged', choice === 'skip')}
-                    />
-                </SettingRow>
-                {list?.archive_enabled && (
-                    <SettingRow
-                        label="Archive"
-                        value={form.data.publish ? 'Published' : 'Not published'}
-                        info={<span>Anyone can read it on the list’s archive page, without names.</span>}
-                        {...rows.row('archive')}
-                    >
-                        <CheckboxField
-                            label="Publish it in the archive when it starts"
-                            checked={form.data.publish}
-                            onChange={(event) => form.setData('publish', event.target.checked)}
-                        />
+                                <Problem>{errors.reply_inbox_id}</Problem>
+                            </SettingRow>
+                        )}
+                        {list?.archive_enabled && (
+                            <SettingRow
+                                label="Archive"
+                                info={<span>This email also appears on your public archive page.</span>}
+                                value={form.data.publish ? 'Published' : 'Not published'}
+                                {...options.row('archive')}
+                            >
+                                <CheckboxField
+                                    label="Publish it in the archive when it starts"
+                                    checked={form.data.publish}
+                                    onChange={(event) => form.setData('publish', event.target.checked)}
+                                />
+                            </SettingRow>
+                        )}
+                        <SettingRow
+                            label="Link tags"
+                            info={
+                                <span>
+                                    Added to every link, so your analytics can tell which visits came from this email.
+                                </span>
+                            }
+                            value={linkTagsValue(form.data.link_tags)}
+                            problem={Boolean(errors.link_tags)}
+                            {...options.row('tags')}
+                        >
+                            <LinkTagsEditor
+                                tags={form.data.link_tags}
+                                campaign={name}
+                                onChange={(tags) => form.setData('link_tags', tags)}
+                            />
+                            <Problem>{errors.link_tags}</Problem>
+                        </SettingRow>
+                        <SettingRow
+                            label="Name"
+                            info={<span>Only your team sees this name.</span>}
+                            value={name}
+                            problem={Boolean(errors.name)}
+                            {...options.row('name')}
+                        >
+                            <Field
+                                label="Name"
+                                placeholder={email?.template}
+                                value={form.data.name}
+                                maxLength={255}
+                                onChange={(event) => form.setData('name', event.target.value)}
+                                error={errors.name}
+                            />
+                        </SettingRow>
                     </SettingRow>
-                )}
-                {inboxes.length > 0 && (
-                    <SettingRow
-                        label="Replies"
-                        value={replyInbox?.name ?? 'To the From address'}
-                        info={<span>Replies collected in an inbox show which campaign they answer.</span>}
-                        problem={Boolean(errors.reply_inbox_id)}
-                        {...rows.row('replies')}
-                    >
-                        <RadioCards
-                            name="replies"
-                            value={form.data.reply_inbox_id ?? ''}
-                            onChange={(id) => form.setData('reply_inbox_id', id || null)}
-                            options={[
-                                ...inboxes.map((inbox) => ({ value: inbox.id, title: inbox.name })),
-                                { value: '', title: `To ${form.data.from_address || 'the From address'}` },
-                            ]}
-                        />
-                        <Problem>{errors.reply_inbox_id}</Problem>
-                    </SettingRow>
-                )}
-                <SettingRow
-                    label="Link tags"
-                    value={linkTagsValue(form.data.link_tags)}
-                    info={
-                        <span>
-                            UTM tags tell Google Analytics and similar tools that a visit came from this email. “Add”
-                            keeps the ones already there.
-                        </span>
-                    }
-                    problem={Boolean(errors.link_tags)}
-                    {...rows.row('tags')}
-                >
-                    <LinkTagsEditor
-                        tags={form.data.link_tags}
-                        campaign={name}
-                        onChange={(tags) => form.setData('link_tags', tags)}
-                    />
-                    <Problem>{errors.link_tags}</Problem>
-                </SettingRow>
-                <SettingRow label="Name" value={name} problem={Boolean(errors.name)} {...rows.row('name')}>
-                    <Field
-                        label="Only you see this"
-                        placeholder={email?.template}
-                        value={form.data.name}
-                        maxLength={255}
-                        onChange={(event) => form.setData('name', event.target.value)}
-                        error={errors.name}
-                    />
-                </SettingRow>
-            </SettingRows>
+                </SettingRows>
+            )}
+            {writing && (
+                <WriteEmail
+                    kind="marketing"
+                    from={form.data.from_address}
+                    onUse={(id) => {
+                        pickEmail(id);
+                        setWriting(false);
+                    }}
+                    onClose={() => setWriting(false)}
+                />
+            )}
         </FormDrawer>
     );
 }

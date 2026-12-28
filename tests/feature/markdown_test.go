@@ -48,6 +48,37 @@ func TestMarkdownShowsWhileItsWritten(t *testing.T) {
 	client.ActingAs(&user).PostJSON(path, map[string]any{"subject": "Hi", "markdown": "{{ oops"}).AssertOK()
 }
 
+func TestAnEmailWrittenInPlaceIsReadyToUse(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Member)
+	page := "/w/" + workspace.Slug + "/campaigns"
+	as := client.ActingAs(&user).From(page)
+	path := "/w/" + workspace.Slug + "/emails"
+
+	as.PostJSON(path, map[string]any{"kind": "marketing", "subject": "Hello", "markdown": "[Read]{.button}(https://acme.example)"}).AssertRedirect(page)
+	template := must(model.Related[models.Template](&workspace, "templates").First(client.Context()))
+	if template.Name != "Hello" || template.ApprovedVersionID == nil {
+		t.Fatalf("template = %+v, want it approved and named after its subject", template)
+	}
+
+	email := path + "/" + template.ApprovedVersionID.String()
+	as.GetJSON(email).AssertOK().AssertJSONPath("html", `<p><a href="https://acme.example" title="sesame-button">Read</a></p>`+"\n")
+	as.PutJSON(email, map[string]any{"kind": "marketing", "subject": "Hello again", "markdown": "Hi"}).AssertRedirect(page)
+	first := *template.ApprovedVersionID
+	client.Refresh(&template)
+	if *template.ApprovedVersionID == first || *template.ApprovedVersionID != *template.DraftVersionID {
+		t.Error("the change isn't what goes out")
+	}
+
+	as.PostJSON(path, map[string]any{"kind": "marketing", "subject": "Hello", "markdown": "{% if x %}Hi"}).AssertInvalid("markdown")
+	if count := must(model.Related[models.Template](&workspace, "templates").Count(client.Context())); count != 1 {
+		t.Errorf("%d templates, want the broken one left out", count)
+	}
+
+	stranger, _ := tests.Member(client, models.Member)
+	client.ActingAs(&stranger).GetJSON(email).AssertStatus(404)
+}
+
 func TestAIToolsWriteMarkdown(t *testing.T) {
 	client := tests.New(t)
 	_, token := connectedApp(client, models.Member)

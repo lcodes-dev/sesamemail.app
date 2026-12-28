@@ -129,3 +129,13 @@ func TestOtherWorkspacesListsAreNotFound(t *testing.T) {
 
 	client.ActingAs(&user).Get(listsPath(&workspace) + "/" + theirs.ID.String()).AssertNotFound()
 }
+
+func TestAListMadeInPlaceStaysOnThePage(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Member)
+	tests.VerifiedDomain(client, &workspace, "acme.io")
+	page := "/w/" + workspace.Slug + "/campaigns"
+
+	client.ActingAs(&user).From(page).PostJSON(listsPath(&workspace), map[string]any{"name": "News", "double_opt_in": true, "from_address": "news@acme.io", "in_place": true}).
+		AssertRedirect(page)
+}

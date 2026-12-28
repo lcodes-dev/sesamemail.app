@@ -6,8 +6,10 @@ import { percent } from '@/components/Stats';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import Dialog from '@/components/ui/Dialog';
+import Info from '@/components/ui/Info';
 import SettingRow from '@/components/ui/SettingRow';
 import Switch from '@/components/ui/Switch';
+import Tabs from '@/components/ui/Tabs';
 import { ago, number, regionName } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 
@@ -39,6 +41,8 @@ export default function Advanced({
     canManage,
     postmaster,
     postmasterEnabled,
+    open,
+    onToggle,
     children,
 }: {
     regions: RegionSettings[];
@@ -46,132 +50,101 @@ export default function Advanced({
     canManage: boolean;
     postmaster: PostmasterStatus | null;
     postmasterEnabled: boolean;
+    open: boolean;
+    onToggle: (open: boolean) => void;
     children?: React.ReactNode;
 }) {
     const { base } = useWorkspace();
     const [moving, setMoving] = useState<RegionSettings | null>(null);
-    const change = (region: RegionSettings, values: { every_region?: boolean; checks_addresses?: boolean }) =>
-        router.put(`${base}/deliverability/regions/${region.id}`, values, { preserveScroll: true });
-    const named = (name: string, region: RegionSettings) =>
-        regions.length > 1 ? `${name} · ${regionName(region.region)}` : name;
+    const [shown, setShown] = useState(regions[0]?.id);
+    const region = regions.find(({ id }) => id === shown) ?? regions[0];
+    const dedicated = regions.some((region) => region.dedicated);
+    const names = Object.fromEntries(regions.map(({ id, region }) => [id, regionName(region)]));
 
     return (
-        <Card title="Advanced" flush>
-            {postmasterEnabled && <Postmaster status={postmaster} canManage={canManage} />}
-            {children}
-            {regions.map((region) => (
-                <div key={region.id} className="border-b border-divider last:border-b-0">
-                    <SettingRow
-                        label={named('Address checks', region)}
-                        value={region.checks_addresses ? 'On' : 'Off'}
-                        info={
-                            <span>
-                                Amazon checks each campaign address and skips the ones that would probably bounce. It
-                                costs $0.01 for 1,000 addresses, on your AWS bill.
-                            </span>
-                        }
-                        action={
-                            canManage && (
-                                <Switch
-                                    label="Address checks"
-                                    checked={region.checks_addresses}
-                                    onChange={(checks_addresses) => change(region, { checks_addresses })}
-                                />
-                            )
-                        }
-                    />
-                    <SettingRow
-                        label={named('Dedicated IPs', region)}
-                        value={
-                            region.dedicated
-                                ? `On${region.ips.length > 0 ? ` · ${region.ips.length}` : ', starting'}`
-                                : region.suggested
-                                  ? 'Off, could help'
-                                  : 'Off'
-                        }
-                        info={
-                            <span>
-                                Your campaigns go out from IPs nobody else uses, which Amazon warms up over some weeks.
-                                They help steady, large senders. They don’t mend a bad reputation, and getting one off a
-                                block list is up to you.
-                            </span>
-                        }
-                    >
-                        {region.dedicated ? (
-                            <>
-                                <span className="text-ui">
-                                    {region.from_dedicated
-                                        ? `${region.from_dedicated}% of campaign mail left from them in the last 7 days.`
-                                        : 'Amazon is still setting them up. Mail uses shared IPs meanwhile.'}{' '}
-                                    <span className="font-mono text-xs break-words text-ink-muted">
-                                        {region.ips.join(', ')}
-                                    </span>
-                                </span>
-                                {canManage && (
+        <Card flush>
+            <SettingRow
+                group
+                label="Advanced"
+                value={
+                    regions.length > 0
+                        ? `${dedicated ? 'Dedicated' : 'Shared'} IPs, ${regions.length} ${regions.length === 1 ? 'region' : 'regions'}`
+                        : ''
+                }
+                open={open}
+                onToggle={onToggle}
+            >
+                {postmasterEnabled && <Postmaster status={postmaster} canManage={canManage} />}
+                {children}
+                {region && (
+                    <div className="p-3.5">
+                        <div className="overflow-hidden rounded-control border border-line bg-subtle">
+                            <div className="flex flex-wrap items-center gap-3 border-b border-divider px-3.5 py-2.5">
+                                <b className="flex-1 text-ui font-semibold">Settings for {regionName(region.region)}</b>
+                                {regions.length > 1 &&
+                                    (regions.length > 3 ? (
+                                        <select
+                                            aria-label="Region"
+                                            value={region.id}
+                                            onChange={(event) => setShown(event.target.value)}
+                                            className="h-8 cursor-pointer rounded-control border border-line bg-surface px-2 text-ui font-semibold"
+                                        >
+                                            {regions.map(({ id }) => (
+                                                <option key={id} value={id}>
+                                                    {names[id]}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    ) : (
+                                        <Tabs options={names} value={region.id} onChange={setShown} />
+                                    ))}
+                            </div>
+                            <SettingRow
+                                key={`checks-${region.id}`}
+                                label="Address checks"
+                                value={region.checks_addresses ? 'On' : 'Off'}
+                                info={
                                     <span>
-                                        <Button
-                                            variant="secondary"
-                                            onClick={() =>
-                                                router.delete(
-                                                    `${base}/deliverability/regions/${region.id}/dedicated-ips`,
+                                        Checks that an address is real before a campaign goes to it. Amazon charges
+                                        $0.01 for 1,000 addresses, on your AWS bill.
+                                    </span>
+                                }
+                                action={
+                                    canManage && (
+                                        <Switch
+                                            label="Address checks"
+                                            checked={region.checks_addresses}
+                                            onChange={(checks_addresses) =>
+                                                router.put(
+                                                    `${base}/deliverability/regions/${region.id}`,
+                                                    { checks_addresses },
                                                     { preserveScroll: true },
                                                 )
                                             }
-                                        >
-                                            Back to shared IPs
-                                        </Button>
-                                    </span>
-                                )}
-                            </>
-                        ) : (
-                            <>
-                                <span className="text-ui">
-                                    {region.suggested
-                                        ? 'You send 3,000+ emails on most days.'
-                                        : 'You send less than 3,000 emails on most days. Shared IPs usually do better then.'}
-                                </span>
-                                {canManage && (
-                                    <span>
-                                        <Button variant="secondary" onClick={() => setMoving(region)}>
-                                            Use dedicated IPs
-                                        </Button>
-                                    </span>
-                                )}
-                            </>
-                        )}
-                    </SettingRow>
-                    {region.dedicated && <BlockLists region={region} label={named('Block lists', region)} />}
-                    {region.tracking && (
-                        <TrackingDomain
-                            label={named('Link domain', region)}
-                            path={`${base}/deliverability/regions/${region.id}/tracking-domain`}
-                            settings={region.tracking}
-                            canManage={canManage}
-                        />
-                    )}
-                    {!region.dedicated && (
-                        <SettingRow
-                            label={named('Shared IPs', region)}
-                            value={region.every_region ? 'Every AWS region' : 'This region'}
-                            info={
-                                <span>
-                                    Amazon can also send campaigns from its shared IPs in other regions. It’s free, and
-                                    may help while a provider blocks the ones here.
-                                </span>
-                            }
-                            action={
-                                canManage && (
-                                    <Switch
-                                        label="Shared IPs of every region"
-                                        checked={region.every_region}
-                                        onChange={(every_region) => change(region, { every_region })}
-                                    />
-                                )
-                            }
-                        />
-                    )}
-                </div>
-            ))}
+                                        />
+                                    )
+                                }
+                            />
+                            <SendingIPs
+                                key={`ips-${region.id}`}
+                                region={region}
+                                canManage={canManage}
+                                onDedicated={() => setMoving(region)}
+                            />
+                            {region.dedicated && <BlockLists region={region} label="Block lists" />}
+                            {region.tracking && (
+                                <TrackingDomain
+                                    key={`links-${region.id}`}
+                                    label="Link domain"
+                                    path={`${base}/deliverability/regions/${region.id}/tracking-domain`}
+                                    settings={region.tracking}
+                                    canManage={canManage}
+                                />
+                            )}
+                        </div>
+                    </div>
+                )}
+            </SettingRow>
             {moving && (
                 <Dialog
                     title="Use dedicated IPs?"
@@ -204,6 +177,94 @@ export default function Advanced({
                 </Dialog>
             )}
         </Card>
+    );
+}
+
+type IPs = 'shared' | 'every' | 'dedicated';
+
+function SendingIPs({
+    region,
+    canManage,
+    onDedicated,
+}: {
+    region: RegionSettings;
+    canManage: boolean;
+    onDedicated: () => void;
+}) {
+    const { base } = useWorkspace();
+    const path = `${base}/deliverability/regions/${region.id}`;
+    const now: IPs = region.dedicated ? 'dedicated' : region.every_region ? 'every' : 'shared';
+    const pick = (next: IPs) => {
+        if (next === 'dedicated') {
+            onDedicated();
+            return;
+        }
+        const share = () =>
+            region.every_region !== (next === 'every') &&
+            router.put(path, { every_region: next === 'every' }, { preserveScroll: true });
+        if (region.dedicated) {
+            router.delete(`${path}/dedicated-ips`, { preserveScroll: true, onSuccess: () => void share() });
+        } else {
+            share();
+        }
+    };
+    const choices: { value: IPs; name: string; price: string; about: string }[] = [
+        {
+            value: 'shared',
+            name: 'Shared',
+            price: 'Free',
+            about: 'Amazon looks after these IPs. Other senders use them too.',
+        },
+        {
+            value: 'every',
+            name: 'Shared in every region',
+            price: 'Free',
+            about: 'Amazon may send from its shared IPs in other regions too, outside the EU as well. It can help while a provider blocks the ones here.',
+        },
+        {
+            value: 'dedicated',
+            name: 'Dedicated',
+            price: `$15 a month, for 3,000+ emails on most days${region.suggested ? '. You send that much' : ''}`,
+            about: 'Only you use these IPs, so other senders can’t hurt your reputation. Amazon warms them up over some weeks.',
+        },
+    ];
+
+    return (
+        <SettingRow
+            label="Sending IPs"
+            value={choices.find(({ value }) => value === now)?.name}
+            info={<span>The servers your campaigns leave from. Inboxes trust some more than others.</span>}
+        >
+            <div role="radiogroup" aria-label="Sending IPs" className="flex flex-col">
+                {choices.map((choice) => (
+                    <div key={choice.value} className="flex min-h-9 items-center gap-2 text-ui">
+                        <label className="flex cursor-pointer items-center gap-2.5 has-disabled:cursor-default">
+                            <input
+                                type="radio"
+                                name={`ips-${region.id}`}
+                                className="accent-primary"
+                                disabled={!canManage}
+                                checked={choice.value === now}
+                                onChange={() => pick(choice.value)}
+                            />
+                            {choice.name}
+                        </label>
+                        <Info label={choice.name}>
+                            <span>{choice.about}</span>
+                        </Info>
+                        <span className="min-w-0 flex-1 text-right text-ink-muted">{choice.price}</span>
+                    </div>
+                ))}
+            </div>
+            {region.dedicated && (
+                <span className="text-ui text-ink-muted">
+                    {region.from_dedicated
+                        ? `${region.from_dedicated}% of campaign email left from them in the last 7 days.`
+                        : 'Amazon is still setting them up. Your email uses shared IPs meanwhile.'}{' '}
+                    <span className="font-mono text-xs break-words">{region.ips.join(', ')}</span>
+                </span>
+            )}
+        </SettingRow>
     );
 }
 
@@ -250,16 +311,13 @@ function Postmaster({ status, canManage }: { status: PostmasterStatus | null; ca
         </Button>
     );
     const info = (
-        <span>
-            Gmail shares how many people mark your mail as spam only there. Sesame reads it once a day and warns you
-            near the 0.1% Gmail allows.
-        </span>
+        <span>How often people on Gmail mark your email as spam, from Google Postmaster. Keep it under 0.1%.</span>
     );
 
     if (!status || status.connection.last_error) {
         return (
             <SettingRow
-                label="Google Postmaster"
+                label="Gmail spam reports"
                 value={status ? 'Google ended the connection' : 'Not connected'}
                 problem={status !== null}
                 info={info}
@@ -269,11 +327,7 @@ function Postmaster({ status, canManage }: { status: PostmasterStatus | null; ca
     }
 
     return (
-        <SettingRow
-            label="Google Postmaster"
-            value={status.connection.pulled_at ? `Read ${ago(status.connection.pulled_at)}` : 'Connected'}
-            info={info}
-        >
+        <SettingRow label="Gmail spam reports" value={'Connected'} info={info}>
             {status.domains.map((domain) => {
                 const last = status.days.filter((day) => day.domain === domain.domain && day.spam_rate !== null).at(-1);
 

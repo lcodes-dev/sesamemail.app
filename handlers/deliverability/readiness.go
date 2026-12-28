@@ -35,8 +35,8 @@ type check struct {
 	Name  string     `json:"name"`
 	State checkState `json:"state"`
 	Text  string     `json:"text"`
-	// Fixable is a check the domain's own page helps to fix.
-	Fixable bool `json:"fixable"`
+	// Fix is what the button that helps says, or empty when there is none.
+	Fix string `json:"fix"`
 }
 
 type checkState string
@@ -45,6 +45,8 @@ const (
 	passed checkState = "ok"
 	warned checkState = "warn"
 	failed checkState = "bad"
+	// advice is worth knowing, and nothing is wrong without it.
+	advice checkState = "tip"
 )
 
 func readinessOf(ctx context.Context, workspaceID uuid.UUID, senders []models.Identity) ([]readiness, error) {
@@ -77,11 +79,11 @@ func readinessOf(ctx context.Context, workspaceID uuid.UUID, senders []models.Id
 func checksOf(ctx context.Context, domain *models.Identity, week models.DeliveryStats) ([]check, error) {
 	checks := []check{{Name: "DKIM", State: passed, Text: "Signs its mail"}}
 	if domain.DkimStatus == nil || *domain.DkimStatus != aws.DkimSuccess {
-		checks[0] = check{Name: "DKIM", State: failed, Text: "Its mail isn't signed, so Gmail may refuse it", Fixable: true}
+		checks[0] = check{Name: "DKIM", State: failed, Text: "Its emails aren't signed, so Gmail may refuse them.", Fix: "Fix signing"}
 	}
 	spf := check{Name: "SPF", State: passed, Text: "Returns mail to its own domain"}
 	if domain.MailFromStatus == nil || *domain.MailFromStatus != aws.MailFromSuccess {
-		spf = check{Name: "SPF", State: warned, Text: "Bounces go to Amazon's domain instead of its own", Fixable: true}
+		spf = check{Name: "SPF", State: warned, Text: "Bounces go to Amazon's domain instead of its own.", Fix: "Add records"}
 	}
 	dmarc, err := dmarcOf(ctx, domain.Name)
 	if err != nil {
@@ -95,8 +97,8 @@ func checksOf(ctx context.Context, domain *models.Identity, week models.Delivery
 	}
 	if mixed {
 		checks = append(checks, check{
-			Name: "Separate domains", State: warned,
-			Text: "Campaigns and account email share it. A subdomain for campaigns keeps receipts and passwords safe",
+			Name: "Separate domains", State: advice,
+			Text: "Campaigns and account email share it. A subdomain for campaigns keeps receipts and passwords safe.",
 		})
 	}
 
@@ -110,11 +112,11 @@ func dmarcOf(ctx context.Context, domain string) (check, error) {
 	policy, err := dns.DmarcOf(ctx, services.From(ctx).DNS, domain)
 	switch {
 	case err != nil:
-		return check{Name: "DMARC", State: warned, Text: "Couldn't read it from DNS just now"}, nil
+		return check{Name: "DMARC", State: warned, Text: "We couldn't read its DMARC record just now."}, nil
 	case policy == "":
-		return check{Name: "DMARC", State: failed, Text: "Missing, and Gmail and Yahoo ask for it", Fixable: true}, nil
+		return check{Name: "DMARC", State: failed, Text: "No DMARC record. Gmail and Yahoo need one for bulk mail.", Fix: "Add record"}, nil
 	case !strings.Contains(strings.ToLower(policy), "rua="):
-		return check{Name: "DMARC", State: warned, Text: "Nobody gets its reports. Turn them on under Monitoring, Advanced"}, nil
+		return check{Name: "DMARC", State: warned, Text: "Nobody gets its DMARC reports, which show who sends as your domain.", Fix: "Turn on reports"}, nil
 	}
 
 	return check{Name: "DMARC", State: passed, Text: policy}, nil
@@ -135,7 +137,7 @@ func sendsBoth(ctx context.Context, identityID uuid.UUID) (bool, error) {
 
 // rateCheck ignores a rate over so little mail that one unlucky email decides it.
 func rateCheck(name string, rate float64, of int64, some, many float64) check {
-	text := fmt.Sprintf("%.2f%% in the last 7 days, keep it under %g%%", rate*100, some*100)
+	text := fmt.Sprintf("%s are %.2f%% in the last 7 days. Keep them under %g%%.", name, rate*100, some*100)
 	switch {
 	case of < enoughToCompare || rate < some:
 		return check{Name: name, State: passed, Text: text}

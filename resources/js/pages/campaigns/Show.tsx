@@ -2,8 +2,10 @@ import { Link, router, usePage } from '@inertiajs/react';
 
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
-import EventPill from '@/components/EventPill';
-import SendingCard, { type Delivery, type Placement } from '@/components/marketing/CampaignWarmUp';
+import SettingRow from '@/components/ui/SettingRow';
+import type { DeliveryStats } from '@/components/deliverability/Monitoring';
+import { percent } from '@/components/Stats';
+import { ProgressCard, SendingRows, type Delivery, type Placement } from '@/components/marketing/CampaignWarmUp';
 import LinkCheckCard from '@/components/marketing/LinkCheckCard';
 import SubjectResults from '@/components/marketing/SubjectResults';
 import KeyValueList from '@/components/ui/KeyValueList';
@@ -22,7 +24,8 @@ interface Props {
     list: ContactList | null;
     version: TemplateVersion | null;
     recipients: { status: string; count: number }[];
-    events: { event_type: string; count: number }[];
+    /** What became of it since it started. */
+    results: DeliveryStats | null;
     failures: {
         email: string;
         attempts: number;
@@ -44,7 +47,7 @@ export default function Show({
     list,
     version,
     recipients,
-    events,
+    results,
     failures,
     send_rate,
     link_check,
@@ -135,128 +138,10 @@ export default function Show({
             )}
 
             <div className="flex flex-col gap-3">
+                {campaign.status !== 'cancelled' && (
+                    <ProgressCard campaign={campaign} delivery={delivery} paces={paces} path={path} />
+                )}
                 {waiting && version && <LinkCheckCard check={link_check} path={path} />}
-                <Card title="Details">
-                    <KeyValueList
-                        labelWidth="84px"
-                        className="text-ui"
-                        items={[
-                            {
-                                label: 'Sent to',
-                                value: list
-                                    ? `${list.name}${segment ? ` · ${segment.name}` : campaign.audience_filter ? ' · Filtered' : ''}`
-                                    : `${number(campaign.total)} people your app chose`,
-                            },
-                            {
-                                label: 'From',
-                                value: <span className="font-mono text-ui">{campaign.from_address}</span>,
-                            },
-                            version
-                                ? {
-                                      label: 'Email',
-                                      value: (
-                                          <Link href={`${base}/templates/${version.template_id}`}>
-                                              v{version.number}: {campaign.subject_override ?? version.subject}
-                                          </Link>
-                                      ),
-                                  }
-                                : { label: 'Sent by', value: 'Your app, through the API' },
-                            {
-                                label: campaign.started_at ? 'Started' : 'Starts',
-                                value: campaign.started_at
-                                    ? dateTime(campaign.started_at)
-                                    : campaign.scheduled_at
-                                      ? dateTime(campaign.scheduled_at)
-                                      : 'When launched',
-                            },
-                            ...(list?.archive_enabled
-                                ? [
-                                      {
-                                          label: 'Archive',
-                                          value: (
-                                              <span className="flex items-center gap-2">
-                                                  {campaign.published_at && campaign.started_at ? (
-                                                      <a
-                                                          href={`/a/${list.archive_slug}/${campaign.id}`}
-                                                          target="_blank"
-                                                      >
-                                                          Published
-                                                      </a>
-                                                  ) : campaign.published_at ? (
-                                                      'Published when it starts'
-                                                  ) : (
-                                                      'Not published'
-                                                  )}
-                                                  <Button
-                                                      variant="secondary"
-                                                      onClick={() =>
-                                                          campaign.published_at
-                                                              ? router.delete(`${path}/publication`)
-                                                              : router.post(`${path}/publication`)
-                                                      }
-                                                  >
-                                                      {campaign.published_at ? 'Take out' : 'Publish'}
-                                                  </Button>
-                                              </span>
-                                          ),
-                                      },
-                                  ]
-                                : []),
-                        ]}
-                    />
-                </Card>
-
-                {variants.length > 1 && <SubjectResults campaign={campaign} variants={variants} path={path} />}
-
-                {(unsent || live) && (
-                    <SendingCard
-                        campaign={campaign}
-                        delivery={delivery}
-                        paces={paces}
-                        path={path}
-                        sendRate={send_rate}
-                        placements={placements}
-                        mailboxes={last_mailboxes}
-                    />
-                )}
-
-                {!unsent && (
-                    <Card title="Recipients" flush>
-                        <table className="data-table">
-                            <tbody>
-                                {recipients.map((row) => (
-                                    <tr key={row.status}>
-                                        <td>
-                                            <Pill status={row.status}>{label(row.status)}</Pill>
-                                        </td>
-                                        <td className="text-right tabular-nums">{number(row.count)}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                        {recipients.length === 0 && (
-                            <p className="m-0 px-3.5 py-4 text-ink-muted">Nobody on the list was subscribed.</p>
-                        )}
-                    </Card>
-                )}
-
-                {events.length > 0 && (
-                    <Card title="What happened next" flush>
-                        <table className="data-table">
-                            <tbody>
-                                {events.map((row) => (
-                                    <tr key={row.event_type}>
-                                        <td>
-                                            <EventPill type={row.event_type} />
-                                        </td>
-                                        <td className="text-right tabular-nums">{number(row.count)}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </Card>
-                )}
-
                 {failures.length > 0 && (
                     <Card
                         title="Didn’t go out"
@@ -286,6 +171,132 @@ export default function Show({
                         </table>
                     </Card>
                 )}
+
+                {campaign.started_at && (
+                    <Card title="Results" flush>
+                        <dl className="m-0 grid grid-cols-2 sm:grid-cols-4">
+                            {(
+                                [
+                                    ['Delivered', number(results?.delivered ?? 0)],
+                                    ['Opened', percent(results?.opened ?? 0, results?.delivered ?? 0, 0)],
+                                    ['Clicked', percent(results?.clicked ?? 0, results?.delivered ?? 0, 0)],
+                                    ['Unsubscribed', number(results?.unsubscribed ?? 0)],
+                                ] as const
+                            ).map(([name, value]) => (
+                                <div
+                                    key={name}
+                                    className="flex items-baseline justify-between gap-2 border-divider px-3.5 py-3 not-first:sm:border-l max-sm:even:border-l max-sm:nth-[n+3]:border-t"
+                                >
+                                    <dt className="text-ui text-ink-muted">{name}</dt>
+                                    <dd className="m-0 font-display text-xl font-extrabold tabular-nums">{value}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                    </Card>
+                )}
+
+                {variants.length > 1 && <SubjectResults campaign={campaign} variants={variants} path={path} />}
+
+                <Card flush>
+                    <SettingRow
+                        group
+                        label={unsent ? 'More options' : 'More'}
+                        value={unsent || live ? 'Speed, inbox test, details' : 'Details'}
+                    >
+                        {(unsent || live) && (
+                            <SendingRows
+                                campaign={campaign}
+                                path={path}
+                                sendRate={send_rate}
+                                placements={placements}
+                                mailboxes={last_mailboxes}
+                            />
+                        )}
+                        <div className="border-b border-divider px-3.5 py-3 last:border-b-0">
+                            <KeyValueList
+                                labelWidth="84px"
+                                className="text-ui"
+                                items={[
+                                    {
+                                        label: 'Sent to',
+                                        value: list
+                                            ? `${list.name}${segment ? ` · ${segment.name}` : campaign.audience_filter ? ' · Filtered' : ''}`
+                                            : `${number(campaign.total)} people your app chose`,
+                                    },
+                                    {
+                                        label: 'From',
+                                        value: <span className="font-mono text-ui">{campaign.from_address}</span>,
+                                    },
+                                    version
+                                        ? {
+                                              label: 'Email',
+                                              value: (
+                                                  <Link href={`${base}/templates/${version.template_id}`}>
+                                                      v{version.number}: {campaign.subject_override ?? version.subject}
+                                                  </Link>
+                                              ),
+                                          }
+                                        : { label: 'Sent by', value: 'Your app, through the API' },
+                                    {
+                                        label: campaign.started_at ? 'Started' : 'Starts',
+                                        value: campaign.started_at
+                                            ? dateTime(campaign.started_at)
+                                            : campaign.scheduled_at
+                                              ? dateTime(campaign.scheduled_at)
+                                              : 'When launched',
+                                    },
+                                    ...(list?.archive_enabled
+                                        ? [
+                                              {
+                                                  label: 'Archive',
+                                                  value: (
+                                                      <span className="flex items-center gap-2">
+                                                          {campaign.published_at && campaign.started_at ? (
+                                                              <a
+                                                                  href={`/a/${list.archive_slug}/${campaign.id}`}
+                                                                  target="_blank"
+                                                              >
+                                                                  Published
+                                                              </a>
+                                                          ) : campaign.published_at ? (
+                                                              'Published when it starts'
+                                                          ) : (
+                                                              'Not published'
+                                                          )}
+                                                          <Button
+                                                              variant="secondary"
+                                                              onClick={() =>
+                                                                  campaign.published_at
+                                                                      ? router.delete(`${path}/publication`)
+                                                                      : router.post(`${path}/publication`)
+                                                              }
+                                                          >
+                                                              {campaign.published_at ? 'Take out' : 'Publish'}
+                                                          </Button>
+                                                      </span>
+                                                  ),
+                                              },
+                                          ]
+                                        : []),
+                                ]}
+                            />
+                        </div>
+                        {!unsent && (
+                            <table className="data-table">
+                                <tbody>
+                                    {recipients.map((row) => (
+                                        <tr key={row.status}>
+                                            <td>
+                                                <Pill status={row.status}>{label(row.status)}</Pill>
+                                            </td>
+                                            <td className="text-right tabular-nums">{number(row.count)}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        )}
+                    </SettingRow>
+                </Card>
             </div>
         </AppLayout>
     );

@@ -1,14 +1,13 @@
 import { router, useForm, useHttp } from '@inertiajs/react';
 import { useEffect, useEffectEvent, useState } from 'react';
 
-import PacePicker, { PaceInfo, paceNames } from '@/components/deliverability/PacePicker';
+import PacePicker from '@/components/deliverability/PacePicker';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import { TextareaField } from '@/components/ui/Field';
-import Pill from '@/components/ui/Pill';
+import ProgressBar from '@/components/ui/ProgressBar';
 import SettingRow from '@/components/ui/SettingRow';
-import Tabs from '@/components/ui/Tabs';
-import { day, number } from '@/lib/format';
+import { dateTime, day, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import { label } from '@/lib/labels';
 import type { Campaign, ChosenPace, Estimate, Pace, PaceName, Paces } from '@/types';
@@ -50,52 +49,15 @@ export function useEstimate(plan: {
     return estimate;
 }
 
-/** "finishes about Dec 21", or nothing when it's over the same day. */
-export function finish(estimate: Estimate | null) {
-    if (!estimate) {
-        return null;
-    }
+/** "Goes out over 7 days, done about Jan 4". */
+export function goesOut(estimate: Estimate) {
     if (!estimate.finishes_at) {
-        return 'takes more than 4 months';
+        return 'Takes more than 4 months';
     }
 
-    return estimate.days > 1 ? `finishes about ${day(estimate.finishes_at)}` : null;
-}
-
-export function ApplyTo({
-    sender,
-    others,
-    pace,
-    onChange,
-}: {
-    sender: string;
-    others: number;
-    pace: ChosenPace;
-    onChange: (pace: ChosenPace) => void;
-}) {
-    if (pace.name === 'custom') {
-        return (
-            <span className="text-xs text-ink-muted">A custom warm-up applies to every campaign from {sender}.</span>
-        );
-    }
-
-    return (
-        <>
-            <Tabs
-                fullWidth
-                options={{ campaign: 'This campaign', sender: `All from ${sender}` }}
-                value={pace.for_sender ? 'sender' : 'campaign'}
-                onChange={(choice) => onChange({ ...pace, for_sender: choice === 'sender' })}
-            />
-            <span className="text-xs text-ink-muted">
-                {pace.for_sender
-                    ? others > 0
-                        ? `Changes ${others} other ${others === 1 ? 'campaign' : 'campaigns'} too.`
-                        : 'Its next campaigns use it too.'
-                    : 'Providers judge the sender, so a faster campaign is a risk for all of its mail.'}
-            </span>
-        </>
-    );
+    return estimate.days > 1
+        ? `Goes out over ${estimate.days} days, done about ${day(estimate.finishes_at)}`
+        : 'Goes out the same day';
 }
 
 export interface Delivery extends Estimate {
@@ -113,87 +75,129 @@ export interface Delivery extends Estimate {
     }[];
 }
 
-/** How a waiting or sending campaign goes out: its warm-up, its speed, and who still waits at which provider. */
-export default function SendingCard({
+/** How far a campaign is, and what holds it up. */
+export function ProgressCard({
     campaign,
     delivery,
     paces,
+    path,
+}: {
+    campaign: Campaign;
+    delivery: Delivery | null;
+    paces: Paces;
+    path: string;
+}) {
+    const [changing, setChanging] = useState(false);
+    const started = campaign.started_at !== null;
+    const done = campaign.sent + campaign.failed;
+    const people = delivery?.reached.reduce((sum, { people }) => sum + people, 0) ?? 0;
+    const slow = delivery !== null && (delivery.days > 1 || !delivery.finishes_at);
+    const ends =
+        delivery && slow && campaign.status !== 'paused'
+            ? delivery.finishes_at
+                ? `, done about ${day(delivery.finishes_at)}`
+                : ', which takes more than 4 months'
+            : '';
+    const held = started
+        ? (delivery?.providers ?? []).filter(
+              (row) => row.paused || row.stage || row.waiting > Math.max(0, row.limit - row.today),
+          )
+        : [];
+    const change = delivery && (slow || held.length > 0) && (
+        <Button variant="secondary" aria-expanded={changing} onClick={() => setChanging(!changing)}>
+            Change warm-up
+        </Button>
+    );
+
+    return (
+        <Card flush>
+            <div className="flex flex-col gap-3 px-3.5 py-3.5">
+                <div className="flex flex-wrap items-center gap-3">
+                    <h2 className="m-0 flex-1 text-[15px]">
+                        {started
+                            ? `${number(done)} of ${number(campaign.total)} sent${ends}.`
+                            : `Goes to ${number(people)} ${people === 1 ? 'person' : 'people'}${campaign.scheduled_at ? ` ${dateTime(campaign.scheduled_at)}` : ' when you send it'}${ends}.`}
+                    </h2>
+                    {held.length === 0 && change}
+                </div>
+                {started && (
+                    <ProgressBar
+                        percent={campaign.total > 0 ? (done / campaign.total) * 100 : 100}
+                        striped={campaign.status === 'sending'}
+                    />
+                )}
+            </div>
+            {held.map((row, index) => (
+                <div
+                    key={row.provider}
+                    className="flex flex-wrap items-center gap-3 border-t border-divider px-3.5 py-2.5 text-ui"
+                >
+                    <span className="min-w-0 flex-1">
+                        <b className="font-semibold">{label(row.provider)}:</b>{' '}
+                        {row.paused
+                            ? `${number(row.waiting)} wait. ${row.paused}`
+                            : row.stage
+                              ? `${number(row.waiting)} wait while we win it back.`
+                              : row.today === 0
+                                ? `${number(row.waiting)} wait, today’s limit is ${number(row.limit)}.`
+                                : row.today >= row.limit
+                                  ? `${number(row.waiting)} wait until tomorrow, today’s ${number(row.limit)} are sent.`
+                                  : `${number(row.waiting)} wait, ${number(row.limit - row.today)} more can go today.`}
+                    </span>
+                    {row.paused && (
+                        <Button
+                            variant="secondary"
+                            onClick={() =>
+                                router.post(
+                                    `${path}/provider-resumes`,
+                                    { provider: row.provider },
+                                    { preserveScroll: true },
+                                )
+                            }
+                        >
+                            Send anyway
+                        </Button>
+                    )}
+                    {index === 0 && change}
+                </div>
+            ))}
+            {changing && delivery && (
+                <div className="flex max-w-[480px] flex-col gap-3 border-t border-divider px-3.5 py-3.5">
+                    <ChangePace
+                        campaign={campaign}
+                        delivery={delivery}
+                        paces={paces}
+                        path={path}
+                        onSaved={() => setChanging(false)}
+                    />
+                </div>
+            )}
+        </Card>
+    );
+}
+
+/** The parts of sending that rarely need a look. */
+export function SendingRows({
+    campaign,
     path,
     sendRate,
     placements,
     mailboxes,
 }: {
     campaign: Campaign;
-    delivery: Delivery | null;
-    paces: Paces;
     path: string;
     sendRate: number | null;
     placements: Placement[];
     /** Where the workspace sent its tests before. */
     mailboxes: string[];
 }) {
-    const pace = campaign.pace ?? delivery?.sender_pace ?? 'moderate';
-    const ends = finish(delivery);
-    const started = campaign.started_at !== null;
-
     return (
-        <Card title="Sending" flush>
-            {delivery && (
-                <SettingRow
-                    label="Warm-up"
-                    value={`${paceNames[pace]}${ends ? `, ${ends}` : ''}`}
-                    info={<PaceInfo paces={paces} />}
-                >
-                    {(close) => (
-                        <ChangePace campaign={campaign} delivery={delivery} paces={paces} path={path} onSaved={close} />
-                    )}
-                </SettingRow>
-            )}
+        <>
             <SettingRow label="Speed" value={`${campaign.rate} emails a second`}>
                 {(close) => <Speed path={path} rate={campaign.rate} sendRate={sendRate} onSaved={close} />}
             </SettingRow>
             {campaign.list_id && <InboxTest path={path} placements={placements} mailboxes={mailboxes} />}
-            {started && delivery && delivery.providers.length > 0 && (
-                <table className="data-table">
-                    <tbody>
-                        {delivery.providers.map((row) => (
-                            <tr key={row.provider}>
-                                <td className="font-semibold">{label(row.provider)}</td>
-                                <td className="text-right tabular-nums">{number(row.waiting)} waiting</td>
-                                <td className="text-ui text-ink-muted">
-                                    {row.paused ?? (
-                                        <>
-                                            {row.stage ? (
-                                                <Pill tone="info">Recovering</Pill>
-                                            ) : row.today >= row.limit ? (
-                                                'More tomorrow'
-                                            ) : null}
-                                        </>
-                                    )}
-                                </td>
-                                <td className="text-right">
-                                    {row.paused && (
-                                        <Button
-                                            size="sm"
-                                            variant="secondary"
-                                            onClick={() =>
-                                                router.post(
-                                                    `${path}/provider-resumes`,
-                                                    { provider: row.provider },
-                                                    { preserveScroll: true },
-                                                )
-                                            }
-                                        >
-                                            Send anyway
-                                        </Button>
-                                    )}
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            )}
-        </Card>
+        </>
     );
 }
 
@@ -295,7 +299,13 @@ function ChangePace({
     const form = useForm<ChosenPace>({
         name: campaign.pace ?? delivery.sender_pace ?? 'moderate',
         custom: delivery.custom,
-        for_sender: delivery.sender_pace === null,
+        for_sender: campaign.pace === null,
+    });
+    const estimate = useEstimate({
+        from_address: campaign.from_address,
+        people: Object.fromEntries(delivery.reached.map(({ provider, people }) => [provider, people])),
+        starts_at: campaign.scheduled_at,
+        pace: form.data,
     });
 
     return (
@@ -306,10 +316,14 @@ function ChangePace({
                 form.put(`${path}/pace`, { preserveScroll: true, onSuccess: onSaved });
             }}
         >
-            <PacePicker paces={paces} pace={form.data} onChange={form.setData} />
-            {delivery.sender_pace !== null && (
-                <ApplyTo sender={delivery.sender} others={delivery.others} pace={form.data} onChange={form.setData} />
-            )}
+            <PacePicker
+                paces={paces}
+                pace={form.data}
+                sender={delivery.sender}
+                reached={(estimate ?? delivery).reached}
+                canDiffer={delivery.sender_pace !== null}
+                onChange={form.setData}
+            />
             {Object.values(form.errors).map((error) => (
                 <span key={error} className="text-xs text-bad">
                     {error}
