@@ -160,7 +160,7 @@ Settings go under `environment:` of the `sesame` service in `compose.yml`. After
 | --- | --- | --- |
 | `APP_URL` | none, required | The `https` address Sesame answers on |
 | `AWS_REGION` | `eu-west-1` | The region picked by default on the setup page |
-| `SESAME_ALLOW_PRIVATE_URLS` | `false` | Let webhooks and feeds reach `http://` and private addresses, for apps on the same network as Sesame |
+| `SESAME_ALLOW_PRIVATE_URLS` | `false` | Let webhooks and link checks reach `http://` and private addresses, for apps on the same network as Sesame |
 | `SPAMHAUS_DQS_KEY` | none | Adds Spamhaus to the block lists that dedicated IPs are checked against. It takes a [Data Query Service key](https://www.spamhaus.com/data-access/free-data-query-service/). |
 | `GOOGLE_POSTMASTER_CLIENT_ID`, `GOOGLE_POSTMASTER_CLIENT_SECRET` | none | Shows your spam complaints at Gmail. Create an OAuth client in Google Cloud, turn on the Gmail Postmaster Tools API and add `APP_URL/postmaster/callback` as a redirect URI. |
 | `SESAME_TRACKING_DOMAINS` | `false` | Lets links in your emails use your own domain. Sesame then needs `acm:RequestCertificate`, `acm:DescribeCertificate` and `cloudfront:CreateDistribution` in AWS too: download the policy again on the setup page and update your user or role. |

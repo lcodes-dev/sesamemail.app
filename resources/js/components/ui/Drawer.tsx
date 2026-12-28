@@ -14,8 +14,11 @@ interface ShellProps {
 function DrawerShell({ title, subtitle, badge, onClose, children }: ShellProps) {
     const dialog = useRef<HTMLElement>(null);
     const handleEscape = useEffectEvent((event: KeyboardEvent) => {
-        // A drawer can open on top of another one; only the last closes.
-        if (event.key === 'Escape' && [...document.querySelectorAll('[role=dialog]')].at(-1) === dialog.current) {
+        // A drawer or dialog can open on top of another one; only the last closes.
+        if (
+            event.key === 'Escape' &&
+            [...document.querySelectorAll('[role=dialog], [role=alertdialog]')].at(-1) === dialog.current
+        ) {
             onClose();
         }
     });

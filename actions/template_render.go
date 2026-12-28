@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -214,17 +213,30 @@ func MissingFields(ctx context.Context, workspace *models.Workspace, version *mo
 	if len(variables) == 0 {
 		return []MissingField{}, nil
 	}
-	encoded, err := json.Marshal(variables)
+	keys, err := attributeKeys(ctx, workspace.ID)
+	if err != nil {
+		return nil, err
+	}
+	columns := map[string][]string{}
+	for _, name := range variables {
+		columns[name] = []string{name}
+	}
+	for _, key := range keys {
+		if name := variableName(key); name != key && columns[name] != nil {
+			columns[name] = append(columns[name], key)
+		}
+	}
+	encoded, err := json.Marshal(columns)
 	if err != nil {
 		return nil, err
 	}
 
 	return db.Select[MissingField](ctx,
 		`select variable, count(*) as contacts
-		 from jsonb_array_elements_text(?::jsonb) as variable
+		 from jsonb_each(?::jsonb) as read(variable, keys)
 		 join contacts on contacts.workspace_id = ?
 		 where coalesce(case when variable in ('name', 'first_name') then trim(contacts.name)
-		                     else contacts.attributes ->> variable end, '') = ''
+		                     else (select max(contacts.attributes ->> key) from jsonb_array_elements_text(keys) as key) end, '') = ''
 		   and exists (select 1 from list_members
 		               where list_members.contact_id = contacts.id and list_members.status = ?)
 		 group by variable
@@ -234,17 +246,18 @@ func MissingFields(ctx context.Context, workspace *models.Workspace, version *mo
 // ContactVars is a contact's attributes plus the built-in names; the built-ins win over attributes that share a
 // name.
 func ContactVars(email string, name *string, attributes map[string]any, unsubscribeURL, preferencesURL string) map[string]any {
-	vars := maps.Clone(attributes)
-	if vars == nil {
-		vars = map[string]any{}
+	vars := map[string]any{}
+	for key, value := range attributes {
+		if value != nil && value != "" {
+			vars[variableName(key)] = value
+		}
 	}
 	vars["email"] = email
 	delete(vars, "name")
 	delete(vars, "first_name")
 	if name != nil {
-		vars["name"] = *name
 		if fields := strings.Fields(*name); len(fields) > 0 {
-			vars["first_name"] = fields[0]
+			vars["name"], vars["first_name"] = *name, fields[0]
 		}
 	}
 	vars["unsubscribe_url"] = unsubscribeURL
@@ -268,7 +281,7 @@ func Lint(ctx context.Context, template *models.Template, subject, html string, 
 			flag(models.LintError, "Add a {{ unsubscribe_url }} link so people can leave the list.")
 		}
 
-		known, err := AttributeKeys(ctx, template.WorkspaceID)
+		known, err := AttributeNames(ctx, template.WorkspaceID)
 		if err != nil {
 			return nil, err
 		}
@@ -327,7 +340,35 @@ func ImageSources(source string) []string {
 	}
 }
 
-func AttributeKeys(ctx context.Context, workspaceID uuid.UUID) ([]string, error) {
+// AttributeNames are the workspace's contact attributes as templates call them.
+func AttributeNames(ctx context.Context, workspaceID uuid.UUID) ([]string, error) {
+	keys, err := attributeKeys(ctx, workspaceID)
+	names := make([]string, len(keys))
+	for i, key := range keys {
+		names[i] = variableName(key)
+	}
+	slices.Sort(names)
+
+	return slices.Compact(names), err
+}
+
+// variableName is what a template calls an attribute: a column such as "Company name" is {{ Company_name }}.
+func variableName(key string) string {
+	name := strings.Map(func(c rune) rune {
+		if c < 128 && (unicode.IsLetter(c) || unicode.IsDigit(c)) {
+			return c
+		}
+
+		return '_'
+	}, key)
+	if name == "" || unicode.IsDigit(rune(name[0])) {
+		return "_" + name
+	}
+
+	return name
+}
+
+func attributeKeys(ctx context.Context, workspaceID uuid.UUID) ([]string, error) {
 	type key struct{ Key string }
 	rows, err := db.Select[key](ctx, `select distinct jsonb_object_keys(attributes) as key from contacts where workspace_id = ?`, workspaceID)
 	if err != nil {

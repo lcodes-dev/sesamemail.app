@@ -90,6 +90,9 @@ func markSeen(ctx context.Context, feed *models.Feed, items []feeds.Item) error 
 
 // ReadDueFeeds queues every feed whose time has come.
 func ReadDueFeeds(ctx context.Context) error {
+	if !services.From(ctx).Sesame.BlogNewsletters {
+		return nil
+	}
 	due, err := model.Query[models.Feed]().Where("next_at", "<=", date.Now(ctx)).Pluck[uuid.UUID](ctx, "id")
 	if err != nil {
 		return err
@@ -113,6 +116,9 @@ func (ReadFeed) JobName() string { return "feeds.read" }
 func (ReadFeed) JobOptions() queue.Options { return queue.Options{Tries: 1, Timeout: time.Minute} }
 
 func (j ReadFeed) Handle(ctx context.Context) error {
+	if !services.From(ctx).Sesame.BlogNewsletters {
+		return nil
+	}
 	feed, err := model.Query[models.Feed]().With("workspace", "list").WhereEq("id", j.FeedID).First(ctx)
 	if db.IsNotFound(err) {
 		return nil

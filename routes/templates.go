@@ -25,9 +25,11 @@ func templateRoutes(route *routing.Router) {
 		Store:  templates.Emails{}.Store,
 		Update: templates.Emails{}.Update,
 	})
+	route.Resource("email-variables", routing.Resource{Index: templates.Variables{}.Index})
 	route.Resource("email-previews", routing.Resource{Store: templates.EmailPreviews{}.Store})
 	route.Singleton("template-layout", routing.Singleton{Update: templates.Layout{}.Update})
 	route.Resource("template-assets", routing.Resource{
+		Index:   templates.Assets{}.Index,
 		Store:   templates.Assets{}.Store,
 		Destroy: templates.Assets{}.Destroy,
 	})

@@ -16,6 +16,7 @@ import (
 	"app/automations"
 	"app/models"
 	"app/segments"
+	"app/services"
 )
 
 type SaveList struct {
@@ -151,6 +152,7 @@ func Show(r *web.Request) *web.Response {
 
 			return &feed, err
 		}),
+		"blog": services.From(r).Sesame.BlogNewsletters,
 		"list": list,
 		"welcome": inertia.Lazy(func(ctx context.Context) (*models.Automation, error) {
 			return models.WelcomeOf(ctx, list.ID)

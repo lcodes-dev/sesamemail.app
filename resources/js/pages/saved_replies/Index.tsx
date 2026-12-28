@@ -3,6 +3,8 @@ import { useState } from 'react';
 
 import Button from '@/components/ui/Button';
 import { FormDrawer } from '@/components/ui/Drawer';
+import { useInsert } from '@/components/email/VariableField';
+import Variables from '@/components/email/Variables';
 import Field, { TextareaField } from '@/components/ui/Field';
 import { Kbd } from '@/components/ui/primitives';
 import Menu from '@/components/ui/Menu';
@@ -83,6 +85,7 @@ export default function Index({ saved_replies }: { saved_replies: SavedReply[] }
 
 function Editor({ reply, path, onClose }: { reply: SavedReply | null; path: string; onClose: () => void }) {
     const form = useForm({ name: reply?.name ?? '', body: reply?.body ?? '' });
+    const { field, insert, onFocus } = useInsert(form.data.body, (body) => form.setData('body', body));
     const submit = () => {
         const options = { preserveScroll: true, onSuccess: onClose };
         if (reply) {
@@ -114,7 +117,18 @@ function Editor({ reply, path, onClose }: { reply: SavedReply | null; path: stri
                 value={form.data.body}
                 onChange={(event) => form.setData('body', event.target.value)}
                 error={form.errors.body}
-                hint="{{contact.name}} and {{conversation.number}} are filled in when you use it."
+                ref={field}
+                onFocus={onFocus}
+            />
+            <Variables
+                source={{
+                    fixed: [
+                        { text: '{{contact.name}}', label: 'Customer’s name' },
+                        { text: '{{conversation.number}}', label: 'Conversation number' },
+                    ],
+                }}
+                onInsert={insert}
+                className="-mt-2 self-start"
             />
         </FormDrawer>
     );

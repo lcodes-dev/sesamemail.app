@@ -484,6 +484,7 @@ export default function NewCampaignDrawer({
                         >
                             <SubjectTestEditor
                                 test={form.data.subject_test}
+                                list={form.data.list_id || null}
                                 subject={email?.subject ?? ''}
                                 people={people}
                                 onChange={(test) => form.setData('subject_test', test)}
@@ -583,6 +584,7 @@ export default function NewCampaignDrawer({
                 <WriteEmail
                     kind="marketing"
                     from={form.data.from_address}
+                    list={form.data.list_id || null}
                     onUse={(id) => {
                         pickEmail(id);
                         setWriting(false);

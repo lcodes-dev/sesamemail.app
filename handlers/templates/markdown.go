@@ -4,9 +4,7 @@ import (
 	"context"
 	"regexp"
 
-	"go.laravel.com/db"
 	"go.laravel.com/inertia"
-	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -23,10 +21,16 @@ type MarkdownPreviews struct{}
 type Writing struct {
 	Subject  string `json:"subject"`
 	Markdown string `json:"markdown"`
+	// HTML is the body of a template that isn't written in Markdown.
+	HTML string `json:"html"`
+	// Layout is one that isn't saved yet.
+	Layout *SaveLayout `json:"layout"`
+	Sample string      `json:"sample"`
 }
 
 func (f *Writing) Rules() validation.Rules {
-	return validation.For(f, rule.Field(&f.Subject, rule.Max(998)), rule.Field(&f.Markdown, rule.Max(500_000)))
+	return validation.For(f, rule.Field(&f.Subject, rule.Max(998)), rule.Field(&f.Markdown, rule.Max(500_000)),
+		rule.Field(&f.HTML, rule.Max(1_000_000)), rule.Field(&f.Sample, rule.In("typical", "missing")))
 }
 
 func (MarkdownPreviews) Store(r *web.Request) *web.Response {
@@ -43,13 +47,21 @@ func (MarkdownPreviews) Store(r *web.Request) *web.Response {
 }
 
 func previewOf(ctx context.Context, workspace *models.Workspace, writing Writing, kind models.TemplateKind) *web.Response {
-	html, err := markdown.HTML(writing.Markdown, workspace.Layout(), kind == models.TemplateMarketing)
-	if err != nil {
-		return web.Fail(err)
+	html, err := writing.HTML, error(nil)
+	if html == "" {
+		layout := workspace.Layout()
+		if writing.Layout != nil {
+			layout = markdown.Layout(*writing.Layout)
+		}
+		if html, err = markdown.HTML(writing.Markdown, layout, kind == models.TemplateMarketing); err != nil {
+			return web.Fail(err)
+		}
 	}
-	vars, err := actions.SampleVars(ctx, workspace)
-	if err != nil {
-		return web.Fail(err)
+	vars := actions.BlankVars()
+	if writing.Sample != "missing" {
+		if vars, err = actions.SampleVars(ctx, workspace); err != nil {
+			return web.Fail(err)
+		}
 	}
 	rendered, err := actions.RenderParts(writing.Subject, html, nil, vars)
 	if err != nil {
@@ -63,9 +75,11 @@ func previewOf(ctx context.Context, workspace *models.Workspace, writing Writing
 type Layout struct{}
 
 type SaveLayout struct {
-	LogoURL string `json:"logo_url"`
-	Color   string `json:"color"`
-	Footer  string `json:"footer"`
+	LogoURL   string `json:"logo_url"`
+	LogoSize  string `json:"logo_size"`
+	LogoAlign string `json:"logo_align"`
+	Color     string `json:"color"`
+	Footer    string `json:"footer"`
 }
 
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
@@ -73,6 +87,8 @@ var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 func (f *SaveLayout) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.LogoURL, rule.URL, rule.Max(2048)),
+		rule.Field(&f.LogoSize, rule.In("small", "medium", "large")),
+		rule.Field(&f.LogoAlign, rule.In("left", "center")),
 		rule.Field(&f.Color, rule.Required, rule.Func(func(_ context.Context, field validation.Field) error {
 			if !hexColor.MatchString(field.String()) {
 				return field.Fail("Write the colour like #1d4ed8.")
@@ -90,10 +106,10 @@ func (Layout) Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := model.Update(r, &workspace, db.Values{"email_layout": db.NewJSON(markdown.Layout(form))}); err != nil {
+	if err := actions.SaveLayout(r, &workspace, markdown.Layout(form)); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Layout saved. Your next save uses it.")
+	inertia.Flash(r, "toast", "Layout saved. Every Markdown email uses it now.")
 
 	return web.Back()
 }

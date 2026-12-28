@@ -61,3 +61,14 @@ func TestEscapedTextIsNeitherMarkdownNorJinja(t *testing.T) {
 		t.Errorf("page = %s", page)
 	}
 }
+
+func TestImagesKeepTheirSize(t *testing.T) {
+	page := render(t, "![A cat]{.small}(https://acme.example/cat.png)\n\n![A dog](https://acme.example/dog.png)")
+	if !strings.Contains(page, `cat.png" alt="A cat" width="160" style="width:160px;`) || strings.Contains(page, `dog.png" alt="A dog" width`) {
+		t.Errorf("page = %s", page)
+	}
+	editable, err := Editable("![A cat]{.small}(https://acme.example/cat.png)")
+	if err != nil || !strings.Contains(editable, `title="sesame-small"`) {
+		t.Errorf("editable = %s, %v", editable, err)
+	}
+}

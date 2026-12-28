@@ -77,6 +77,17 @@ func (Saas) Handle(r *web.Request, next web.Next) *web.Response {
 	return next(r)
 }
 
+// BlogNewsletters hides making campaigns from a blog, unless it's switched on.
+type BlogNewsletters struct{}
+
+func (BlogNewsletters) Handle(r *web.Request, next web.Next) *web.Response {
+	if !services.From(r).Sesame.BlogNewsletters {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	return next(r)
+}
+
 // PlatformStaff hides the admin area from everybody but platform staff.
 type PlatformStaff struct{}
 

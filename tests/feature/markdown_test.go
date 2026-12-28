@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/model"
 
 	"app/actions"
+	"app/audience"
 	"app/models"
 	"app/tests"
 )
@@ -32,6 +33,53 @@ func TestAMarkdownEmailIsSentAsHTMLInTheWorkspacesLayout(t *testing.T) {
 		t.Errorf("draft %d has %v", draft.Number, draft.Lint.V)
 	}
 	as.PutJSON(templatePath(&workspace, &template), map[string]any{"subject": "Hi", "html": "<p>x</p>"}).AssertInvalid("markdown")
+}
+
+func TestALogoShowsInEmailsAlreadyWritten(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Member)
+	as := client.ActingAs(&user)
+	as.PostJSON("/w/"+workspace.Slug+"/emails", map[string]any{"kind": "marketing", "subject": "Hello", "markdown": "Hi"})
+	template := must(model.Related[models.Template](&workspace, "templates").First(client.Context()))
+	layout := map[string]any{"logo_url": "https://acme.example/logo.png", "logo_size": "large", "logo_align": "center", "color": "#aa0000"}
+
+	preview := as.PostJSON(templatePath(&workspace, &template)+"/markdown-previews", map[string]any{"subject": "Hi", "markdown": "Hi", "layout": layout}).AssertOK()
+	if !strings.Contains(preview.Body, "acme.example/logo.png") {
+		t.Errorf("the preview has no logo: %s", preview.Body)
+	}
+	before := must(actions.CurrentDraft(client.Context(), &template))
+	as.PutJSON("/w/"+workspace.Slug+"/template-layout", layout)
+
+	after := must(actions.CurrentDraft(client.Context(), &template))
+	if after.ID != before.ID || strings.Contains(before.HTML, "logo.png") || !strings.Contains(after.HTML, `logo.png" alt="" height="64"`) {
+		t.Errorf("html = %s", after.HTML)
+	}
+}
+
+func TestVariablesAreWhatTheListsPeopleHave(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Member)
+	list := models.ContactList{WorkspaceID: workspace.ID, Name: "News"}
+	check(model.Create(client.Context(), &list))
+	for email, attributes := range map[string]map[string]any{"a@x.example": {"company name": "Acme", "city": ""}, "b@x.example": {}} {
+		must2(audience.Subscribe(client.Context(), &list, audience.NewMember{Email: email, Attributes: attributes}, audience.Consent{Kind: models.ConsentAPI, Attested: true}))
+	}
+	must2(audience.Upsert(client.Context(), workspace.ID, audience.NewMember{Email: "c@x.example", Attributes: map[string]any{"plan": "pro"}}))
+
+	as := client.ActingAs(&user)
+	path := "/w/" + workspace.Slug + "/email-variables"
+	as.GetJSON(path+"?list="+list.ID.String()).AssertOK().
+		AssertJSONPath("people", 2).
+		AssertJSONPath("variables.0.name", "first_name").AssertJSONPath("variables.0.missing", 2).
+		AssertJSONPath("variables.3.name", "company_name").AssertJSONPath("variables.3.sample", "Acme").AssertJSONPath("variables.3.missing", 1).
+		AssertJSONMissingPath("variables.4")
+	as.GetJSON(path).AssertOK().AssertJSONPath("variables.4.name", "plan")
+
+	vars := actions.ContactVars("a@x.example", nil, map[string]any{"company name": "Acme", "city": ""}, "", "")
+	rendered := must(actions.RenderParts(`{{ company_name }} in {{ city | default("Rome") }}`, "", nil, vars))
+	if rendered.Subject != "Acme in Rome" {
+		t.Errorf("subject = %q", rendered.Subject)
+	}
 }
 
 func TestMarkdownShowsWhileItsWritten(t *testing.T) {

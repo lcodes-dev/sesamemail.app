@@ -6,10 +6,12 @@ import (
 	"slices"
 	"strings"
 
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/storage"
 	"go.laravel.com/str"
+	"go.laravel.com/urls"
 	"uuid"
 
 	"app/markdown"
@@ -179,7 +181,7 @@ func saveVersion(ctx context.Context, template *models.Template, draft Draft, au
 	return version, model.Update(ctx, template, db.Values{"draft_version_id": version.ID})
 }
 
-// htmlOf puts a Markdown template's text in the workspace's layout. Versions keep the layout they were saved with.
+// htmlOf puts a Markdown template's text in the workspace's layout.
 func htmlOf(ctx context.Context, template *models.Template, source *string) (string, error) {
 	if source == nil || strings.TrimSpace(*source) == "" {
 		return "", Invalid("markdown", "Write something first.")
@@ -257,6 +259,68 @@ func WriteEmail(ctx context.Context, workspace *models.Workspace, user *models.U
 	return version, err
 }
 
+// SaveLayout changes the look of the workspace's Markdown emails: the ones people write from now on, and every version
+// that can still go out.
+func SaveLayout(ctx context.Context, workspace *models.Workspace, layout markdown.Layout) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Update(ctx, workspace, db.Values{"email_layout": db.NewJSON(layout)}); err != nil {
+			return err
+		}
+		templates, err := model.Related[models.Template](workspace, "templates").WhereEq("format", models.FormatMarkdown).Get(ctx)
+		if err != nil {
+			return err
+		}
+		for i := range templates {
+			versions, err := model.Related[models.TemplateVersion](&templates[i], "versions").WhereNotNull("markdown").
+				WhereRaw(`(id in (?, ?)
+					or exists (select 1 from campaigns where template_version_id = template_versions.id and status in ('draft', 'scheduled'))
+					or exists (select 1 from automations where workspace_id = template_versions.workspace_id
+					           and jsonb_path_exists(draft, '$.**.template_version_id ? (@ == $id)', jsonb_build_object('id', template_versions.id)))
+					or exists (select 1 from automation_versions join automations on automations.id = automation_versions.automation_id
+					           where automations.workspace_id = template_versions.workspace_id
+					           and jsonb_path_exists(flow, '$.**.template_version_id ? (@ == $id)', jsonb_build_object('id', template_versions.id))))`,
+					templates[i].DraftVersionID, templates[i].ApprovedVersionID).Get(ctx)
+			if err != nil {
+				return err
+			}
+			for j := range versions {
+				if err := applyLayout(ctx, &templates[i], &versions[j], layout); err != nil {
+					return err
+				}
+			}
+		}
+
+		return nil
+	})
+}
+
+func applyLayout(ctx context.Context, template *models.Template, version *models.TemplateVersion, layout markdown.Layout) error {
+	html, err := markdown.HTML(*version.Markdown, layout, template.Kind == models.TemplateMarketing)
+	if err != nil {
+		return err
+	}
+	lint, err := Lint(ctx, template, version.Subject, html, version.Text)
+	if err != nil {
+		return err
+	}
+
+	return model.Update(ctx, version, db.Values{"html": html, "lint": db.NewJSON(lint)})
+}
+
+// AssetView is an uploaded image with the address emails load it from.
+func AssetView(ctx context.Context, asset *models.TemplateAsset) (TemplateAssetView, error) {
+	link, err := storage.Use(models.TemplateAssetDisk).URL(ctx, asset.Path)
+	if err != nil {
+		return TemplateAssetView{}, err
+	}
+	// A local disk goes by the address the dashboard is open at, which may only work on this machine.
+	if path, local := strings.CutPrefix(link, urls.To(ctx, "/")); local {
+		link = strings.TrimRight(config.From(ctx).App.URL, "/") + "/" + path
+	}
+
+	return TemplateAssetView{ID: asset.ID, Filename: asset.Filename, URL: link, Bytes: asset.Bytes}, nil
+}
+
 // TemplateAssetsOf lists the workspace's uploaded template images, newest first, with their public URLs.
 func TemplateAssetsOf(ctx context.Context, workspace *models.Workspace) ([]TemplateAssetView, error) {
 	stored, err := model.Related[models.TemplateAsset](workspace, "template_assets").Latest("created_at").Get(ctx)
@@ -264,12 +328,12 @@ func TemplateAssetsOf(ctx context.Context, workspace *models.Workspace) ([]Templ
 		return nil, err
 	}
 	assets := make([]TemplateAssetView, 0, len(stored))
-	for _, asset := range stored {
-		link, err := storage.Use(models.TemplateAssetDisk).URL(ctx, asset.Path)
+	for i := range stored {
+		asset, err := AssetView(ctx, &stored[i])
 		if err != nil {
 			return nil, err
 		}
-		assets = append(assets, TemplateAssetView{ID: asset.ID, Filename: asset.Filename, URL: link, Bytes: asset.Bytes})
+		assets = append(assets, asset)
 	}
 
 	return assets, nil

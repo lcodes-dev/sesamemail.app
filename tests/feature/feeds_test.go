@@ -18,6 +18,21 @@ import (
 	"app/tests"
 )
 
+var blogNewsletters = laraveltest.Env(map[string]string{"SESAME_BLOG_NEWSLETTERS": "true"})
+
+func TestBlogNewslettersStayAwayUntilSwitchedOn(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	list := models.ContactList{WorkspaceID: workspace.ID, Name: "News"}
+	check(model.Create(client.Context(), &list))
+	path := "/w/" + workspace.Slug + "/contact-lists/" + list.ID.String()
+
+	if client.ActingAs(&user).Get(path).AssertInertia("contact_lists/Show").Prop[bool]("blog") {
+		t.Error("the tab shows")
+	}
+	client.ActingAs(&user).PostJSON(path+"/feed", map[string]any{"url": "https://blog.example", "time_zone": "Europe/Rome"}).AssertNotFound()
+}
+
 func rss(titles ...string) string {
 	var out strings.Builder
 	out.WriteString(`<rss version="2.0"><channel><title>Acme blog</title>`)
@@ -61,7 +76,7 @@ func readFeed(client *laraveltest.Client, feed *models.Feed) []models.Campaign {
 }
 
 func TestAWeeklyDigestWaitsForSomebodyToSendIt(t *testing.T) {
-	client := tests.New(t)
+	client := tests.New(t, blogNewsletters)
 	s := setupCampaign(client)
 	b := newBlog(client, "Old")
 	told := notificationtest.New(client)
@@ -96,7 +111,7 @@ func TestAWeeklyDigestWaitsForSomebodyToSendIt(t *testing.T) {
 }
 
 func TestEditsMadeInReviewGoOut(t *testing.T) {
-	client := tests.New(t)
+	client := tests.New(t, blogNewsletters)
 	s := setupCampaign(client)
 	b := newBlog(client)
 	feed := connectFeed(client, &s, nil)
@@ -113,7 +128,7 @@ func TestEditsMadeInReviewGoOut(t *testing.T) {
 }
 
 func TestEveryPostCanGoOutOnItsOwn(t *testing.T) {
-	client := tests.New(t)
+	client := tests.New(t, blogNewsletters)
 	s := setupCampaign(client)
 	b := newBlog(client)
 	feed := connectFeed(client, &s, db.Values{"mode": models.EveryPost, "auto_send": true})
@@ -127,7 +142,7 @@ func TestEveryPostCanGoOutOnItsOwn(t *testing.T) {
 }
 
 func TestAFeedThatStopsAnsweringTriesAgainAndSaysSo(t *testing.T) {
-	client := tests.New(t)
+	client := tests.New(t, blogNewsletters)
 	s := setupCampaign(client)
 	b := newBlog(client)
 	feed := connectFeed(client, &s, nil)

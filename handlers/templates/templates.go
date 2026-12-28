@@ -99,13 +99,7 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	assets, err := actions.TemplateAssetsOf(r, &workspace)
-	if err != nil {
-		return web.Fail(err)
-	}
-
 	return inertia.Render("templates/Show", inertia.Props{
-		"assets":   assets,
 		"layout":   workspace.Layout(),
 		"template": template,
 		"draft":    draft.version,

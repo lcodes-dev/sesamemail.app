@@ -9,7 +9,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
-	"go.laravel.com/storage"
 
 	"app/actions"
 	"app/models"
@@ -244,12 +243,9 @@ func listVariables(ctx context.Context, token *models.PersonalAccessToken, in in
 	if err != nil {
 		return nil, err
 	}
-	attributes, err := actions.AttributeKeys(ctx, workspace.ID)
+	attributes, err := actions.AttributeNames(ctx, workspace.ID)
 	if err != nil {
 		return nil, err
-	}
-	if attributes == nil {
-		attributes = []string{}
 	}
 
 	return variablesResponse{BuiltIn: actions.BuiltIn, Attributes: attributes},
@@ -417,12 +413,12 @@ func uploadAsset(ctx context.Context, token *models.PersonalAccessToken, in uplo
 	if err != nil {
 		return nil, err
 	}
-	url, err := storage.Use(models.TemplateAssetDisk).URL(ctx, asset.Path)
+	stored, err := actions.AssetView(ctx, &asset)
 	if err != nil {
 		return nil, err
 	}
 
-	return uploadedAssetResponse{URL: url, Bytes: asset.Bytes}, models.RecordMcpCall(ctx, token, &workspace, "upload_asset", asset.Filename)
+	return uploadedAssetResponse{URL: stored.URL, Bytes: asset.Bytes}, models.RecordMcpCall(ctx, token, &workspace, "upload_asset", asset.Filename)
 }
 
 func getPreviewURL(ctx context.Context, token *models.PersonalAccessToken, in templateRef) (any, error) {

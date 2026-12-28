@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 
-	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/storage"
 	"go.laravel.com/validation"
@@ -20,8 +19,6 @@ type Assets struct{}
 
 type UploadImage struct {
 	Image *web.Upload `json:"image"`
-	// Quiet leaves out the tip about the address, for an editor that puts the image in by itself.
-	Quiet bool `json:"quiet"`
 }
 
 func (f *UploadImage) Rules() validation.Rules {
@@ -41,6 +38,16 @@ func (f *UploadImage) Rules() validation.Rules {
 	)
 }
 
+func (Assets) Index(r *web.Request) *web.Response {
+	workspace := access.Workspace(r)
+	assets, err := actions.TemplateAssetsOf(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return web.JSON(assets)
+}
+
 func (Assets) Store(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
 	form, err := r.Validate[UploadImage]()
@@ -57,16 +64,12 @@ func (Assets) Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	link, err := storage.Use(models.TemplateAssetDisk).URL(r, asset.Path)
+	view, err := actions.AssetView(r, &asset)
 	if err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "image_url", link)
-	if !form.Quiet {
-		inertia.Flash(r, "toast", "Image uploaded. Copy its address into the HTML.")
-	}
 
-	return web.Back()
+	return web.JSON(view)
 }
 
 func read(upload *web.Upload) ([]byte, error) {
@@ -92,7 +95,6 @@ func (Assets) Destroy(r *web.Request) *web.Response {
 	if err := storage.Use(models.TemplateAssetDisk).Delete(r, asset.Path); err != nil {
 		return web.Fail(err)
 	}
-	inertia.Flash(r, "toast", "Image deleted. Emails already sent with it show a broken image.")
 
-	return web.Back()
+	return web.NoContent()
 }

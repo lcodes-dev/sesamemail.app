@@ -1,3 +1,4 @@
+import VariableField from '@/components/email/VariableField';
 import Button from '@/components/ui/Button';
 import Tabs from '@/components/ui/Tabs';
 import { number, people as peopleOf } from '@/lib/format';
@@ -12,11 +13,13 @@ export function subjectTestValue(test: SubjectTest | null) {
 
 export default function SubjectTestEditor({
     test,
+    list,
     subject,
     people,
     onChange,
 }: {
     test: SubjectTest | null;
+    list: string | null;
     subject: string;
     people: number;
     onChange: (test: SubjectTest | null) => void;
@@ -37,16 +40,14 @@ export default function SubjectTestEditor({
             {test && (
                 <>
                     {test.subjects.map((line, index) => (
-                        <input
+                        <VariableField
                             key={index}
-                            aria-label={`Subject ${index + 1}`}
+                            label={`Subject ${index + 1}`}
+                            hideLabel
                             placeholder={`Subject ${index + 1}`}
+                            source={{ list }}
                             value={line}
-                            maxLength={998}
-                            onChange={(event) =>
-                                onChange({ ...test, subjects: test.subjects.with(index, event.target.value) })
-                            }
-                            className="h-10 rounded-control border border-line bg-surface px-3 text-ui outline-none focus:border-primary"
+                            onChange={(value) => onChange({ ...test, subjects: test.subjects.with(index, value) })}
                         />
                     ))}
                     <span className="flex gap-2">

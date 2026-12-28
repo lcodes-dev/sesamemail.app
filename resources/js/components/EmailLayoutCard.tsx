@@ -1,15 +1,19 @@
 import { useForm } from '@inertiajs/react';
+import { useEffect, useEffectEvent, useState } from 'react';
 
+import ImagePicker from '@/components/email/ImagePicker';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import Field, { TextareaField } from '@/components/ui/Field';
 import Info from '@/components/ui/Info';
-import Select from '@/components/ui/Select';
 import SettingRow from '@/components/ui/SettingRow';
+import Tabs from '@/components/ui/Tabs';
 import { useWorkspace } from '@/lib/hooks';
 
 export interface EmailLayout {
     logo_url: string;
+    logo_size: '' | 'small' | 'medium' | 'large';
+    logo_align: '' | 'left' | 'center';
     color: string;
     footer: string;
 }
@@ -17,18 +21,20 @@ export interface EmailLayout {
 /** The look every Markdown email of the workspace shares. */
 export default function EmailLayoutCard({
     layout,
-    assets,
+    onChange,
 }: {
     layout: EmailLayout;
-    assets: { filename: string; url: string }[];
+    /** What it would look like, or null once there's nothing to save. */
+    onChange: (layout: EmailLayout | null) => void;
 }) {
     const { base } = useWorkspace();
     const form = useForm(layout);
-    const logos = [
-        { value: '', label: 'None' },
-        ...assets.map(({ filename, url }) => ({ value: url, label: filename })),
-    ];
-    const logo = logos.find(({ value }) => value === layout.logo_url)?.label ?? 'From another address';
+    const { data } = form;
+    const [picking, setPicking] = useState(false);
+    const tell = useEffectEvent(onChange);
+    const key = form.isDirty ? JSON.stringify(data) : '';
+    useEffect(() => tell(key ? (JSON.parse(key) as EmailLayout) : null), [key]);
+
     const save = (
         <div>
             <Button
@@ -46,24 +52,60 @@ export default function EmailLayoutCard({
                 <>
                     Layout
                     <Info label="the layout">
-                        <span>
-                            Shared by every Markdown email in this workspace. Versions already saved keep the look they
-                            had.
-                        </span>
+                        <span>Every Markdown email in this workspace has this look, the ones already written too.</span>
                     </Info>
                 </>
             }
             flush
         >
-            <SettingRow label="Logo" value={logo}>
-                <Select
-                    label="Image"
-                    options={logos}
-                    value={form.data.logo_url}
-                    onChange={(url) => form.setData('logo_url', url)}
-                    error={form.errors.logo_url}
-                    hint="Upload it under Images first."
-                />
+            <SettingRow
+                label="Logo"
+                value={
+                    layout.logo_url ? (
+                        <img
+                            src={layout.logo_url}
+                            alt="Your logo"
+                            className="h-6 max-w-32 rounded bg-white object-contain"
+                        />
+                    ) : (
+                        'None'
+                    )
+                }
+            >
+                {data.logo_url === '' ? (
+                    <div>
+                        <Button variant="secondary" onClick={() => setPicking(true)}>
+                            Add a logo
+                        </Button>
+                    </div>
+                ) : (
+                    <>
+                        <div className="grid h-20 place-items-center overflow-hidden rounded-control border border-line bg-white p-2">
+                            <img src={data.logo_url} alt="Your logo" className="h-16 max-w-full object-contain" />
+                        </div>
+                        <div className="flex gap-2">
+                            <Button variant="secondary" onClick={() => setPicking(true)}>
+                                Change
+                            </Button>
+                            <Button variant="secondary" onClick={() => form.setData('logo_url', '')}>
+                                Remove
+                            </Button>
+                        </div>
+                        <Tabs
+                            fullWidth
+                            options={{ small: 'Small', medium: 'Medium', large: 'Large' }}
+                            value={data.logo_size || 'medium'}
+                            onChange={(size) => form.setData('logo_size', size)}
+                        />
+                        <Tabs
+                            fullWidth
+                            options={{ left: 'Left', center: 'Centre' }}
+                            value={data.logo_align || 'left'}
+                            onChange={(align) => form.setData('logo_align', align)}
+                        />
+                    </>
+                )}
+                {form.errors.logo_url && <span className="text-xs text-bad">{form.errors.logo_url}</span>}
                 {save}
             </SettingRow>
             <SettingRow
@@ -78,7 +120,7 @@ export default function EmailLayoutCard({
                 <Field
                     label="Buttons and links"
                     type="color"
-                    value={form.data.color}
+                    value={data.color}
                     onChange={(event) => form.setData('color', event.target.value)}
                     error={form.errors.color}
                 />
@@ -90,12 +132,25 @@ export default function EmailLayoutCard({
                     rows={3}
                     placeholder="Acme Inc., 1 Main Street, Springfield"
                     hint="Your postal address goes here. US law asks for one in marketing email."
-                    value={form.data.footer}
+                    value={data.footer}
                     onChange={(event) => form.setData('footer', event.target.value)}
                     error={form.errors.footer}
                 />
                 {save}
             </SettingRow>
+            {picking && (
+                <ImagePicker
+                    logo
+                    title={data.logo_url ? 'Change the logo' : 'Add a logo'}
+                    action="Use this"
+                    start={data.logo_url ? { url: data.logo_url, alt: '', size: 'full' } : undefined}
+                    onPick={({ url }) => {
+                        form.setData('logo_url', url);
+                        setPicking(false);
+                    }}
+                    onClose={() => setPicking(false)}
+                />
+            )}
         </Card>
     );
 }

@@ -219,12 +219,11 @@ func TestImagesOnAddressesEmailClientsCannotReachAreFlagged(t *testing.T) {
 func TestImagesUploadOnceToThePublicDisk(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk("public"))
 	user, workspace := tests.Member(client, models.Member)
-	template, _ := newTemplate(client, &workspace, models.TemplateTransactional, "<p>Hi</p>")
-	as := client.ActingAs(&user).WithHeader("Referer", templatePath(&workspace, &template))
+	as := client.ActingAs(&user)
 	image := webtest.FakeImage("image", "logo.png", 120, 40)
 
 	for range 2 {
-		as.Upload("/w/"+workspace.Slug+"/template-assets", nil, image).AssertRedirectContains(templatePath(&workspace, &template))
+		as.Upload("/w/"+workspace.Slug+"/template-assets", nil, image).AssertOK()
 	}
 
 	client.AssertDatabaseCount("template_assets", 1)
@@ -234,12 +233,11 @@ func TestImagesUploadOnceToThePublicDisk(t *testing.T) {
 	}
 	client.Disk("public").AssertExists(asset.Path)
 
-	page := as.Get(templatePath(&workspace, &template)).AssertInertia("templates/Show")
-	if url := page.Prop[string]("assets.0.url"); !strings.HasSuffix(url, "/storage/"+asset.Path) {
-		t.Errorf("url = %s", url)
-	}
+	// Emails need the public address, wherever the dashboard is open.
+	as.GetJSON("http://127.0.0.1:9999/w/"+workspace.Slug+"/template-assets").AssertOK().
+		AssertJSONPath("0.url", "http://localhost:8080/storage/"+asset.Path)
 
-	as.Delete("/w/" + workspace.Slug + "/template-assets/" + asset.ID.String()).AssertRedirectContains(templatePath(&workspace, &template))
+	as.DeleteJSON("/w/"+workspace.Slug+"/template-assets/"+asset.ID.String(), nil).AssertNoContent()
 	client.Disk("public").AssertMissing(asset.Path)
 }
 

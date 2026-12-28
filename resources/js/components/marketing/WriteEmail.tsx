@@ -2,13 +2,12 @@ import { router, useHttp } from '@inertiajs/react';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import VariableField from '@/components/email/VariableField';
 import Button from '@/components/ui/Button';
 import Drawer from '@/components/ui/Drawer';
-import Field from '@/components/ui/Field';
 import RadioCards from '@/components/ui/RadioCards';
 import RichText from '@/components/ui/RichText';
 import Tabs from '@/components/ui/Tabs';
-import { useToast } from '@/components/ui/Toast';
 import { useWorkspace } from '@/lib/hooks';
 import type { ApprovedEmail } from '@/types';
 
@@ -17,6 +16,8 @@ interface Props {
     name?: string;
     kind: 'marketing' | 'transactional';
     from: string;
+    /** Who gets it, so it offers what those people have. */
+    list?: string | null;
     /** The email to change, or null to write a new one. */
     editing?: string | null;
     /** Emails to pick from instead of writing one. */
@@ -32,7 +33,7 @@ export default function WriteEmail(props: Props) {
 
 type Loaded = { subject: string; html: string | null };
 
-function Panel({ name, kind, from, editing = null, templates = [], onUse, onClose }: Props) {
+function Panel({ name, kind, from, list, editing = null, templates = [], onUse, onClose }: Props) {
     const { base } = useWorkspace();
     const http = useHttp<Record<string, never>, Loaded>({});
     const [loaded, setLoaded] = useState<Loaded | null>(editing ? null : { subject: '', html: '' });
@@ -110,6 +111,7 @@ function Panel({ name, kind, from, editing = null, templates = [], onUse, onClos
             name={name}
             kind={kind}
             from={from}
+            list={list}
             editing={loaded.html === null ? null : editing}
             start={{ subject: loaded.subject, html: loaded.html ?? '' }}
             onUse={onUse}
@@ -124,24 +126,25 @@ function Writer({
     name,
     kind,
     from,
+    list,
     editing,
     start,
     onUse,
     onClose,
-}: Pick<Props, 'name' | 'kind' | 'from' | 'onUse' | 'onClose'> & {
+}: Pick<Props, 'name' | 'kind' | 'from' | 'list' | 'onUse' | 'onClose'> & {
     title: string;
     tabs: React.ReactNode;
     editing: string | null;
     start: { subject: string; html: string };
 }) {
     const { base } = useWorkspace();
-    const toast = useToast();
     const [subject, setSubject] = useState(start.subject);
     /** Null until something is typed: what it started with is saved already. */
     const [markdown, setMarkdown] = useState<string | null>(editing ? null : '');
     const [problems, setProblems] = useState<Partial<Record<string, string>>>({});
     const [saving, setSaving] = useState(false);
-    const preview = usePreview({ subject, markdown: markdown ?? '', kind }, markdown !== null);
+    const [sample, setSample] = useState<'typical' | 'missing'>('typical');
+    const preview = usePreview({ subject, markdown: markdown ?? '', kind, sample }, markdown !== null);
 
     const save = () => {
         if (editing && markdown === null && subject === start.subject) {
@@ -181,39 +184,29 @@ function Writer({
             }
         >
             {tabs}
-            <Field
+            <VariableField
                 label="Subject"
                 autoFocus
+                source={{ list }}
                 value={subject}
-                maxLength={998}
-                onChange={(event) => setSubject(event.target.value)}
+                onChange={setSubject}
                 error={problems.subject}
             />
             <div className="flex flex-col gap-1.5">
                 <span className="text-ui font-semibold text-ink-muted">Message</span>
-                <RichText
-                    label="Message"
-                    html={start.html}
-                    onChange={setMarkdown}
-                    onUpload={(image, insert) =>
-                        router.post(
-                            `${base}/template-assets`,
-                            { image, quiet: true },
-                            {
-                                forceFormData: true,
-                                preserveScroll: true,
-                                preserveState: true,
-                                onError: (errors) => toast(errors.image),
-                                onFlash: ({ image_url }) => image_url && insert(image_url),
-                            },
-                        )
-                    }
-                />
+                <RichText label="Message" html={start.html} source={{ list }} onChange={setMarkdown} />
                 {problems.markdown && <span className="text-xs text-bad">{problems.markdown}</span>}
             </div>
             {preview && (
                 <div className="flex flex-col gap-1.5">
-                    <span className="text-ui font-semibold text-ink-muted">What people will see</span>
+                    <span className="flex flex-wrap items-center justify-between gap-2 text-ui font-semibold text-ink-muted">
+                        What people will see
+                        <Tabs
+                            options={{ typical: 'Typical contact', missing: 'Missing fields' }}
+                            value={sample}
+                            onChange={setSample}
+                        />
+                    </span>
                     {'error' in preview ? (
                         <span className="text-ui text-bad">{preview.error}</span>
                     ) : (
@@ -239,7 +232,7 @@ function Writer({
 type Preview = { subject: string; html: string } | { error: string };
 
 /** Shows what's being written half a second after the last key. */
-function usePreview(email: { subject: string; markdown: string; kind: string }, active: boolean) {
+function usePreview(email: { subject: string; markdown: string; kind: string; sample: string }, active: boolean) {
     const { base } = useWorkspace();
     const http = useHttp<Record<string, never>, Preview>({});
     const [preview, setPreview] = useState<Preview | null>(null);

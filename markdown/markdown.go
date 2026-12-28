@@ -18,6 +18,9 @@ import (
 // Layout is how every Markdown email of a workspace looks around its text.
 type Layout struct {
 	LogoURL string `json:"logo_url"`
+	// LogoSize is small, medium or large, and LogoAlign left or center. Medium and left when empty.
+	LogoSize  string `json:"logo_size"`
+	LogoAlign string `json:"logo_align"`
 	// Color is for buttons and links.
 	Color string `json:"color"`
 	// Footer is the small print, such as the sender's postal address.
@@ -37,8 +40,14 @@ var (
 	// anywhere and atTheStart are the characters that mean something in Markdown, inside a line and at the start of one.
 	anywhere   = regexp.MustCompile("[\\\\`*_{}\\[\\]<>~|&]")
 	atTheStart = regexp.MustCompile(`^(\d*)([#+=.)-])`)
+	sized      = regexp.MustCompile(`!\[([^\]]*)\]\{\.(small|medium)\}\(([^)\s]*)\)`)
 	buttons    = regexp.MustCompile(`\[([^\]]+)\]\{\.button\}\(([^)\s]*)\)`)
 )
+
+// widths are what images made smaller take, by the title that marks them. Others are as wide as the text at most.
+var widths = map[string]string{"sesame-small": "160", "sesame-medium": "320"}
+
+var logoHeights = map[string]string{"small": "28", "medium": "40", "large": "64"}
 
 // styles are inline because email clients drop stylesheets.
 var styles = map[atom.Atom]string{
@@ -66,7 +75,7 @@ func HTML(source string, layout Layout, marketing bool) (string, error) {
 		return "SESAMEJINJA" + strconv.Itoa(len(tags)-1) + "END"
 	}
 	source = jinja.ReplaceAllStringFunc(source, keep)
-	source = buttons.ReplaceAllString(source, `[$1]($2 "`+buttonTitle+`")`)
+	source = titled(source)
 
 	color := cmp.Or(layout.Color, DefaultColor)
 	var converted bytes.Buffer
@@ -84,12 +93,13 @@ func HTML(source string, layout Layout, marketing bool) (string, error) {
 
 	// Every tag of the author's is kept aside by now, so a brace left over is text, perhaps somebody else's.
 	literal := func(part string) string { return strings.ReplaceAll(part, "{", "&#123;") }
-	page := around(literal(body), literal(footer), literal(html.EscapeString(layout.LogoURL)), marketing)
+	page := around(literal(body), literal(footer), literal(logoOf(layout)), marketing)
 
 	return putBack(page, tags), nil
 }
 
-// Editable is the source as plain HTML for an editor that shows it formatted. Buttons are links titled sesame-button.
+// Editable is the source as plain HTML for an editor that shows it formatted. Buttons are links titled sesame-button,
+// and smaller images are titled sesame-small or sesame-medium.
 func Editable(source string) (string, error) {
 	var tags []string
 	source = jinja.ReplaceAllStringFunc(source, func(tag string) string {
@@ -97,13 +107,20 @@ func Editable(source string) (string, error) {
 
 		return "SESAMEJINJA" + strconv.Itoa(len(tags)-1) + "END"
 	})
-	source = buttons.ReplaceAllString(source, `[$1]($2 "`+buttonTitle+`")`)
+	source = titled(source)
 	var converted bytes.Buffer
 	if err := converter.Convert([]byte(source), &converted); err != nil {
 		return "", err
 	}
 
 	return putBack(converted.String(), tags), nil
+}
+
+// titled marks buttons and sized images with a title, which Markdown has a place for.
+func titled(source string) string {
+	source = sized.ReplaceAllString(source, `![$1]($3 "sesame-$2")`)
+
+	return buttons.ReplaceAllString(source, `[$1]($2 "`+buttonTitle+`")`)
 }
 
 // putBack restores the Jinja tags that were kept aside.
@@ -169,16 +186,35 @@ func style(node *html.Node, color string) {
 			}
 		}
 	}
+	if node.DataAtom == atom.Img {
+		for i, attribute := range node.Attr {
+			// Outlook goes by the attribute.
+			if width := widths[attribute.Val]; attribute.Key == "title" && width != "" {
+				value = "width:" + width + "px;" + value
+				node.Attr[i] = html.Attribute{Key: "width", Val: width}
+			}
+		}
+	}
 	if value != "" {
 		node.Attr = append(node.Attr, html.Attribute{Key: "style", Val: value})
 	}
 }
 
-func around(body, footer, logo string, marketing bool) string {
-	header := ""
-	if logo != "" {
-		header = fmt.Sprintf(`<img src="%s" alt="" height="40" style="display:block;height:40px;width:auto;border:0;margin:0 0 24px">`+"\n", logo)
+func logoOf(layout Layout) string {
+	if layout.LogoURL == "" {
+		return ""
 	}
+	height := cmp.Or(logoHeights[layout.LogoSize], logoHeights["medium"])
+	margin := "0 0 24px"
+	if layout.LogoAlign == "center" {
+		margin = "0 auto 24px"
+	}
+
+	return fmt.Sprintf(`<img src="%s" alt="" height="%s" style="display:block;height:%spx;width:auto;max-width:100%%;object-fit:contain;border:0;margin:%s">`+"\n",
+		html.EscapeString(layout.LogoURL), height, height, margin)
+}
+
+func around(body, footer, header string, marketing bool) string {
 	if marketing {
 		footer += `<a href="{{ unsubscribe_url }}" style="color:#6b7280">Unsubscribe</a> · <a href="{{ preferences_url }}" style="color:#6b7280">Email preferences</a>`
 	}

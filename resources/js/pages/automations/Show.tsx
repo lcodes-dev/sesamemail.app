@@ -293,6 +293,7 @@ export default function Show(props: Props) {
                     name={written.name}
                     kind={automation.kind === 'marketing' ? 'marketing' : 'transactional'}
                     from={automation.from_address}
+                    list={automation.list_id}
                     editing={written.template_version_id}
                     templates={emails}
                     onUse={(version) =>

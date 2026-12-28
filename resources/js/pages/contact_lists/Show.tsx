@@ -44,12 +44,15 @@ interface Props {
     segments: Segment[];
     signup_form: SignupForm | null;
     welcome: Pick<Automation, 'id' | 'name' | 'status'> | null;
+    /** Whether campaigns can be made from a blog's posts here. */
+    blog: boolean;
     feed: Feed | null;
     filter_options: FilterOptions;
     errors: Partial<Record<string, string>>;
 }
 
-const tabs = { people: 'People', form: 'Sign-up form', archive: 'Archive', blog: 'From your blog' };
+const allTabs = { people: 'People', form: 'Sign-up form', archive: 'Archive', blog: 'From your blog' };
+type Tab = keyof typeof allTabs;
 
 export default function Show({
     list,
@@ -60,13 +63,15 @@ export default function Show({
     segments,
     signup_form,
     welcome,
+    blog,
     feed,
     filter_options,
     errors,
 }: Props) {
     const { base } = useWorkspace();
     const asked = useQuery().get('tab');
-    const [tab, setTab] = useState<keyof typeof tabs>(asked && asked in tabs ? (asked as keyof typeof tabs) : 'people');
+    const tabs = Object.entries(allTabs).filter(([key]) => key !== 'blog' || blog) as [Tab, string][];
+    const [tab, setTab] = useState<Tab>(tabs.find(([key]) => key === asked)?.[0] ?? 'people');
     const [open, setOpen] = useState<'add' | 'settings' | 'delete' | null>(null);
     const path = `${base}/contact-lists/${list.id}`;
     const people = counts ? counts.subscribed + counts.pending : 0;
@@ -91,12 +96,12 @@ export default function Show({
                 }
             />
             <nav className="mb-3 flex gap-1 overflow-x-auto border-b border-line">
-                {Object.entries(tabs).map(([key, name]) => (
+                {tabs.map(([key, name]) => (
                     <button
                         key={key}
                         type="button"
                         aria-current={key === tab ? 'page' : undefined}
-                        onClick={() => setTab(key as keyof typeof tabs)}
+                        onClick={() => setTab(key)}
                         className="cursor-pointer border-0 border-b-2 border-transparent bg-transparent px-2.5 py-2 text-ui font-semibold whitespace-nowrap text-ink-muted hover:text-ink aria-[current=page]:border-ink aria-[current=page]:text-ink"
                     >
                         {name}

@@ -40,7 +40,8 @@ const (
 	FormatMarkdown TemplateFormat = "markdown"
 )
 
-// TemplateVersion is one save of a template; a version never changes once written.
+// TemplateVersion is one save of a template; what somebody wrote in it never changes. A Markdown one's
+// HTML follows the workspace's layout while it can still be sent.
 type TemplateVersion struct {
 	ID             uuid.UUID            `json:"id"`
 	TemplateID     uuid.UUID            `json:"template_id"`

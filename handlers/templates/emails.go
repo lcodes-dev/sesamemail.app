@@ -129,6 +129,7 @@ func (f *NewWriting) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Subject, rule.Max(998)),
 		rule.Field(&f.Markdown, rule.Max(500_000)),
+		rule.Field(&f.Sample, rule.In("typical", "missing")),
 		rule.Field(&f.Kind, rule.In(models.TemplateMarketing, models.TemplateTransactional)),
 	)
 }

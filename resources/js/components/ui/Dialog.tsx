@@ -44,10 +44,10 @@ export default function Dialog({
                 role="alertdialog"
                 aria-modal="true"
                 aria-label={title}
-                className={`w-full ${wide ? 'max-w-[640px]' : 'max-w-[440px]'} overflow-hidden rounded-card border border-line bg-surface shadow-float`}
+                className={`w-full ${wide ? 'max-w-[640px]' : 'max-w-[440px]'} flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-float`}
                 onClick={(event) => event.stopPropagation()}
             >
-                <div className="flex flex-col gap-3 p-4">
+                <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4 *:flex-none">
                     <header className="flex items-start gap-3">
                         <div>
                             <h2 className="m-0 font-display text-[17px] font-bold">{title}</h2>

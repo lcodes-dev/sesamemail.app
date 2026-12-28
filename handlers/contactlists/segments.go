@@ -13,6 +13,7 @@ import (
 
 	"app/models"
 	"app/segments"
+	"app/services"
 )
 
 // Segments are the saved parts of a list.
@@ -97,7 +98,7 @@ func (Segments) Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if feeding {
+	if feeding && services.From(r).Sesame.BlogNewsletters {
 		return web.Invalid("segment", "This list’s blog newsletter goes to this segment. Pick another there first.")
 	}
 	if err := model.Delete(r, &segment); err != nil {
