@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 
 import Advanced, { type PostmasterStatus, type RegionSettings } from '@/components/deliverability/Advanced';
+import DmarcReports, { type DmarcDomain } from '@/components/deliverability/DmarcReports';
 import Monitoring, { type DeliveryStats, type Look } from '@/components/deliverability/Monitoring';
 import Readiness, { type DomainReadiness } from '@/components/deliverability/Readiness';
 import WarmUp, { type WarmUpSender } from '@/components/deliverability/WarmUp';
@@ -22,6 +23,7 @@ interface Props {
     providers?: DeliveryStats[];
     days?: DeliveryStats[];
     regions: RegionSettings[];
+    dmarc?: DmarcDomain[];
     postmaster_enabled: boolean;
     postmaster: PostmasterStatus | null;
 }
@@ -70,7 +72,9 @@ export default function Show(props: Props) {
                         canManage={props.can_manage_aws && !props.permissions_outdated}
                         postmaster={props.postmaster}
                         postmasterEnabled={props.postmaster_enabled}
-                    />
+                    >
+                        <DmarcReports domains={props.dmarc} />
+                    </Advanced>
                 </div>
             )}
         </AppLayout>

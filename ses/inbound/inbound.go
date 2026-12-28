@@ -20,6 +20,7 @@ import (
 	"app/actions"
 	"app/aws"
 	"app/billing"
+	"app/dmarc"
 	"app/email"
 	"app/events"
 	"app/models"
@@ -77,6 +78,13 @@ func file(ctx context.Context, region *models.ConnectionRegion, receipt inboundR
 		read, ok := email.Parse(raw)
 		if !ok {
 			return models.CountDrop(ctx, "inbound_malformed")
+		}
+		if slices.ContainsFunc(receipt.recipients, dmarc.IsReport) {
+			if receipt.verdicts.Dmarc {
+				// Somebody pretends to be the provider.
+				return models.CountDrop(ctx, "inbound_malformed")
+			}
+			return dmarc.Receive(ctx, region.WorkspaceID, read)
 		}
 		if !inPlan {
 			return hold(ctx, region, receipt, raw)

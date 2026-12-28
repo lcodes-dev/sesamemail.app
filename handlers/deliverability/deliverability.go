@@ -16,6 +16,7 @@ import (
 
 	"app/access"
 	"app/aws/iam"
+	"app/dmarc"
 	"app/models"
 	"app/onboarding"
 	"app/postmaster"
@@ -88,6 +89,7 @@ func Show(r *web.Request) *web.Response {
 		}, "stats"),
 		"regions":            inertia.Lazy(func(ctx context.Context) ([]regionSettings, error) { return regionsOf(ctx, &workspace) }),
 		"postmaster_enabled": services.From(r).Sesame.GoogleClientID != "",
+		"dmarc": inertia.Defer(func(ctx context.Context) ([]dmarc.Domain, error) { return dmarc.DomainsOf(ctx, &workspace) }, "dmarc"),
 		"postmaster": inertia.Lazy(func(ctx context.Context) (*postmaster.Status, error) {
 			return postmaster.StatusOf(ctx, workspace.ID)
 		}),

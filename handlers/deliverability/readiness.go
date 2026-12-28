@@ -114,7 +114,7 @@ func dmarcOf(ctx context.Context, domain string) (check, error) {
 	case policy == "":
 		return check{Name: "DMARC", State: failed, Text: "Missing, and Gmail and Yahoo ask for it", Fixable: true}, nil
 	case !strings.Contains(strings.ToLower(policy), "rua="):
-		return check{Name: "DMARC", State: warned, Text: "Nobody gets its reports. Add rua=mailto: and an address you read", Fixable: true}, nil
+		return check{Name: "DMARC", State: warned, Text: "Nobody gets its reports. Turn them on under Monitoring, Advanced"}, nil
 	}
 
 	return check{Name: "DMARC", State: passed, Text: policy}, nil

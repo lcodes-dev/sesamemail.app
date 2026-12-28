@@ -73,4 +73,5 @@ var All = []db.Migration{
 	{Name: "2026_12_28_200000_write_in_markdown_and_from_feeds", Run: writeInMarkdownAndFromFeeds},
 	{Name: "2026_12_28_210000_relay_mailgun_mail", Run: relayMailgunMail},
 	{Name: "2026_12_28_220000_automate_emails", Run: automateEmails},
+	{Name: "2026_12_28_230000_read_dmarc_reports", Run: readDmarcReports},
 }
