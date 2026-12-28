@@ -120,8 +120,8 @@ func TestScheduledCampaignDispatchesDelayedLaunchJob(t *testing.T) {
 	campaign := models.Campaign{
 		WorkspaceID:       workspace.ID,
 		Name:              "Launch later",
-		ListID:            list.ID,
-		TemplateVersionID: version.ID,
+		ListID:            &list.ID,
+		TemplateVersionID: &version.ID,
 		FromAddress:       "news@" + sender.Name,
 		Status:            models.CampaignDraft,
 		ScheduledAt:       &at,
@@ -168,8 +168,8 @@ func TestFeedCampaignJobFeedsAndRequeuesWhileSending(t *testing.T) {
 	campaign := models.Campaign{
 		WorkspaceID:       workspace.ID,
 		Name:              "Issue 1",
-		ListID:            list.ID,
-		TemplateVersionID: version.ID,
+		ListID:            &list.ID,
+		TemplateVersionID: &version.ID,
 		FromAddress:       "news@" + sender.Name,
 		Status:            models.CampaignDraft,
 	}

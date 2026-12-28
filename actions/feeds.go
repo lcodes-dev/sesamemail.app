@@ -266,8 +266,8 @@ func makeIssue(ctx context.Context, feed *models.Feed, items []feeds.Item) (mode
 		return models.Campaign{}, err
 	}
 	campaign := models.Campaign{
-		WorkspaceID: feed.WorkspaceID, Name: clip(issueTitle(items), 255), Status: models.CampaignDraft, ListID: feed.ListID,
-		TemplateVersionID: version.ID, FromAddress: feed.FromAddress, IdentityID: &sender.ID, Region: sender.Region,
+		WorkspaceID: feed.WorkspaceID, Name: clip(issueTitle(items), 255), Status: models.CampaignDraft, ListID: &feed.ListID,
+		TemplateVersionID: &version.ID, FromAddress: feed.FromAddress, IdentityID: &sender.ID, Region: sender.Region,
 		SegmentID: feed.SegmentID, FeedID: &feed.ID,
 		LinkTags: linkTags(&links.Tags{Mode: links.AddMissing, Source: "newsletter", Medium: "email"}),
 	}
@@ -280,7 +280,7 @@ func makeIssue(ctx context.Context, feed *models.Feed, items []feeds.Item) (mode
 
 // sendIssue sends an issue nobody has to look at. When something keeps it from going out, it waits as a draft instead.
 func sendIssue(ctx context.Context, feed *models.Feed, campaign *models.Campaign) error {
-	version, err := model.Find[models.TemplateVersion](ctx, campaign.TemplateVersionID)
+	version, err := model.Find[models.TemplateVersion](ctx, *campaign.TemplateVersionID)
 	if err != nil {
 		return err
 	}

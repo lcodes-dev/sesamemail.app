@@ -16,16 +16,17 @@ import (
 )
 
 type Campaign struct {
-	ID                uuid.UUID      `json:"id"`
-	WorkspaceID       uuid.UUID      `json:"workspace_id"`
-	Name              string         `json:"name"`
-	Status            CampaignStatus `json:"status" db:",default"`
-	ListID            uuid.UUID      `json:"list_id"`
-	TemplateVersionID uuid.UUID      `json:"template_version_id"`
-	FromAddress       string         `json:"from_address"`
-	IdentityID        *uuid.UUID     `json:"identity_id"`
-	Region            string         `json:"region"`
-	SubjectOverride   *string        `json:"subject_override"`
+	ID          uuid.UUID      `json:"id"`
+	WorkspaceID uuid.UUID      `json:"workspace_id"`
+	Name        string         `json:"name"`
+	Status      CampaignStatus `json:"status" db:",default"`
+	// ListID and TemplateVersionID are set unless another app relays the campaign.
+	ListID            *uuid.UUID `json:"list_id"`
+	TemplateVersionID *uuid.UUID `json:"template_version_id"`
+	FromAddress       string     `json:"from_address"`
+	IdentityID        *uuid.UUID `json:"identity_id"`
+	Region            string     `json:"region"`
+	SubjectOverride   *string    `json:"subject_override"`
 	// ReplyInboxID is the inbox that collects replies; without one they go to the From address.
 	ReplyInboxID *uuid.UUID `json:"reply_inbox_id"`
 	ScheduledAt  *time.Time `json:"scheduled_at"`
@@ -63,6 +64,8 @@ type Campaign struct {
 	LinkTags *db.JSON[links.Tags] `json:"link_tags"`
 	// SendsBrokenLinks is set once a person chose to send it although some links don't work.
 	SendsBrokenLinks bool `json:"sends_broken_links"`
+	// RelayKey groups the requests an app makes for one bulk email. Only relayed campaigns have it.
+	RelayKey *string `json:"-"`
 	// FeedID is the RSS feed it was made from.
 	FeedID    *uuid.UUID `json:"feed_id"`
 	CreatedBy *uuid.UUID `json:"created_by"`
@@ -99,7 +102,7 @@ type CampaignRecipient struct {
 	ID            uuid.UUID       `json:"id"`
 	CampaignID    uuid.UUID       `json:"campaign_id"`
 	WorkspaceID   uuid.UUID       `json:"workspace_id"`
-	ContactID     uuid.UUID       `json:"contact_id"`
+	ContactID     *uuid.UUID      `json:"contact_id"`
 	Email         string          `json:"email"`
 	Provider      Provider        `json:"provider" db:",default"`
 	Tier          Tier            `json:"tier" db:",default"`
@@ -111,8 +114,12 @@ type CampaignRecipient struct {
 	SesMessageID  *string         `json:"ses_message_id"`
 	SentAt        *time.Time      `json:"sent_at"`
 	MessageID     *uuid.UUID      `json:"message_id"`
-	CreatedAt     time.Time       `json:"created_at"`
-	UpdatedAt     time.Time       `json:"updated_at"`
+	// RelayedEmailID is what a relayed campaign sends them, with their own Vars filled in, and Reference its Message-Id.
+	RelayedEmailID *uuid.UUID               `json:"-"`
+	Vars           *db.JSON[map[string]any] `json:"-"`
+	Reference      *string                  `json:"-"`
+	CreatedAt      time.Time                `json:"created_at"`
+	UpdatedAt      time.Time                `json:"updated_at"`
 }
 
 type RecipientStatus string
@@ -217,8 +224,8 @@ func FinishCampaignRecipient(ctx context.Context, message *Message) error {
 		return err
 	}
 	previous := recipient.Status
-	if status == RecipientSent && previous != RecipientSent {
-		if err := MarkCampaignSent(ctx, recipient.WorkspaceID, recipient.ContactID, date.Now(ctx)); err != nil {
+	if status == RecipientSent && previous != RecipientSent && recipient.ContactID != nil {
+		if err := MarkCampaignSent(ctx, recipient.WorkspaceID, *recipient.ContactID, date.Now(ctx)); err != nil {
 			return err
 		}
 	}

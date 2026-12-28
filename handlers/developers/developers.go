@@ -6,6 +6,7 @@ import (
 
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
+	"go.laravel.com/urls"
 	"go.laravel.com/web"
 
 	"app/access"
@@ -48,6 +49,7 @@ func Show(r *web.Request) *web.Response {
 		"keys":        keys,
 		"regions":     regions,
 		"connections": connections,
+		"mailgun_url": urls.To(r, "/v3"),
 		"ai":          ai,
 		"webhooks":    endpoints,
 		"types":       events.Types,

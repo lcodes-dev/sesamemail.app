@@ -18,7 +18,10 @@ import (
 // TestPlacement sends the campaign's email to mailboxes of the team's own, for them to say where it landed. It counts
 // nowhere: a test says nothing about the campaign's readers.
 func TestPlacement(ctx context.Context, workspace *models.Workspace, campaign *models.Campaign, emails []string) error {
-	version, err := model.Find[models.TemplateVersion](ctx, campaign.TemplateVersionID)
+	if campaign.Relayed() {
+		return actions.Invalid("emails", "Send the test from the app this campaign comes from.")
+	}
+	version, err := model.Find[models.TemplateVersion](ctx, *campaign.TemplateVersionID)
 	if err != nil {
 		return err
 	}

@@ -190,7 +190,7 @@ func sendOnce(ctx context.Context, message *models.Message, workspace *models.Wo
 	email := content.Outgoing()
 	email.Attachments = files
 	email.ConfigurationSet = deref(region.ConfigSet)
-	if content.Marketing {
+	if content.Marketing && !content.Untracked {
 		email.ConfigurationSet = deref(region.MktgConfigSet)
 	}
 	kind := "transactional"

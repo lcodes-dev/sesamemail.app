@@ -61,6 +61,7 @@ func sendingRoutes(route *routing.Router) {
 		route.Singleton("postmaster", routing.Singleton{Store: deliverability.Postmaster{}.Store, Destroy: deliverability.Postmaster{}.Destroy})
 	})
 
+	route.Post("/suppressions/imports", suppressions.Imports{}.Store)
 	route.Resource("suppressions", routing.Resource{
 		Index:   suppressions.Index,
 		Store:   suppressions.Store,

@@ -161,7 +161,7 @@ func (j RecheckLinks) Handle(ctx context.Context) error {
 		campaign.ScheduledAt.Sub(now) > recheckBefore+time.Minute {
 		return nil
 	}
-	reason, err := brokenLinks(ctx, campaign.TemplateVersionID, 0, jobBudget)
+	reason, err := brokenLinks(ctx, *campaign.TemplateVersionID, 0, jobBudget)
 	if err != nil || reason == "" {
 		return err
 	}

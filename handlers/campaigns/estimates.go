@@ -195,7 +195,7 @@ func waitingAt(ctx context.Context, workspace *models.Workspace, campaign *model
 		if err != nil {
 			return nil, err
 		}
-		preview, err := segments.Count(ctx, workspace.ID, campaign.ListID, filter)
+		preview, err := segments.Count(ctx, workspace.ID, *campaign.ListID, filter)
 
 		return preview.Providers, err
 	}

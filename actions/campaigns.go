@@ -120,8 +120,8 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 			WorkspaceID:       workspace.ID,
 			Name:              input.Name,
 			Status:            models.CampaignDraft,
-			ListID:            input.ListID,
-			TemplateVersionID: input.TemplateVersionID,
+			ListID:            &input.ListID,
+			TemplateVersionID: &input.TemplateVersionID,
 			FromAddress:       input.FromAddress,
 			IdentityID:        &sender.ID,
 			Region:            sender.Region,
@@ -223,7 +223,10 @@ func campaignReady(ctx context.Context, campaign *models.Campaign) (sender model
 	if reason, err := launchReady(ctx, &workspace, &sender, campaign.FromAddress); err != nil || reason != "" {
 		return sender, reason, err
 	}
-	approved, err := model.Query[models.TemplateApproval]().WhereEq("template_version_id", campaign.TemplateVersionID).Exists(ctx)
+	if campaign.Relayed() {
+		return sender, "", nil
+	}
+	approved, err := model.Query[models.TemplateApproval]().WhereEq("template_version_id", *campaign.TemplateVersionID).Exists(ctx)
 	if err != nil {
 		return sender, "", err
 	}
@@ -301,11 +304,11 @@ func refuseBrokenLinks(ctx context.Context, versionID uuid.UUID) error {
 }
 
 func settleBrokenLinks(ctx context.Context, campaign *models.Campaign, user *models.User, sendAnyway bool) error {
-	if campaign.SendsBrokenLinks {
+	if campaign.SendsBrokenLinks || campaign.Relayed() {
 		return nil
 	}
 	if !sendAnyway {
-		return refuseBrokenLinks(ctx, campaign.TemplateVersionID)
+		return refuseBrokenLinks(ctx, *campaign.TemplateVersionID)
 	}
 	if err := model.Update(ctx, campaign, db.Values{"sends_broken_links": true}); err != nil {
 		return err
@@ -366,11 +369,11 @@ func approveIssue(ctx context.Context, campaign *models.Campaign, user *models.U
 	if campaign.FeedID == nil {
 		return nil
 	}
-	approved, err := model.Query[models.TemplateApproval]().WhereEq("template_version_id", campaign.TemplateVersionID).Exists(ctx)
+	approved, err := model.Query[models.TemplateApproval]().WhereEq("template_version_id", *campaign.TemplateVersionID).Exists(ctx)
 	if err != nil || approved {
 		return err
 	}
-	version, err := model.Find[models.TemplateVersion](ctx, campaign.TemplateVersionID)
+	version, err := model.Find[models.TemplateVersion](ctx, *campaign.TemplateVersionID)
 	if err != nil {
 		return err
 	}
@@ -398,6 +401,9 @@ func LaunchCampaign(ctx context.Context, campaign *models.Campaign, sender *mode
 			return err
 		}
 		// One scheduled for sooner than that was checked just now.
+		if campaign.Relayed() {
+			return nil
+		}
 		recheck := campaign.ScheduledAt.Add(-recheckBefore)
 		if !recheck.After(date.Now(ctx)) {
 			return nil
@@ -422,6 +428,10 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 		if err != nil || claimed == 0 {
 			return -1, err
 		}
+		if campaign.Relayed() {
+			// The app already named everyone.
+			return int64(campaign.Total), nil
+		}
 
 		// One insert-select, so a list of any size becomes recipients without loading it; the builder's InsertUsing
 		// can't skip the rows a retried start already inserted.
@@ -429,7 +439,7 @@ func StartCampaign(ctx context.Context, campaign *models.Campaign, sender *model
 		if campaign.AudienceFilter != nil {
 			filter = &campaign.AudienceFilter.V
 		}
-		audience, audienceArgs, err := segments.Audience(ctx, campaign.WorkspaceID, campaign.ListID, filter)
+		audience, audienceArgs, err := segments.Audience(ctx, campaign.WorkspaceID, *campaign.ListID, filter)
 		if err != nil {
 			return 0, err
 		}
@@ -535,8 +545,8 @@ func startScheduledCampaign(ctx context.Context, campaign *models.Campaign) erro
 		slog.WarnContext(ctx, "scheduled campaign couldn't start", "campaign", campaign.ID, "reason", reason)
 		return pauseBeforeStart(ctx, campaign, reason)
 	}
-	if !campaign.SendsBrokenLinks {
-		if reason, err := brokenLinks(ctx, campaign.TemplateVersionID, 2*recheckBefore, jobBudget); err != nil {
+	if !campaign.SendsBrokenLinks && !campaign.Relayed() {
+		if reason, err := brokenLinks(ctx, *campaign.TemplateVersionID, 2*recheckBefore, jobBudget); err != nil {
 			return err
 		} else if reason != "" {
 			return pauseBeforeStart(ctx, campaign, reason)

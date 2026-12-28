@@ -1,6 +1,8 @@
 package campaigns
 
 import (
+	"net/http"
+
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
@@ -15,7 +17,10 @@ func (LinkChecks) Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	version, err := model.Find[models.TemplateVersion](r, campaign.TemplateVersionID)
+	if campaign.Relayed() {
+		return web.Abort(http.StatusNotFound)
+	}
+	version, err := model.Find[models.TemplateVersion](r, *campaign.TemplateVersionID)
 	if err != nil {
 		return web.Fail(err)
 	}

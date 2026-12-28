@@ -237,6 +237,41 @@ func (KeyWorkspace) Handle(r *web.Request, next web.Next) *web.Response {
 	return next(r.WithContext(context.WithValue(r.Context(), workspaceKey{}, workspace)))
 }
 
+// MailgunKey signs in an app that speaks Mailgun's API: the user name "api", with a Sesame key as the password.
+type MailgunKey struct{}
+
+func (MailgunKey) Handle(r *web.Request, next web.Next) *web.Response {
+	_, plaintext, _ := r.BasicAuth()
+	key, err := models.ActiveApiKey(r, plaintext)
+	if db.IsNotFound(err) {
+		return web.Fail(&actions.SendError{Status: http.StatusUnauthorized, Message: "Sesame doesn't know this API key. Copy one from the Developers page in Sesame."})
+	} else if err != nil {
+		return web.Fail(err)
+	}
+	if !key.Allows(models.ScopeSend) {
+		return web.Fail(&actions.SendError{Status: http.StatusForbidden, Message: "This API key can't send email. Create one that can on the Developers page in Sesame."})
+	}
+	if err := touch(r, &key, key.LastUsedAt); err != nil {
+		return web.Fail(err)
+	}
+	workspace, err := model.Find[models.Workspace](r, key.WorkspaceID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	ctx := context.WithValue(r.Context(), workspaceKey{}, workspace)
+
+	return next(r.WithContext(context.WithValue(ctx, mailgunKey{}, key)))
+}
+
+type mailgunKey struct{}
+
+// KeyOfMailgun is the key MailgunKey let in.
+func KeyOfMailgun(ctx context.Context) *models.ApiKey {
+	key := ctx.Value(mailgunKey{}).(models.ApiKey)
+
+	return &key
+}
+
 // Scope answers a route with 403 when the API key wasn't given access to it.
 type Scope models.Scope
 

@@ -22,6 +22,7 @@ import (
 // Bare routes skip sessions and CSRF: sign-up forms are posted from customers' own sites, the templates are plain public downloads, one-click unsubscribes come from
 // mailbox providers, Creem signs its own webhooks, and shared previews are for people without an account.
 func Bare(route *routing.Router, cfg *config.Config) {
+	mailgunRoutes(route)
 	route.Get("/robots.txt", site.Robots)
 	route.Middleware(access.Saas{}).Get("/sitemap.xml", site.Sitemap)
 	route.Get("/aws/iam-policy.json", awsconnections.Templates{}.IAMPolicy)
@@ -36,6 +37,7 @@ func Bare(route *routing.Router, cfg *config.Config) {
 	route.Get("/a/{archive}/feed", public.Archives{}.Feed).Name("archives.feed")
 	route.Get("/a/{archive}/{campaign}", public.Archives{}.Show)
 	route.Middleware(middleware.ValidateSignature{}).Group(func(route *routing.Router) {
+		route.Post("/u/relayed/{workspace}", public.RelayedUnsubscribes{}.Store)
 		route.Post("/u/{contact}/{contact_list}", public.Unsubscribes{}.Store)
 		route.Get("/preview/s/{template_version}", templates.PreviewShares{}.Show).Name("preview-shares.show")
 	})

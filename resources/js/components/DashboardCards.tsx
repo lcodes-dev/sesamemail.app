@@ -75,7 +75,9 @@ export function SendingNowCard({ campaign }: { campaign: SendingNow }) {
                     <Link href={path} className="font-semibold text-ink">
                         {campaign.name}
                     </Link>
-                    <span className="text-ink-muted">to {campaign.list_name}</span>
+                    <span className="text-ink-muted">
+                        {campaign.list_name ? `to ${campaign.list_name}` : 'from your app'}
+                    </span>
                     <b className="ml-auto font-display text-[22px] tabular-nums">{progress}%</b>
                 </div>
                 <ProgressBar percent={progress} striped={!paused} />

@@ -71,6 +71,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/password-resets/{user}", accounts.SignedPasswordResets{}.Update)
 		route.Get("/c/{contact}/{contact_list}", public.Confirmations{}.Show).Name("confirmations.show")
 		route.Post("/c/{contact}/{contact_list}", public.Confirmations{}.Store)
+		route.Get("/u/relayed/{workspace}", public.RelayedUnsubscribes{}.Show).Name("relayed-unsubscribes.show")
 		route.Get("/u/{contact}/{contact_list}", public.Unsubscribes{}.Show).Name("unsubscribes.show")
 		route.Get("/p/{contact}", public.Preferences{}.Show).Name("preferences.show")
 		route.Put("/p/{contact}", public.Preferences{}.Update)

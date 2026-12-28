@@ -152,7 +152,7 @@ export default function SendingCard({
             <SettingRow label="Speed" value={`${campaign.rate} emails a second`}>
                 {(close) => <Speed path={path} rate={campaign.rate} sendRate={sendRate} onSaved={close} />}
             </SettingRow>
-            <InboxTest path={path} placements={placements} mailboxes={mailboxes} />
+            {campaign.list_id && <InboxTest path={path} placements={placements} mailboxes={mailboxes} />}
             {started && delivery && delivery.providers.length > 0 && (
                 <table className="data-table">
                     <tbody>

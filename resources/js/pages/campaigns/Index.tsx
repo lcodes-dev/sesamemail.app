@@ -20,9 +20,10 @@ interface Row {
     total: number;
     sent: number;
     failed: number;
-    list: string;
-    template: string;
-    number: number;
+    /** Another app sends the campaign when these are null. */
+    list: string | null;
+    template: string | null;
+    number: number | null;
     scheduled_at: string | null;
 }
 
@@ -109,9 +110,11 @@ export default function Index({
                                             )}
                                         </span>
                                     </td>
-                                    <td className="max-sm:hidden">{campaign.list}</td>
+                                    <td className="max-sm:hidden">{campaign.list ?? 'API'}</td>
                                     <td className="text-ink-muted max-md:hidden">
-                                        {campaign.template} v{campaign.number}
+                                        {campaign.template
+                                            ? `${campaign.template} v${campaign.number}`
+                                            : 'Sent by your app'}
                                     </td>
                                 </tr>
                             );

@@ -12,23 +12,24 @@ import (
 
 // CampaignListItem is a campaign as the campaign list shows it, with its list and email.
 type CampaignListItem struct {
-	ID          uuid.UUID      `json:"id"`
-	Name        string         `json:"name"`
-	Status      CampaignStatus `json:"status"`
-	Total       int            `json:"total"`
-	Sent        int            `json:"sent"`
-	Failed      int            `json:"failed"`
-	List        string         `json:"list"`
-	Template    string         `json:"template"`
-	Number      int            `json:"number"`
-	ScheduledAt *time.Time     `json:"scheduled_at"`
+	ID     uuid.UUID      `json:"id"`
+	Name   string         `json:"name"`
+	Status CampaignStatus `json:"status"`
+	Total  int            `json:"total"`
+	Sent   int            `json:"sent"`
+	Failed int            `json:"failed"`
+	// List, Template and Number are nil for a campaign another app relays.
+	List        *string    `json:"list"`
+	Template    *string    `json:"template"`
+	Number      *int       `json:"number"`
+	ScheduledAt *time.Time `json:"scheduled_at"`
 }
 
 func CampaignListOf(ctx context.Context, workspaceID uuid.UUID) ([]CampaignListItem, error) {
 	return db.Table("campaigns").
-		Join("contact_lists", "contact_lists.id", "=", "campaigns.list_id").
-		Join("template_versions", "template_versions.id", "=", "campaigns.template_version_id").
-		Join("templates", "templates.id", "=", "template_versions.template_id").
+		LeftJoin("contact_lists", "contact_lists.id", "=", "campaigns.list_id").
+		LeftJoin("template_versions", "template_versions.id", "=", "campaigns.template_version_id").
+		LeftJoin("templates", "templates.id", "=", "template_versions.template_id").
 		Select("campaigns.id", "campaigns.name", "campaigns.status", "campaigns.total", "campaigns.sent", "campaigns.failed",
 			"campaigns.scheduled_at", "contact_lists.name as list", "templates.name as template", "template_versions.number").
 		WhereEq("campaigns.workspace_id", workspaceID).

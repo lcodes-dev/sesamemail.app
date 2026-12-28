@@ -172,7 +172,7 @@ func countSenderDay(ctx context.Context, event *sesEvent, provider models.Provid
 func announce(ctx context.Context, stored *models.EmailEvent, recipient *models.CampaignRecipient) error {
 	var contactID *uuid.UUID
 	if recipient != nil {
-		contactID = &recipient.ContactID
+		contactID = recipient.ContactID
 	}
 	activity, ok := stored.Activity(contactID)
 	if !ok {
@@ -188,11 +188,11 @@ func markEngaged(ctx context.Context, stored *models.EmailEvent, recipient *mode
 	how, engaged := map[models.EventType]models.Engagement{
 		models.OpenEvent: models.EngagedOpen, models.ClickEvent: models.EngagedClick,
 	}[stored.EventType]
-	if recipient == nil || !engaged || stored.Machine {
+	if recipient == nil || recipient.ContactID == nil || !engaged || stored.Machine {
 		return nil
 	}
 
-	return models.MarkEngaged(ctx, stored.WorkspaceID, recipient.ContactID, how, stored.OccurredAt)
+	return models.MarkEngaged(ctx, stored.WorkspaceID, *recipient.ContactID, how, stored.OccurredAt)
 }
 
 // settleWhatTheEventProves treats any event as proof SES took the email: an uncertain message or campaign
@@ -252,8 +252,10 @@ func markRecipientSentFromEvent(ctx context.Context, recipient *models.CampaignR
 	if err != nil {
 		return err
 	}
-	if err := models.MarkCampaignSent(ctx, recipient.WorkspaceID, recipient.ContactID, date.Now(ctx)); err != nil {
-		return err
+	if recipient.ContactID != nil {
+		if err := models.MarkCampaignSent(ctx, recipient.WorkspaceID, *recipient.ContactID, date.Now(ctx)); err != nil {
+			return err
+		}
 	}
 
 	return models.FinishCampaignIfDone(ctx, recipient.CampaignID)

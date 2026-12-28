@@ -37,6 +37,8 @@ type feeding struct {
 	workspace models.Workspace
 	list      models.ContactList
 	compiled  *actions.CompiledTemplate
+	// relayed are the emails another app wrote for this campaign.
+	relayed map[uuid.UUID]models.RelayedContent
 	// versions are the subject lines being compared, compiled, by variant.
 	versions  map[uuid.UUID]*actions.CompiledTemplate
 	admission *actions.Admission
@@ -107,11 +109,16 @@ func loadCampaignFeeding(ctx context.Context, campaign *models.Campaign) (*feedi
 		}
 		return nil, pause(ctx, &workspace, campaign, stop)
 	}
-	list, err := model.Find[models.ContactList](ctx, campaign.ListID)
+	if campaign.Relayed() {
+		relayed, err := relayedEmails(ctx, campaign)
+
+		return &feeding{campaign: *campaign, workspace: workspace, admission: admission, relayed: relayed}, err
+	}
+	list, err := model.Find[models.ContactList](ctx, *campaign.ListID)
 	if err != nil {
 		return nil, err
 	}
-	version, err := model.Find[models.TemplateVersion](ctx, campaign.TemplateVersionID)
+	version, err := model.Find[models.TemplateVersion](ctx, *campaign.TemplateVersionID)
 	if err != nil {
 		return nil, err
 	}
@@ -407,10 +414,13 @@ type preparedRecipient struct {
 // prepareRecipients batch-loads contacts, list statuses, and suppressions for the claimed slice, settling any
 // ineligible recipients and composing payloads for the rest.
 func prepareRecipients(ctx context.Context, f *feeding, recipients []models.CampaignRecipient) ([]preparedRecipient, error) {
+	if f.campaign.Relayed() {
+		return prepareRelayed(ctx, f, recipients)
+	}
 	contactIDs := make([]uuid.UUID, len(recipients))
 	emails := make([]string, len(recipients))
 	for i, recipient := range recipients {
-		contactIDs[i] = recipient.ContactID
+		contactIDs[i] = *recipient.ContactID
 		emails[i] = recipient.Email
 	}
 
@@ -451,7 +461,7 @@ func prepareRecipients(ctx context.Context, f *feeding, recipients []models.Camp
 	eligible := make([]preparedRecipient, 0, len(recipients))
 	for i := range recipients {
 		recipient := &recipients[i]
-		contact, found := contacts[recipient.ContactID]
+		contact, found := contacts[*recipient.ContactID]
 		if !found {
 			if err := finishRecipient(ctx, recipient, models.RecipientSkipped, "contact deleted"); err != nil {
 				return nil, err

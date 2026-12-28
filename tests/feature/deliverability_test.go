@@ -198,7 +198,7 @@ func pastCampaigns(client *laraveltest.Client, s *campaignSetup, contact models.
 	for range n {
 		past := s.draft(client)
 		check(model.Create(client.Context(), &models.CampaignRecipient{
-			CampaignID: past.ID, WorkspaceID: s.workspace.ID, ContactID: contact.ID, Email: contact.Email,
+			CampaignID: past.ID, WorkspaceID: s.workspace.ID, ContactID: &contact.ID, Email: contact.Email,
 			Status: models.RecipientSent, SentAt: &sentAt,
 		}))
 		check(models.MarkCampaignSent(client.Context(), s.workspace.ID, contact.ID, sentAt))

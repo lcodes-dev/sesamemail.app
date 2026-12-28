@@ -27,7 +27,7 @@ interface Spec {
     components: { schemas: Record<string, Schema>; responses: Record<string, { description: string }> };
 }
 
-export default function ApiDocs({ spec }: { spec: Spec }) {
+export default function ApiDocs({ spec, root }: { spec: Spec; root: string }) {
     const resolve = (schema: Schema): Schema =>
         schema.$ref ? resolve(spec.components.schemas[schema.$ref.split('/').pop() ?? ''] ?? {}) : schema;
     const errorCodes = resolve({ $ref: '#/components/schemas/Error' }).properties?.error.properties?.code.enum ?? [];
@@ -171,6 +171,66 @@ const event = new Webhook(process.env.SESAME_WEBHOOK_SECRET).verify(rawBody, req
                                 Sesame’s suppression list can’t stop direct sends, so check it before you send. SES
                                 still blocks addresses on your account’s own suppression list.
                             </Notice>
+                        </div>
+                    </Card>
+                </section>
+
+                <section id="mailgun">
+                    <Card title="Moving from Mailgun">
+                        <div className="flex flex-col gap-3 text-ui">
+                            <p className="m-0">
+                                Apps that send through Mailgun can send through Sesame instead. Change the address and
+                                the key, and keep your code.
+                            </p>
+                            <table className="data-table rounded-control border border-line">
+                                <tbody>
+                                    <tr>
+                                        <td className="w-[30%] font-semibold">Address</td>
+                                        <td className="font-mono text-xs">{root}/v3</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="font-semibold">API key</td>
+                                        <td>Any Sesame API key that can send</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="font-semibold">Domain</td>
+                                        <td>A sending domain verified in Sesame</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <p className="m-0">
+                                Before you switch, export your bounces, complaints and unsubscribes from Mailgun and
+                                import them under Audience, Suppressed.
+                            </p>
+                            <p className="m-0">
+                                For a <b>self-hosted Ghost</b>, add this to <code>config.production.json</code> and
+                                restart Ghost:
+                            </p>
+                            <Code>
+                                {`"bulkEmail": {
+  "mailgun": {
+    "baseUrl": "${root}/v3",
+    "apiKey": "YOUR_SESAME_API_KEY",
+    "domain": "news.yourdomain.com"
+  }
+}`}
+                            </Code>
+                            <p className="m-0">
+                                Ghost then ignores the Mailgun settings in its admin. Send yourself a newsletter to
+                                check: it shows up in Sesame under Campaigns. Login emails use Ghost’s separate{' '}
+                                <code>mail</code> settings.
+                            </p>
+                            <p className="m-0">
+                                Some libraries add <code>/v3</code> themselves. If you get a 404, leave it out of the
+                                address.
+                            </p>
+                            <p className="m-0">
+                                Single emails go out right away. Batches, which carry <code>recipient-variables</code>{' '}
+                                and go to up to 1,000 people, become campaigns, so warm-up applies and they need the
+                                Marketing add-on. Reading events and taking addresses off the bounce, complaint and
+                                unsubscribe lists work too. Mailgun’s templates, mailing lists, routes and webhooks
+                                don’t: use Sesame’s own.
+                            </p>
                         </div>
                     </Card>
                 </section>

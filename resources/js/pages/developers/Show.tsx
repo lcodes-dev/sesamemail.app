@@ -34,13 +34,14 @@ interface Props {
     keys: ApiKey[];
     regions: { region: string; smtp_host: string; configuration_set: string | null }[];
     connections: Connection[];
+    mailgun_url: string;
     ai: AiPanel;
     webhooks: WebhookEndpoint[];
     types: string[];
 }
 
 export default function Show(props: Props) {
-    const { keys, regions, connections, ai, webhooks, types } = props;
+    const { keys, regions, connections, mailgun_url, ai, webhooks, types } = props;
     const { base, name } = useWorkspace();
     const page = usePage();
     const query = useQuery();
@@ -109,7 +110,7 @@ export default function Show(props: Props) {
 
                 <WebhooksCard endpoints={webhooks} types={types} onAdd={() => setAdding(true)} />
 
-                <SendDirectly regions={regions} />
+                <OtherWays regions={regions} url={mailgun_url} />
 
                 <Card
                     title="AI apps"
@@ -174,12 +175,12 @@ function accessOf(granted: string[]) {
     return granted.includes('*') ? 'Everything' : granted.map(label).join(', ');
 }
 
-function SendDirectly({ regions }: { regions: Props['regions'] }) {
+function OtherWays({ regions, url }: { regions: Props['regions']; url: string }) {
     const configurationSet = regions[0]?.configuration_set;
 
     return (
         <Card
-            title="Send directly"
+            title="Other ways to send"
             description={
                 <>
                     Over SMTP (port 587, STARTTLS) or the AWS SDK
@@ -209,6 +210,13 @@ function SendDirectly({ regions }: { regions: Props['regions'] }) {
                     ))}
                 </tbody>
             </table>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line px-3.5 py-2.5 text-ui">
+                <b className="font-semibold">Mailgun-compatible</b>
+                <div className="min-w-0 flex-1">
+                    <CopyField value={url} />
+                </div>
+                <Link href="/docs/api#mailgun">Docs</Link>
+            </div>
             <p className="m-0 border-t border-line px-3.5 py-2.5 text-ui text-ink-muted">
                 {regions.length === 0
                     ? 'No region has finished setting up yet.'

@@ -49,6 +49,8 @@ type Outgoing struct {
 	ClientRef *string
 	// SendAt is when to send it, or nil for right away.
 	SendAt *time.Time
+	// Relayed is what an app that speaks Mailgun's API recognises the email by.
+	Relayed *models.Relayed
 }
 
 // Origin is who asked for a send: an API key, a member's test send from the app, Sesame itself, or an inbox reply.
@@ -130,6 +132,7 @@ type Message struct {
 	KeyDigest           *string
 	RequestDigest       string
 	CampaignRecipientID *uuid.UUID
+	Relayed             *models.Relayed
 	// SendAt is a slot the caller reserved.
 	SendAt *time.Time
 	// Scheduled is when the sender wants it to go out, which has no slot yet.
@@ -215,7 +218,13 @@ func (a *Admission) messageFor(ctx context.Context, email Message, slot time.Tim
 		keyID = &key.ID
 	}
 
+	var relayed *db.JSON[models.Relayed]
+	if email.Relayed != nil {
+		relayed = new(db.NewJSON(*email.Relayed))
+	}
+
 	return models.Message{
+		Relayed:              relayed,
 		WorkspaceID:          a.workspace.ID,
 		ConnectionRegionID:   a.region.ID,
 		IdentityID:           &a.identity.ID,
@@ -274,7 +283,7 @@ func Admit(ctx context.Context, workspace *models.Workspace, origin Origin, outg
 	}
 	message, err = admission.Send(ctx, Message{
 		Origin: origin, Payload: outgoing.Payload, ClientRef: outgoing.ClientRef, KeyDigest: keyDigest, RequestDigest: requestDigest,
-		Scheduled: scheduled,
+		Scheduled: scheduled, Relayed: outgoing.Relayed,
 	})
 	if err == nil {
 		return message, true, nil

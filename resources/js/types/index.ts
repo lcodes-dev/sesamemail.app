@@ -334,8 +334,8 @@ export interface Campaign {
     id: string;
     name: string;
     status: CampaignStatus;
-    list_id: string;
-    template_version_id: string;
+    list_id: string | null;
+    template_version_id: string | null;
     from_address: string;
     region: string | null;
     subject_override: string | null;

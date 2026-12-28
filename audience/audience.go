@@ -151,6 +151,17 @@ func UnsubscribeURL(ctx context.Context, contact *models.Contact, list *models.C
 	return urls.SignedRoute(ctx, "unsubscribes.show", "contact", contact.ID.String(), "contact_list", list.ID.String())
 }
 
+// RelayedUnsubscribeURL is where somebody stops the bulk email other apps send through the workspace, for apps that have
+// no page of their own.
+func RelayedUnsubscribeURL(ctx context.Context, workspaceID uuid.UUID, domain, email string, recipientID *uuid.UUID) (string, error) {
+	params := []any{"workspace", workspaceID.String(), "domain", domain, "email", email}
+	if recipientID != nil {
+		params = append(params, "recipient", recipientID.String())
+	}
+
+	return urls.SignedRoute(ctx, "relayed-unsubscribes.show", params...)
+}
+
 func PreferencesURL(ctx context.Context, contact *models.Contact) (string, error) {
 	return urls.SignedRoute(ctx, "preferences.show", "contact", contact.ID.String())
 }

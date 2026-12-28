@@ -37,7 +37,7 @@ func OpenArchive(ctx context.Context, workspace *models.Workspace, list *models.
 // RenderForWeb is the campaign's email for somebody reading it online: no name, and no links to leave the list or change
 // preferences, since those are one reader's own.
 func RenderForWeb(ctx context.Context, campaign *models.Campaign) (Rendered, error) {
-	version, err := model.Find[models.TemplateVersion](ctx, campaign.TemplateVersionID)
+	version, err := model.Find[models.TemplateVersion](ctx, *campaign.TemplateVersionID)
 	if err != nil {
 		return Rendered{}, err
 	}

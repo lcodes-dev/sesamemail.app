@@ -144,16 +144,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	list, err := model.Find[models.ContactList](r, campaign.ListID)
-	if err != nil {
-		return web.Fail(err)
-	}
-	version, err := model.Find[models.TemplateVersion](r, campaign.TemplateVersionID)
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	check, err := model.Query[models.LinkCheck]().WhereEq("template_version_id", version.ID).Limit(1).Get(r)
+	made, err := madeOf(r, &campaign)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -188,15 +179,39 @@ func Show(r *web.Request) *web.Response {
 		"delivery":   inertia.Lazy(func(ctx context.Context) (*delivery, error) { return deliveryOf(ctx, &workspace, &campaign, rate) }),
 		"variants":   variants,
 		"segment":    segment,
-		"link_check": first(check),
-		"list":       list,
-		"version":    version,
+		"link_check": made.check,
+		"list":       made.list,
+		"version":    made.version,
 		"recipients": recipients,
 		"events":     events,
 		"failures":   failures,
 		"send_rate":  rate,
 		"campaign":   campaign,
 	})
+}
+
+// made is what a campaign was put together from. One another app sends came from outside, so it has none of it.
+type made struct {
+	list    *models.ContactList
+	version *models.TemplateVersion
+	check   *models.LinkCheck
+}
+
+func madeOf(ctx context.Context, campaign *models.Campaign) (made, error) {
+	if campaign.Relayed() {
+		return made{}, nil
+	}
+	list, err := model.Find[models.ContactList](ctx, *campaign.ListID)
+	if err != nil {
+		return made{}, err
+	}
+	version, err := model.Find[models.TemplateVersion](ctx, *campaign.TemplateVersionID)
+	if err != nil {
+		return made{}, err
+	}
+	check, err := model.Query[models.LinkCheck]().WhereEq("template_version_id", version.ID).Limit(1).Get(ctx)
+
+	return made{list: &list, version: &version, check: first(check)}, err
 }
 
 func Store(r *web.Request) *web.Response {

@@ -4,9 +4,11 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"go.laravel.com/crypt"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"uuid"
 
@@ -40,9 +42,11 @@ type Message struct {
 	DispatchedAt         *time.Time   `json:"dispatched_at"`
 	SendAfter            *time.Time   `json:"send_after"`
 	CampaignRecipientID  *uuid.UUID   `json:"campaign_recipient_id"`
-	TerminalAt           *time.Time   `json:"terminal_at"`
-	CreatedAt            time.Time    `json:"created_at"`
-	UpdatedAt            time.Time    `json:"updated_at"`
+	// Relayed is what an app that speaks Mailgun's API attached to it.
+	Relayed    *db.JSON[Relayed] `json:"-"`
+	TerminalAt *time.Time        `json:"terminal_at"`
+	CreatedAt  time.Time         `json:"created_at"`
+	UpdatedAt  time.Time         `json:"updated_at"`
 
 	Workspace        *Workspace        `json:"workspace,omitzero" model:"belongs_to"`
 	ConnectionRegion *ConnectionRegion `json:"connection_region,omitzero" model:"belongs_to"`
@@ -116,6 +120,8 @@ type Payload struct {
 	Headers [][2]string `json:"headers,omitempty"`
 	// Marketing mail goes out through the marketing configuration set, which also tracks opens and clicks.
 	Marketing bool `json:"marketing,omitempty"`
+	// Untracked marketing mail goes out without counting opens and clicks.
+	Untracked bool `json:"untracked,omitempty"`
 	// Tags are added to the ones every send carries, such as a campaign's.
 	Tags [][2]string `json:"tags,omitempty"`
 	// Files are the email's attachments.
@@ -129,6 +135,11 @@ type File struct {
 	ContentType string `json:"content_type"`
 	Path        string `json:"path,omitempty"`
 	Content     []byte `json:"content,omitempty"`
+}
+
+// HasHeader says whether the email already carries the header.
+func (p Payload) HasHeader(name string) bool {
+	return slices.ContainsFunc(p.Headers, func(header [2]string) bool { return strings.EqualFold(header[0], name) })
 }
 
 func (p Payload) Recipients() []string {

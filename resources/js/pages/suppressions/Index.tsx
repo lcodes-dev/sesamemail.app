@@ -39,13 +39,21 @@ const reasons = {
 export default function Index({ tabs, suppressions, account }: Props) {
     const { base } = useWorkspace();
     const [adding, setAdding] = useState(false);
+    const [importing, setImporting] = useState(false);
 
     return (
         <AppLayout title="Audience">
             <PageHeader
                 title="Audience"
                 description="Sesame never sends to suppressed addresses. Hard bounces and complaints are added automatically."
-                actions={<Button onClick={() => setAdding(true)}>Add address</Button>}
+                actions={
+                    <>
+                        <Button variant="secondary" onClick={() => setImporting(true)}>
+                            Import CSV
+                        </Button>
+                        <Button onClick={() => setAdding(true)}>Add address</Button>
+                    </>
+                }
             />
             <AudienceTabs current="suppressed" counts={tabs} />
 
@@ -121,6 +129,7 @@ export default function Index({ tabs, suppressions, account }: Props) {
             </div>
 
             {adding && <AddAddress base={base} onClose={() => setAdding(false)} />}
+            {importing && <ImportAddresses base={base} onClose={() => setImporting(false)} />}
         </AppLayout>
     );
 }
@@ -133,6 +142,35 @@ function origin(suppression: Suppression) {
     }
 
     return [suppression.detail, suppression.source_email].filter(Boolean).join(' · ');
+}
+
+function ImportAddresses({ base, onClose }: { base: string; onClose: () => void }) {
+    const form = useForm<{ file: File | null }>({ file: null });
+
+    return (
+        <FormDrawer
+            title="Import suppressed addresses"
+            onClose={onClose}
+            onSubmit={() => form.post(`${base}/suppressions/imports`, { forceFormData: true, onSuccess: onClose })}
+            submitLabel="Import"
+            submitting={form.processing}
+            disabled={!form.data.file}
+        >
+            <label className="flex flex-col gap-1.5 text-ui">
+                <b className="font-semibold">CSV file</b>
+                <input
+                    type="file"
+                    accept=".csv,.txt,text/csv"
+                    onChange={(event) => form.setData('file', event.target.files?.[0] ?? null)}
+                />
+                <span className="text-ink-muted">
+                    One address on each row. The bounces, complaints and unsubscribes you export from another email
+                    service work as they are.
+                </span>
+                {form.errors.file && <span className="text-bad">{form.errors.file}</span>}
+            </label>
+        </FormDrawer>
+    );
 }
 
 function AddAddress({ base, onClose }: { base: string; onClose: () => void }) {

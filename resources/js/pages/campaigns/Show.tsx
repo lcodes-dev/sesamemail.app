@@ -18,8 +18,9 @@ import type { Campaign, ContactList, LinkCheck, Paces, Segment, TemplateVersion,
 
 interface Props {
     campaign: Campaign;
-    list: ContactList;
-    version: TemplateVersion;
+    /** Another app sends the campaign when it has no list and version. */
+    list: ContactList | null;
+    version: TemplateVersion | null;
     recipients: { status: string; count: number }[];
     events: { event_type: string; count: number }[];
     failures: {
@@ -134,7 +135,7 @@ export default function Show({
             )}
 
             <div className="flex flex-col gap-3">
-                {waiting && <LinkCheckCard check={link_check} path={path} />}
+                {waiting && version && <LinkCheckCard check={link_check} path={path} />}
                 <Card title="Details">
                     <KeyValueList
                         labelWidth="84px"
@@ -142,20 +143,24 @@ export default function Show({
                         items={[
                             {
                                 label: 'Sent to',
-                                value: `${list.name}${segment ? ` · ${segment.name}` : campaign.audience_filter ? ' · Filtered' : ''}`,
+                                value: list
+                                    ? `${list.name}${segment ? ` · ${segment.name}` : campaign.audience_filter ? ' · Filtered' : ''}`
+                                    : `${number(campaign.total)} people your app chose`,
                             },
                             {
                                 label: 'From',
                                 value: <span className="font-mono text-ui">{campaign.from_address}</span>,
                             },
-                            {
-                                label: 'Email',
-                                value: (
-                                    <Link href={`${base}/templates/${version.template_id}`}>
-                                        v{version.number}: {campaign.subject_override ?? version.subject}
-                                    </Link>
-                                ),
-                            },
+                            version
+                                ? {
+                                      label: 'Email',
+                                      value: (
+                                          <Link href={`${base}/templates/${version.template_id}`}>
+                                              v{version.number}: {campaign.subject_override ?? version.subject}
+                                          </Link>
+                                      ),
+                                  }
+                                : { label: 'Sent by', value: 'Your app, through the API' },
                             {
                                 label: campaign.started_at ? 'Started' : 'Starts',
                                 value: campaign.started_at
@@ -164,7 +169,7 @@ export default function Show({
                                       ? dateTime(campaign.scheduled_at)
                                       : 'When launched',
                             },
-                            ...(list.archive_enabled
+                            ...(list?.archive_enabled
                                 ? [
                                       {
                                           label: 'Archive',

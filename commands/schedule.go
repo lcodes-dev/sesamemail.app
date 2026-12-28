@@ -51,5 +51,6 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("events.prune", ingest.Prune).Daily().OnOneRunner().WithoutOverlapping()
 	s.Call("suppressions.restore_blocked", ingest.RestoreBlocked).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("webhooks.prune", webhooks.Prune).Daily().OnOneRunner().WithoutOverlapping()
+	s.Call("campaigns.forget_relayed", actions.ForgetRelayed).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("mcp_calls.prune", models.PruneMcpCalls).Daily().OnOneRunner().WithoutOverlapping()
 }
