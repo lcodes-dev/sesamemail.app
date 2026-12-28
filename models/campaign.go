@@ -12,6 +12,7 @@ import (
 	"uuid"
 
 	"app/events"
+	"app/links"
 )
 
 type Campaign struct {
@@ -44,10 +45,14 @@ type Campaign struct {
 	// person resumed it anyway, so it doesn't stop again for the same emails.
 	HealthStop *string `json:"health_stop"`
 	// SkipUnengaged leaves out contacts who got several campaigns and opened or clicked none in months.
-	SkipUnengaged *bool      `json:"skip_unengaged" db:",default"`
-	CreatedBy     *uuid.UUID `json:"created_by"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	SkipUnengaged *bool `json:"skip_unengaged" db:",default"`
+	// LinkTags are the UTM tags its links get. Campaigns from before there were any have none.
+	LinkTags *db.JSON[links.Tags] `json:"link_tags"`
+	// SendsBrokenLinks is set once a person chose to send it although some links don't work.
+	SendsBrokenLinks bool       `json:"sends_broken_links"`
+	CreatedBy        *uuid.UUID `json:"created_by"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 
 	Workspace  *Workspace          `json:"workspace,omitzero" model:"belongs_to"`
 	Recipients []CampaignRecipient `json:"recipients,omitzero" model:"has_many"`

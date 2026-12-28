@@ -3,6 +3,7 @@ import { router, useForm, usePage } from '@inertiajs/react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import EventPill from '@/components/EventPill';
+import LinkCheckCard from '@/components/marketing/LinkCheckCard';
 import KeyValueList from '@/components/ui/KeyValueList';
 import Notice from '@/components/ui/Notice';
 import PageHeader from '@/components/ui/PageHeader';
@@ -10,7 +11,8 @@ import Pill from '@/components/ui/Pill';
 import AppLayout from '@/layouts/AppLayout';
 import { dateTime, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
-import type { Campaign, ContactList, TemplateVersion } from '@/types';
+import { label } from '@/lib/labels';
+import type { Campaign, ContactList, LinkCheck, TemplateVersion } from '@/types';
 
 interface Props {
     campaign: Campaign;
@@ -25,21 +27,25 @@ interface Props {
         updated_at: string;
     }[];
     send_rate: number | null;
+    link_check: LinkCheck | null;
 }
 
-export default function Show({ campaign, list, version, recipients, events, failures, send_rate }: Props) {
+export default function Show({ campaign, list, version, recipients, events, failures, send_rate, link_check }: Props) {
     const { base } = useWorkspace();
     const { errors } = usePage().props;
     const path = `${base}/campaigns/${campaign.id}`;
     const unsent = campaign.status === 'draft' || campaign.status === 'scheduled';
     const live = ['scheduled', 'sending', 'paused'].includes(campaign.status);
-    const post = (action: string) => router.post(`${path}/${action}`, {}, { preserveScroll: true });
+    const waiting = unsent || (campaign.status === 'paused' && !campaign.started_at);
+    const post = (action: string, data = {}) => router.post(`${path}/${action}`, data, { preserveScroll: true });
+    const resume = (send_anyway: boolean) =>
+        router.delete(`${path}/pause`, { data: { send_anyway }, preserveScroll: true });
 
     return (
         <AppLayout title={campaign.name} parent={{ label: 'Campaigns', href: `${base}/campaigns` }}>
             <PageHeader
                 title={campaign.name}
-                badge={<Pill status={campaign.status}>{campaign.status}</Pill>}
+                badge={<Pill status={campaign.status}>{label(campaign.status)}</Pill>}
                 actions={
                     <>
                         {unsent && (
@@ -57,11 +63,7 @@ export default function Show({ campaign, list, version, recipients, events, fail
                                 Pause
                             </Button>
                         )}
-                        {campaign.status === 'paused' && (
-                            <Button onClick={() => router.delete(`${path}/pause`, { preserveScroll: true })}>
-                                Resume
-                            </Button>
-                        )}
+                        {campaign.status === 'paused' && <Button onClick={() => resume(false)}>Resume</Button>}
                         {campaign.status === 'draft' && (
                             <Button onClick={() => post('launches')}>
                                 {campaign.scheduled_at ? 'Schedule' : 'Launch'}
@@ -89,7 +91,27 @@ export default function Show({ campaign, list, version, recipients, events, fail
                 </Notice>
             )}
 
+            {errors.links && (
+                <Notice
+                    tone="bad"
+                    className="mb-3 text-ui"
+                    action={
+                        <Button
+                            variant="secondary"
+                            onClick={() =>
+                                campaign.status === 'paused' ? resume(true) : post('launches', { send_anyway: true })
+                            }
+                        >
+                            Send anyway
+                        </Button>
+                    }
+                >
+                    <span className="break-words">{errors.links}</span>
+                </Notice>
+            )}
+
             <div className="flex flex-col gap-3">
+                {waiting && <LinkCheckCard check={link_check} path={path} />}
                 <Card title="Details">
                     <KeyValueList
                         labelWidth="84px"
@@ -125,7 +147,7 @@ export default function Show({ campaign, list, version, recipients, events, fail
                                 {recipients.map((row) => (
                                     <tr key={row.status}>
                                         <td>
-                                            <Pill status={row.status}>{row.status}</Pill>
+                                            <Pill status={row.status}>{label(row.status)}</Pill>
                                         </td>
                                         <td className="text-right tabular-nums">{number(row.count)}</td>
                                     </tr>

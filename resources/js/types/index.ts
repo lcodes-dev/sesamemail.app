@@ -122,6 +122,33 @@ export interface ApiKey {
     created_at: string;
 }
 
+export interface LinkTags {
+    mode: 'missing' | 'overwrite' | 'off';
+    source: string;
+    medium: string;
+    campaign: string;
+    positions: boolean;
+    everywhere: boolean;
+}
+
+export interface LinkResult {
+    url: string;
+    text: string;
+    image: boolean;
+    verdict: 'ok' | 'warning' | 'broken' | 'unsure';
+    reason: string;
+    chain: string[];
+}
+
+export interface LinkCheck {
+    broken: number;
+    warnings: number;
+    results: LinkResult[];
+    notes: string[];
+    checked_at: string | null;
+    started_at: string | null;
+}
+
 export interface WebhookEndpoint {
     id: string;
     url: string;

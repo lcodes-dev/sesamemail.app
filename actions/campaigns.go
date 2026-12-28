@@ -18,6 +18,7 @@ import (
 	"app/billing"
 	"app/dns"
 	"app/events"
+	"app/links"
 	"app/models"
 	"app/services"
 )
@@ -31,7 +32,10 @@ type NewCampaign struct {
 	ReplyInboxID      *uuid.UUID
 	ScheduledAt       *time.Time
 	SkipUnengaged     *bool
+	LinkTags          *links.Tags
 	Launch            bool
+	// SendAnyway launches it although some of its links don't work.
+	SendAnyway bool
 }
 
 // CreateCampaign validates the approved template, sender, and optional reply inbox, creates the campaign in one
@@ -78,6 +82,11 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 		} else if reason != "" {
 			return models.Campaign{}, Invalid("campaign", reason)
 		}
+		if !input.SendAnyway {
+			if err := refuseBrokenLinks(ctx, input.TemplateVersionID); err != nil {
+				return models.Campaign{}, err
+			}
+		}
 	}
 
 	subjectOverride := input.SubjectOverride
@@ -99,10 +108,17 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 			ReplyInboxID:      input.ReplyInboxID,
 			ScheduledAt:       input.ScheduledAt,
 			SkipUnengaged:     input.SkipUnengaged,
+			LinkTags:          linkTags(input.LinkTags),
+			SendsBrokenLinks:  input.Launch && input.SendAnyway,
 			CreatedBy:         &user.ID,
 		}
 		if err := model.Create(ctx, &campaign); err != nil {
 			return campaign, err
+		}
+		if campaign.SendsBrokenLinks {
+			if err := auditBrokenLinks(ctx, &campaign, user); err != nil {
+				return campaign, err
+			}
 		}
 		if input.Launch {
 			if err := LaunchCampaign(ctx, &campaign, &sender); err != nil {
@@ -193,6 +209,53 @@ func authenticationGap(ctx context.Context, workspace *models.Workspace, sender 
 	return "", nil
 }
 
+// refuseBrokenLinks stops a launch over links that don't work, on a field of its own so the form can offer to send
+// anyway.
+func refuseBrokenLinks(ctx context.Context, versionID uuid.UUID) error {
+	reason, err := brokenLinks(ctx, versionID, linksStayGoodFor, launchBudget)
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		return Invalid("links", reason)
+	}
+
+	return nil
+}
+
+func settleBrokenLinks(ctx context.Context, campaign *models.Campaign, user *models.User, sendAnyway bool) error {
+	if campaign.SendsBrokenLinks {
+		return nil
+	}
+	if !sendAnyway {
+		return refuseBrokenLinks(ctx, campaign.TemplateVersionID)
+	}
+	if err := model.Update(ctx, campaign, db.Values{"sends_broken_links": true}); err != nil {
+		return err
+	}
+
+	return auditBrokenLinks(ctx, campaign, user)
+}
+
+func auditBrokenLinks(ctx context.Context, campaign *models.Campaign, user *models.User) error {
+	_, err := models.Audit{
+		ActorType: models.ActorUser, ActorID: &user.ID, Action: "campaign.broken_links_accepted",
+		WorkspaceID: &campaign.WorkspaceID, TargetType: "campaign", TargetID: campaign.ID.String(),
+		Summary: map[string]any{"name": campaign.Name},
+	}.Record(ctx)
+
+	return err
+}
+
+func linkTags(tags *links.Tags) *db.JSON[links.Tags] {
+	if tags == nil {
+		return nil
+	}
+	stored := db.NewJSON(*tags)
+
+	return &stored
+}
+
 func publicAppURL(raw string) bool {
 	parsed, err := url.Parse(raw)
 	if err != nil {
@@ -203,13 +266,16 @@ func publicAppURL(raw string) bool {
 }
 
 // LaunchDraft schedules the draft, or starts it when it has no time set, once its sender can still send.
-func LaunchDraft(ctx context.Context, campaign *models.Campaign) error {
+func LaunchDraft(ctx context.Context, campaign *models.Campaign, user *models.User, sendAnyway bool) error {
 	sender, reason, err := campaignReady(ctx, campaign)
 	if err != nil {
 		return err
 	}
 	if reason != "" {
 		return Invalid("campaign", reason)
+	}
+	if err := settleBrokenLinks(ctx, campaign, user, sendAnyway); err != nil {
+		return err
 	}
 
 	return LaunchCampaign(ctx, campaign, &sender)
@@ -221,7 +287,15 @@ func LaunchCampaign(ctx context.Context, campaign *models.Campaign, sender *mode
 		if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignScheduled}); err != nil {
 			return err
 		}
-		_, err := queue.DelayUntil(*campaign.ScheduledAt).Dispatch(ctx, LaunchScheduledCampaign{CampaignID: campaign.ID})
+		if _, err := queue.DelayUntil(*campaign.ScheduledAt).Dispatch(ctx, LaunchScheduledCampaign{CampaignID: campaign.ID}); err != nil {
+			return err
+		}
+		// One scheduled for sooner than that was checked just now.
+		recheck := campaign.ScheduledAt.Add(-recheckBefore)
+		if !recheck.After(date.Now(ctx)) {
+			return nil
+		}
+		_, err := queue.DelayUntil(recheck).Dispatch(ctx, RecheckLinks{CampaignID: campaign.ID})
 
 		return err
 	}
@@ -362,6 +436,13 @@ func startScheduledCampaign(ctx context.Context, campaign *models.Campaign) erro
 		slog.WarnContext(ctx, "scheduled campaign couldn't start", "campaign", campaign.ID, "reason", reason)
 		return pauseBeforeStart(ctx, campaign, reason)
 	}
+	if !campaign.SendsBrokenLinks {
+		if reason, err := brokenLinks(ctx, campaign.TemplateVersionID, 2*recheckBefore, jobBudget); err != nil {
+			return err
+		} else if reason != "" {
+			return pauseBeforeStart(ctx, campaign, reason)
+		}
+	}
 
 	return StartCampaign(ctx, campaign, &sender)
 }
@@ -390,7 +471,7 @@ func PauseCampaign(ctx context.Context, campaign *models.Campaign, user *models.
 
 // ResumeCampaign picks up where it stopped, after checking it can still send. One paused before it started
 // launches afresh. A non-empty reason means it can't resume.
-func ResumeCampaign(ctx context.Context, campaign *models.Campaign) (string, error) {
+func ResumeCampaign(ctx context.Context, campaign *models.Campaign, user *models.User, sendAnyway bool) (string, error) {
 	if campaign.Status != models.CampaignPaused {
 		return "This campaign isn't paused.", nil
 	}
@@ -400,6 +481,9 @@ func ResumeCampaign(ctx context.Context, campaign *models.Campaign) (string, err
 	}
 
 	if campaign.StartedAt == nil {
+		if err := settleBrokenLinks(ctx, campaign, user, sendAnyway); err != nil {
+			return "", err
+		}
 		if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignDraft}); err != nil {
 			return "", err
 		}

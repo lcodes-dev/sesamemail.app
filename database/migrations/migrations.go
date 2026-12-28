@@ -62,4 +62,5 @@ var All = []db.Migration{
 	{Name: "2026_12_21_200000_guide_production_access", Run: guideProductionAccess},
 	{Name: "2026_12_28_100000_keep_received_mail", Run: keepReceivedMail},
 	{Name: "2026_12_28_110000_create_webhooks", Run: createWebhooks},
+	{Name: "2026_12_28_120000_check_campaign_links", Run: checkCampaignLinks},
 }

@@ -1,13 +1,16 @@
 import { Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
+import LinkTagsEditor, { linkTagsValue } from '@/components/marketing/LinkTags';
 import { FormDrawer } from '@/components/ui/Drawer';
-import { CheckboxField } from '@/components/ui/Field';
+import Field, { CheckboxField } from '@/components/ui/Field';
 import Icon from '@/components/ui/Icon';
-import Notice from '@/components/ui/Notice';
+import RadioCards from '@/components/ui/RadioCards';
+import SettingRow, { SettingRows, useOpenRow } from '@/components/ui/SettingRow';
+import Tabs from '@/components/ui/Tabs';
 import { day, number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
-import type { ApprovedEmail, SenderOption } from '@/types';
+import type { ApprovedEmail, LinkTags, SenderOption } from '@/types';
 
 export interface CampaignAudience {
     id: string;
@@ -35,6 +38,7 @@ export default function NewCampaignDrawer({
     emails,
     inboxes,
     reply_inbox_id,
+    link_tags,
     remembered,
     onClose,
 }: {
@@ -43,6 +47,7 @@ export default function NewCampaignDrawer({
     emails: ApprovedEmail[];
     inboxes: { id: string; name: string }[];
     reply_inbox_id: string | null;
+    link_tags: LinkTags;
     remembered: boolean;
     onClose: () => void;
 }) {
@@ -55,23 +60,28 @@ export default function NewCampaignDrawer({
     const [later, setLater] = useState(false);
     const [when, setWhen] = useState({ date: tomorrow(), time: '09:00' });
     const form = useForm({
+        name: '',
         list_id: lists[0]?.id ?? '',
         from_address: fromFor(lists[0]),
         template_version_id: emails[0]?.version_id ?? '',
         reply_inbox_id: remembered ? reply_inbox_id : (inboxes[0]?.id ?? null),
         skip_unengaged: true,
+        link_tags,
+        send_anyway: false,
     });
+    const rows = useOpenRow();
     const replyInbox = inboxes.find((inbox) => inbox.id === form.data.reply_inbox_id);
     const errors: Partial<Record<string, string>> = form.errors;
     const list = lists.find((list) => list.id === form.data.list_id);
     const email = emails.find((email) => email.version_id === form.data.template_version_id);
+    const name = form.data.name.trim() || (email?.template ?? '');
     const at = new Date(`${when.date}T${when.time}`);
     const ready = list && email && form.data.from_address !== '';
 
     const submit = () => {
         form.transform((data) => ({
             ...data,
-            name: email?.template ?? '',
+            name,
             scheduled_at: later ? at.toISOString() : null,
             launch: true,
         }));
@@ -83,255 +93,257 @@ export default function NewCampaignDrawer({
             title="New campaign"
             onClose={onClose}
             onSubmit={submit}
-            submitLabel={later ? 'Schedule campaign' : 'Send now'}
+            submitLabel={later ? 'Schedule' : 'Send now'}
             submitting={form.processing}
-            disabled={!ready}
+            disabled={!ready || (Boolean(errors.links) && !form.data.send_anyway)}
             footerTop={
-                (ready || errors.campaign) && (
-                    <>
-                        {ready && (
-                            <Notice tone="warn">
-                                <b>
-                                    {number(list.subscribed)} subscriber{list.subscribed === 1 ? '' : 's'}
-                                </b>{' '}
-                                in {list.name} get <b>{email.template}</b> from {form.data.from_address}{' '}
-                                {later ? (
-                                    <b>
-                                        at {when.time} on {weekday.format(at)}
-                                    </b>
-                                ) : (
-                                    <b>right away</b>
-                                )}
-                                .
-                            </Notice>
-                        )}
-                        {errors.campaign && <span className="text-xs text-bad">{errors.campaign}</span>}
-                    </>
-                )
-            }
-        >
-            <Section title="Audience" note="Confirmed subscribers only" error={errors.list_id}>
-                {lists.length === 0 ? (
-                    <Empty href={`${base}/contact-lists`}>Create a list first.</Empty>
-                ) : (
-                    <Select
-                        icon="audience"
-                        value={form.data.list_id}
-                        onChange={(id) =>
-                            form.setData((data) => ({
-                                ...data,
-                                list_id: id,
-                                from_address: fromFor(lists.find((list) => list.id === id)),
-                            }))
-                        }
-                        options={lists.map((list) => ({
-                            value: list.id,
-                            label: `${list.name} · ${number(list.subscribed)} subscribed`,
-                        }))}
-                    />
-                )}
-                <CheckboxField
-                    label="Skip people who stopped engaging"
-                    description="Leaves out anyone who got 5 or more campaigns in the last 6 months and opened or clicked none. Mailing them hurts how inboxes treat everyone else."
-                    checked={form.data.skip_unengaged}
-                    onChange={(event) => form.setData('skip_unengaged', event.target.checked)}
-                />
-            </Section>
-
-            <Section title="From" error={errors.from_address}>
-                {addresses.length === 0 ? (
-                    <Empty href={`${base}/identities`}>Verify a sender first.</Empty>
-                ) : (
-                    <Select
-                        icon="senders"
-                        value={form.data.from_address}
-                        onChange={(address) => form.setData('from_address', address)}
-                        options={addresses.map(({ address, sender }) => ({
-                            value: address,
-                            label: sender.kind === 'domain' ? `${address} · Domain ${sender.name}` : address,
-                        }))}
-                    />
-                )}
-            </Section>
-
-            {inboxes.length > 0 && (
-                <Section
-                    title="When people reply to this campaign"
-                    note="Remembered for next time"
-                    error={errors.reply_inbox_id}
-                >
-                    <div className="overflow-hidden rounded-control border border-line">
-                        <label className="flex cursor-pointer items-center gap-3 border-b border-line bg-surface px-3 py-2.5 has-checked:bg-primary/10">
-                            <input
-                                type="radio"
-                                name="replies"
-                                checked={replyInbox !== undefined}
-                                onChange={() => form.setData('reply_inbox_id', inboxes[0].id)}
-                            />
-                            <b className="flex-1 text-ui">Collect them in an inbox</b>
-                            {inboxes.length > 1 && replyInbox && (
-                                <select
-                                    aria-label="Inbox"
-                                    value={replyInbox.id}
-                                    onChange={(event) => form.setData('reply_inbox_id', event.target.value)}
-                                    className="h-8 cursor-pointer rounded-lg border border-line bg-surface px-2 text-ui font-semibold"
-                                >
-                                    {inboxes.map((inbox) => (
-                                        <option key={inbox.id} value={inbox.id}>
-                                            {inbox.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            )}
-                        </label>
-                        <label className="flex cursor-pointer items-center gap-3 bg-surface px-3 py-2.5 has-checked:bg-primary/10">
-                            <input
-                                type="radio"
-                                name="replies"
-                                checked={replyInbox === undefined}
-                                onChange={() => form.setData('reply_inbox_id', null)}
-                            />
-                            <b className="text-ui">Don’t collect them</b>
-                            <span className="text-xs text-ink-muted">
-                                They go straight to {form.data.from_address || 'the From address'}
-                            </span>
-                        </label>
-                    </div>
-                    {replyInbox && (
-                        <span className="text-xs text-ink-muted">
-                            Replies come back to Sesame and appear in the <b>{replyInbox.name}</b> inbox, tagged with
-                            this campaign. Sets the Reply-To header.
+                <>
+                    {ready && (
+                        <span className="text-ui">
+                            <b>
+                                {number(list.subscribed)} {list.subscribed === 1 ? 'person' : 'people'}
+                            </b>
+                            , {later ? `${weekday.format(at)} at ${when.time}` : 'right away'}
                         </span>
                     )}
-                </Section>
-            )}
-
-            <Section title="Email" note="Approved templates only" error={errors.template_version_id}>
-                {emails.length === 0 ? (
-                    <Empty href={`${base}/templates`}>Approve a marketing template first.</Empty>
-                ) : (
-                    <div className="flex flex-col gap-2">
-                        {emails.map((option) => (
-                            <label
-                                key={option.version_id}
-                                className="flex cursor-pointer items-center gap-3 rounded-control border border-line bg-surface px-3 py-2.5 has-checked:border-ink"
-                            >
-                                <input
-                                    type="radio"
-                                    name="email"
-                                    className="sr-only"
-                                    checked={option.version_id === form.data.template_version_id}
-                                    onChange={() => form.setData('template_version_id', option.version_id)}
-                                />
-                                <span className="grid size-8 flex-none place-items-center rounded-lg bg-fill">
-                                    <Icon name="templates" className="size-4" />
-                                </span>
-                                <span className="min-w-0 flex-1">
-                                    <b className="block text-ui">
-                                        {option.template} v{option.number}
-                                    </b>
-                                    <span className="block truncate text-xs text-ink-muted">
-                                        “{option.subject}”
-                                        {option.approved_at && ` · approved ${day(option.approved_at)}`}
-                                    </span>
-                                </span>
-                                <a
-                                    href={`${base}/templates/${option.template_id}`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="text-ui font-semibold text-ink"
-                                >
-                                    Preview
-                                </a>
-                            </label>
-                        ))}
-                        {emails.length === 1 && (
-                            <span className="text-xs text-ink-muted">
-                                It’s the only approved template, so it’s picked for you.
-                            </span>
-                        )}
-                    </div>
-                )}
-            </Section>
-
-            <Section title="When" error={errors.scheduled_at}>
-                <div className="grid grid-cols-2 gap-2">
-                    {[false, true].map((option) => (
-                        <button
-                            key={String(option)}
-                            type="button"
-                            aria-pressed={later === option}
-                            onClick={() => setLater(option)}
-                            className="flex h-11 cursor-pointer items-center gap-2.5 rounded-control border border-line bg-surface px-3 text-left text-ui font-semibold text-ink aria-pressed:border-ink"
+                    {errors.campaign && <span className="text-xs text-bad">{errors.campaign}</span>}
+                    {errors.links && (
+                        <>
+                            <span className="text-xs break-words text-bad">{errors.links}</span>
+                            <CheckboxField
+                                label="Send anyway"
+                                checked={form.data.send_anyway}
+                                onChange={(event) => form.setData('send_anyway', event.target.checked)}
+                            />
+                        </>
+                    )}
+                </>
+            }
+        >
+            <SettingRows>
+                <SettingRow
+                    label="Send to"
+                    value={list ? list.name : 'Create a list first'}
+                    problem={!list}
+                    {...rows.row('list')}
+                >
+                    {lists.length === 0 ? (
+                        <Empty href={`${base}/contact-lists`}>Create a list first.</Empty>
+                    ) : (
+                        <Select
+                            label="List"
+                            icon="audience"
+                            value={form.data.list_id}
+                            onChange={(id) =>
+                                form.setData((data) => ({
+                                    ...data,
+                                    list_id: id,
+                                    from_address: fromFor(lists.find((list) => list.id === id)),
+                                }))
+                            }
+                            options={lists.map((list) => ({
+                                value: list.id,
+                                label: `${list.name} · ${number(list.subscribed)} subscribed`,
+                            }))}
+                        />
+                    )}
+                    <Problem>{errors.list_id}</Problem>
+                </SettingRow>
+                <SettingRow
+                    label="Email"
+                    value={email ? `${email.template} v${email.number}` : 'Approve a template first'}
+                    problem={!email || Boolean(errors.links)}
+                    {...rows.row('email')}
+                >
+                    {emails.length === 0 && (
+                        <Empty href={`${base}/templates`}>Approve a marketing template first.</Empty>
+                    )}
+                    {emails.map((option) => (
+                        <label
+                            key={option.version_id}
+                            className="flex cursor-pointer items-center gap-3 rounded-control border border-line bg-surface px-3 py-2.5 has-checked:border-ink"
                         >
-                            <span
-                                className={`size-4 rounded-full border-2 ${later === option ? 'border-[5px] border-ink' : 'border-line'}`}
-                            />
-                            {option ? 'Scheduled' : 'Now'}
-                        </button>
-                    ))}
-                </div>
-                {later && (
-                    <>
-                        <div className="grid grid-cols-[1fr_7rem] gap-2">
                             <input
-                                type="date"
-                                aria-label="Date"
-                                value={when.date}
-                                min={new Date().toISOString().slice(0, 10)}
-                                onChange={(event) => setWhen({ ...when, date: event.target.value })}
-                                className="h-11 rounded-control border border-line bg-surface px-3 text-ui outline-none focus:border-primary"
+                                type="radio"
+                                name="email"
+                                className="accent-ink"
+                                checked={option.version_id === form.data.template_version_id}
+                                onChange={() => {
+                                    form.setData((data) => ({
+                                        ...data,
+                                        template_version_id: option.version_id,
+                                        send_anyway: false,
+                                    }));
+                                    form.clearErrors();
+                                }}
                             />
-                            <select
-                                aria-label="Time"
-                                value={when.time}
-                                onChange={(event) => setWhen({ ...when, time: event.target.value })}
-                                className="h-11 rounded-control border border-line bg-surface px-3 font-mono text-ui outline-none focus:border-primary"
+                            <span className="min-w-0 flex-1">
+                                <b className="block text-ui">
+                                    {option.template} v{option.number}
+                                </b>
+                                <span className="block truncate text-xs text-ink-muted">
+                                    “{option.subject}”{option.approved_at && ` · approved ${day(option.approved_at)}`}
+                                </span>
+                            </span>
+                            <a
+                                href={`${base}/templates/${option.template_id}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-ui font-semibold text-ink"
                             >
-                                {times.map((time) => (
-                                    <option key={time}>{time}</option>
-                                ))}
-                            </select>
-                        </div>
-                        <span className="text-xs text-ink-muted">
-                            Starts at {when.time} your time ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
+                                Preview
+                            </a>
+                        </label>
+                    ))}
+                    <Problem>{errors.template_version_id}</Problem>
+                </SettingRow>
+                <SettingRow
+                    label="From"
+                    value={form.data.from_address || 'Verify a sender first'}
+                    problem={!form.data.from_address || Boolean(errors.from_address)}
+                    {...rows.row('from')}
+                >
+                    {addresses.length === 0 ? (
+                        <Empty href={`${base}/identities`}>Verify a sender first.</Empty>
+                    ) : (
+                        <Select
+                            label="From"
+                            icon="senders"
+                            value={form.data.from_address}
+                            onChange={(address) => form.setData('from_address', address)}
+                            options={addresses.map(({ address }) => ({ value: address, label: address }))}
+                        />
+                    )}
+                    <Problem>{errors.from_address}</Problem>
+                </SettingRow>
+                <SettingRow
+                    label="When"
+                    value={later ? `${weekday.format(at)}, ${when.time}` : 'Right away'}
+                    problem={Boolean(errors.scheduled_at)}
+                    {...rows.row('when')}
+                >
+                    <Tabs
+                        fullWidth
+                        options={{ now: 'Right away', later: 'Pick a time' }}
+                        value={later ? 'later' : 'now'}
+                        onChange={(choice) => setLater(choice === 'later')}
+                    />
+                    {later && (
+                        <>
+                            <div className="grid grid-cols-[1fr_7rem] gap-2">
+                                <input
+                                    type="date"
+                                    aria-label="Date"
+                                    value={when.date}
+                                    min={new Date().toISOString().slice(0, 10)}
+                                    onChange={(event) => setWhen({ ...when, date: event.target.value })}
+                                    className="h-10 rounded-lg border border-line bg-surface px-3 text-ui outline-none focus:border-primary"
+                                />
+                                <select
+                                    aria-label="Time"
+                                    value={when.time}
+                                    onChange={(event) => setWhen({ ...when, time: event.target.value })}
+                                    className="h-10 rounded-lg border border-line bg-surface px-3 text-ui outline-none focus:border-primary"
+                                >
+                                    {times.map((time) => (
+                                        <option key={time}>{time}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <span className="text-xs text-ink-muted">
+                                Your time ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+                            </span>
+                        </>
+                    )}
+                    <Problem>{errors.scheduled_at}</Problem>
+                </SettingRow>
+            </SettingRows>
+
+            <SettingRows>
+                <SettingRow
+                    label="Inactive people"
+                    value={form.data.skip_unengaged ? 'Skipped' : 'Included'}
+                    info={
+                        <span>
+                            People who got 5 or more campaigns in the last 6 months and opened or clicked none. Sending
+                            to them makes inboxes trust you less.
                         </span>
-                    </>
+                    }
+                    {...rows.row('inactive')}
+                >
+                    <Tabs
+                        fullWidth
+                        options={{ skip: 'Skip them', include: 'Include them' }}
+                        value={form.data.skip_unengaged ? 'skip' : 'include'}
+                        onChange={(choice) => form.setData('skip_unengaged', choice === 'skip')}
+                    />
+                </SettingRow>
+                {inboxes.length > 0 && (
+                    <SettingRow
+                        label="Replies"
+                        value={replyInbox?.name ?? 'To the From address'}
+                        info={<span>Replies collected in an inbox show which campaign they answer.</span>}
+                        problem={Boolean(errors.reply_inbox_id)}
+                        {...rows.row('replies')}
+                    >
+                        <RadioCards
+                            name="replies"
+                            value={form.data.reply_inbox_id ?? ''}
+                            onChange={(id) => form.setData('reply_inbox_id', id || null)}
+                            options={[
+                                ...inboxes.map((inbox) => ({ value: inbox.id, title: inbox.name })),
+                                { value: '', title: `To ${form.data.from_address || 'the From address'}` },
+                            ]}
+                        />
+                        <Problem>{errors.reply_inbox_id}</Problem>
+                    </SettingRow>
                 )}
-            </Section>
+                <SettingRow
+                    label="Link tags"
+                    value={linkTagsValue(form.data.link_tags)}
+                    info={
+                        <span>
+                            UTM tags tell Google Analytics and similar tools that a visit came from this email. “Add”
+                            keeps the ones already there.
+                        </span>
+                    }
+                    problem={Boolean(errors.link_tags)}
+                    {...rows.row('tags')}
+                >
+                    <LinkTagsEditor
+                        tags={form.data.link_tags}
+                        campaign={name}
+                        onChange={(tags) => form.setData('link_tags', tags)}
+                    />
+                    <Problem>{errors.link_tags}</Problem>
+                </SettingRow>
+                <SettingRow label="Name" value={name} problem={Boolean(errors.name)} {...rows.row('name')}>
+                    <Field
+                        label="Only you see this"
+                        placeholder={email?.template}
+                        value={form.data.name}
+                        maxLength={255}
+                        onChange={(event) => form.setData('name', event.target.value)}
+                        error={errors.name}
+                    />
+                </SettingRow>
+            </SettingRows>
         </FormDrawer>
     );
 }
 
-function Section({
-    title,
-    note,
-    error,
-    children,
-}: {
-    title: string;
-    note?: string;
-    error?: string;
-    children: React.ReactNode;
-}) {
-    return (
-        <section className="flex flex-col gap-2">
-            <header className="flex items-baseline">
-                <h3 className="m-0 text-ui font-bold">{title}</h3>
-                {note && <span className="ml-auto text-xs text-ink-muted">{note}</span>}
-            </header>
-            {children}
-            {error && <span className="text-xs text-bad">{error}</span>}
-        </section>
-    );
+function Problem({ children }: { children?: string }) {
+    return children ? <span className="text-xs text-bad">{children}</span> : null;
 }
 
 function Select({
+    label,
     icon,
     value,
     onChange,
     options,
 }: {
+    label: string;
     icon: 'audience' | 'senders';
     value: string;
     onChange: (value: string) => void;
@@ -341,9 +353,10 @@ function Select({
         <span className="relative flex items-center">
             <Icon name={icon} className="pointer-events-none absolute left-3 size-4 text-ink-muted" />
             <select
+                aria-label={label}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
-                className="h-11 w-full cursor-pointer rounded-control border border-line bg-surface pr-3 pl-9 text-ui font-semibold text-ink outline-none focus:border-primary"
+                className="h-10 w-full cursor-pointer rounded-control border border-line bg-surface pr-3 pl-9 text-ui font-semibold text-ink outline-none focus:border-primary"
             >
                 {options.map((option) => (
                     <option key={option.value} value={option.value}>

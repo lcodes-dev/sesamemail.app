@@ -9,8 +9,9 @@ import Pill from '@/components/ui/Pill';
 import ProgressBar from '@/components/ui/ProgressBar';
 import AppLayout from '@/layouts/AppLayout';
 import { dateTime, number } from '@/lib/format';
+import { label } from '@/lib/labels';
 import { useQuery, useWorkspace } from '@/lib/hooks';
-import type { ApprovedEmail, CampaignStatus, SenderOption } from '@/types';
+import type { ApprovedEmail, CampaignStatus, LinkTags, SenderOption } from '@/types';
 
 interface Row {
     id: string;
@@ -32,9 +33,10 @@ interface Props {
     emails: ApprovedEmail[];
     inboxes: { id: string; name: string }[];
     reply_inbox_id: string | null;
+    link_tags: LinkTags;
 }
 
-export default function Index({ campaigns, lists, senders, emails, inboxes, reply_inbox_id }: Props) {
+export default function Index({ campaigns, lists, senders, emails, inboxes, reply_inbox_id, link_tags }: Props) {
     const { base } = useWorkspace();
     const [creating, setCreating] = useState(useQuery().has('new'));
 
@@ -72,7 +74,7 @@ export default function Index({ campaigns, lists, senders, emails, inboxes, repl
                                         </Link>
                                     </td>
                                     <td>
-                                        <Pill status={campaign.status}>{campaign.status}</Pill>
+                                        <Pill status={campaign.status}>{label(campaign.status)}</Pill>
                                         {campaign.status === 'scheduled' && campaign.scheduled_at && (
                                             <span className="block text-xs text-ink-muted">
                                                 {dateTime(campaign.scheduled_at)}
@@ -112,6 +114,7 @@ export default function Index({ campaigns, lists, senders, emails, inboxes, repl
                     emails={emails}
                     inboxes={inboxes}
                     reply_inbox_id={reply_inbox_id}
+                    link_tags={link_tags}
                     remembered={campaigns.length > 0}
                     onClose={() => setCreating(false)}
                 />

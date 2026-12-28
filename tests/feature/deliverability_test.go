@@ -148,7 +148,7 @@ func TestACampaignWhoseEmailsBounceStopsItself(t *testing.T) {
 	}
 
 	// Resuming is the person's call: the campaign doesn't stop itself again for the same bounces.
-	if reason := must(actions.ResumeCampaign(client.Context(), &campaign)); reason != "" {
+	if reason := must(actions.ResumeCampaign(client.Context(), &campaign, &s.owner, false)); reason != "" {
 		t.Fatalf("resume = %s", reason)
 	}
 	check(campaigns.Feed(client.Context()))
@@ -166,13 +166,13 @@ func TestACampaignNeedsDMARCOnItsDomain(t *testing.T) {
 	campaign := s.draft(client)
 	check(model.Update(client.Context(), &campaign, db.Values{"from_address": "hi@news.bare.io"}))
 
-	err := actions.LaunchDraft(client.Context(), &campaign)
+	err := actions.LaunchDraft(client.Context(), &campaign, &s.owner, false)
 
 	if err == nil || !strings.Contains(err.Error(), "_dmarc.bare.io") {
 		t.Errorf("err = %v", err)
 	}
 	tests.FakeAWS(client).Publish(dns.TXT, "_dmarc.bare.io", "v=DMARC1; p=reject")
-	check(actions.LaunchDraft(client.Context(), &campaign))
+	check(actions.LaunchDraft(client.Context(), &campaign, &s.owner, false))
 }
 
 func TestACampaignFromALoneAddressNeedsItsDomainVerified(t *testing.T) {
@@ -185,7 +185,7 @@ func TestACampaignFromALoneAddressNeedsItsDomainVerified(t *testing.T) {
 	campaign := s.draft(client)
 	check(model.Update(client.Context(), &campaign, db.Values{"from_address": "me@gmail.example"}))
 
-	err := actions.LaunchDraft(client.Context(), &campaign)
+	err := actions.LaunchDraft(client.Context(), &campaign, &s.owner, false)
 
 	if err == nil || !strings.Contains(err.Error(), "Verify gmail.example as a domain") {
 		t.Errorf("err = %v", err)

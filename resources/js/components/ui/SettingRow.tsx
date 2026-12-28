@@ -11,13 +11,40 @@ interface Props {
     /** Something to press or read at the end of the row, for a setting that doesn't open. */
     action?: React.ReactNode;
     startOpen?: boolean;
+    /** Set both to let the parent decide what's open, such as one row at a time. */
+    open?: boolean;
+    onToggle?: (open: boolean) => void;
+    /** Colours the value when the setting needs attention. */
+    problem?: boolean;
     /** The controls, shown in place once the row is opened. */
     children?: React.ReactNode | ((close: () => void) => React.ReactNode);
 }
 
+/** Keeps one of a form's rows open at a time. */
+export function useOpenRow(first: string | null = null) {
+    const [row, setRow] = useState(first);
+
+    return {
+        row: (name: string) => ({ open: row === name, onToggle: (open: boolean) => setRow(open ? name : null) }),
+        show: setRow,
+    };
+}
+
 /** One setting on one line. Stack several inside a flush Card or a SettingRows box. */
-export default function SettingRow({ label, value, info, action, startOpen = false, children }: Props) {
-    const [open, setOpen] = useState(startOpen);
+export default function SettingRow({
+    label,
+    value,
+    info,
+    action,
+    startOpen = false,
+    open: controlled,
+    onToggle,
+    problem = false,
+    children,
+}: Props) {
+    const [opened, setOpened] = useState(startOpen);
+    const open = controlled ?? opened;
+    const setOpen = onToggle ?? setOpened;
     const toggle = () => setOpen(!open);
 
     return (
@@ -35,7 +62,7 @@ export default function SettingRow({ label, value, info, action, startOpen = fal
                         onClick={toggle}
                         className="flex min-w-0 flex-1 cursor-pointer items-center justify-end gap-2 border-0 bg-transparent p-0 py-1 text-right text-ink-muted hover:text-ink"
                     >
-                        <span className="min-w-0 truncate">{value}</span>
+                        <span className={`min-w-0 truncate ${problem ? 'text-bad' : ''}`}>{value}</span>
                         <Icon name={open ? 'chevron-up' : 'chevron-down'} className="size-4 flex-none" />
                     </button>
                 ) : (

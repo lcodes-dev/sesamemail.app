@@ -2,6 +2,8 @@ package campaigns
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"time"
 
 	"go.laravel.com/date"
@@ -16,6 +18,7 @@ import (
 	"app/access"
 	"app/actions"
 	"app/billing"
+	"app/links"
 	"app/models"
 )
 
@@ -29,8 +32,12 @@ type NewCampaign struct {
 	ScheduledAt       *time.Time `json:"scheduled_at"`
 	// SkipUnengaged leaves out contacts who stopped opening; it's on unless the form says otherwise.
 	SkipUnengaged *bool `json:"skip_unengaged"`
+	// LinkTags are the UTM tags its links get.
+	LinkTags *links.Tags `json:"link_tags"`
 	// Launch starts it as soon as it's saved, rather than leaving a draft.
 	Launch bool `json:"launch"`
+	// SendAnyway launches it although some of its links don't work.
+	SendAnyway bool `json:"send_anyway"`
 }
 
 type Throttle struct {
@@ -64,9 +71,14 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	var replyInboxID *uuid.UUID
+	tags := links.Tags{Mode: links.AddMissing, Source: "newsletter", Medium: "email"}
 	last, err := model.Related[models.Campaign](&workspace, "campaigns").OrderByDesc("created_at").First(r)
 	if err == nil {
 		replyInboxID = last.ReplyInboxID
+		if last.LinkTags != nil {
+			tags = last.LinkTags.V
+			tags.Campaign = ""
+		}
 	} else if !db.IsNotFound(err) {
 		return web.Fail(err)
 	}
@@ -74,6 +86,7 @@ func Index(r *web.Request) *web.Response {
 	return inertia.Render("campaigns/Index", inertia.Props{
 		"inboxes":        inboxes,
 		"reply_inbox_id": replyInboxID,
+		"link_tags":      tags,
 		"campaigns":      campaigns,
 		"lists":          lists,
 		"senders":        senders,
@@ -116,7 +129,13 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	check, err := model.Query[models.LinkCheck]().WhereEq("template_version_id", version.ID).Limit(1).Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return inertia.Render("campaigns/Show", inertia.Props{
+		"link_check": first(check),
 		"list":       list,
 		"version":    version,
 		"recipients": recipients,
@@ -137,6 +156,7 @@ func Store(r *web.Request) *web.Response {
 		rule.Field(&form.FromAddress, rule.Required, rule.Email, rule.Max(254), models.VerifiedSender(&workspace)),
 		rule.Field(&form.TemplateVersionID, rule.Required),
 		rule.Field(&form.SubjectOverride, rule.Max(998)),
+		rule.Field(&form.LinkTags, linkTagsRule),
 		rule.Field(&form.ScheduledAt, rule.Message(rule.After(date.Now(r)), "Pick a time in the future, or send it now.")),
 	)
 	if err != nil {
@@ -210,6 +230,29 @@ func sendRate(ctx context.Context, workspace *models.Workspace, region string) (
 	}
 
 	return &rate, nil
+}
+
+var linkTagsRule = rule.Func(func(_ context.Context, field validation.Field) error {
+	tags, given := field.Value.(links.Tags)
+	if !given {
+		return nil
+	}
+	if !slices.Contains([]links.Mode{links.AddMissing, links.Overwrite, links.Off}, tags.Mode) {
+		return errors.New("Pick how links are tagged.")
+	}
+	if max(len(tags.Source), len(tags.Medium), len(tags.Campaign)) > 100 {
+		return errors.New("Keep each tag under 100 characters.")
+	}
+
+	return nil
+})
+
+func first[T any](found []T) *T {
+	if len(found) == 0 {
+		return nil
+	}
+
+	return &found[0]
 }
 
 type replyInbox struct {

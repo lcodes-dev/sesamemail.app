@@ -173,7 +173,11 @@ func Approve(ctx context.Context, template *models.Template, version *models.Tem
 			return err
 		}
 
-		return model.Update(ctx, template, db.Values{"approved_version_id": version.ID})
+		if err := model.Update(ctx, template, db.Values{"approved_version_id": version.ID}); err != nil {
+			return err
+		}
+
+		return StartLinkCheck(ctx, version)
 	})
 }
 

@@ -13,12 +13,14 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/str"
 	"go.laravel.com/urls"
 	"uuid"
 
 	"app/actions"
 	"app/audience"
 	"app/billing"
+	"app/dns"
 	"app/events"
 	"app/models"
 	"app/notifications"
@@ -119,7 +121,11 @@ func loadCampaignFeeding(ctx context.Context, campaign *models.Campaign) (*feedi
 	if campaign.SubjectOverride != nil {
 		subject = *campaign.SubjectOverride
 	}
-	compiled, err := actions.CompileTemplate(subject, version.HTML, version.Text)
+	html, err := tagged(ctx, campaign, version.HTML)
+	if err != nil {
+		return nil, err
+	}
+	compiled, err := actions.CompileTemplate(subject, html, version.Text)
 	if err != nil {
 		return nil, pause(ctx, &workspace, campaign, "the template doesn't compile: "+err.Error())
 	}
@@ -137,6 +143,29 @@ func loadCampaignFeeding(ctx context.Context, campaign *models.Campaign) (*feedi
 		replyTo:   replyTo,
 		warmup:    warmup,
 	}, nil
+}
+
+// tagged is the email's source with the campaign's UTM tags in its links, so each recipient's copy has them.
+func tagged(ctx context.Context, campaign *models.Campaign, html string) (string, error) {
+	if campaign.LinkTags == nil {
+		return html, nil
+	}
+	tags := campaign.LinkTags.V
+	if tags.Campaign == "" {
+		tags.Campaign = str.Slug(campaign.Name)
+	}
+	domains, err := model.Query[models.Identity]().
+		WhereEq("workspace_id", campaign.WorkspaceID).
+		WhereEq("kind", models.DomainIdentity).
+		Pluck[string](ctx, "name")
+	if err != nil {
+		return "", err
+	}
+	for i, domain := range domains {
+		domains[i] = dns.OrganizationalDomain(domain)
+	}
+
+	return tags.Apply(html, domains), nil
 }
 
 func campaignReplyTo(ctx context.Context, campaign *models.Campaign) ([]string, error) {
