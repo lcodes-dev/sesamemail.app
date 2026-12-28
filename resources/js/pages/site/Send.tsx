@@ -127,7 +127,7 @@ export default function Send() {
                                 </span>
                             </div>
                         </div>
-                        <div className="callout" style={{ right: '0', top: '300px', rotate: '2.5deg' }}>
+                        <div className="callout" style={{ right: '0', top: '460px', rotate: '2.5deg' }}>
                             <span className="tile" style={{ '--c': 'var(--p-green)' } as React.CSSProperties}>
                                 <HeroIcon name="shield-check" variant="outline" />
                             </span>

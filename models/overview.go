@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"uuid"
 )
@@ -93,26 +94,37 @@ type CampaignUnderWay struct {
 	Opened       int64          `json:"opened"`
 	Clicked      int64          `json:"clicked"`
 	Unsubscribed int64          `json:"unsubscribed"`
+	StartedAt    time.Time      `json:"-"`
 }
 
+// CampaignsSendingNow counts engagement the way each campaign's own page does.
 func CampaignsSendingNow(ctx context.Context, workspaceID uuid.UUID) ([]CampaignUnderWay, error) {
-	return db.Select[CampaignUnderWay](ctx, `
+	campaigns, err := db.Select[CampaignUnderWay](ctx, `
 		select campaigns.id, campaigns.name, coalesce(contact_lists.name, '') as list_name, campaigns.status, campaigns.total,
-		       campaigns.sent, campaigns.failed, campaigns.rate,
+		       campaigns.sent, campaigns.failed, campaigns.rate, campaigns.started_at,
 		       (select count(*) from campaign_recipients
-		        where campaign_id = campaigns.id and status in (?, ?)) as remaining,
-		       engagement.delivered, engagement.opened, engagement.clicked, engagement.unsubscribed
+		        where campaign_id = campaigns.id and status in (?, ?)) as remaining
 		from campaigns
 		left join contact_lists on contact_lists.id = campaigns.list_id
-		cross join lateral (
-			select count(distinct campaign_recipient_id) filter (where event_type = ?) as delivered,
-			       count(distinct campaign_recipient_id) filter (where event_type = ?) as opened,
-			       count(distinct campaign_recipient_id) filter (where event_type = ?) as clicked,
-			       count(distinct campaign_recipient_id) filter (where event_type = ?) as unsubscribed
-			from email_events where campaign_id = campaigns.id
-		) engagement
 		where campaigns.workspace_id = ? and campaigns.status in (?, ?) and campaigns.started_at is not null
 		order by campaigns.started_at`,
-		RecipientQueued, RecipientSending, DeliveryEvent, OpenEvent, ClickEvent, SubscriptionEvent,
-		workspaceID, CampaignSending, CampaignPaused)
+		RecipientQueued, RecipientSending, workspaceID, CampaignSending, CampaignPaused)
+	if err != nil {
+		return nil, err
+	}
+	for i := range campaigns {
+		campaign := &campaigns[i]
+		results, err := DeliveryStatsOf(ctx, StatsQuery{
+			WorkspaceID: workspaceID, From: campaign.StartedAt, To: date.Now(ctx).Add(time.Second), CampaignID: &campaign.ID,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, result := range results {
+			campaign.Delivered, campaign.Opened = result.Delivered, result.Opened
+			campaign.Clicked, campaign.Unsubscribed = result.Clicked, result.Unsubscribed
+		}
+	}
+
+	return campaigns, nil
 }
