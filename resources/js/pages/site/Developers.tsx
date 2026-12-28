@@ -276,6 +276,66 @@ export default function Developers() {
                     </div>
                 </div>
             </section>
+            <section id="dv-mailgun" className="ps-sec">
+                <div className="wrap dv-split">
+                    <div className="dv-put" id="mailgun-example">
+                        <span
+                            className="blob"
+                            style={
+                                {
+                                    '--c': 'rgb(255 252 248 / .55)',
+                                    width: '160px',
+                                    height: '212px',
+                                    right: '-50px',
+                                    top: '-60px',
+                                    rotate: '-20deg',
+                                } as React.CSSProperties
+                            }
+                        />
+                        <div className="code">
+                            <div className="code-tabs">
+                                <span className="on">Self-hosted Ghost</span>
+                                <span className="meth">config.production.json</span>
+                            </div>
+                            <pre>
+                                {'"bulkEmail": {\n  "mailgun": {\n    '}
+                                <del>{'"baseUrl": "https://api.mailgun.net/v3",'}</del>
+                                {'\n    "baseUrl": '}
+                                <span className="y">{'"https://sesamemail.app/v3"'}</span>
+                                {',\n    "apiKey": '}
+                                <span className="y">
+                                    {'"ssm_live_\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"'}
+                                </span>
+                                {',\n    "domain": '}
+                                <span className="s">{'"news.fiorelli.it"'}</span>
+                                {'\n  }\n}'}
+                            </pre>
+                        </div>
+                    </div>
+                    <div>
+                        <span className="kicker">
+                            <span className="pip" />
+                            Mailgun-compatible API
+                        </span>
+                        <h2 className="sec-title">
+                            Switch from Mailgun,
+                            <br />
+                            keep your code.
+                        </h2>
+                        <p className="sec-lead">
+                            Apps that send through Mailgun can send through Sesame instead. Change the address and the
+                            key. Before switching, you can import your suppressions from Mailgun.
+                        </p>
+                        <p className="mg-note">
+                            Covers sending, reading events and removing suppressions. Sending in bulk, as Ghost's
+                            newsletters do, needs the Marketing add-on.
+                        </p>
+                        <Link className="btn ghost" href="/docs/api#mailgun">
+                            Moving from Mailgun <HeroIcon name="arrow-right" variant="mini" />
+                        </Link>
+                    </div>
+                </div>
+            </section>
             <section id="dv-keys" className="ps-sec">
                 <span
                     className="blob"
