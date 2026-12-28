@@ -95,6 +95,8 @@ export default function ReplyComposer({
         form.post(`${path}/${mode === 'reply' ? 'replies' : 'notes'}`, {
             preserveScroll: true,
             preserveState: true,
+            // As JSON, a reply without files would send an empty list, which isn't an upload.
+            forceFormData: mode === 'reply',
             onSuccess: () => form.reset(),
         });
     };
