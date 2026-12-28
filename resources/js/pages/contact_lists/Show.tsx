@@ -7,7 +7,7 @@ import { FormDrawer } from '@/components/ui/Drawer';
 import Field, { CheckboxField } from '@/components/ui/Field';
 import ImportContacts from '@/components/marketing/ImportContacts';
 import ListForm from '@/components/marketing/ListForm';
-import PublicPages from '@/components/marketing/PublicPages';
+import PublishingCard from '@/components/marketing/PublishingCard';
 import SegmentsCard from '@/components/marketing/Segments';
 import Info from '@/components/ui/Info';
 import LoadMore from '@/components/ui/LoadMore';
@@ -21,6 +21,7 @@ import type {
     Contact,
     ContactImport,
     ContactList,
+    Feed,
     FilterOptions,
     MemberCounts,
     MemberStatus,
@@ -39,6 +40,7 @@ interface Props {
     senders: SenderOption[];
     segments: Segment[];
     signup_form: SignupForm | null;
+    feed: Feed | null;
     filter_options: FilterOptions;
 }
 
@@ -56,6 +58,7 @@ export default function Show({
     senders,
     segments,
     signup_form,
+    feed,
     filter_options,
 }: Props) {
     const { base } = useWorkspace();
@@ -84,7 +87,14 @@ export default function Show({
             <div className="flex flex-col gap-3">
                 {latest && <ImportProgress latest={latest} />}
                 <SegmentsCard path={path} listId={list.id} segments={segments} options={filter_options} />
-                <PublicPages list={list} form={signup_form} path={path} />
+                <PublishingCard
+                    list={list}
+                    form={signup_form}
+                    path={path}
+                    feed={feed}
+                    senders={senders}
+                    segments={segments}
+                />
                 <Card flush>
                     <div className="flex flex-wrap gap-1.5 border-b border-line px-3.5 py-2.5">
                         {([null, 'subscribed', 'pending', 'unsubscribed'] as const).map((status) => (

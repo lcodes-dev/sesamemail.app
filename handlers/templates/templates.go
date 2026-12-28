@@ -17,28 +17,33 @@ import (
 )
 
 type NewTemplate struct {
-	Name string              `json:"name"`
-	Kind models.TemplateKind `json:"kind"`
+	Name   string                `json:"name"`
+	Kind   models.TemplateKind   `json:"kind"`
+	Format models.TemplateFormat `json:"format"`
 }
 
 func (f *NewTemplate) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
 		rule.Field(&f.Kind, rule.Required, rule.In(models.TemplateMarketing, models.TemplateTransactional)),
+		rule.Field(&f.Format, rule.In(models.FormatHTML, models.FormatMarkdown)),
 	)
 }
 
 type SaveVersion struct {
-	Subject string  `json:"subject"`
-	HTML    string  `json:"html"`
-	Text    *string `json:"text"`
-	Note    *string `json:"note"`
+	Subject string `json:"subject"`
+	// HTML or Markdown, whichever the template is written in.
+	HTML     string  `json:"html"`
+	Markdown *string `json:"markdown"`
+	Text     *string `json:"text"`
+	Note     *string `json:"note"`
 }
 
 func (f *SaveVersion) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Subject, rule.Required, rule.Max(998)),
-		rule.Field(&f.HTML, rule.Required, rule.Max(1_000_000)),
+		rule.Field(&f.HTML, rule.When(f.Markdown == nil, rule.Required), rule.Max(1_000_000)),
+		rule.Field(&f.Markdown, rule.Max(500_000)),
 		rule.Field(&f.Text, rule.Max(1_000_000)),
 		rule.Field(&f.Note, rule.Max(1000)),
 	)
@@ -100,6 +105,7 @@ func Show(r *web.Request) *web.Response {
 
 	return inertia.Render("templates/Show", inertia.Props{
 		"assets":   assets,
+		"layout":   workspace.Layout(),
 		"template": template,
 		"draft":    draft.version,
 		"versions": versions,
@@ -161,9 +167,10 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	template, _, err := actions.CreateTemplate(r, &workspace, actions.Author{User: models.CurrentUser(r)}, actions.NewTemplate{
-		Name:  form.Name,
-		Kind:  form.Kind,
-		Draft: actions.StarterDraft(form.Kind),
+		Name:   form.Name,
+		Kind:   form.Kind,
+		Format: form.Format,
+		Draft:  actions.StarterDraft(form.Kind, form.Format),
 	})
 	if err != nil {
 		return web.Fail(err)
@@ -182,7 +189,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	draft := actions.Draft{Subject: form.Subject, HTML: form.HTML, Text: form.Text, Note: form.Note}
+	draft := actions.Draft{Subject: form.Subject, HTML: form.HTML, Markdown: form.Markdown, Text: form.Text, Note: form.Note}
 	version, err := actions.SaveVersion(r, &template, draft, actions.Author{User: models.CurrentUser(r)})
 	if err != nil {
 		return web.Fail(err)

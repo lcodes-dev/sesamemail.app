@@ -1,4 +1,4 @@
-import { router, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
@@ -150,7 +150,11 @@ export default function Show({
                             },
                             {
                                 label: 'Email',
-                                value: `v${version.number}: ${campaign.subject_override ?? version.subject}`,
+                                value: (
+                                    <Link href={`${base}/templates/${version.template_id}`}>
+                                        v{version.number}: {campaign.subject_override ?? version.subject}
+                                    </Link>
+                                ),
                             },
                             {
                                 label: campaign.started_at ? 'Started' : 'Starts',

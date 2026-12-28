@@ -24,6 +24,8 @@ func marketingRoutes(route *routing.Router) {
 		})
 		route.Resource("segment-previews", routing.Resource{Store: contactlists.SegmentPreviews{}.Store})
 		route.Singleton("signup-form", routing.Singleton{Update: contactlists.SignupForm{}.Update})
+		route.Singleton("feed", routing.Singleton{Store: contactlists.Feed{}.Store, Update: contactlists.Feed{}.Update, Destroy: contactlists.Feed{}.Destroy})
+		route.Resource("feed-drafts", routing.Resource{Store: contactlists.FeedDrafts{}.Store})
 		route.Singleton("archive", routing.Singleton{Update: contactlists.Archive{}.Update})
 		route.Resource("contact-imports", routing.Resource{Store: contactlists.Imports{}.Store})
 	})

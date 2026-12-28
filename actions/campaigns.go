@@ -344,6 +344,9 @@ func publicAppURL(raw string) bool {
 
 // LaunchDraft schedules the draft, or starts it when it has no time set, once its sender can still send.
 func LaunchDraft(ctx context.Context, campaign *models.Campaign, user *models.User, sendAnyway bool) error {
+	if err := approveIssue(ctx, campaign, user); err != nil {
+		return err
+	}
 	sender, reason, err := campaignReady(ctx, campaign)
 	if err != nil {
 		return err
@@ -356,6 +359,30 @@ func LaunchDraft(ctx context.Context, campaign *models.Campaign, user *models.Us
 	}
 
 	return LaunchCampaign(ctx, campaign, &sender)
+}
+
+// approveIssue takes sending an issue made from a feed as approving it: its campaign is where people review it.
+func approveIssue(ctx context.Context, campaign *models.Campaign, user *models.User) error {
+	if campaign.FeedID == nil {
+		return nil
+	}
+	approved, err := model.Query[models.TemplateApproval]().WhereEq("template_version_id", campaign.TemplateVersionID).Exists(ctx)
+	if err != nil || approved {
+		return err
+	}
+	version, err := model.Find[models.TemplateVersion](ctx, campaign.TemplateVersionID)
+	if err != nil {
+		return err
+	}
+	if version.HasErrors() {
+		return Invalid("campaign", "Fix the errors in this email first.")
+	}
+	template, err := model.Find[models.Template](ctx, version.TemplateID)
+	if err != nil {
+		return err
+	}
+
+	return Approve(ctx, &template, &version, user)
 }
 
 // LaunchCampaign starts the campaign now, or holds it until its time comes.

@@ -106,6 +106,14 @@ func Show(r *web.Request) *web.Response {
 
 			return &form, err
 		}),
+		"feed": inertia.Lazy(func(ctx context.Context) (*models.Feed, error) {
+			feed, err := model.Query[models.Feed]().WhereEq("list_id", list.ID).First(ctx)
+			if db.IsNotFound(err) {
+				return nil, nil
+			}
+
+			return &feed, err
+		}),
 		"list": list,
 		"segments": inertia.Lazy(func(ctx context.Context) ([]models.Segment, error) {
 			return model.Related[models.Segment](&list, "segments").OrderBy("name").Get(ctx)

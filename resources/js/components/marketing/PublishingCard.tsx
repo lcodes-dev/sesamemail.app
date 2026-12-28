@@ -1,12 +1,13 @@
 import { router, useForm } from '@inertiajs/react';
 
+import BlogNewsletter from '@/components/marketing/BlogNewsletter';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import CopyField from '@/components/ui/CopyField';
 import Field, { CheckboxField, TextareaField } from '@/components/ui/Field';
 import SettingRow from '@/components/ui/SettingRow';
 import { useToast } from '@/components/ui/Toast';
-import type { ContactList, SignupForm } from '@/types';
+import type { ContactList, Feed, Segment, SenderOption, SignupForm } from '@/types';
 
 const mostFields = 5;
 
@@ -16,10 +17,17 @@ interface Props {
     path: string;
 }
 
-/** The list's pages for people outside the workspace: where they sign up, and where they read past campaigns. */
-export default function PublicPages({ list, form, path }: Props) {
+/** How the list grows and gets its issues: a sign-up form, an archive, and a blog that fills it. */
+export default function PublishingCard({
+    list,
+    form,
+    path,
+    feed,
+    senders,
+    segments,
+}: Props & { feed: Feed | null; senders: SenderOption[]; segments: Segment[] }) {
     return (
-        <Card title="Public pages" flush>
+        <Card title="Publishing" flush>
             <SettingRow
                 label="Sign-up form"
                 value={form?.enabled ? 'On' : 'Off'}
@@ -44,6 +52,7 @@ export default function PublicPages({ list, form, path }: Props) {
             >
                 <ArchiveEditor list={list} path={path} />
             </SettingRow>
+            <BlogNewsletter feed={feed} path={path} senders={senders} segments={segments} />
         </Card>
     );
 }

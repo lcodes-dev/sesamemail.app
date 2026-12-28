@@ -8,15 +8,17 @@ import (
 )
 
 type Template struct {
-	ID                uuid.UUID    `json:"id"`
-	WorkspaceID       uuid.UUID    `json:"workspace_id"`
-	Name              string       `json:"name"`
-	Slug              string       `json:"slug"`
-	Kind              TemplateKind `json:"kind"`
-	DraftVersionID    *uuid.UUID   `json:"draft_version_id"`
-	ApprovedVersionID *uuid.UUID   `json:"approved_version_id"`
-	CreatedAt         time.Time    `json:"created_at"`
-	UpdatedAt         time.Time    `json:"updated_at"`
+	ID          uuid.UUID    `json:"id"`
+	WorkspaceID uuid.UUID    `json:"workspace_id"`
+	Name        string       `json:"name"`
+	Slug        string       `json:"slug"`
+	Kind        TemplateKind `json:"kind"`
+	// Format is what it's written in. A Markdown template's HTML is made from its Markdown on every save.
+	Format            TemplateFormat `json:"format" db:",default"`
+	DraftVersionID    *uuid.UUID     `json:"draft_version_id"`
+	ApprovedVersionID *uuid.UUID     `json:"approved_version_id"`
+	CreatedAt         time.Time      `json:"created_at"`
+	UpdatedAt         time.Time      `json:"updated_at"`
 
 	Workspace       *Workspace        `json:"workspace,omitzero" model:"belongs_to"`
 	DraftVersion    *TemplateVersion  `json:"draft_version,omitzero" model:"belongs_to"`
@@ -31,6 +33,13 @@ const (
 	TemplateTransactional TemplateKind = "transactional"
 )
 
+type TemplateFormat string
+
+const (
+	FormatHTML     TemplateFormat = "html"
+	FormatMarkdown TemplateFormat = "markdown"
+)
+
 // TemplateVersion is one save of a template; a version never changes once written.
 type TemplateVersion struct {
 	ID             uuid.UUID            `json:"id"`
@@ -40,6 +49,7 @@ type TemplateVersion struct {
 	Subject        string               `json:"subject"`
 	HTML           string               `json:"html" db:"html"`
 	Text           *string              `json:"text"`
+	Markdown       *string              `json:"markdown"`
 	CreatedByUser  *uuid.UUID           `json:"created_by_user"`
 	CreatedByToken *uuid.UUID           `json:"created_by_token"`
 	Source         VersionSource        `json:"source"`

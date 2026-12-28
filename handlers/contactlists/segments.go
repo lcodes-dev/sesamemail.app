@@ -93,6 +93,13 @@ func (Segments) Destroy(r *web.Request) *web.Response {
 	} else if !db.IsNotFound(err) {
 		return web.Fail(err)
 	}
+	feeding, err := model.Query[models.Feed]().WhereEq("segment_id", segment.ID).Exists(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if feeding {
+		return web.Invalid("segment", "This list’s blog newsletter goes to this segment. Pick another there first.")
+	}
 	if err := model.Delete(r, &segment); err != nil {
 		return web.Fail(err)
 	}

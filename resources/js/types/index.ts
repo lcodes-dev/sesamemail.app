@@ -235,6 +235,23 @@ export interface SignupForm {
     allowed_origins: string[];
 }
 
+export type FeedMode = 'each' | 'daily' | 'weekly';
+
+export interface Feed {
+    id: string;
+    url: string;
+    title: string;
+    mode: FeedMode;
+    weekday: number;
+    hour: number;
+    time_zone: string;
+    from_address: string;
+    segment_id: string | null;
+    auto_send: boolean;
+    next_at: string;
+    problem: string | null;
+}
+
 /** A sign-up form as visitors see it. */
 export interface PublicForm {
     id: string;
@@ -278,6 +295,7 @@ export interface Contact {
 }
 
 export type TemplateKind = 'marketing' | 'transactional';
+export type TemplateFormat = 'html' | 'markdown';
 
 export interface LintIssue {
     level: 'error' | 'warning';
@@ -289,16 +307,19 @@ export interface Template {
     name: string;
     slug: string;
     kind: TemplateKind;
+    format: TemplateFormat;
     draft_version_id: string | null;
     approved_version_id: string | null;
 }
 
 export interface TemplateVersion {
     id: string;
+    template_id: string;
     number: number;
     subject: string;
     html: string;
     text: string | null;
+    markdown: string | null;
     source: 'ui' | 'mcp';
     note: string | null;
     lint: LintIssue[];
@@ -333,6 +354,7 @@ export interface Campaign {
     audience_filter: AudienceFilter | null;
     pace: PaceName | null;
     published_at: string | null;
+    feed_id: string | null;
     test_ends_at: string | null;
     winner_variant_id: string | null;
     created_at: string;

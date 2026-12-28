@@ -25,14 +25,37 @@ type templateRef struct {
 }
 
 type content struct {
-	Subject string  `json:"subject" jsonschema:"The subject line. Jinja, like the body: {{ first_name }}."`
-	HTML    string  `json:"html" jsonschema:"The HTML body. Marketing emails need an {{ unsubscribe_url }} link."`
-	Text    *string `json:"text,omitempty" jsonschema:"An optional plain-text body."`
-	Note    *string `json:"note,omitempty" jsonschema:"What was asked for, in a sentence. People see it next to the version in Sesame."`
+	Subject  string  `json:"subject" jsonschema:"The subject line. Jinja, like the body: {{ first_name }}."`
+	HTML     string  `json:"html,omitempty" jsonschema:"The HTML body. Marketing emails need an {{ unsubscribe_url }} link."`
+	Markdown *string `json:"markdown,omitempty" jsonschema:"The body in Markdown instead of HTML. Sesame adds the workspace's logo, colors and footer, with the unsubscribe link. A button is [Text]{.button}(https://…). A template stays in the format it was created in."`
+	Text     *string `json:"text,omitempty" jsonschema:"An optional plain-text body."`
+	Note     *string `json:"note,omitempty" jsonschema:"What was asked for, in a sentence. People see it next to the version in Sesame."`
 }
 
 func (c content) draft() actions.Draft {
-	return actions.Draft{Subject: c.Subject, HTML: c.HTML, Text: c.Text, Note: c.Note}
+	return actions.Draft{Subject: c.Subject, HTML: c.HTML, Markdown: c.Markdown, Text: c.Text, Note: c.Note}
+}
+
+func (c content) format() models.TemplateFormat {
+	if c.Markdown != nil {
+		return models.FormatMarkdown
+	}
+
+	return models.FormatHTML
+}
+
+// fits says why content can't be saved on a template written in the format, or nil.
+func (c content) fits(format models.TemplateFormat) error {
+	switch {
+	case c.format() != format && format == models.FormatMarkdown:
+		return refusal("This template is written in Markdown: send markdown instead of html.")
+	case c.format() != format:
+		return refusal("This template is written in HTML: send html instead of markdown.")
+	case format == models.FormatHTML && strings.TrimSpace(c.HTML) == "":
+		return refusal("Send the body as html or markdown.")
+	}
+
+	return nil
 }
 
 type newTemplate struct {
@@ -90,6 +113,7 @@ type templateResponse struct {
 	Slug     string                  `json:"slug"`
 	Name     string                  `json:"name"`
 	Kind     models.TemplateKind     `json:"kind"`
+	Format   models.TemplateFormat   `json:"format"`
 	Draft    *models.TemplateVersion `json:"draft"`
 	Approved *models.TemplateVersion `json:"approved"`
 }
@@ -207,6 +231,7 @@ func getTemplate(ctx context.Context, token *models.PersonalAccessToken, in temp
 	return templateResponse{
 		Slug:     template.Slug,
 		Name:     template.Name,
+		Format:   template.Format,
 		Kind:     template.Kind,
 		Draft:    draft,
 		Approved: approved,
@@ -251,14 +276,18 @@ func createTemplate(ctx context.Context, token *models.PersonalAccessToken, in n
 	if in.Kind != models.TemplateMarketing && in.Kind != models.TemplateTransactional {
 		return nil, refusal(`kind is "marketing" or "transactional".`)
 	}
+	if err := in.fits(in.format()); err != nil {
+		return nil, err
+	}
 	workspace, err := workspaceFor(ctx, token, in.Workspace)
 	if err != nil {
 		return nil, err
 	}
 	template, version, err := actions.CreateTemplate(ctx, &workspace, actions.Author{Token: token}, actions.NewTemplate{
-		Name:  in.Name,
-		Kind:  in.Kind,
-		Draft: in.draft(),
+		Name:   in.Name,
+		Kind:   in.Kind,
+		Format: in.format(),
+		Draft:  in.draft(),
 	})
 	if err != nil {
 		return nil, err
@@ -277,6 +306,9 @@ func updateTemplate(ctx context.Context, token *models.PersonalAccessToken, in e
 	}
 	template, err := find(ctx, &workspace, in.Template)
 	if err != nil {
+		return nil, err
+	}
+	if err := in.fits(template.Format); err != nil {
 		return nil, err
 	}
 	version, err := actions.SaveVersion(ctx, &template, in.draft(), actions.Author{Token: token})

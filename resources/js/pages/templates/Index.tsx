@@ -9,9 +9,10 @@ import Field from '@/components/ui/Field';
 import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
 import RadioCards from '@/components/ui/RadioCards';
+import Tabs from '@/components/ui/Tabs';
 import AppLayout from '@/layouts/AppLayout';
 import { useQuery, useWorkspace } from '@/lib/hooks';
-import type { TemplateKind } from '@/types';
+import type { TemplateFormat, TemplateKind } from '@/types';
 
 interface Row {
     id: string;
@@ -91,7 +92,11 @@ export default function Index({ templates, ai }: { templates: Row[]; ai: AiPanel
 
 function NewTemplate({ onClose }: { onClose: () => void }) {
     const { base } = useWorkspace();
-    const form = useForm<{ name: string; kind: TemplateKind }>({ name: '', kind: 'marketing' });
+    const form = useForm<{ name: string; kind: TemplateKind; format: TemplateFormat }>({
+        name: '',
+        kind: 'marketing',
+        format: 'markdown',
+    });
 
     return (
         <FormDrawer
@@ -125,6 +130,20 @@ function NewTemplate({ onClose }: { onClose: () => void }) {
                     },
                 ]}
             />
+            <div className="flex flex-col gap-1.5">
+                <span className="text-ui font-semibold text-ink-muted">Write it in</span>
+                <Tabs
+                    fullWidth
+                    options={{ markdown: 'Markdown', html: 'HTML' }}
+                    value={form.data.format}
+                    onChange={(format) => form.setData('format', format)}
+                />
+                <span className="text-xs text-ink-muted">
+                    {form.data.format === 'markdown'
+                        ? 'You write the text. Sesame adds your logo, colours and unsubscribe link.'
+                        : 'You write the whole email, down to the last tag.'}
+                </span>
+            </div>
         </FormDrawer>
     );
 }

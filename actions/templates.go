@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/str"
 	"uuid"
 
+	"app/markdown"
 	"app/models"
 )
 
@@ -26,9 +27,10 @@ func AllowedTemplateAssetMIME(contentType string) bool {
 }
 
 type NewTemplate struct {
-	Name  string
-	Kind  models.TemplateKind
-	Draft Draft
+	Name   string
+	Kind   models.TemplateKind
+	Format models.TemplateFormat
+	Draft  Draft
 }
 
 type TemplateAssetView struct {
@@ -42,7 +44,9 @@ type Draft struct {
 	Subject string
 	HTML    string
 	Text    *string
-	Note    *string
+	// Markdown is what a Markdown template's HTML is made from; HTML is ignored then.
+	Markdown *string
+	Note     *string
 }
 
 // Author is who saved a version: a person in Sesame, or an AI harness by its token. Zero for seeds and tests.
@@ -52,7 +56,13 @@ type Author struct {
 }
 
 // StarterDraft is the default first version of a template created from the editor.
-func StarterDraft(kind models.TemplateKind) Draft {
+func StarterDraft(kind models.TemplateKind, format models.TemplateFormat) Draft {
+	if format == models.FormatMarkdown {
+		return Draft{
+			Subject:  `Hello {{ first_name | default("there") }}`,
+			Markdown: new("Hi {{ first_name | default(\"there\") }},\n\nWrite your email here.\n"),
+		}
+	}
 	footer := ""
 	if kind == models.TemplateMarketing {
 		footer = "\n<p><a href=\"{{ unsubscribe_url }}\">Unsubscribe</a></p>"
@@ -76,6 +86,7 @@ func CreateTemplate(ctx context.Context, workspace *models.Workspace, author Aut
 			Name:        input.Name,
 			Slug:        slug,
 			Kind:        input.Kind,
+			Format:      input.Format,
 		}
 		if err := model.Create(ctx, &template); err != nil {
 			return err
@@ -113,7 +124,15 @@ func saveVersion(ctx context.Context, template *models.Template, draft Draft, au
 	if err != nil {
 		return current, err
 	}
-	if template.DraftVersionID != nil && current.Subject == draft.Subject && current.HTML == draft.HTML && models.EqualString(current.Text, draft.Text) {
+	if template.Format == models.FormatMarkdown {
+		if draft.HTML, err = htmlOf(ctx, template, draft.Markdown); err != nil {
+			return current, err
+		}
+	} else {
+		draft.Markdown = nil
+	}
+	if template.DraftVersionID != nil && current.Subject == draft.Subject && current.HTML == draft.HTML &&
+		models.EqualString(current.Text, draft.Text) && models.EqualString(current.Markdown, draft.Markdown) {
 		return current, nil
 	}
 
@@ -132,6 +151,7 @@ func saveVersion(ctx context.Context, template *models.Template, draft Draft, au
 		Subject:     draft.Subject,
 		HTML:        draft.HTML,
 		Text:        draft.Text,
+		Markdown:    draft.Markdown,
 		Source:      models.SourceUI,
 		Note:        draft.Note,
 		Lint:        db.JSON[[]models.LintIssue]{V: lint},
@@ -146,7 +166,30 @@ func saveVersion(ctx context.Context, template *models.Template, draft Draft, au
 		return version, err
 	}
 
+	if author.User != nil || author.Token != nil {
+		// An issue made from a feed and still waiting for review goes out with the edits made during it.
+		_, err := model.Query[models.Campaign]().
+			WhereEq("template_version_id", current.ID).WhereNotNull("feed_id").WhereEq("status", models.CampaignDraft).
+			Update(ctx, db.Values{"template_version_id": version.ID})
+		if err != nil {
+			return version, err
+		}
+	}
+
 	return version, model.Update(ctx, template, db.Values{"draft_version_id": version.ID})
+}
+
+// htmlOf puts a Markdown template's text in the workspace's layout. Versions keep the layout they were saved with.
+func htmlOf(ctx context.Context, template *models.Template, source *string) (string, error) {
+	if source == nil || strings.TrimSpace(*source) == "" {
+		return "", Invalid("markdown", "Write something first.")
+	}
+	workspace, err := model.Find[models.Workspace](ctx, template.WorkspaceID)
+	if err != nil {
+		return "", err
+	}
+
+	return markdown.HTML(*source, workspace.Layout(), template.Kind == models.TemplateMarketing)
 }
 
 func nextVersion(ctx context.Context, template *models.Template) (int, error) {
@@ -166,9 +209,13 @@ func CurrentDraft(ctx context.Context, template *models.Template) (models.Templa
 	return model.Find[models.TemplateVersion](ctx, *template.DraftVersionID)
 }
 
+// Approve lets campaigns use the version. Without a user it's an issue of a feed that sends on its own.
 func Approve(ctx context.Context, template *models.Template, version *models.TemplateVersion, user *models.User) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		approval := models.TemplateApproval{TemplateID: template.ID, TemplateVersionID: version.ID, ApprovedBy: &user.ID}
+		approval := models.TemplateApproval{TemplateID: template.ID, TemplateVersionID: version.ID}
+		if user != nil {
+			approval.ApprovedBy = &user.ID
+		}
 		if err := model.Create(ctx, &approval); err != nil {
 			return err
 		}

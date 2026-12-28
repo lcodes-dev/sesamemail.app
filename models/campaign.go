@@ -62,10 +62,12 @@ type Campaign struct {
 	// LinkTags are the UTM tags its links get. Campaigns from before there were any have none.
 	LinkTags *db.JSON[links.Tags] `json:"link_tags"`
 	// SendsBrokenLinks is set once a person chose to send it although some links don't work.
-	SendsBrokenLinks bool       `json:"sends_broken_links"`
-	CreatedBy        *uuid.UUID `json:"created_by"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	SendsBrokenLinks bool `json:"sends_broken_links"`
+	// FeedID is the RSS feed it was made from.
+	FeedID    *uuid.UUID `json:"feed_id"`
+	CreatedBy *uuid.UUID `json:"created_by"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 
 	Workspace      *Workspace          `json:"workspace,omitzero" model:"belongs_to"`
 	Recipients     []CampaignRecipient `json:"recipients,omitzero" model:"has_many"`
