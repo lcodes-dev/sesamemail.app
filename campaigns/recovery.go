@@ -118,8 +118,17 @@ func markBlocked(ctx context.Context, workspace *models.Workspace, identity *mod
 		return err
 	}
 	lines := []string{"Campaigns to " + Named(standing.Provider) + " addresses wait for now. Everyone else still gets them, and so does account email."}
-	if region, err := model.Find[models.ConnectionRegion](ctx, identity.ConnectionRegionID); err == nil && region.DedicatedPool == nil {
+	region, err := model.Find[models.ConnectionRegion](ctx, identity.ConnectionRegionID)
+	if err != nil {
+		return err
+	}
+	if region.DedicatedPool == nil {
 		lines = append(lines, "The block is on a server Amazon shares between senders, so there’s nothing you need to do. Sesame tries a few emails a day and starts again when they get through.")
+	} else {
+		lines = append(lines, "The block may be on one of your dedicated IPs, and getting it lifted is up to you. The provider said: "+reply)
+		if standing.Provider == models.Microsoft {
+			lines = append(lines, "Ask Microsoft at https://olcsupport.office.com with the IP and that text. If an automatic answer says it isn’t blocked, reply to it: a person reads replies.")
+		}
 	}
 
 	return notifications.TellOwners(ctx, workspace, notifications.Notice{

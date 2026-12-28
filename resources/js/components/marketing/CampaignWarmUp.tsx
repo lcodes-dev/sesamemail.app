@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import PacePicker, { PaceInfo, paceNames } from '@/components/deliverability/PacePicker';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import { TextareaField } from '@/components/ui/Field';
 import Pill from '@/components/ui/Pill';
 import SettingRow from '@/components/ui/SettingRow';
 import Tabs from '@/components/ui/Tabs';
@@ -119,12 +120,17 @@ export default function SendingCard({
     paces,
     path,
     sendRate,
+    placements,
+    mailboxes,
 }: {
     campaign: Campaign;
     delivery: Delivery | null;
     paces: Paces;
     path: string;
     sendRate: number | null;
+    placements: Placement[];
+    /** Where the workspace sent its tests before. */
+    mailboxes: string[];
 }) {
     const pace = campaign.pace ?? delivery?.sender_pace ?? 'moderate';
     const ends = finish(delivery);
@@ -146,6 +152,7 @@ export default function SendingCard({
             <SettingRow label="Speed" value={`${campaign.rate} emails a second`}>
                 {(close) => <Speed path={path} rate={campaign.rate} sendRate={sendRate} onSaved={close} />}
             </SettingRow>
+            <InboxTest path={path} placements={placements} mailboxes={mailboxes} />
             {started && delivery && delivery.providers.length > 0 && (
                 <table className="data-table">
                     <tbody>
@@ -187,6 +194,88 @@ export default function SendingCard({
                 </table>
             )}
         </Card>
+    );
+}
+
+export interface Placement {
+    id: string;
+    email: string;
+    provider: string;
+    landed: string | null;
+}
+
+const folders = { inbox: 'Inbox', promotions: 'Promotions', spam: 'Spam', missing: 'Nowhere' };
+
+function InboxTest({ path, placements, mailboxes }: { path: string; placements: Placement[]; mailboxes: string[] }) {
+    const form = useForm({ emails: mailboxes.join('\n') });
+    const seen = placements.filter((test) => test.landed);
+    const fine = seen.filter((test) => test.landed === 'inbox' || test.landed === 'promotions');
+    const problem = Object.values(form.errors)[0];
+
+    return (
+        <SettingRow
+            label="Inbox test"
+            value={
+                placements.length === 0
+                    ? 'Not tried'
+                    : seen.length === 0
+                      ? 'Where did it land?'
+                      : `${fine.length} of ${seen.length} in the inbox`
+            }
+            problem={seen.length > fine.length}
+            info={
+                <span>
+                    Send this email to a few mailboxes of your own, at Gmail, Outlook and others, and note the folder it
+                    lands in. Tests don’t count in the campaign’s numbers.
+                </span>
+            }
+        >
+            {placements.map((test) => (
+                <label key={test.id} className="flex items-center gap-3 text-ui">
+                    <span className="min-w-0 flex-1 truncate">{test.email}</span>
+                    <select
+                        aria-label={`Where ${test.email} got it`}
+                        value={test.landed ?? ''}
+                        onChange={(event) =>
+                            router.put(
+                                `${path}/placements/${test.id}`,
+                                { landed: event.target.value },
+                                { preserveScroll: true },
+                            )
+                        }
+                        className="h-8 cursor-pointer rounded-control border border-line bg-surface px-2 font-semibold"
+                    >
+                        <option value="" disabled>
+                            It landed in…
+                        </option>
+                        {Object.entries(folders).map(([value, name]) => (
+                            <option key={value} value={value}>
+                                {name}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            ))}
+            <TextareaField
+                label="Your own mailboxes, one per line"
+                rows={3}
+                value={form.data.emails}
+                onChange={(event) => form.setData('emails', event.target.value)}
+                error={problem}
+            />
+            <span>
+                <Button
+                    variant="secondary"
+                    disabled={form.processing || form.data.emails.trim() === ''}
+                    onClick={() => {
+                        form.transform(({ emails }) => ({ emails: emails.split(/[\s,]+/).filter(Boolean) }));
+                        form.post(`${path}/placements`, { preserveScroll: true });
+                    }}
+                >
+                    {placements.length > 0 ? 'Send again' : 'Send the test'}
+                </Button>
+            </span>
+        </SettingRow>
     );
 }
 

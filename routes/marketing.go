@@ -36,6 +36,7 @@ func marketingRoutes(route *routing.Router) {
 	route.Prefix("/campaigns/{campaign}").Name("campaigns.").Group(func(route *routing.Router) {
 		route.Resource("link-checks", routing.Resource{Store: campaigns.LinkChecks{}.Store})
 		route.Singleton("pace", routing.Singleton{Update: campaigns.Pace{}.Update})
+		route.Resource("placements", routing.Resource{Store: campaigns.Placements{}.Store, Update: campaigns.Placements{}.Update})
 		route.Resource("provider-resumes", routing.Resource{Store: campaigns.ProviderResumes{}.Store})
 		route.Resource("winners", routing.Resource{Store: campaigns.Winners{}.Store})
 		route.Resource("launches", routing.Resource{Store: campaigns.Launches{}.Store})

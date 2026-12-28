@@ -1,11 +1,13 @@
 import { Link, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
+import type { DomainReadiness } from '@/components/deliverability/Readiness';
 import PacePicker, { PaceInfo, paceNames } from '@/components/deliverability/PacePicker';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import Dialog from '@/components/ui/Dialog';
 import Menu from '@/components/ui/Menu';
+import Notice from '@/components/ui/Notice';
 import Pill, { type Tone } from '@/components/ui/Pill';
 import RadioCards from '@/components/ui/RadioCards';
 import SettingRow from '@/components/ui/SettingRow';
@@ -63,7 +65,15 @@ function state(standing: Standing): { tone: Tone; text: string } {
     return { tone: 'ok', text: 'Fine' };
 }
 
-export default function WarmUp({ senders, paces }: { senders: WarmUpSender[]; paces: Paces }) {
+export default function WarmUp({
+    senders,
+    paces,
+    readiness = [],
+}: {
+    senders: WarmUpSender[];
+    paces: Paces;
+    readiness?: DomainReadiness[];
+}) {
     const { base } = useWorkspace();
     const [recovering, setRecovering] = useState<{ sender: WarmUpSender; standing: Standing } | null>(null);
 
@@ -151,7 +161,17 @@ export default function WarmUp({ senders, paces }: { senders: WarmUpSender[]; pa
                     )}
                 </Card>
             ))}
-            {recovering && <StartRecovery {...recovering} onClose={() => setRecovering(null)} />}
+            {recovering && (
+                <StartRecovery
+                    {...recovering}
+                    problems={
+                        readiness
+                            .find((domain) => domain.id === recovering.sender.id)
+                            ?.checks.filter((check) => check.state !== 'ok') ?? []
+                    }
+                    onClose={() => setRecovering(null)}
+                />
+            )}
         </div>
     );
 }
@@ -187,10 +207,12 @@ function SenderPace({ sender, paces, onSaved }: { sender: WarmUpSender; paces: P
 function StartRecovery({
     sender,
     standing,
+    problems,
     onClose,
 }: {
     sender: WarmUpSender;
     standing: Standing;
+    problems: DomainReadiness['checks'];
     onClose: () => void;
 }) {
     const { base } = useWorkspace();
@@ -221,6 +243,17 @@ function StartRecovery({
                 </>
             }
         >
+            {(standing.reason || problems.length > 0) && (
+                <Notice tone="warn">
+                    {standing.reason && <span className="block">{standing.reason}</span>}
+                    {problems.length > 0 && <b className="block font-semibold">Fix first, or it comes back:</b>}
+                    {problems.map((check) => (
+                        <span key={check.name} className="block">
+                            {check.name}. {check.text}.
+                        </span>
+                    ))}
+                </Notice>
+            )}
             <RadioCards
                 name="skip_held"
                 value={form.data.skip_held ? 'skip' : 'later'}

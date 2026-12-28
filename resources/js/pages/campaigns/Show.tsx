@@ -3,7 +3,7 @@ import { router, usePage } from '@inertiajs/react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import EventPill from '@/components/EventPill';
-import SendingCard, { type Delivery } from '@/components/marketing/CampaignWarmUp';
+import SendingCard, { type Delivery, type Placement } from '@/components/marketing/CampaignWarmUp';
 import LinkCheckCard from '@/components/marketing/LinkCheckCard';
 import SubjectResults from '@/components/marketing/SubjectResults';
 import KeyValueList from '@/components/ui/KeyValueList';
@@ -34,6 +34,8 @@ interface Props {
     variants: VariantResult[];
     paces: Paces;
     delivery: Delivery | null;
+    placements: Placement[];
+    last_mailboxes: string[];
 }
 
 export default function Show({
@@ -49,6 +51,8 @@ export default function Show({
     variants,
     paces,
     delivery,
+    placements,
+    last_mailboxes,
 }: Props) {
     const { base } = useWorkspace();
     const { errors } = usePage().props;
@@ -169,6 +173,8 @@ export default function Show({
                         paces={paces}
                         path={path}
                         sendRate={send_rate}
+                        placements={placements}
+                        mailboxes={last_mailboxes}
                     />
                 )}
 

@@ -176,6 +176,12 @@ func Show(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("campaigns/Show", inertia.Props{
+		"placements": inertia.Lazy(model.Related[models.PlacementTest](&campaign, "placement_tests").OrderBy("email").Get),
+		"last_mailboxes": inertia.Lazy(func(ctx context.Context) ([]string, error) {
+			return db.Select[string](ctx, `
+				select distinct email from placement_tests join campaigns on campaigns.id = placement_tests.campaign_id
+				where campaigns.workspace_id = ? order by email limit 10`, workspace.ID)
+		}),
 		"paces":      paces,
 		"delivery":   inertia.Lazy(func(ctx context.Context) (*delivery, error) { return deliveryOf(ctx, &workspace, &campaign, rate) }),
 		"variants":   variants,

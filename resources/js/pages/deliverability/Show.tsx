@@ -56,7 +56,7 @@ export default function Show(props: Props) {
                 />
             </div>
             {tab === 'readiness' && <Readiness domains={props.readiness} />}
-            {tab === 'warm-up' && <WarmUp senders={props.warmups} paces={props.paces} />}
+            {tab === 'warm-up' && <WarmUp senders={props.warmups} paces={props.paces} readiness={props.readiness} />}
             {tab === 'monitoring' && (
                 <div className="flex flex-col gap-3">
                     <Monitoring look={props.look} days={props.days} providers={props.providers} />

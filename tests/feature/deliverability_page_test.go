@@ -215,3 +215,21 @@ func TestPostmasterWarnsBeforeGmailDoes(t *testing.T) {
 	sent.AssertSentTo[notifications.Notice](&s.owner)
 	sent.AssertSentTimes[notifications.Notice](1)
 }
+
+func TestATestInTheSpamFolderShowsOnDeliverability(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	campaign := s.draft(client)
+	path := campaignPath(&s.workspace, &campaign) + "/placements"
+
+	client.ActingAs(&s.owner).PostJSON(path, map[string]any{"emails": []string{"me@gmail.com", "me@outlook.com"}}).AssertRedirectContains("")
+	test := must(model.Query[models.PlacementTest]().WhereEq("campaign_id", campaign.ID).WhereEq("provider", models.Microsoft).First(client.Context()))
+	client.ActingAs(&s.owner).PutJSON(path+"/"+test.ID.String(), map[string]any{"landed": "spam"}).AssertRedirectContains("")
+
+	if microsoft, google := standing(client, &s, models.Microsoft), standing(client, &s, models.Google); microsoft.Health != models.LikelySpam || google.Health != models.Healthy {
+		t.Errorf("Microsoft is %s and Gmail %s, want only Microsoft to file it as spam", microsoft.Health, google.Health)
+	}
+	if n := must(model.Related[models.Message](&s.workspace, "messages").Count(client.Context())); n != 2 {
+		t.Errorf("%d tests sent, want 2", n)
+	}
+}

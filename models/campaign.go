@@ -65,9 +65,10 @@ type Campaign struct {
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
 
-	Workspace  *Workspace          `json:"workspace,omitzero" model:"belongs_to"`
-	Recipients []CampaignRecipient `json:"recipients,omitzero" model:"has_many"`
-	Variants   []CampaignVariant   `json:"variants,omitzero" model:"has_many"`
+	Workspace      *Workspace          `json:"workspace,omitzero" model:"belongs_to"`
+	Recipients     []CampaignRecipient `json:"recipients,omitzero" model:"has_many"`
+	Variants       []CampaignVariant   `json:"variants,omitzero" model:"has_many"`
+	PlacementTests []PlacementTest     `json:"placement_tests,omitzero" model:"has_many"`
 }
 
 func (c *Campaign) SkipsUnengaged() bool {
