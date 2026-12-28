@@ -188,7 +188,7 @@ function worst(provider: string, senders: WarmUpSender[]) {
     return (
         states.sort((a, b) => severity.indexOf(a.tone) - severity.indexOf(b.tone))[0] ?? {
             tone: 'neutral' as const,
-            text: 'No campaigns yet',
+            text: 'Too little email to tell',
         }
     );
 }

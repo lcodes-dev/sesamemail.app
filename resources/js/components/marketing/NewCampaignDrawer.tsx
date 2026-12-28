@@ -14,7 +14,7 @@ import Icon from '@/components/ui/Icon';
 import RadioCards from '@/components/ui/RadioCards';
 import SettingRow, { SettingRows, useOpenRow } from '@/components/ui/SettingRow';
 import Tabs from '@/components/ui/Tabs';
-import { day, number } from '@/lib/format';
+import { day, number, people as peopleOf } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import type {
     ApprovedEmail,
@@ -257,7 +257,7 @@ export default function NewCampaignDrawer({
             title="New campaign"
             onClose={onClose}
             onSubmit={submit}
-            submitLabel={reach.preview ? `Send to ${number(people)} ${people === 1 ? 'person' : 'people'}` : 'Send'}
+            submitLabel={reach.preview ? `Send to ${peopleOf(people)}` : 'Send'}
             submitting={form.processing}
             disabled={
                 !ready ||
@@ -289,7 +289,7 @@ export default function NewCampaignDrawer({
                     label="Send to"
                     value={
                         list
-                            ? `${list.name}${segment ? ` · ${segment.name}` : form.data.filter ? ' · Filtered' : ''}${reach.preview ? ` · ${number(reach.preview.count)} people` : ''}`
+                            ? `${list.name}${segment ? ` · ${segment.name}` : form.data.filter ? ' · Filtered' : ''}${reach.preview ? ` · ${peopleOf(reach.preview.count)}` : ''}`
                             : 'Create a list'
                     }
                     problem={!list || Boolean(errors.segment_id ?? errors.filter)}

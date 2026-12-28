@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { FormDrawer } from '@/components/ui/Drawer';
 import { CheckboxField, SelectField } from '@/components/ui/Field';
 import RadioCards from '@/components/ui/RadioCards';
-import { number } from '@/lib/format';
+import { number, plural } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import type { ContactList } from '@/types';
 
@@ -89,7 +89,7 @@ export default function ImportContacts({
             {counts && (
                 <p className="m-0 text-ui">
                     {counts.hasEmail
-                        ? `${number(counts.rows)} rows · ${number(counts.ready)} ready · ${number(counts.invalid)} invalid. Suppressed addresses are skipped on import.`
+                        ? `${plural(counts.rows, 'row')} · ${number(counts.ready)} ready · ${number(counts.invalid)} invalid. Suppressed addresses are skipped on import.`
                         : 'This file has no email column.'}
                 </p>
             )}

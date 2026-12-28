@@ -13,7 +13,7 @@ import Notice from '@/components/ui/Notice';
 import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
 import AppLayout from '@/layouts/AppLayout';
-import { dateTime, number } from '@/lib/format';
+import { dateTime, number, people } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import { label } from '@/lib/labels';
 import type { Campaign, ContactList, LinkCheck, Paces, Segment, TemplateVersion, VariantResult } from '@/types';
@@ -221,7 +221,7 @@ export default function Show({
                                         label: 'Sent to',
                                         value: list
                                             ? `${list.name}${segment ? ` · ${segment.name}` : campaign.audience_filter ? ' · Filtered' : ''}`
-                                            : `${number(campaign.total)} people your app chose`,
+                                            : `${people(campaign.total)} your app chose`,
                                     },
                                     {
                                         label: 'From',

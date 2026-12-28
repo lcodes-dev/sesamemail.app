@@ -36,6 +36,16 @@ export function number(value: number) {
     return numberFormat.format(value);
 }
 
+/** "1 person", "6,000 people". */
+export function people(count: number) {
+    return plural(count, 'person', 'people');
+}
+
+/** "1 day", "3 days". */
+export function plural(count: number, one: string, many = `${one}s`) {
+    return `${number(count)} ${count === 1 ? one : many}`;
+}
+
 const relativeFormat = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
     ['day', 86_400],

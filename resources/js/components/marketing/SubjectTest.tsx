@@ -1,6 +1,6 @@
 import Button from '@/components/ui/Button';
 import Tabs from '@/components/ui/Tabs';
-import { number } from '@/lib/format';
+import { number, people as peopleOf } from '@/lib/format';
 import type { SubjectTest } from '@/types';
 
 const waits = [1, 2, 4, 8, 12, 24, 48];
@@ -71,8 +71,8 @@ export default function SubjectTestEditor({
                     </span>
                     {everyone ? (
                         <span className="text-xs text-ink-muted">
-                            {number(people)} people are too few to pick a winner first, so the subjects are split evenly
-                            and you see which did better.
+                            {peopleOf(people)} {people === 1 ? 'is' : 'are'} too few to pick a winner first, so the
+                            subjects are split evenly and you see which did better.
                         </span>
                     ) : (
                         <>
@@ -105,8 +105,9 @@ export default function SubjectTestEditor({
                                 wins
                             </span>
                             <span className="text-xs text-ink-muted">
-                                {number(testers)} people get the test. The other {number(people - testers)} get the
-                                winner, or the first subject if it’s too close to call.
+                                {number(testers)} people get the test. The other {number(people - testers)}{' '}
+                                {people - testers === 1 ? 'gets' : 'get'} the winner, or the first subject if it’s too
+                                close to call.
                             </span>
                         </>
                     )}

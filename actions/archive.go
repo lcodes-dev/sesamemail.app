@@ -77,6 +77,7 @@ func withoutReaderLinks(source string) (string, error) {
 		}
 	}
 	for _, node := range readers {
+		tidyAround(node)
 		node.Parent.RemoveChild(node)
 	}
 	var out strings.Builder
@@ -85,4 +86,31 @@ func withoutReaderLinks(source string) (string, error) {
 	}
 
 	return strings.ReplaceAll(out.String(), nobodysLink, ""), nil
+}
+
+// separators are what footers put between links.
+const separators = " \t\r\n\u00a0·•|–—-"
+
+// tidyAround takes out the separators next to a link that would have nothing left to separate.
+func tidyAround(link *html.Node) {
+	before, after := textOf(link.PrevSibling), textOf(link.NextSibling)
+	starts := link.PrevSibling == nil
+	if before != nil {
+		text := strings.TrimSpace(before.Data)
+		starts = text == "" || strings.TrimRight(text, separators) != text
+	}
+	if after != nil && starts {
+		after.Data = strings.TrimLeft(after.Data, separators)
+	}
+	if before != nil && (link.NextSibling == nil || after != nil && strings.TrimSpace(after.Data) == "" && after.NextSibling == nil) {
+		before.Data = strings.TrimRight(before.Data, separators)
+	}
+}
+
+func textOf(node *html.Node) *html.Node {
+	if node == nil || node.Type != html.TextNode {
+		return nil
+	}
+
+	return node
 }

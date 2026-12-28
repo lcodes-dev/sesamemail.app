@@ -9,7 +9,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import Select from '@/components/ui/Select';
 import { useToast } from '@/components/ui/Toast';
 import AppLayout from '@/layouts/AppLayout';
-import { number } from '@/lib/format';
+import { people as peopleOf } from '@/lib/format';
 import { usePollWhile, useWorkspace } from '@/lib/hooks';
 import type { AutomationRecipe, ContactList, MemberCounts, SenderOption } from '@/types';
 
@@ -79,7 +79,7 @@ function PickList({
     const people = (id: string) => {
         const count = counts.find(({ list_id }) => list_id === id)?.subscribed ?? 0;
 
-        return `${number(count)} ${count === 1 ? 'person' : 'people'}`;
+        return peopleOf(count);
     };
 
     return (

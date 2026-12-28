@@ -13,7 +13,7 @@ import Notice from '@/components/ui/Notice';
 import Pill from '@/components/ui/Pill';
 import SettingRow, { SettingRows } from '@/components/ui/SettingRow';
 import AppLayout from '@/layouts/AppLayout';
-import { day, number } from '@/lib/format';
+import { day, number, people as peopleOf } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import type {
     ApprovedEmail,
@@ -323,7 +323,7 @@ export default function Show(props: Props) {
                     title={`Delete ${automation.name}?`}
                     lead={
                         running > 0
-                            ? `${number(running)} ${running === 1 ? 'person' : 'people'} in it get nothing more. Its numbers go too.`
+                            ? `${peopleOf(running)} in it get nothing more. Its numbers go too.`
                             : 'Its numbers go too.'
                     }
                     onClose={() => setDialog(null)}

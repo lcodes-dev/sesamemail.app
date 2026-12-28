@@ -1,6 +1,6 @@
 import { blank, describe } from '@/components/marketing/FilterEditor';
 import type { IconName } from '@/components/ui/Icon';
-import { number } from '@/lib/format';
+import { number, plural } from '@/lib/format';
 import type {
     ApprovedEmail,
     AutomationFlow,
@@ -215,6 +215,6 @@ export function entrySummary({ entry }: AutomationFlow) {
     return {
         once: 'once per person',
         again: 'every time it starts',
-        after_days: `again after ${entry.days ?? 0} days`,
+        after_days: `again after ${plural(entry.days ?? 0, 'day')}`,
     }[entry.rule];
 }

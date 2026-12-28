@@ -20,7 +20,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
 import Tabs from '@/components/ui/Tabs';
 import AppLayout from '@/layouts/AppLayout';
-import { number } from '@/lib/format';
+import { number, people as peopleOf, plural } from '@/lib/format';
 import { usePollWhile, useQuery, useWorkspace } from '@/lib/hooks';
 import { label } from '@/lib/labels';
 import type {
@@ -75,7 +75,7 @@ export default function Show({
         <AppLayout title={list.name} parent={{ label: 'Audience', href: `${base}/contact-lists` }}>
             <PageHeader
                 title={list.name}
-                description={`${number(people)} ${people === 1 ? 'person' : 'people'}`}
+                description={peopleOf(people)}
                 actions={
                     <>
                         {tab === 'people' && people > 0 && <Search path={path} />}
@@ -271,7 +271,7 @@ function ImportProgress({ latest }: { latest: ContactImport }) {
             <p className="m-0 text-ui text-ink-muted">
                 {latest.error ??
                     `${number(latest.imported)} new, ${number(latest.updated)} already here` +
-                        (latest.total ? ` of ${number(latest.total)} rows` : '') +
+                        (latest.total ? ` of ${plural(latest.total, 'row')}` : '') +
                         (skipped.length
                             ? `; skipped ${skipped.map(([count, what]) => `${number(Number(count))} ${what}`).join(', ')}`
                             : '') +

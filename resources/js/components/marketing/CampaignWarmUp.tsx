@@ -7,7 +7,7 @@ import Card from '@/components/ui/Card';
 import { TextareaField } from '@/components/ui/Field';
 import ProgressBar from '@/components/ui/ProgressBar';
 import SettingRow from '@/components/ui/SettingRow';
-import { dateTime, day, number } from '@/lib/format';
+import { dateTime, day, number, people as peopleOf, plural } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import { label } from '@/lib/labels';
 import type { Campaign, ChosenPace, Estimate, Pace, PaceName, Paces } from '@/types';
@@ -120,7 +120,7 @@ export function ProgressCard({
                     <h2 className="m-0 flex-1 text-[15px]">
                         {started
                             ? `${number(done)} of ${number(campaign.total)} sent${ends}.`
-                            : `Goes to ${number(people)} ${people === 1 ? 'person' : 'people'}${campaign.scheduled_at ? ` ${dateTime(campaign.scheduled_at)}` : ' when you send it'}${ends}.`}
+                            : `Goes to ${peopleOf(people)}${campaign.scheduled_at ? ` ${dateTime(campaign.scheduled_at)}` : ' when you send it'}${ends}.`}
                     </h2>
                     {held.length === 0 && change}
                 </div>
@@ -197,7 +197,7 @@ export function SendingRows({
 }) {
     return (
         <>
-            <SettingRow label="Speed" value={`${campaign.rate} emails a second`}>
+            <SettingRow label="Speed" value={`${plural(campaign.rate, 'email')} a second`}>
                 {(close) => <Speed path={path} rate={campaign.rate} sendRate={sendRate} onSaved={close} />}
             </SettingRow>
             {campaign.list_id && <InboxTest path={path} placements={placements} mailboxes={mailboxes} />}
