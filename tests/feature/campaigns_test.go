@@ -27,6 +27,7 @@ type campaignSetup struct {
 	sender    models.Identity
 	list      models.ContactList
 	version   models.TemplateVersion
+	queued    *queuetest.Fake
 }
 
 func join(client *laraveltest.Client, list *models.ContactList, email string) models.Contact {
@@ -50,7 +51,7 @@ func setupCampaign(client *laraveltest.Client) campaignSetup {
 	from := "news@acme.io"
 	list := models.ContactList{WorkspaceID: workspace.ID, Name: "News", DoubleOptIn: true, FromAddress: &from}
 	check(model.Create(ctx, &list))
-	queuetest.New(client, queuetest.Except(jobs.SendMessage{}))
+	queued := queuetest.New(client, queuetest.Except(jobs.SendMessage{}))
 	must2(audience.Subscribe(ctx, &list, audience.NewMember{Email: "bo@example.com"}, audience.Consent{Kind: models.ConsentAPI}))
 	for _, email := range []string{"ana@example.com", "fay@example.com", "eve@example.com"} {
 		join(client, &list, email)
@@ -69,7 +70,7 @@ func setupCampaign(client *laraveltest.Client) campaignSetup {
 	}, actions.Author{}))
 	check(actions.Approve(ctx, &template, &version, &owner))
 
-	return campaignSetup{owner: owner, workspace: workspace, sender: sender, list: list, version: version}
+	return campaignSetup{owner: owner, workspace: workspace, sender: sender, list: list, version: version, queued: queued}
 }
 
 func (s *campaignSetup) wizard() map[string]any {
@@ -670,4 +671,161 @@ func TestRepliesToACampaignComeBackToTheChosenInbox(t *testing.T) {
 	if sent := tests.FakeAWS(client).Sent(); !slices.Equal(sent[0].ReplyTo, []string{"hello+k" + campaign.ID.String() + "@in.acme.io"}) {
 		t.Errorf("reply to = %v", sent[0].ReplyTo)
 	}
+}
+
+func TestRetryingFailedRecipientsDispatchesCampaignFeed(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+	_, workspace := tests.Member(client, models.Owner)
+	sender := tests.VerifiedDomain(client, &workspace, "acme.io")
+	campaign := models.Campaign{
+		WorkspaceID: workspace.ID,
+		IdentityID:  &sender.ID,
+		Name:        "Retry me",
+		FromAddress: "news@acme.io",
+		Status:      models.CampaignCompleted,
+		Total:       1,
+		Failed:      1,
+	}
+	check(model.Create(ctx, &campaign))
+	recipient := models.CampaignRecipient{
+		CampaignID:  campaign.ID,
+		WorkspaceID: workspace.ID,
+		Email:       "ana@example.com",
+		Status:      models.RecipientFailed,
+		LastError:   new("temporary"),
+	}
+	check(model.Create(ctx, &recipient))
+
+	q := queuetest.New(client)
+	retried, err := actions.RetryFailedRecipients(ctx, &campaign)
+	check(err)
+	if retried != 1 {
+		t.Fatalf("retried = %d", retried)
+	}
+	if status := reloadCampaign(client, &campaign).Status; status != models.CampaignSending {
+		t.Errorf("status = %s", status)
+	}
+	q.AssertPushed(func(job queuetest.Job[campaigns.FeedCampaign]) bool {
+		return job.Job.CampaignID == campaign.ID
+	})
+}
+
+func TestShowingAScheduledRelayedCampaignWithoutAListSucceeds(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	soon := date.Now(client.Context()).Add(time.Hour)
+	campaign := models.Campaign{
+		WorkspaceID: s.workspace.ID,
+		IdentityID:  &s.sender.ID,
+		RelayKey:    new("relay-1"),
+		Name:        "Relayed",
+		FromAddress: "news@acme.io",
+		Status:      models.CampaignScheduled,
+		ScheduledAt: &soon,
+		Total:       5,
+	}
+	check(model.Create(client.Context(), &campaign))
+
+	client.ActingAs(&s.owner).Get(campaignPath(&s.workspace, &campaign)).AssertOK()
+}
+
+func TestDeletingASendingCampaignStopsItAndFreesItsListAndTemplate(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{"QUEUE_CONNECTION": "database"}))
+	ctx := client.Context()
+	s := setupCampaign(client)
+	campaign := s.sending(client)
+	check(campaigns.Feed(ctx))
+	queued := must(model.Query[models.Message]().WhereEq("source", models.FromCampaign).Get(ctx))
+	if len(queued) == 0 {
+		t.Fatal("nothing was queued")
+	}
+	owner := client.ActingAs(&s.owner)
+	listPath := "/w/" + s.workspace.Slug + "/contact-lists/" + s.list.ID.String()
+	template := must(model.Find[models.Template](ctx, s.version.TemplateID))
+	ana := must(model.Query[models.Contact]().WhereEq("email", "ana@example.com").First(ctx))
+	leave := must(audience.UnsubscribeURL(ctx, &ana, &s.list))
+	owner.DeleteJSON(listPath, nil).AssertInvalid("campaigns")
+	owner.DeleteJSON(templatePath(&s.workspace, &template), nil).AssertInvalid("campaigns")
+
+	owner.DeleteJSON(campaignPath(&s.workspace, &campaign), nil).AssertRedirectContains("/campaigns")
+
+	for _, message := range queued {
+		check(jobs.SendMessage{MessageID: message.ID}.Handle(ctx))
+		if state := must(model.Find[models.Message](ctx, message.ID)).State; state != models.Cancelled {
+			t.Errorf("message = %s", state)
+		}
+	}
+	if calls := tests.FakeAWS(client).CallsTo("ses:SendEmail"); calls != 0 {
+		t.Errorf("calls = %d", calls)
+	}
+	if left := must(model.Query[models.TransientPayload]().Count(ctx)); left != 0 {
+		t.Errorf("%d emails kept their content", left)
+	}
+	if again := must(campaigns.FeedOne(ctx, campaign.ID)); again != 0 {
+		t.Errorf("feeds again in %s", again)
+	}
+	client.AssertDatabaseCount("campaign_recipients", 0)
+
+	owner.DeleteJSON(listPath, nil).AssertRedirectContains("/contact-lists")
+	owner.DeleteJSON(templatePath(&s.workspace, &template), nil).AssertRedirectContains("/templates")
+	client.Get(leave).AssertOK().AssertProp("status", "unsubscribed")
+	client.Post(leave, nil).AssertOK()
+}
+
+func TestCancellingACampaignCancelsItsQueuedEmails(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{"QUEUE_CONNECTION": "database"}))
+	ctx := client.Context()
+	s := setupCampaign(client)
+	campaign := s.sending(client)
+	check(campaigns.Feed(ctx))
+
+	queued := func() int {
+		return must(model.Query[models.Message]().WhereEq("state", models.Queued).WhereEq("source", models.FromCampaign).Count(ctx))
+	}
+	if queued() == 0 {
+		t.Fatal("nothing was queued")
+	}
+
+	client.ActingAs(&s.owner).PostJSON(campaignPath(&s.workspace, &campaign)+"/cancellations", nil)
+
+	if left := queued(); left != 0 {
+		t.Errorf("%d still queued", left)
+	}
+	if left := must(model.Query[models.CampaignRecipient]().WhereEq("status", models.RecipientSending).Count(ctx)); left != 0 {
+		t.Errorf("%d recipients still sending", left)
+	}
+}
+
+func TestACampaignASegmentAsksAboutStays(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+	s := setupCampaign(client)
+	campaign := s.sending(client)
+	check(model.Create(ctx, &models.Segment{
+		WorkspaceID: s.workspace.ID, ListID: s.list.ID, Name: "Quiet ones",
+		Filter: db.NewJSON(models.Filter{Conditions: []models.Condition{{Field: "campaign", Op: "not_opened", Value: campaign.ID.String()}}}),
+	}))
+
+	client.ActingAs(&s.owner).DeleteJSON(campaignPath(&s.workspace, &campaign), nil).AssertInvalid("campaign")
+	client.AssertDatabaseCount("campaigns", 1)
+}
+
+func TestRetryingWhileSendingKeepsOneFeeder(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	campaign := s.sending(client)
+	ctx := client.Context()
+	must(model.Query[models.CampaignRecipient]().
+		WhereEq("campaign_id", campaign.ID).
+		WhereEq("email", "ana@example.com").
+		Update(ctx, db.Values{"status": models.RecipientFailed}))
+
+	retried := must(actions.RetryFailedRecipients(ctx, &campaign))
+
+	if retried != 1 {
+		t.Errorf("retried = %d", retried)
+	}
+	// The one starting the campaign pushed.
+	s.queued.AssertPushedTimes[campaigns.FeedCampaign](1)
 }

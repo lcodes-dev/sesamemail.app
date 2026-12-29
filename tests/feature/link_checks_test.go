@@ -124,3 +124,13 @@ func TestACampaignsLinksCarryItsTags(t *testing.T) {
 		t.Errorf("html = %s", html)
 	}
 }
+
+func TestInvalidCampaignLinkTagsAreRejected(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	sheet := s.wizard()
+	sheet["link_tags"] = map[string]any{"mode": "bogus"}
+
+	client.ActingAs(&s.owner).PostJSON(campaignsPath(&s.workspace), sheet).AssertInvalid("link_tags")
+	client.AssertDatabaseCount("campaigns", 0)
+}

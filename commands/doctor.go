@@ -130,7 +130,7 @@ func checkAws(ctx context.Context, workspace *models.Workspace, pass, warn, fail
 		case region.Status == models.RegionSandbox:
 			warn("%s: in the SES sandbox, so it only sends to verified addresses, 200 a day. Request production access in Settings → AWS", region.Region)
 		case region.Status == models.RegionProduction:
-			pass("%s: sending in production, %d a day", region.Region, region.Max24h)
+			pass("%s: sending in production, %.0f a day", region.Region, region.Max24h)
 		default:
 			warn("%s: %s", region.Region, region.Status)
 		}

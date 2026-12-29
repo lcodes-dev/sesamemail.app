@@ -1,12 +1,11 @@
 import { router } from '@inertiajs/react';
 
+import { percent } from '@/components/Stats';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import Pill from '@/components/ui/Pill';
 import { dateTime, number } from '@/lib/format';
 import type { Campaign, VariantResult } from '@/types';
-
-const share = (part: number, whole: number) => (whole > 0 ? `${((part / whole) * 100).toFixed(1)}%` : '–');
 
 export default function SubjectResults({
     campaign,
@@ -44,8 +43,8 @@ export default function SubjectResults({
                                 {variant.id === campaign.winner_variant_id && <Pill tone="ok">Winner</Pill>}
                             </td>
                             <td className="text-right tabular-nums">{number(variant.sent)}</td>
-                            <td className="text-right tabular-nums">{share(variant.opened, variant.sent)}</td>
-                            <td className="text-right tabular-nums">{share(variant.clicked, variant.sent)}</td>
+                            <td className="text-right tabular-nums">{percent(variant.opened, variant.sent)}</td>
+                            <td className="text-right tabular-nums">{percent(variant.clicked, variant.sent)}</td>
                             {testing && (
                                 <td className="text-right">
                                     <Button

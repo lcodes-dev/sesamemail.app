@@ -68,7 +68,7 @@ func refreshRegion(ctx context.Context, driver aws.Driver, region *models.Connec
 	if account.ProductionAccess {
 		values["status"] = models.RegionProduction
 	}
-	waiting := reviewing && values["status"] == nil && region.PaRemindedAt == nil && region.PaRequestedAt != nil &&
+	waiting := reviewing && (values["status"] == nil || values["status"] == models.RegionReview) && region.PaRemindedAt == nil && region.PaRequestedAt != nil &&
 		date.Now(ctx).Sub(*region.PaRequestedAt) >= remindAfter
 	if waiting {
 		values["pa_reminded_at"] = date.Now(ctx)

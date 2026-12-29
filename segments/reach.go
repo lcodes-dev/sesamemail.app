@@ -30,7 +30,7 @@ func Audience(ctx context.Context, workspaceID, listID uuid.UUID, filter *models
 	if filter == nil {
 		return query, args, nil
 	}
-	condition, values, err := Compile(ctx, workspaceID, listID, *filter)
+	condition, values, err := Compile(ctx, listID, *filter)
 	if err != nil {
 		return "", nil, err
 	}
@@ -106,9 +106,12 @@ func Count(ctx context.Context, workspaceID, listID uuid.UUID, filter *models.Fi
 
 // canceled reports whether Postgres gave up on a statement that ran past its timeout.
 func canceled(err error) bool {
-	var state interface{ SQLState() string }
+	state, ok := errors.AsType[interface {
+		error
+		SQLState() string
+	}](err)
 
-	return errors.As(err, &state) && state.SQLState() == "57014"
+	return ok && state.SQLState() == "57014"
 }
 
 // Recount brings a segment's count up to date.

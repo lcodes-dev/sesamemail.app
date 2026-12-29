@@ -4,6 +4,7 @@ package segments
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,16 +36,15 @@ type sql struct {
 func (s sql) not() sql { return sql{"not coalesce(" + s.text + ", false)", s.args} }
 
 type compiler struct {
-	ctx         context.Context
-	now         time.Time
-	workspaceID uuid.UUID
-	listID      uuid.UUID
-	conditions  int
+	ctx        context.Context
+	now        time.Time
+	listID     uuid.UUID
+	conditions int
 }
 
 // Compile is the filter as a condition on rows of `contacts`, for people on the given list.
-func Compile(ctx context.Context, workspaceID, listID uuid.UUID, filter models.Filter) (string, []any, error) {
-	c := &compiler{ctx: ctx, now: date.Now(ctx), workspaceID: workspaceID, listID: listID}
+func Compile(ctx context.Context, listID uuid.UUID, filter models.Filter) (string, []any, error) {
+	c := &compiler{ctx: ctx, now: date.Now(ctx), listID: listID}
 	compiled, err := c.group(filter, 0)
 
 	return compiled.text, compiled.args, err
@@ -359,11 +359,13 @@ func list(value any) ([]any, error) {
 func number(value any) (float64, error) {
 	switch value := value.(type) {
 	case float64:
-		return value, nil
+		if !math.IsNaN(value) && !math.IsInf(value, 0) {
+			return value, nil
+		}
 	case int:
 		return float64(value), nil
 	case string:
-		if parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil {
+		if parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) {
 			return parsed, nil
 		}
 	}

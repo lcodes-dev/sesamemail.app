@@ -45,12 +45,8 @@ func (f ConversationFilter) Query(workspaceID, userID uuid.UUID) *model.Builder[
 		When(f.Inbox != nil, func(q *model.Builder[Conversation]) *model.Builder[Conversation] {
 			return q.WhereEq("inbox_id", *f.Inbox)
 		}).
-		When(f.Priority != "", func(q *model.Builder[Conversation]) *model.Builder[Conversation] {
-			return q.WhereEq("priority", f.Priority)
-		}).
-		When(f.Assignee == "mine", func(q *model.Builder[Conversation]) *model.Builder[Conversation] {
-			return q.WhereEq("assignee_id", userID)
-		}).
+		WhereEqIf(f.Priority != "", "priority", f.Priority).
+		WhereEqIf(f.Assignee == "mine", "assignee_id", userID).
 		When(f.Assignee == "unassigned", func(q *model.Builder[Conversation]) *model.Builder[Conversation] {
 			return q.WhereNull("assignee_id")
 		}).
@@ -136,8 +132,8 @@ func VerifiedDomainsOf(ctx context.Context, workspace *Workspace) ([]DomainChoic
 }
 
 // ReceivingAt is the domain's in. sub-domain, which has to verify before any email arrives.
-func ReceivingAt(ctx context.Context, workspace *Workspace, domain *Identity) (*Receiving, error) {
-	subDomain, err := SubDomainOf(ctx, workspace, domain)
+func ReceivingAt(ctx context.Context, domain *Identity) (*Receiving, error) {
+	subDomain, err := SubDomainOf(ctx, domain)
 	if err != nil || subDomain == nil {
 		return nil, err
 	}
@@ -146,9 +142,14 @@ func ReceivingAt(ctx context.Context, workspace *Workspace, domain *Identity) (*
 	return &receiving, err
 }
 
-func SubDomainOf(ctx context.Context, workspace *Workspace, domain *Identity) (*Identity, error) {
+// SubDomainOf is the domain's own in. receiving sub-domain, or nil when it doesn't have one.
+func SubDomainOf(ctx context.Context, domain *Identity) (*Identity, error) {
+	if domain.Kind != DomainIdentity || domain.Receiving {
+		return nil, nil
+	}
 	subDomain, err := model.Query[Identity]().
-		WhereEq("workspace_id", workspace.ID).
+		WhereEq("aws_connection_id", domain.AwsConnectionID).
+		WhereEq("workspace_id", domain.WorkspaceID).
 		WhereEq("region", domain.Region).
 		WhereEq("name", ReceivingFor(domain.Name)).
 		WhereEq("receiving", true).

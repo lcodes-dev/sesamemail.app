@@ -3,8 +3,6 @@ package actions
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -155,9 +153,8 @@ func relayedCampaign(ctx context.Context, workspace *models.Workspace, sender *m
 
 func addPeople(ctx context.Context, campaign *models.Campaign, relay Relay, content []byte) error {
 	now := date.Now(ctx)
-	digest := sha256.Sum256(content)
 	email, _, err := model.FirstOrCreate[models.RelayedEmail](ctx,
-		db.Values{"campaign_id": campaign.ID, "digest": hex.EncodeToString(digest[:])},
+		db.Values{"campaign_id": campaign.ID, "digest": models.HashBytes(content)},
 		db.Values{"content": db.NewJSON(relay.Content)})
 	if err != nil {
 		return err

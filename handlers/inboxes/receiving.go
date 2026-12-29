@@ -18,7 +18,7 @@ func (Receiving) Store(r *web.Request) *web.Response {
 
 	receiving := &domain
 	if !domain.ReceivesDirectly {
-		if receiving, err = models.SubDomainOf(r, &workspace, &domain); err != nil {
+		if receiving, err = models.SubDomainOf(r, &domain); err != nil {
 			return web.Fail(err)
 		}
 	}

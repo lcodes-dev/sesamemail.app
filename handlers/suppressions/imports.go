@@ -55,7 +55,7 @@ func (Imports) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if len(addresses) == 0 {
-		return web.Fail(actions.Invalid("file", "This file has no email addresses."))
+		return web.Invalid("file", "This file has no email addresses.")
 	}
 
 	added, now, user := int64(0), date.Now(r), models.CurrentUser(r)

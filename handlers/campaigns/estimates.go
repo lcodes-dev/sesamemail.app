@@ -194,7 +194,7 @@ func deliveryOf(ctx context.Context, workspace *models.Workspace, campaign *mode
 
 // waitingAt counts who still gets the campaign at each provider: everyone it would go to before it starts.
 func waitingAt(ctx context.Context, workspace *models.Workspace, campaign *models.Campaign) (map[models.Provider]int, error) {
-	if campaign.StartedAt == nil {
+	if campaign.StartedAt == nil && campaign.ListID != nil {
 		filter, err := audienceOf(ctx, campaign)
 		if err != nil {
 			return nil, err

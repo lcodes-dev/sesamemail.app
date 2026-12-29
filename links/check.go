@@ -121,9 +121,21 @@ func ask(ctx context.Context, client *httpclient.Client, method, address string)
 		return got
 	}
 	defer res.Body.Close()
-	got.status, got.size = res.StatusCode, res.ContentLength
+	got.status, got.size = res.StatusCode, contentSize(res)
 
 	return got
+}
+
+func contentSize(res *http.Response) int64 {
+	if res.StatusCode == http.StatusPartialContent {
+		if _, total, ok := strings.Cut(res.Header.Get("Content-Range"), "/"); ok {
+			if n, err := strconv.ParseInt(strings.TrimSpace(total), 10, 64); err == nil {
+				return n
+			}
+		}
+	}
+
+	return res.ContentLength
 }
 
 var errTooManyRedirects = errors.New("too many redirects")
@@ -145,16 +157,18 @@ func judge(link Link, got answer) (Verdict, string) {
 }
 
 func judgeFailure(err error) (Verdict, string) {
-	var lookup *net.DNSError
-	var timeout net.Error
 	switch {
 	case errors.Is(err, errTooManyRedirects):
 		return Broken, "Redirects in a circle."
 	case errors.Is(err, outbound.ErrPrivateAddress):
 		return Broken, "Isn’t on the public internet."
-	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled), errors.As(err, &timeout) && timeout.Timeout():
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		return Unsure, "Took too long to answer. Open it yourself."
-	case errors.As(err, &lookup):
+	}
+	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
+		return Unsure, "Took too long to answer. Open it yourself."
+	}
+	if lookup, ok := errors.AsType[*net.DNSError](err); ok {
 		if lookup.IsNotFound {
 			return Broken, "The domain doesn’t exist."
 		}

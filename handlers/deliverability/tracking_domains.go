@@ -126,7 +126,7 @@ func trackingRegion(r *web.Request) (models.ConnectionRegion, *models.TrackingDo
 	if !services.From(r).Sesame.TrackingDomains {
 		return models.ConnectionRegion{}, nil, web.Abort(http.StatusNotFound)
 	}
-	_, region, refusal := changeRegion(r)
+	region, refusal := changeRegion(r)
 	if refusal != nil {
 		return region, nil, refusal
 	}

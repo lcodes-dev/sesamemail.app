@@ -94,16 +94,16 @@ func ReadDueFeeds(ctx context.Context) error {
 		return nil
 	}
 	due, err := model.Query[models.Feed]().Where("next_at", "<=", date.Now(ctx)).Pluck[uuid.UUID](ctx, "id")
-	if err != nil {
+	if err != nil || len(due) == 0 {
 		return err
 	}
-	for _, id := range due {
-		if _, err := queue.Dispatch(ctx, ReadFeed{FeedID: id}); err != nil {
-			return err
-		}
+	jobs := make([]ReadFeed, len(due))
+	for i, id := range due {
+		jobs[i] = ReadFeed{FeedID: id}
 	}
+	_, err = queue.Bulk(ctx, jobs)
 
-	return nil
+	return err
 }
 
 // ReadFeed makes campaigns out of what's new in a feed.
@@ -259,9 +259,9 @@ func TryFeed(ctx context.Context, feed *models.Feed) (models.Campaign, error) {
 }
 
 func makeIssue(ctx context.Context, feed *models.Feed, items []feeds.Item) (models.Campaign, error) {
-	sender, err := model.Related[models.Identity](feed.Workspace, "identities").Scope(models.SendsAs(feed.FromAddress)).First(ctx)
-	if db.IsNotFound(err) {
-		return models.Campaign{}, Invalid("from_address", feed.FromAddress+" isn't a verified sender of this workspace.")
+	sender, err := findSendingIdentity(ctx, feed.Workspace, feed.FromAddress, "")
+	if refused, ok := errors.AsType[*SendError](err); ok {
+		return models.Campaign{}, Invalid("from_address", refused.Message)
 	} else if err != nil {
 		return models.Campaign{}, err
 	}

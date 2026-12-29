@@ -2,7 +2,6 @@ package models
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"go.laravel.com/date"
@@ -23,7 +22,7 @@ func DropsInTheLastWeek(ctx context.Context) ([]DroppedEvents, error) {
 	return db.Table("ingest_drops").
 		Select("reason").
 		SelectRaw("sum(count)::bigint as count").
-		Where("day", ">=", date.Of(date.Now(ctx).Add(-7*24*time.Hour))).
+		Where("day", ">=", date.Today(ctx).AddDays(-7)).
 		GroupBy("reason").
 		Get[DroppedEvents](ctx)
 }
@@ -121,7 +120,7 @@ type ConversationCounts struct {
 
 // ConversationCountsOf counts the workspace's conversations, or one inbox's when inbox is set.
 func ConversationCountsOf(ctx context.Context, workspaceID uuid.UUID, inbox *uuid.UUID) (ConversationCounts, error) {
-	rows, err := db.Select[ConversationCounts](ctx, `
+	return db.SelectOne[ConversationCounts](ctx, `
 		select
 			count(*) filter (where unread and status <> ?) as unread,
 			count(*) filter (where status in (?, ?)) as "all",
@@ -131,14 +130,6 @@ func ConversationCountsOf(ctx context.Context, workspaceID uuid.UUID, inbox *uui
 		from conversations where workspace_id = ? and (?::uuid is null or inbox_id = ?)`,
 		ConversationSpam, ConversationOpen, ConversationWaiting, ConversationOpen, ConversationWaiting, ConversationSpam,
 		workspaceID, inbox, inbox)
-	if err != nil {
-		return ConversationCounts{}, err
-	}
-	if len(rows) == 0 {
-		return ConversationCounts{}, errors.New("counting returned no row")
-	}
-
-	return rows[0], nil
 }
 
 // unreadPerInbox counts each inbox's unread conversations, spam aside.

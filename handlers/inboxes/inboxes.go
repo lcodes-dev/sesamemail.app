@@ -210,11 +210,11 @@ func Store(r *web.Request) *web.Response {
 
 // Show is setting the inbox up: point mail at Sesame, then send a test.
 func Show(r *web.Request) *web.Response {
-	workspace, inbox, domain, err := inboxWithDomain(r)
+	_, inbox, domain, err := inboxWithDomain(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	props, err := inboxDomainProps(r, &workspace, &inbox, &domain)
+	props, err := inboxDomainProps(r, &inbox, &domain)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -237,7 +237,7 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	props, err := inboxDomainProps(r, &workspace, &inbox, &domain)
+	props, err := inboxDomainProps(r, &inbox, &domain)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -245,13 +245,14 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	props["imported"] = domain.Imported
 	props["saved_replies"] = savedReplies
 
 	return inertia.Render("inboxes/Edit", props)
 }
 
-func inboxDomainProps(ctx context.Context, workspace *models.Workspace, inbox *models.Inbox, domain *models.Identity) (inertia.Props, error) {
-	receiving, err := models.ReceivingAt(ctx, workspace, domain)
+func inboxDomainProps(ctx context.Context, inbox *models.Inbox, domain *models.Identity) (inertia.Props, error) {
+	receiving, err := models.ReceivingAt(ctx, domain)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +265,6 @@ func inboxDomainProps(ctx context.Context, workspace *models.Workspace, inbox *m
 		"address":           inbox.Address(domain.Name),
 		"receiving_address": inbox.ReceivingAddress(domain),
 		"direct":            domain.ReceivesDirectly,
-		"imported":          domain.Imported,
 		"receiving":         receiving,
 		"inbound_mx":        inboundMx,
 		"inbox":             *inbox,

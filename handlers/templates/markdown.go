@@ -2,7 +2,6 @@ package templates
 
 import (
 	"context"
-	"regexp"
 
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
@@ -82,20 +81,12 @@ type SaveLayout struct {
 	Footer    string `json:"footer"`
 }
 
-var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
-
 func (f *SaveLayout) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.LogoURL, rule.URL, rule.Max(2048)),
 		rule.Field(&f.LogoSize, rule.In("small", "medium", "large")),
 		rule.Field(&f.LogoAlign, rule.In("left", "center")),
-		rule.Field(&f.Color, rule.Required, rule.Func(func(_ context.Context, field validation.Field) error {
-			if !hexColor.MatchString(field.String()) {
-				return field.Fail("Write the colour like #1d4ed8.")
-			}
-
-			return nil
-		})),
+		rule.Field(&f.Color, rule.Required, rule.Message(rule.Regex(`^#[0-9a-fA-F]{6}$`), "Write the colour like #1d4ed8.")),
 		rule.Field(&f.Footer, rule.Max(1000)),
 	)
 }

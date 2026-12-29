@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"app/access"
+	"app/actions"
 	"app/automations"
 	"app/models"
 	"app/segments"
@@ -47,14 +48,13 @@ type MemberFilters struct {
 	Status models.MemberStatus `json:"status"`
 	Search string              `json:"q"`
 	// Segment shows who a campaign to it would reach.
-	Segment string `json:"segment"`
+	Segment *uuid.UUID `json:"segment"`
 }
 
 func (f *MemberFilters) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Status, rule.In(models.MemberPending, models.MemberSubscribed, models.MemberUnsubscribed)),
 		rule.Field(&f.Search, rule.Max(254)),
-		rule.Field(&f.Segment, rule.UUID),
 	)
 }
 
@@ -67,14 +67,10 @@ func (f *MemberFilters) members(ctx context.Context, list *models.ContactList) (
 	if f.Search != "" {
 		members = members.Scope(models.Containing[models.ListedContact](f.Search, "contacts.email", "contacts.name"))
 	}
-	if f.Segment == "" {
+	if f.Segment == nil {
 		return members, nil
 	}
-	id, err := uuid.Parse(f.Segment)
-	if err != nil {
-		return nil, err
-	}
-	segment, err := model.Related[models.Segment](list, "segments").Find(ctx, id)
+	segment, err := model.Related[models.Segment](list, "segments").Find(ctx, *f.Segment)
 	if db.IsNotFound(err) {
 		return members, nil
 	} else if err != nil {
@@ -134,7 +130,12 @@ func Show(r *web.Request) *web.Response {
 				return nil, err
 			}
 
-			return page.Appends(url.Values{"status": {string(filters.Status)}, "q": {filters.Search}, "segment": {filters.Segment}}), nil
+			query := url.Values{"status": {string(filters.Status)}, "q": {filters.Search}}
+			if filters.Segment != nil {
+				query.Set("segment", filters.Segment.String())
+			}
+
+			return page.Appends(query), nil
 		}),
 		"signup_form": inertia.Lazy(func(ctx context.Context) (*models.SignupForm, error) {
 			form, err := model.Query[models.SignupForm]().WhereEq("list_id", list.ID).First(ctx)
@@ -145,6 +146,9 @@ func Show(r *web.Request) *web.Response {
 			return &form, err
 		}),
 		"feed": inertia.Lazy(func(ctx context.Context) (*models.Feed, error) {
+			if !services.From(ctx).Sesame.BlogNewsletters {
+				return nil, nil
+			}
 			feed, err := model.Query[models.Feed]().WhereEq("list_id", list.ID).First(ctx)
 			if db.IsNotFound(err) {
 				return nil, nil
@@ -251,6 +255,13 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	if name != "" {
 		return web.Invalid("list", "The automation “"+name+"” uses this list. Delete it first.")
+	}
+	kept, err := actions.CampaignsKeeping(r, "list", model.Query[models.Campaign]().WhereEq("list_id", list.ID))
+	if err != nil {
+		return web.Fail(err)
+	}
+	if kept != "" {
+		return web.Invalid("campaigns", kept)
 	}
 
 	if err := model.Delete(r, &list); err != nil {

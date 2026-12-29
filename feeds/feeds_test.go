@@ -50,3 +50,9 @@ func TestAWebPageIsNoFeedButCanNameOne(t *testing.T) {
 		t.Errorf("found %q", found)
 	}
 }
+
+func TestATitleThatWritesAboutHTMLKeepsItsEntities(t *testing.T) {
+	if title := plain("Using &amp;amp; in HTML"); title != "Using &amp; in HTML" {
+		t.Errorf("title = %q", title)
+	}
+}

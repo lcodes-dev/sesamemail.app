@@ -174,31 +174,12 @@ func nameFor(mediaType string) string {
 func decodeMIME(encoding string, body io.Reader) io.Reader {
 	switch strings.ToLower(strings.TrimSpace(encoding)) {
 	case "base64":
-		return base64.NewDecoder(base64.StdEncoding, &lineless{body})
+		return base64.NewDecoder(base64.StdEncoding, body)
 	case "quoted-printable":
 		return quotedprintable.NewReader(body)
 	}
 
 	return body
-}
-
-// lineless drops the line breaks base64 bodies are wrapped with.
-type lineless struct{ r io.Reader }
-
-func (l *lineless) Read(p []byte) (int, error) {
-	n, err := l.r.Read(p)
-	kept := 0
-	for _, b := range p[:n] {
-		if b != '\r' && b != '\n' {
-			p[kept] = b
-			kept++
-		}
-	}
-	if kept == 0 && n > 0 && err == nil {
-		return l.Read(p)
-	}
-
-	return kept, err
 }
 
 func (e *Parsed) Subject() string {

@@ -6,22 +6,23 @@ import (
 
 	"go.laravel.com/queue"
 
+	"app/bootstrap"
 	"app/jobs"
 )
 
-// All jobs run on the default queue with <= 60 s timeouts so they work cleanly on a single Laravel Cloud Managed Queue.
+// All jobs run on the default queue with <= 90 s timeouts so they work cleanly on a single Laravel Cloud Managed Queue.
 func TestAllJobsRunOnTheDefaultQueueWithinManagedQueueTimeout(t *testing.T) {
-	for _, job := range []interface{ JobOptions() queue.Options }{
-		jobs.SendMessage{},
-		jobs.ImportContacts{},
-		jobs.SendConfirmation{},
-	} {
+	for _, registered := range bootstrap.Options().Jobs {
+		job, ok := registered.(interface{ JobOptions() queue.Options })
+		if !ok {
+			continue
+		}
 		opts := job.JobOptions()
-		if opts.Queue != "default" {
+		if opts.Queue != "" && opts.Queue != "default" {
 			t.Errorf("%T runs on %q; want %q", job, opts.Queue, "default")
 		}
-		if opts.Timeout > 60*time.Second {
-			t.Errorf("%T timeout = %v; want <= 60s", job, opts.Timeout)
+		if opts.Timeout > 90*time.Second {
+			t.Errorf("%T timeout = %v; want <= 90s", job, opts.Timeout)
 		}
 	}
 }

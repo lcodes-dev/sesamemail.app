@@ -14,6 +14,7 @@ import (
 
 	"app/access"
 	"app/actions"
+	"app/automations"
 	"app/models"
 )
 
@@ -143,7 +144,7 @@ func Update(r *web.Request) *web.Response {
 		from = value
 	}
 	if doubleOptIn && from == nil {
-		return web.Fail(actions.Invalid("from_address", "Pick who sends the confirmation email."))
+		return web.Invalid("from_address", "Pick who sends the confirmation email.")
 	}
 
 	err = model.Update(r, &list, db.Values{
@@ -165,15 +166,27 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	used, err := model.Query[models.Campaign]().WhereEq("list_id", list.ID).Exists(r)
+	name, err := automations.UsingList(r, list.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
-	if used {
+	if name != "" {
 		return web.Fail(&actions.SendError{
 			Status:  http.StatusConflict,
 			Code:    "list_in_use",
-			Message: "Campaigns were sent to this list, so it stays. Delete them in Sesame first.",
+			Message: "The automation “" + name + "” uses this list. Delete it in Sesame first.",
+			Details: map[string]any{},
+		})
+	}
+	kept, err := actions.CampaignsKeeping(r, "list", model.Query[models.Campaign]().WhereEq("list_id", list.ID))
+	if err != nil {
+		return web.Fail(err)
+	}
+	if kept != "" {
+		return web.Fail(&actions.SendError{
+			Status:  http.StatusConflict,
+			Code:    "list_in_use",
+			Message: kept,
 			Details: map[string]any{},
 		})
 	}
@@ -187,11 +200,7 @@ func Destroy(r *web.Request) *web.Response {
 
 func find(r *web.Request) (models.Workspace, models.ContactList, error) {
 	workspace := access.Workspace(r)
-	parsed, err := uuid.Parse(r.PathValue("list"))
-	if err != nil {
-		return workspace, models.ContactList{}, &db.NotFoundError{Table: "contact_lists"}
-	}
-	list, err := model.Related[models.ContactList](&workspace, "contact_lists").WhereEq("id", parsed).First(r)
+	list, err := model.Related[models.ContactList](&workspace, "contact_lists").FromRoute(r, "list")
 
 	return workspace, list, err
 }

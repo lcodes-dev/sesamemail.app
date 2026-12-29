@@ -47,11 +47,11 @@ func RecordAWSCall[T any](ctx context.Context, subject models.Subject, label str
 	}
 
 	value, workErr := work()
-	var throttled *aws.ThrottledError
+	_, throttled := errors.AsType[*aws.ThrottledError](workErr)
 	switch {
 	case workErr == nil:
 		err = model.Update(ctx, &line, db.Values{"status": models.StepOK, "detail": detail(value)})
-	case errors.As(workErr, &throttled):
+	case throttled:
 		err = model.Update(ctx, &line, db.Values{"detail": "waiting for the SES rate limit"})
 	default:
 		err = model.Update(ctx, &line, db.Values{"status": models.StepFailed, "detail": workErr.Error()})
@@ -78,12 +78,10 @@ func NoCallDetail[T any](T) *string { return nil }
 // stepError fails a workflow step at once on a missing permission, which won't fix itself, and retries a
 // throttled one later rather than holding a worker.
 func stepError(err error) error {
-	var denied *aws.AccessDenied
-	var throttled *aws.ThrottledError
-	switch {
-	case errors.As(err, &denied):
+	if _, ok := errors.AsType[*aws.AccessDenied](err); ok {
 		return workflow.Fatal(err)
-	case errors.As(err, &throttled):
+	}
+	if _, ok := errors.AsType[*aws.ThrottledError](err); ok {
 		return workflow.RetryAfter(5*time.Second, err)
 	}
 

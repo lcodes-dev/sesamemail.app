@@ -97,7 +97,7 @@ type RegionVolume struct {
 }
 
 func RegionVolumeOf(ctx context.Context, regionID uuid.UUID, since date.Date, busyDay int) (RegionVolume, error) {
-	rows, err := db.Select[RegionVolume](ctx, `
+	return db.SelectOne[RegionVolume](ctx, `
 		select coalesce(sum(sent), 0)::bigint as sent, count(*) filter (where sent >= ?) as busy,
 		       (select count(*) from sender_providers join identities on identities.id = sender_providers.identity_id
 		        where identities.connection_region_id = ? and stage is not null) as held
@@ -105,22 +105,12 @@ func RegionVolumeOf(ctx context.Context, regionID uuid.UUID, since date.Date, bu
 			select day, sum(sent) as sent from sender_days join identities on identities.id = sender_days.identity_id
 			where identities.connection_region_id = ? and day >= ? group by day
 		) daily`, busyDay, regionID, regionID, since)
-	if err != nil {
-		return RegionVolume{}, err
-	}
-
-	return rows[0], nil
 }
 
 // DedicatedShare is how many of 100 delivered campaign emails left from the region's own IPs.
 func DedicatedShare(ctx context.Context, region *ConnectionRegion, since time.Time) (int64, error) {
-	rows, err := db.Select[int64](ctx, `
+	return db.SelectOne[int64](ctx, `
 		select coalesce(round(100.0 * count(*) filter (where dedicated) / nullif(count(*), 0)), 0)::bigint from email_events
 		where workspace_id = ? and region = ? and event_type = ? and dedicated is not null and occurred_at >= ?`,
 		region.WorkspaceID, region.Region, DeliveryEvent, since)
-	if err != nil {
-		return 0, err
-	}
-
-	return rows[0], nil
 }

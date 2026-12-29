@@ -64,7 +64,7 @@ export function UpdatePermissionsNotice({
     className?: string;
 }) {
     const link = (
-        <a href={url} target="_blank" rel="noopener" className={buttonClass(variant, size)}>
+        <a href={url} target="_blank" rel="noopener noreferrer" className={buttonClass(variant, size)}>
             {actionLabel}
         </a>
     );

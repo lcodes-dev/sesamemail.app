@@ -2,7 +2,6 @@ package campaigns
 
 import (
 	"go.laravel.com/inertia"
-	"go.laravel.com/validation"
 	"go.laravel.com/web"
 
 	"app/actions"
@@ -17,14 +16,12 @@ type GoAhead struct {
 	SendAnyway bool `json:"send_anyway"`
 }
 
-func (f *GoAhead) Rules() validation.Rules { return validation.For(f) }
-
 func (Launches) Store(r *web.Request) *web.Response {
 	workspace, campaign, err := fromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	form, err := r.Validate[GoAhead]()
+	form, err := r.Bind[GoAhead]()
 	if err != nil {
 		return web.Fail(err)
 	}

@@ -334,7 +334,9 @@ function ChangePace({
                 </span>
             ))}
             <span>
-                <Button disabled={form.processing}>Save</Button>
+                <Button type="submit" disabled={form.processing}>
+                    Save
+                </Button>
             </span>
         </form>
     );

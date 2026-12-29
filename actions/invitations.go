@@ -86,22 +86,20 @@ func AcceptInvitation(ctx context.Context, membership *models.Membership) error 
 }
 
 func invitee(ctx context.Context, email string) (models.User, error) {
-	user, err := model.Query[models.User]().WhereEq("email", email).First(ctx)
-	if !db.IsNotFound(err) {
-		return user, err
-	}
-
 	name, _, _ := strings.Cut(email, "@")
-	user = models.User{Name: name, Email: email, Password: str.Random(40)}
+	user, _, err := model.FirstOrCreate[models.User](ctx,
+		db.Values{"email": email},
+		db.Values{"name": name, "password": str.Random(40)},
+	)
 
-	return user, model.Create(ctx, &user)
+	return user, err
 }
 
 // ChangeMemberRole updates a teammate's role while ensuring the workspace keeps at least one active owner.
 func ChangeMemberRole(ctx context.Context, workspace *models.Workspace, membershipID uuid.UUID, role models.Role) error {
 	return withLockedMembership(ctx, workspace, membershipID, func(ctx context.Context, current *models.Membership) error {
 		if role != models.Owner {
-			last, err := isLastActiveOwner(ctx, workspace, current)
+			last, err := isOnlyOwner(ctx, *current)
 			if err != nil {
 				return err
 			}
@@ -117,7 +115,7 @@ func ChangeMemberRole(ctx context.Context, workspace *models.Workspace, membersh
 // RemoveMember removes a teammate from the workspace while ensuring the last active owner stays.
 func RemoveMember(ctx context.Context, workspace *models.Workspace, membershipID uuid.UUID) error {
 	return withLockedMembership(ctx, workspace, membershipID, func(ctx context.Context, current *models.Membership) error {
-		last, err := isLastActiveOwner(ctx, workspace, current)
+		last, err := isOnlyOwner(ctx, *current)
 		if err != nil {
 			return err
 		}
@@ -141,17 +139,4 @@ func withLockedMembership(ctx context.Context, workspace *models.Workspace, memb
 
 		return fn(ctx, &current)
 	})
-}
-
-func isLastActiveOwner(ctx context.Context, workspace *models.Workspace, membership *models.Membership) (bool, error) {
-	if membership.Role != models.Owner || membership.Status != models.MembershipActive {
-		return false, nil
-	}
-	owners, err := model.Query[models.Membership]().
-		WhereEq("workspace_id", workspace.ID).
-		WhereEq("role", models.Owner).
-		WhereEq("status", models.MembershipActive).
-		Count(ctx)
-
-	return owners <= 1, err
 }

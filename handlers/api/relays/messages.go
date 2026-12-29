@@ -14,7 +14,6 @@ import (
 	"net/mail"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -183,7 +182,7 @@ func carried(name string) bool {
 func contentOf(form form, domain string) (models.RelayedContent, error) {
 	content := models.RelayedContent{
 		Relayed: models.Relayed{
-			ID: strings.TrimSpace(form.get("h:Message-Id")), Domain: domain, Variables: map[string]string{},
+			Domain: domain, Variables: map[string]string{},
 			Tags: slices.Concat(form.Value["o:tag"], form.Value["o:tag[]"]),
 		},
 		From: form.get("from"), Subject: form.get("subject"),
@@ -301,12 +300,9 @@ func deliveryTime(r *web.Request, value string) (*time.Time, error) {
 	if value == "" {
 		return nil, nil
 	}
-	at, err := mail.ParseDate(value)
-	if seconds, unixErr := strconv.ParseInt(value, 10, 64); err != nil && unixErr == nil {
-		at, err = time.Unix(seconds, 0), nil
-	}
+	at, err := moment("o:deliverytime", value, time.Time{})
 	if err != nil {
-		return nil, invalid("o:deliverytime needs a date such as “Fri, 25 Oct 2030 23:10:10 +0000”.")
+		return nil, err
 	}
 	if !at.After(date.Now(r)) {
 		return nil, nil

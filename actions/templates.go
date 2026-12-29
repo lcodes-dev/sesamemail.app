@@ -352,11 +352,10 @@ func StoreAsset(ctx context.Context, workspace *models.Workspace, filename, cont
 	if err := storage.Use(models.TemplateAssetDisk).Put(ctx, path, content); err != nil {
 		return asset, err
 	}
-	name := []rune(filename)
 	asset = models.TemplateAsset{
 		WorkspaceID: workspace.ID,
 		Path:        path,
-		Filename:    string(name[:min(len(name), 255)]),
+		Filename:    clip(filename, 255),
 		ContentType: contentType,
 		Bytes:       int64(len(content)),
 		SHA256:      digest,

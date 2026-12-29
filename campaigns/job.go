@@ -57,12 +57,14 @@ func FeedOne(ctx context.Context, campaignID uuid.UUID) (time.Duration, error) {
 	if err != nil || campaign.Status != models.CampaignSending {
 		return 0, err
 	}
-	if err := feedOne(ctx, &campaign); err != nil {
-		return 0, err
-	}
+	feedErr := feedOne(ctx, &campaign)
 	updated, err := model.Find[models.Campaign](ctx, campaignID)
 	if db.IsNotFound(err) {
+		// It was deleted meanwhile, which is also why feeding it may have failed.
 		return 0, nil
+	}
+	if feedErr != nil {
+		return 0, feedErr
 	}
 
 	if err != nil || updated.Status != models.CampaignSending {

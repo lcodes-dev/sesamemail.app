@@ -36,7 +36,7 @@ func AutomationsOf(ctx context.Context, workspaceID uuid.UUID) ([]AutomationSumm
 
 // WelcomeOf is the automation that greets people who join the list, or nil.
 func WelcomeOf(ctx context.Context, listID uuid.UUID) (*Automation, error) {
-	automation, err := model.Query[Automation]().WhereEq("list_id", listID).WhereRaw("draft->'trigger'->>'type' = ?", OnJoined).
+	automation, err := model.Query[Automation]().WhereEq("list_id", listID).WhereEq("draft->trigger->type", OnJoined).
 		OrderByRaw("status = 'active' desc, created_at").First(ctx)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -52,14 +52,9 @@ type Started struct {
 }
 
 func StartedOf(ctx context.Context, automationID uuid.UUID) (Started, error) {
-	rows, err := db.Select[Started](ctx, `
+	return db.SelectOne[Started](ctx, `
 		select (select min(created_at) from automation_versions where automation_id = ?) as "on",
 		       (select count(*) from enrollments where automation_id = ?) as people`, automationID, automationID)
-	if err != nil || len(rows) == 0 {
-		return Started{}, err
-	}
-
-	return rows[0], nil
 }
 
 // StepCount is what happened at one step of an automation, over all its versions.

@@ -8,7 +8,6 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
-	"go.laravel.com/validation"
 	"go.laravel.com/web"
 	"uuid"
 
@@ -108,11 +107,11 @@ func steadyVolume(ctx context.Context, region *models.ConnectionRegion) (int64, 
 type DedicatedIPs struct{}
 
 func (DedicatedIPs) Store(r *web.Request) *web.Response {
-	connection, region, refusal := changeRegion(r)
+	region, refusal := changeRegion(r)
 	if refusal != nil {
 		return refusal
 	}
-	if err := actions.UseDedicatedIPs(r, connection, &region, models.CurrentUser(r)); err != nil {
+	if err := actions.UseDedicatedIPs(r, &region, models.CurrentUser(r)); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", "Campaigns from "+region.Region+" now move to your own IPs, a little more each day.")
@@ -121,11 +120,11 @@ func (DedicatedIPs) Store(r *web.Request) *web.Response {
 }
 
 func (DedicatedIPs) Destroy(r *web.Request) *web.Response {
-	connection, region, refusal := changeRegion(r)
+	region, refusal := changeRegion(r)
 	if refusal != nil {
 		return refusal
 	}
-	if err := actions.UseSharedIPs(r, connection, &region, models.CurrentUser(r)); err != nil {
+	if err := actions.UseSharedIPs(r, &region, models.CurrentUser(r)); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", "Campaigns from "+region.Region+" go out from Amazon's shared IPs again.")
@@ -141,25 +140,23 @@ type Switch struct {
 	ChecksAddresses *bool `json:"checks_addresses"`
 }
 
-func (f *Switch) Rules() validation.Rules { return validation.For(f) }
-
 func (Switches) Update(r *web.Request) *web.Response {
-	connection, region, refusal := changeRegion(r)
+	region, refusal := changeRegion(r)
 	if refusal != nil {
 		return refusal
 	}
-	form, err := r.Validate[Switch]()
+	form, err := r.Bind[Switch]()
 	if err != nil {
 		return web.Fail(err)
 	}
 	user := models.CurrentUser(r)
 	if form.EveryRegion != nil {
-		if err := actions.UseEveryRegion(r, connection, &region, user, *form.EveryRegion); err != nil {
+		if err := actions.UseEveryRegion(r, &region, user, *form.EveryRegion); err != nil {
 			return web.Fail(err)
 		}
 	}
 	if form.ChecksAddresses != nil {
-		if err := actions.CheckAddresses(r, connection, &region, user, *form.ChecksAddresses); err != nil {
+		if err := actions.CheckAddresses(r, &region, user, *form.ChecksAddresses); err != nil {
 			return web.Fail(err)
 		}
 	}
@@ -168,22 +165,22 @@ func (Switches) Update(r *web.Request) *web.Response {
 }
 
 // changeRegion loads the region for an owner to change in AWS, or the response that says why it can't be.
-func changeRegion(r *web.Request) (*models.AwsConnection, models.ConnectionRegion, *web.Response) {
+func changeRegion(r *web.Request) (models.ConnectionRegion, *web.Response) {
 	workspace := access.Workspace(r)
 	if err := auth.Authorize(r, models.ManageAwsConnection(&workspace)); err != nil {
-		return nil, models.ConnectionRegion{}, web.Fail(err)
+		return models.ConnectionRegion{}, web.Fail(err)
 	}
 	region, err := model.Related[models.ConnectionRegion](&workspace, "connection_regions").WhereNotNull("mktg_config_set").FromRoute(r, "region")
 	if err != nil {
-		return nil, region, web.Fail(err)
+		return region, web.Fail(err)
 	}
 	connection, err := models.ConnectionOf(r, &workspace)
 	if err != nil {
-		return nil, region, web.Fail(err)
+		return region, web.Fail(err)
 	}
 	if connection.Lacks(iam.DedicatedIPsSince) {
-		return nil, region, web.Invalid("region", "Update Sesame's permissions in AWS first.")
+		return region, web.Invalid("region", "Update Sesame's permissions in AWS first.")
 	}
 
-	return connection, region, nil
+	return region, nil
 }

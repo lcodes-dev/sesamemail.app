@@ -1,9 +1,6 @@
 package contactlists
 
 import (
-	"context"
-	"time"
-
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -30,13 +27,7 @@ type ConnectFeed struct {
 func (f *ConnectFeed) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.URL, rule.Required, rule.URL, rule.Max(2048)),
-		rule.Field(&f.TimeZone, rule.Required, rule.Func(func(_ context.Context, field validation.Field) error {
-			if _, err := time.LoadLocation(field.String()); err != nil {
-				return field.Fail("Sesame doesn’t know that time zone.")
-			}
-
-			return nil
-		})),
+		rule.Field(&f.TimeZone, rule.Required, rule.Message(rule.Timezone, "Sesame doesn’t know that time zone.")),
 	)
 }
 
@@ -144,11 +135,14 @@ func (FeedDrafts) Store(r *web.Request) *web.Response {
 }
 
 func feedFromRoute(r *web.Request) (models.ContactList, models.Feed, error) {
-	_, list, err := listFromRoute(r)
+	workspace, list, err := listFromRoute(r)
 	if err != nil {
 		return list, models.Feed{}, err
 	}
-	feed, err := model.Query[models.Feed]().With("workspace", "list").WhereEq("list_id", list.ID).First(r)
+	feed, err := model.Query[models.Feed]().WhereEq("list_id", list.ID).First(r)
+	if err == nil {
+		feed.Workspace, feed.List = &workspace, &list
+	}
 
 	return list, feed, err
 }

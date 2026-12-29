@@ -3,6 +3,7 @@ package automations
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -231,8 +232,8 @@ func (c *checker) step(ctx context.Context, step *models.Step, last bool) (strin
 		if step.Filter == nil || len(step.Filter.Conditions) == 0 {
 			return "add a condition.", nil
 		}
-		_, _, err := segments.Compile(ctx, c.workspace.ID, listOf(c.automation), *step.Filter)
-		if invalid, ok := err.(segments.Invalid); ok {
+		_, _, err := segments.Compile(ctx, listOf(c.automation), *step.Filter)
+		if invalid, ok := errors.AsType[segments.Invalid](err); ok {
 			return string(invalid), nil
 		}
 		return "", err

@@ -85,7 +85,7 @@ export default function Create({
     };
     const launch = () => {
         setWatching(true);
-        window.open(launchUrl, '_blank', 'noopener');
+        window.open(launchUrl, '_blank', 'noopener,noreferrer');
         router.post(`${base}/aws-connections/stacks`, { region }, { preserveScroll: true });
     };
     const startOver = () => router.delete(`${base}/aws-connections/stacks`, { preserveScroll: true });
@@ -186,7 +186,7 @@ export default function Create({
                                     <a
                                         href={launchUrl}
                                         target="_blank"
-                                        rel="noopener"
+                                        rel="noopener noreferrer"
                                         className="text-ink-soft underline"
                                     >
                                         Open the AWS console again ↗
@@ -309,7 +309,7 @@ export default function Create({
                             <a
                                 href="https://console.aws.amazon.com/cloudshell/home"
                                 target="_blank"
-                                rel="noopener"
+                                rel="noopener noreferrer"
                                 className="font-semibold text-ink underline"
                             >
                                 AWS CloudShell ↗

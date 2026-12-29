@@ -3,8 +3,6 @@ package models
 import (
 	"context"
 	"time"
-	// Digests go by the owner's time zone, wherever the server runs.
-	_ "time/tzdata"
 
 	"go.laravel.com/db"
 	"uuid"
@@ -71,14 +69,6 @@ func (f *Feed) Next(now time.Time) time.Time {
 
 // Retry is when to read a feed again after it failed.
 func (*Feed) Retry(now time.Time) time.Time { return now.Add(betweenLooks) }
-
-type FeedItem struct {
-	ID        int64     `json:"id"`
-	FeedID    uuid.UUID `json:"feed_id"`
-	Key       string    `json:"key"`
-	Title     string    `json:"title"`
-	CreatedAt time.Time `json:"created_at"`
-}
 
 // SeenItems says which of the keys the feed had before.
 func SeenItems(ctx context.Context, feedID uuid.UUID, keys []string) (map[string]bool, error) {

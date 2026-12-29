@@ -237,7 +237,7 @@ func (t *traveller) meets(ctx context.Context, step *models.Step) (bool, error) 
 	if step.LastEmail != "" {
 		return t.engaged(ctx, step.LastEmail)
 	}
-	condition, args, err := segments.Compile(ctx, t.workspace.ID, listOf(&t.automation), *step.Filter)
+	condition, args, err := segments.Compile(ctx, listOf(&t.automation), *step.Filter)
 	if err != nil {
 		return false, err
 	}

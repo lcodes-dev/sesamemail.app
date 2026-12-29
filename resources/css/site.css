@@ -275,13 +275,6 @@
 .site .hero-sub {
     max-width: 760px;
 }
-.site #products {
-    padding-top: 150px;
-}
-.site #aws {
-    padding-top: 40px;
-    padding-bottom: 50px;
-}
 .site .bills {
     position: relative;
     display: flex;
@@ -344,14 +337,6 @@
 }
 .site .bill.sesame .tag {
     background: rgb(255 252 248 / 0.6);
-}
-.site #how {
-    padding-bottom: 60px;
-}
-.site #how h2.sec-title,
-.site #how .sec-lead {
-    margin-left: auto;
-    margin-right: auto;
 }
 .site .step {
     background: var(--surf);
@@ -436,18 +421,9 @@
 .site .code-mini .g {
     color: #a7d7b8;
 }
-.site #how {
-    padding-top: 90px;
-}
-.site #how h2.sec-title {
-    max-width: 900px;
-}
 .site .tile svg {
     width: 24px !important;
     height: 24px !important;
-}
-.site #developers {
-    padding-top: 60px;
 }
 .site .mcp {
     margin-top: 34px;
@@ -575,21 +551,11 @@
     border-radius: 999px;
     margin-bottom: 8px;
 }
-.site #pricing {
-    padding-bottom: 40px;
-    padding-top: 100px;
-}
-.site #pricing h2.sec-title {
-    max-width: 900px;
-}
 .site .plan .btn {
     margin-top: auto !important;
 }
 .site .addons {
     margin-bottom: 28px;
-}
-.site #developers {
-    padding-bottom: 40px;
 }
 .site .mcp-cmd {
     word-break: normal;
@@ -737,20 +703,6 @@
     gap: 20px;
     font-size: 14px;
     color: var(--muted);
-}
-.site .status {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 600;
-    color: var(--ink);
-}
-.site .status i {
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
-    background: #2f8f5b;
-    box-shadow: 0 0 0 3px #e2f3e6;
 }
 .site #final-cta {
     padding-bottom: 56px;
@@ -2808,21 +2760,6 @@ html .site #ps-hero {
     padding: 0;
     justify-content: center;
     margin-left: auto;
-}
-.site.pg-inbox #shortcuts {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 14px;
-    border-top: 1px solid var(--color-line);
-    font-size: 11.5px;
-    color: var(--color-ink-muted);
-    white-space: nowrap;
-}
-.site.pg-inbox #shortcuts span {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
 }
 .site.pg-inbox .ib-kbd {
     font-family: var(--font-mono);
@@ -6016,25 +5953,6 @@ html .site #ps-hero {
     text-underline-offset: 3px;
     text-decoration-thickness: 1.5px;
 }
-.site.pg-privacy .contact {
-    margin-top: 16px;
-    display: grid;
-    grid-template-columns: 110px 1fr;
-    gap: 8px 16px;
-    background: var(--surf);
-    border: 1px solid var(--line);
-    box-shadow: 0 2px 0 var(--line);
-    border-radius: 14px;
-    padding: 18px 22px;
-    font-size: 15.5px;
-}
-.site.pg-privacy .contact dt {
-    color: var(--muted);
-    font-weight: 600;
-}
-.site.pg-privacy .contact dd {
-    color: var(--ink);
-}
 .site.pg-privacy .subs {
     margin-top: 16px;
     background: var(--surf);
@@ -7298,28 +7216,6 @@ html .site #ps-hero {
     line-height: 28px;
     letter-spacing: -0.02em;
     margin-top: 40px;
-}
-.site.pg-selfhosting .ul {
-    margin-top: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-}
-.site.pg-selfhosting .ul > li {
-    position: relative;
-    padding-left: 24px;
-}
-.site.pg-selfhosting .ul > li::before {
-    content: '';
-    position: absolute;
-    left: 4px;
-    top: 10px;
-    width: 8px;
-    height: 10px;
-    border-radius: 50% / 62% 62% 38% 38%;
-    rotate: -24deg;
-    background: var(--deep);
-    opacity: 0.55;
 }
 .site.pg-selfhosting .ol {
     margin-top: 16px;

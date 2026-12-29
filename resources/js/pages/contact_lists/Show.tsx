@@ -7,9 +7,10 @@ import ImportContacts from '@/components/marketing/ImportContacts';
 import ListForm from '@/components/marketing/ListForm';
 import ListPeople, { type Member } from '@/components/marketing/ListPeople';
 import SignupFormTab from '@/components/marketing/SignupFormTab';
+import KeptByCampaigns from '@/components/marketing/KeptByCampaigns';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
-import Dialog from '@/components/ui/Dialog';
+import DeleteDialog from '@/components/ui/DeleteDialog';
 import { FormDrawer } from '@/components/ui/Drawer';
 import Field, { CheckboxField } from '@/components/ui/Field';
 import Icon from '@/components/ui/Icon';
@@ -111,6 +112,7 @@ export default function Show({
 
             <div className="flex flex-col gap-3">
                 {errors.list && <Notice tone="bad">{errors.list}</Notice>}
+                {errors.campaigns && <KeptByCampaigns>{errors.campaigns}</KeptByCampaigns>}
                 {tab === 'people' && (
                     <>
                         {latest && isNews(latest) && <ImportProgress latest={latest} />}
@@ -134,23 +136,11 @@ export default function Show({
             {open === 'add' && <AddPeople path={path} list={list} onClose={() => setOpen(null)} />}
             {open === 'settings' && <ListForm list={list} senders={senders} onClose={() => setOpen(null)} />}
             {open === 'delete' && (
-                <Dialog
+                <DeleteDialog
                     title={`Delete ${list.name}?`}
                     lead="Its people stay in Sesame, but nobody is on this list anymore."
+                    path={path}
                     onClose={() => setOpen(null)}
-                    footer={
-                        <>
-                            <Button variant="secondary" onClick={() => setOpen(null)}>
-                                Cancel
-                            </Button>
-                            <Button
-                                variant="danger"
-                                onClick={() => router.delete(path, { onFinish: () => setOpen(null) })}
-                            >
-                                Delete
-                            </Button>
-                        </>
-                    }
                 />
             )}
         </AppLayout>

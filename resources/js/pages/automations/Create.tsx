@@ -1,4 +1,4 @@
-import { usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 import Recipes, { useStart } from '@/components/automations/Recipes';
@@ -7,10 +7,9 @@ import Button from '@/components/ui/Button';
 import Icon from '@/components/ui/Icon';
 import PageHeader from '@/components/ui/PageHeader';
 import Select from '@/components/ui/Select';
-import { useToast } from '@/components/ui/Toast';
 import AppLayout from '@/layouts/AppLayout';
 import { people as peopleOf } from '@/lib/format';
-import { usePollWhile, useWorkspace } from '@/lib/hooks';
+import { useCopy, usePollWhile, useWorkspace } from '@/lib/hooks';
 import type { AutomationRecipe, ContactList, MemberCounts, SenderOption } from '@/types';
 
 interface Props {
@@ -135,7 +134,7 @@ function TellUs({ recipe, arrived, onDone }: { recipe: AutomationRecipe; arrived
                 </span>
             </div>
             <p className="m-0 text-ui text-ink-muted">
-                It needs an API key from <a href={`${base}/developers`}>Developers</a>.
+                It needs an API key from <Link href={`${base}/developers`}>Developers</Link>.
             </p>
             {arrived ? (
                 <span className="flex items-center gap-2 font-semibold text-ok" role="status">
@@ -167,18 +166,14 @@ function TellUs({ recipe, arrived, onDone }: { recipe: AutomationRecipe; arrived
 }
 
 function Copy({ value, label }: { value: string; label: string }) {
-    const toast = useToast();
-    const copy = async () => {
-        await navigator.clipboard.writeText(value);
-        toast('Copied to clipboard');
-    };
+    const copy = useCopy();
 
     return (
         <button
             type="button"
             aria-label={label}
             title={label}
-            onClick={() => void copy()}
+            onClick={() => copy(value)}
             className="grid size-8 cursor-pointer place-items-center rounded-lg border border-line bg-surface text-ink-muted hover:text-ink"
         >
             <Icon name="copy" className="size-3.5" />

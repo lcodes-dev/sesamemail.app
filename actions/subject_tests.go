@@ -213,9 +213,9 @@ func SendWinner(ctx context.Context, campaign *models.Campaign, variantID uuid.U
 		if err != nil || chosen == 0 {
 			return false, err
 		}
-		_, err = db.Exec(ctx, `
-			update campaign_recipients set variant_id = ?, next_attempt_at = next_attempt_at - `+parked+`
-			where campaign_id = ? and status = ? and variant_id is null`, variantID, campaign.ID, models.RecipientQueued)
+		_, err = recipientsOf(campaign.ID, models.RecipientQueued).
+			WhereNull("variant_id").
+			Update(ctx, db.Values{"variant_id": variantID, "next_attempt_at": db.Raw("next_attempt_at - " + parked)})
 
 		return true, err
 	})

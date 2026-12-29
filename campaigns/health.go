@@ -29,7 +29,7 @@ func campaignStopReason(ctx context.Context, campaign *models.Campaign) (string,
 		return "", err
 	}
 
-	counts, err := db.Select[struct {
+	counts, err := db.SelectOne[struct {
 		Bounced    int
 		Complained int
 	}](ctx, `
@@ -41,7 +41,7 @@ func campaignStopReason(ctx context.Context, campaign *models.Campaign) (string,
 		return "", err
 	}
 	sent := float64(campaign.Sent)
-	switch bounced, complained := float64(counts[0].Bounced)/sent, float64(counts[0].Complained)/sent; {
+	switch bounced, complained := float64(counts.Bounced)/sent, float64(counts.Complained)/sent; {
 	case bounced >= bounceLimit:
 		return fmt.Sprintf("Paused: %s of this campaign's emails bounced (the limit is %s). Clean the list before resuming.",
 			percent(bounced), percent(bounceLimit)), nil

@@ -91,8 +91,6 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Middleware(auth.Authenticate{}).WithHead(noindex).Group(func(route *routing.Router) {
 		route.Delete("/logout", accounts.Sessions{}.Destroy)
 		route.Put("/account/email-preferences", accounts.EmailPreferences{}.Update)
-		route.Get("/oauth/authorize", authorizations.Create).Name("oauth.authorize")
-		route.Post("/oauth/authorize", authorizations.Store)
 
 		route.Get("/verify-email", accounts.EmailVerifications{}.Create).Name("verification.notice")
 		route.Post("/verify-email", accounts.EmailVerifications{}.Store).
@@ -102,6 +100,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		route.Middleware(auth.RequireVerifiedEmail{}).Group(func(route *routing.Router) {
 			route.Get("/overview", dashboard.Home{}.Show).Name("overview")
+			route.Get("/oauth/authorize", authorizations.Create).Name("oauth.authorize")
+			route.Post("/oauth/authorize", authorizations.Store)
 			route.Get("/postmaster/callback", deliverability.PostmasterCallback).Name("postmaster.callback")
 
 			route.Prefix("/w/{workspace}").Middleware(access.Member{}).Group(func(route *routing.Router) {

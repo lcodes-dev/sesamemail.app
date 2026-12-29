@@ -86,16 +86,16 @@ func ReleaseLostSchedules(ctx context.Context) error {
 		WhereEq("state", models.Scheduled).
 		Where("send_after", "<", date.Now(ctx).Add(-10*time.Minute)).
 		Pluck[uuid.UUID](ctx, "id")
-	if err != nil {
+	if err != nil || len(ids) == 0 {
 		return err
 	}
-	for _, id := range ids {
-		if _, err := queue.Dispatch(ctx, ReleaseScheduled{MessageID: id}); err != nil {
-			return err
-		}
+	jobs := make([]ReleaseScheduled, len(ids))
+	for i, id := range ids {
+		jobs[i] = ReleaseScheduled{MessageID: id}
 	}
+	_, err = queue.Bulk(ctx, jobs)
 
-	return nil
+	return err
 }
 
 // CancelMessage stops an email that hasn't gone to SES yet and forgets its content.

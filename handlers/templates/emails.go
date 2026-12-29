@@ -121,8 +121,10 @@ func emailFromRoute(r *web.Request) (version models.TemplateVersion, template mo
 type EmailPreviews struct{}
 
 type NewWriting struct {
-	Writing
-	Kind models.TemplateKind `json:"kind"`
+	Subject  string              `json:"subject"`
+	Markdown string              `json:"markdown"`
+	Sample   string              `json:"sample"`
+	Kind     models.TemplateKind `json:"kind"`
 }
 
 func (f *NewWriting) Rules() validation.Rules {
@@ -141,5 +143,5 @@ func (EmailPreviews) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return previewOf(r, &workspace, form.Writing, form.Kind)
+	return previewOf(r, &workspace, Writing{Subject: form.Subject, Markdown: form.Markdown, Sample: form.Sample}, form.Kind)
 }

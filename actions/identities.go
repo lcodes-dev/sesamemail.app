@@ -399,26 +399,10 @@ func StopReceiving(ctx context.Context, user *models.User, domain *models.Identi
 	return deleteReceivingSubDomain(ctx, user, domain)
 }
 
-// receivingSubDomain is the domain's own in. sub-domain, or nil when it doesn't have one.
-func receivingSubDomain(ctx context.Context, domain *models.Identity) (*models.Identity, error) {
-	if domain.Kind != models.DomainIdentity || domain.Receiving {
-		return nil, nil
-	}
-	subDomain, err := models.TakenIdentity(ctx, domain.AwsConnectionID, domain.Region, models.ReceivingFor(domain.Name))
-	if db.IsNotFound(err) || err == nil && (!subDomain.Receiving || subDomain.WorkspaceID != domain.WorkspaceID) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	return &subDomain, nil
-}
-
 // deleteReceivingSubDomain deletes the domain's in. sub-domain, if it has one, the way DeleteIdentity deletes a
 // domain: from AWS first, so a failure there leaves it in Sesame to try again.
 func deleteReceivingSubDomain(ctx context.Context, user *models.User, domain *models.Identity) error {
-	subDomain, err := receivingSubDomain(ctx, domain)
+	subDomain, err := models.SubDomainOf(ctx, domain)
 	if subDomain == nil || err != nil {
 		return err
 	}

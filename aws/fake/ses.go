@@ -252,9 +252,11 @@ func (f *AWS) AccountSuppressions(ctx context.Context, target aws.Target) ([]aws
 // SendEmail answers as SES would. A denied send is SES's own refusal; any other failure stands in for one that
 // never reached SES.
 func (f *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.OutgoingEmail) (aws.SendOutcome, error) {
-	if err := f.call(ctx, "ses:SendEmail", target); errors.As(err, new(*aws.AccessDenied)) {
-		return aws.SendOutcome{Kind: aws.Rejected, Code: "AccessDeniedException", Message: err.Error()}, nil
-	} else if err != nil {
+	if err := f.call(ctx, "ses:SendEmail", target); err != nil {
+		if _, denied := errors.AsType[*aws.AccessDenied](err); denied {
+			return aws.SendOutcome{Kind: aws.Rejected, Code: "AccessDeniedException", Message: err.Error()}, nil
+		}
+
 		return aws.SendOutcome{}, err
 	}
 	f.mu.Lock()

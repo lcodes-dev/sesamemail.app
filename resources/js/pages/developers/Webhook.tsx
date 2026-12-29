@@ -162,7 +162,7 @@ function SecretDrawer({ secret, rotated, onClose }: { secret: string; rotated: b
         <Drawer title="Signing secret" onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
             <p className="m-0 text-ink-muted">
                 Your app uses this to check that a request comes from Sesame.{' '}
-                <a href="/docs/api#webhooks" target="_blank" rel="noopener">
+                <a href="/docs/api#webhooks" target="_blank" rel="noopener noreferrer">
                     How to check it
                 </a>
             </p>

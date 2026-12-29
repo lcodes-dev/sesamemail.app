@@ -183,10 +183,9 @@ type Enrollment struct {
 type EnrollmentStatus string
 
 const (
-	Enrolled         EnrollmentStatus = "running"
-	EnrollmentDone   EnrollmentStatus = "done"
-	EnrollmentLeft   EnrollmentStatus = "left"
-	EnrollmentFailed EnrollmentStatus = "failed"
+	Enrolled       EnrollmentStatus = "running"
+	EnrollmentDone EnrollmentStatus = "done"
+	EnrollmentLeft EnrollmentStatus = "left"
 )
 
 // EnrollmentStep is one thing that was done for one contact.

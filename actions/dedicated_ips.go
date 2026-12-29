@@ -18,13 +18,13 @@ import (
 
 // UseDedicatedIPs moves the region's campaigns to IPs of the customer's own, which AWS warms and scales. Account email
 // stays on the shared ones, where a few emails a day do better.
-func UseDedicatedIPs(ctx context.Context, connection *models.AwsConnection, region *models.ConnectionRegion, user *models.User) error {
+func UseDedicatedIPs(ctx context.Context, region *models.ConnectionRegion, user *models.User) error {
 	driver, err := services.From(ctx).AWS()
 	if err != nil {
 		return err
 	}
 	pool := *region.MktgConfigSet
-	target := connection.Target(region.Region)
+	target := region.Target()
 	if err := driver.CreateDedicatedPool(ctx, target, pool); err != nil {
 		return err
 	}
@@ -42,7 +42,7 @@ func UseDedicatedIPs(ctx context.Context, connection *models.AwsConnection, regi
 }
 
 // UseSharedIPs moves campaigns back before deleting the pool, which ends its charges.
-func UseSharedIPs(ctx context.Context, connection *models.AwsConnection, region *models.ConnectionRegion, user *models.User) error {
+func UseSharedIPs(ctx context.Context, region *models.ConnectionRegion, user *models.User) error {
 	if region.DedicatedPool == nil {
 		return nil
 	}
@@ -50,7 +50,7 @@ func UseSharedIPs(ctx context.Context, connection *models.AwsConnection, region 
 	if err != nil {
 		return err
 	}
-	target := connection.Target(region.Region)
+	target := region.Target()
 	if err := driver.PutDelivery(ctx, target, *region.MktgConfigSet, aws.Delivery{EveryRegion: region.EveryRegion}); err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func UseSharedIPs(ctx context.Context, connection *models.AwsConnection, region 
 }
 
 // UseEveryRegion lets SES deliver campaigns from shared IPs of other regions too, or only from this one's.
-func UseEveryRegion(ctx context.Context, connection *models.AwsConnection, region *models.ConnectionRegion, user *models.User, on bool) error {
+func UseEveryRegion(ctx context.Context, region *models.ConnectionRegion, user *models.User, on bool) error {
 	driver, err := services.From(ctx).AWS()
 	if err != nil {
 		return err
@@ -71,7 +71,7 @@ func UseEveryRegion(ctx context.Context, connection *models.AwsConnection, regio
 	if region.DedicatedPool != nil {
 		delivery.Pool = *region.DedicatedPool
 	}
-	if err := driver.PutDelivery(ctx, connection.Target(region.Region), *region.MktgConfigSet, delivery); err != nil {
+	if err := driver.PutDelivery(ctx, region.Target(), *region.MktgConfigSet, delivery); err != nil {
 		return err
 	}
 
@@ -79,12 +79,12 @@ func UseEveryRegion(ctx context.Context, connection *models.AwsConnection, regio
 }
 
 // CheckAddresses turns on SES's own address check for campaigns, which AWS charges for, or turns it off.
-func CheckAddresses(ctx context.Context, connection *models.AwsConnection, region *models.ConnectionRegion, user *models.User, on bool) error {
+func CheckAddresses(ctx context.Context, region *models.ConnectionRegion, user *models.User, on bool) error {
 	driver, err := services.From(ctx).AWS()
 	if err != nil {
 		return err
 	}
-	if err := driver.PutValidation(ctx, connection.Target(region.Region), *region.MktgConfigSet, on); err != nil {
+	if err := driver.PutValidation(ctx, region.Target(), *region.MktgConfigSet, on); err != nil {
 		return err
 	}
 
@@ -108,7 +108,7 @@ func changeRegion(ctx context.Context, region *models.ConnectionRegion, user *mo
 // RefreshDedicatedIPs reads which IPs each pool has now, since AWS adds and removes them with volume, and whether a
 // block list has them.
 func RefreshDedicatedIPs(ctx context.Context) error {
-	regions, err := model.Query[models.ConnectionRegion]().WhereNotNull("dedicated_pool").WhereNull("archived_at").Get(ctx)
+	regions, err := model.Query[models.ConnectionRegion]().Scope(models.ActiveRegions).WhereNotNull("dedicated_pool").Get(ctx)
 	if err != nil || len(regions) == 0 {
 		return err
 	}
@@ -117,11 +117,7 @@ func RefreshDedicatedIPs(ctx context.Context) error {
 		return err
 	}
 	for i := range regions {
-		connection, err := model.Find[models.AwsConnection](ctx, regions[i].AwsConnectionID)
-		if err != nil {
-			return err
-		}
-		ips, err := driver.DedicatedIPs(ctx, connection.Target(regions[i].Region), *regions[i].DedicatedPool)
+		ips, err := driver.DedicatedIPs(ctx, regions[i].Target(), *regions[i].DedicatedPool)
 		if err != nil {
 			slog.WarnContext(ctx, "couldn't read the dedicated IPs", "region", regions[i].ID, "error", err)
 			continue

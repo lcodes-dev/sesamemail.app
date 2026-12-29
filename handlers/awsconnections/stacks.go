@@ -38,7 +38,7 @@ func (Stacks) Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !setup.Offers(form.Region) {
-		return web.Fail(actions.Invalid("region", "Sesame doesn't send from "+form.Region+"."))
+		return web.Invalid("region", "Sesame doesn't send from "+form.Region+".")
 	}
 
 	existing, err := models.ConnectionOf(r, &workspace)

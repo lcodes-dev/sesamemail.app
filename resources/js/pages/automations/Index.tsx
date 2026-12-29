@@ -23,8 +23,6 @@ interface Row {
     sent: number;
 }
 
-export const statuses: Record<AutomationStatus, string> = { draft: 'Off', active: 'On', paused: 'Off' };
-
 export default function Index({ automations, recipes }: { automations: Row[]; recipes: AutomationRecipe[] }) {
     const { base } = useWorkspace();
     if (automations.length === 0) {
@@ -77,7 +75,7 @@ export default function Index({ automations, recipes }: { automations: Row[]; re
                                         <Pill tone="bad">Waiting</Pill>
                                     ) : (
                                         <Pill tone={automation.status === 'active' ? 'ok' : 'neutral'}>
-                                            {statuses[automation.status]}
+                                            {automation.status === 'active' ? 'On' : 'Off'}
                                         </Pill>
                                     )}
                                 </td>

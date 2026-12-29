@@ -369,17 +369,7 @@ func variableName(key string) string {
 }
 
 func attributeKeys(ctx context.Context, workspaceID uuid.UUID) ([]string, error) {
-	type key struct{ Key string }
-	rows, err := db.Select[key](ctx, `select distinct jsonb_object_keys(attributes) as key from contacts where workspace_id = ?`, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	keys := make([]string, len(rows))
-	for i, row := range rows {
-		keys[i] = row.Key
-	}
-
-	return keys, nil
+	return db.Select[string](ctx, `select distinct jsonb_object_keys(attributes) from contacts where workspace_id = ?`, workspaceID)
 }
 
 // templateVariables lists the names a template reads in {{ … }}, minus the ones it binds itself with for or set.

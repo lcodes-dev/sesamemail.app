@@ -16,6 +16,7 @@ import (
 
 	"app/aws"
 	"app/aws/iam"
+	"app/dmarc"
 	"app/email"
 	"app/models"
 	"app/services"
@@ -184,6 +185,10 @@ func recoverObject(ctx context.Context, driver aws.Driver, region *models.Connec
 func existingAt(ctx context.Context, region *models.ConnectionRegion, recipients []string, at time.Time) ([]string, error) {
 	var kept []string
 	for _, recipient := range recipients {
+		if dmarc.IsReport(recipient) {
+			kept = append(kept, recipient)
+			continue
+		}
 		inbox, _, err := inboxForRecipient(ctx, region.WorkspaceID, recipient)
 		if err != nil {
 			return nil, err

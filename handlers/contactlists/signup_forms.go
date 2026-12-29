@@ -112,14 +112,12 @@ type SaveArchive struct {
 	Indexable bool `json:"indexable"`
 }
 
-func (f *SaveArchive) Rules() validation.Rules { return validation.For(f) }
-
 func (Archive) Update(r *web.Request) *web.Response {
 	workspace, list, err := listFromRoute(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	form, err := r.Validate[SaveArchive]()
+	form, err := r.Bind[SaveArchive]()
 	if err != nil {
 		return web.Fail(err)
 	}

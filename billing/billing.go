@@ -35,8 +35,8 @@ const MarketingRequired = "Campaigns need the Marketing add-on. Its owner can ad
 // Required is why a workspace without a subscription in good standing can't send.
 const Required = "This workspace needs an active subscription to send. Its owner can set one up in Settings."
 
-// TrialDays is the length of the free trial, in days.
-const TrialDays = int(models.Trial / (24 * time.Hour))
+// trialDays is the length of the free trial, in days.
+const trialDays = int(models.Trial / (24 * time.Hour))
 
 const reminder = 48 * time.Hour
 
@@ -188,7 +188,7 @@ func trialEnding(ctx context.Context, endsAt time.Time) *Trial {
 	left := endsAt.Sub(date.Now(ctx))
 	days := int((left + 12*time.Hour) / (24 * time.Hour))
 
-	return &Trial{EndsAt: endsAt, DaysLeft: min(max(days, 0), TrialDays), Ended: left <= 0}
+	return &Trial{EndsAt: endsAt, DaysLeft: min(max(days, 0), trialDays), Ended: left <= 0}
 }
 
 // Checkout starts a Creem checkout for the plan and returns where to send the owner.

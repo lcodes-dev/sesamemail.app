@@ -195,13 +195,9 @@ func reach(ctx context.Context, domain *models.TrackingDomain) (aws.Driver, aws.
 	if err != nil {
 		return nil, aws.Target{}, nil, err
 	}
-	connection, err := model.Find[models.AwsConnection](ctx, region.AwsConnectionID)
-	if err != nil {
-		return nil, aws.Target{}, nil, err
-	}
 	driver, err := services.From(ctx).AWS()
 
-	return driver, connection.Target(region.Region), &region, err
+	return driver, region.Target(), &region, err
 }
 
 // use sends the region's tracked links through host, or through Amazon's own domain when it's "".

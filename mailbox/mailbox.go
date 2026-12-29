@@ -77,12 +77,12 @@ func Of(ctx context.Context, domain string) (models.Provider, error) {
 	}
 
 	return cache.Remember(ctx, "mailbox:"+domain, remembered, func(ctx context.Context) (models.Provider, error) {
-		found, err := db.Table("email_domains").WhereEq("domain", domain).Get[models.EmailDomain](ctx)
-		if err != nil {
+		found, err := db.Table("email_domains").WhereEq("domain", domain).First[models.EmailDomain](ctx)
+		if err != nil && !db.IsNotFound(err) {
 			return "", err
 		}
-		if len(found) > 0 && found[0].Provider != nil {
-			return *found[0].Provider, nil
+		if err == nil && found.Provider != nil {
+			return *found.Provider, nil
 		}
 
 		return models.OtherProvider, Learn(ctx, domain)
@@ -131,7 +131,7 @@ func learn(ctx context.Context, domains []string) error {
 // LearnContacts picks up the domains of contacts that came in bulk.
 func LearnContacts(ctx context.Context) error {
 	for {
-		domains, err := db.Select[struct{ Domain string }](ctx, `
+		domains, err := db.Select[string](ctx, `
 			select distinct contacts.domain from contacts
 			where not exists (select 1 from email_domains where email_domains.domain = contacts.domain)
 			  and contacts.domain not in ('example.com', 'example.org', 'example.net') and contacts.domain !~ '\.(example|test|invalid)$'
@@ -139,11 +139,7 @@ func LearnContacts(ctx context.Context) error {
 		if err != nil || len(domains) == 0 {
 			return err
 		}
-		names := make([]string, len(domains))
-		for i, row := range domains {
-			names[i] = row.Domain
-		}
-		if err := Learn(ctx, names...); err != nil {
+		if err := Learn(ctx, domains...); err != nil {
 			return err
 		}
 	}
@@ -215,12 +211,12 @@ func Unreachable(ctx context.Context, domain string) (bool, error) {
 	if _, ok := Known(domain); ok || reserved(domain) {
 		return false, nil
 	}
-	found, err := db.Table("email_domains").WhereEq("domain", domain).Get[models.EmailDomain](ctx)
-	if err != nil {
+	found, err := db.Table("email_domains").WhereEq("domain", domain).First[models.EmailDomain](ctx)
+	if err != nil && !db.IsNotFound(err) {
 		return false, err
 	}
-	if len(found) > 0 && found[0].HasMX != nil {
-		return !*found[0].HasMX, nil
+	if err == nil && found.HasMX != nil {
+		return !*found.HasMX, nil
 	}
 	answer := look(ctx, domain)
 

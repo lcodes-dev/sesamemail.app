@@ -8,8 +8,8 @@ row when the code it describes changes.
 
 | Task | The one way | Notes |
 |---|---|---|
-| Send an email | `actions.Send` stores a `messages` row, reserves the region's next send slot and dispatches `jobs.SendMessage` with `queue.DelayUntil` | API, MCP, test sends, replies and campaigns (through `campaigns.Feed`) all call it. Only `jobs.SendMessage` calls the driver's `SendEmail`. |
-| Read an SQS queue | `aws.Drain` | Event ingest, inbound mail and `onboarding`. |
+| Send an email | `actions.Admit` (or `(*actions.Admission).Send`) stores a `messages` row, reserves the region's next send slot and dispatches `jobs.SendMessage` with `queue.DelayUntil` | API, MCP, test sends, replies, automations and campaigns (through `campaigns.FeedCampaign`) all call it. Only `jobs.SendMessage` calls the driver's `SendEmail`. |
+| Receive AWS notifications | SNS HTTPS webhooks (`webhooks.ses.events`, `webhooks.ses.inbound`, `webhooks.aws.onboarding`) | Event ingest, inbound mail and `onboarding`, backed by daily S3 recovery sweeps (`ses/inbound/recover.go`). |
 | Limit a rate | `rate` | HTTP routes use `middleware.Throttle`, `auth.Attempt` limits logins itself, the AWS limiter uses `rate.Attempt`. The send rate itself is the send slot on `connection_regions.next_send_at`, not a limiter. |
 | Count usage | `models.CountUsage` (`UpsertSet` with `db.Excluded`) | Ingest drops use `models.CountDrop`, same shape. |
 | Gate on billing | `billing.GateOf(...).CanSend()`, `.Has(feature)`, `.Locked()` | |
@@ -33,10 +33,10 @@ row when the code it describes changes.
 
 | Question | Answer |
 |---|---|
-| Jobs carry only ids, declare options, safe to run twice? | Yes. All jobs are registered via `jobs.All`, and the table in `jobs/jobs.go` lists queue, tries, timeout and failed hook for the first three. `SendMessage` claims its row before sending, so a second run does nothing. |
+| Jobs carry only ids, declare options, safe to run twice? | Yes. Jobs are registered in `bootstrap/app.go` (`jobs.All` plus domain-package jobs), and each declares its own `JobName` and `JobOptions`. `SendMessage` claims its row before sending, so a second run does nothing. |
 | Waiting or retrying in a loop? | No. Throttles `Release` with the time AWS gives; a send slot in the future is `DelayUntil`. |
-| Fan-out a bulk or batch? | Campaign fan-out is `campaigns.Feed`, a scheduled feeder that admits recipients as send slots free up, because a batch would push every recipient's job at once and the slots would push most of them hours ahead. |
-| Each job on the right queue? | `sends` for sending, `imports` for imports (long), `default` for the rest. Workers start with `--queue` (see README). |
+| Fan-out a bulk or batch? | Campaign fan-out is `campaigns.FeedCampaign`, a self-chaining job that admits recipients as send slots free up, because pushing every recipient's job at once would queue them hours ahead. |
+| Each job on the right queue? | Every job runs on the `default` queue so one worker serves everything; per-job timeouts stay under Laravel Cloud's managed-queue limit. |
 
 ## Workflows (`workflows.md`)
 
@@ -52,8 +52,8 @@ row when the code it describes changes.
 | Question | Answer |
 |---|---|
 | Entries thin? | Yes, each calls one function (`commands/schedule.go`). |
-| Once across servers: scheduler with `OnOneRunner`; per process: a tick? | Yes. Every scheduled task is `OnOneRunner` with `WithoutOverlapping`. SQS polling is a tick on the default-queue workers, with a `cache.Lock` per region. |
-| `task.Each` only where one failure should stop the rest? | Ingest and inbound use `task.Each` across regions, but each region's handler logs and returns nil on its own failure, so one region never stops another (B17). |
+| Once across servers: scheduler with `OnOneRunner`; per process: a tick? | Yes. Every scheduled task is `OnOneRunner` with `WithoutOverlapping`. |
+| `task.Each` only where one failure should stop the rest? | Inbound recovery (`ses/inbound/recover.go`) and quota refreshes (`ses/sending/quotas.go`) use `task.Each` across regions, logging per-region failures and returning nil so one region never stops another. |
 
 ## Mail and notifications (`mail.md`, `notifications.md`)
 
@@ -67,7 +67,7 @@ row when the code it describes changes.
 | Question | Answer |
 |---|---|
 | Every public POST throttled? | Login, forgot password, reset password, register, email verification, OAuth register and token, and the API are throttled. Not throttled on purpose: signed URLs (`/c`, `/u`, `/password-resets`), the Creem webhook (signed), `/setup` (only reachable before the first user exists), and `/invitations/{token}`, which needs a 40-character `str.Random` token. |
-| Hand-written limiters, locks or retry loops? | None left. The AWS limiter is `rate.Attempt`; per-region polling uses `cache.Lock`; setup uses `cache.Lock(...).BlockRun`. |
+| Hand-written limiters, locks or retry loops? | None left. The AWS limiter is `rate.Attempt`; campaign feeding, newsletter setup, and first-admin setup use `cache.Lock`. |
 
 ## Validation and authorization (`validation.md`, `authorization.md`)
 
