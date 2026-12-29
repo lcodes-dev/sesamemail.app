@@ -1,12 +1,7 @@
-import { useToast } from '@/components/ui/Toast';
+import { useCopy } from '@/lib/hooks';
 
 export default function CopyField({ value, masked = false }: { value: string; masked?: boolean }) {
-    const toast = useToast();
-
-    const copy = async () => {
-        await navigator.clipboard.writeText(value);
-        toast('Copied to clipboard');
-    };
+    const copy = useCopy();
 
     return (
         <span className="flex min-w-0 items-center gap-1.5">
@@ -15,7 +10,7 @@ export default function CopyField({ value, masked = false }: { value: string; ma
             </code>
             <button
                 type="button"
-                onClick={() => void copy()}
+                onClick={() => copy(value)}
                 className="h-[26px] shrink-0 cursor-pointer rounded-[7px] border border-line bg-surface px-2 text-xs font-semibold hover:bg-fill"
             >
                 Copy

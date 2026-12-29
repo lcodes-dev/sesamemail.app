@@ -462,22 +462,23 @@ func (a *AWS) SendEmail(ctx context.Context, target aws.Target, email aws.Outgoi
 // neverReached is a failure to connect to SES at all, such as a DNS lookup or a refused connection, so the email
 // certainly wasn't sent.
 func neverReached(err error) bool {
-	var dnsErr *net.DNSError
-	var opErr *net.OpError
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return true
+	}
+	opErr, ok := errors.AsType[*net.OpError](err)
 
-	return errors.As(err, &dnsErr) || errors.As(err, &opErr) && opErr.Op == "dial"
+	return ok && opErr.Op == "dial"
 }
 
 func outcome(err error) aws.SendOutcome {
-	var apiErr smithy.APIError
-	hasAPI := errors.As(err, &apiErr)
-	var response *smithyhttp.ResponseError
+	apiErr, hasAPI := errors.AsType[smithy.APIError](err)
+	response, hasResponse := errors.AsType[*smithyhttp.ResponseError](err)
 	switch {
 	case hasAPI && accountBlocked(apiErr):
 		return aws.SendOutcome{Kind: aws.Blocked, Code: apiErr.ErrorCode(), Message: apiErr.ErrorMessage()}
 	case hasAPI && (apiErr.ErrorCode() == "TooManyRequestsException" || apiErr.ErrorCode() == "Throttling" || apiErr.ErrorCode() == "ThrottlingException"):
 		return aws.SendOutcome{Kind: aws.Throttled}
-	case errors.As(err, &response) && response.HTTPStatusCode() >= 500:
+	case hasResponse && response.HTTPStatusCode() >= 500:
 		return aws.SendOutcome{Kind: aws.ServerError, Message: err.Error()}
 	case hasAPI:
 		return aws.SendOutcome{Kind: aws.Rejected, Code: apiErr.ErrorCode(), Message: apiErr.ErrorMessage()}

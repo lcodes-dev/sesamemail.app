@@ -82,8 +82,8 @@ func (j ImportContacts) Handle(ctx context.Context) error {
 	}
 
 	nextOffset, err := run(ctx, &imp, j.Offset)
-	var refused refusal
-	if err != nil && !errors.As(err, &refused) {
+	refused, isRefusal := errors.AsType[refusal](err)
+	if err != nil && !isRefusal {
 		return err
 	}
 	if refused == "" && nextOffset > 0 {

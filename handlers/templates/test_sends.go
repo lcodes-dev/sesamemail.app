@@ -36,7 +36,7 @@ func (TestSends) Store(r *web.Request) *web.Response {
 // send returns why the test wasn't sent, or "" once it was.
 func send(ctx context.Context, workspace *models.Workspace, template *models.Template, user *models.User) (string, error) {
 	identity, err := model.Related[models.Identity](workspace, "identities").
-		WhereEq("status", models.IdentityVerified).Oldest("created_at").First(ctx)
+		WhereEq("receiving", false).WhereEq("status", models.IdentityVerified).Oldest("created_at").First(ctx)
 	if db.IsNotFound(err) {
 		return "verify a sender first.", nil
 	} else if err != nil {

@@ -154,9 +154,9 @@ func failure(action string, err error) error {
 }
 
 func hasCode(err error, codes ...string) bool {
-	var apiErr smithy.APIError
+	apiErr, ok := errors.AsType[smithy.APIError](err)
 
-	return errors.As(err, &apiErr) && slices.Contains(codes, apiErr.ErrorCode())
+	return ok && slices.Contains(codes, apiErr.ErrorCode())
 }
 
 func (a *AWS) CallerIdentity(ctx context.Context, target aws.Target) (aws.CallerIdentity, error) {

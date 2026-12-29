@@ -284,6 +284,21 @@ func TestTheRequesterHearsWhenAWSHasntAnsweredInThreeDays(t *testing.T) {
 	}
 }
 
+func TestTheRequesterHearsWhenAPendingReviewHasntBeenAnsweredInThreeDays(t *testing.T) {
+	client := tests.New(t)
+	sent := notificationtest.New(client)
+	user, region, request := requestedBy(client, "https://acme.io")
+	workflowtest.Start(client, request).AssertCompleted()
+	check(model.Update(client.Context(), &region, db.Values{"pa_requested_at": date.Now(client.Context()).Add(-73 * time.Hour)}))
+
+	check(sending.RefreshQuotas(client.Context()))
+
+	sent.AssertSentTimes[notifications.ProductionAccessWaiting](1)
+	sent.AssertSentTo(&user, func(waiting notificationtest.Sent[notifications.ProductionAccessWaiting]) bool {
+		return waiting.Notification.Mail.Contact == "ops@acme.io"
+	})
+}
+
 func TestARequestAWSRefusesReturnsTheRegionToTheSandbox(t *testing.T) {
 	client := tests.New(t)
 	region, request := requested(client, "https://acme.io")

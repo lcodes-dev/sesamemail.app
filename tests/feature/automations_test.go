@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
+	"app/actions"
 	"app/audience"
 	"app/automations"
 	"app/events"
@@ -498,6 +499,29 @@ func TestWhatAnAutomationUsesStays(t *testing.T) {
 	owner.DeleteJSON("/w/"+s.workspace.Slug+"/contact-lists/"+s.list.ID.String(), nil).AssertInvalid("list")
 	template := must(model.Find[models.Template](client.Context(), s.version.TemplateID))
 	owner.DeleteJSON(templatePath(&s.workspace, &template), nil).AssertInvalid("template")
+
+	// Switching the automation to a new list and template frees the superseded version's references.
+	ctx := client.Context()
+	nextList := models.ContactList{WorkspaceID: s.workspace.ID, Name: "Other"}
+	check(model.Create(ctx, &nextList))
+	nextTemplate := models.Template{WorkspaceID: s.workspace.ID, Name: "Other email", Slug: "other-email", Kind: models.TemplateMarketing}
+	check(model.Create(ctx, &nextTemplate))
+	nextVersion := must(actions.SaveVersion(ctx, &nextTemplate, actions.Draft{
+		Subject: "Hi",
+		HTML:    `<p>Hi</p><a href="{{ unsubscribe_url }}">Leave</a>`,
+	}, actions.Author{}))
+	check(actions.Approve(ctx, &nextTemplate, &nextVersion, &s.owner))
+	flow := models.Flow{
+		Trigger: models.Trigger{Type: models.OnEvent, Event: "signed_up"},
+		Steps:   []models.Step{{ID: "hello", Type: models.SendStep, TemplateVersionID: &nextVersion.ID}},
+	}
+	check(model.Update(ctx, &s.automation, db.Values{"list_id": nextList.ID, "draft": db.NewJSON(flow)}))
+	if problem := must(automations.Publish(ctx, &s.workspace, &s.automation, &s.owner)); problem != "" {
+		t.Fatal(problem)
+	}
+
+	owner.DeleteJSON("/w/"+s.workspace.Slug+"/contact-lists/"+s.list.ID.String(), nil).AssertRedirectContains("/contact-lists")
+	owner.DeleteJSON(templatePath(&s.workspace, &template), nil).AssertRedirectContains("/templates")
 }
 
 func TestAnAIAppDraftsAnAutomation(t *testing.T) {

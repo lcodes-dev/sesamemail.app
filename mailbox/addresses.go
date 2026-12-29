@@ -35,12 +35,12 @@ type AddressCheck struct {
 // CheckAddress looks at the address's domain, asking DNS only about domains Sesame already looked up.
 func CheckAddress(ctx context.Context, email string) (AddressCheck, error) {
 	domain := dns.DomainOf(strings.ToLower(email))
-	known, err := db.Table("email_domains").WhereEq("domain", domain).Get[models.EmailDomain](ctx)
-	if err != nil {
+	known, err := db.Table("email_domains").WhereEq("domain", domain).First[models.EmailDomain](ctx)
+	if err != nil && !db.IsNotFound(err) {
 		return AddressCheck{}, err
 	}
 
-	return checkAt(email, len(known) > 0 && known[0].HasMX != nil && !*known[0].HasMX), nil
+	return checkAt(email, err == nil && known.HasMX != nil && !*known.HasMX), nil
 }
 
 // CheckAddressNow also asks DNS about a domain Sesame never saw, for somebody who is there to correct a mistake.
@@ -52,9 +52,9 @@ func CheckAddressNow(ctx context.Context, email string) (AddressCheck, error) {
 
 // CheckAddresses checks many at once, by address.
 func CheckAddresses(ctx context.Context, emails []string) (map[string]AddressCheck, error) {
-	domains := []string{}
+	domains := make([]string, 0, len(emails))
 	for _, email := range emails {
-		domains = append(domains, dns.DomainOf(email))
+		domains = append(domains, dns.DomainOf(strings.ToLower(email)))
 	}
 	slices.Sort(domains)
 	dead, err := db.Table("email_domains").WhereIn("domain", slices.Compact(domains)).WhereEq("has_mx", false).Pluck[string](ctx, "domain")
@@ -63,7 +63,7 @@ func CheckAddresses(ctx context.Context, emails []string) (map[string]AddressChe
 	}
 	checks := make(map[string]AddressCheck, len(emails))
 	for _, email := range emails {
-		checks[email] = checkAt(email, slices.Contains(dead, dns.DomainOf(email)))
+		checks[email] = checkAt(email, slices.Contains(dead, dns.DomainOf(strings.ToLower(email))))
 	}
 
 	return checks, nil

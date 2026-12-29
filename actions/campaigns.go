@@ -690,8 +690,14 @@ func RetryFailedRecipients(ctx context.Context, campaign *models.Campaign) (int6
 			return 0, err
 		}
 	}
+	if err := reloadAfterFinish(ctx, campaign); err != nil {
+		return retried, err
+	}
+	if retried > 0 && campaign.Status == models.CampaignSending {
+		return retried, dispatchCampaignFeed(ctx, campaign.ID)
+	}
 
-	return retried, reloadAfterFinish(ctx, campaign)
+	return retried, nil
 }
 
 // DiscardFailedRecipients gives up on every failed recipient for good, emptying the dead-letter list.

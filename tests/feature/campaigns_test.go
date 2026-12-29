@@ -671,3 +671,60 @@ func TestRepliesToACampaignComeBackToTheChosenInbox(t *testing.T) {
 		t.Errorf("reply to = %v", sent[0].ReplyTo)
 	}
 }
+
+func TestRetryingFailedRecipientsDispatchesCampaignFeed(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+	_, workspace := tests.Member(client, models.Owner)
+	sender := tests.VerifiedDomain(client, &workspace, "acme.io")
+	campaign := models.Campaign{
+		WorkspaceID: workspace.ID,
+		IdentityID:  &sender.ID,
+		Name:        "Retry me",
+		FromAddress: "news@acme.io",
+		Status:      models.CampaignCompleted,
+		Total:       1,
+		Failed:      1,
+	}
+	check(model.Create(ctx, &campaign))
+	recipient := models.CampaignRecipient{
+		CampaignID:  campaign.ID,
+		WorkspaceID: workspace.ID,
+		Email:       "ana@example.com",
+		Status:      models.RecipientFailed,
+		LastError:   new("temporary"),
+	}
+	check(model.Create(ctx, &recipient))
+
+	q := queuetest.New(client)
+	retried, err := actions.RetryFailedRecipients(ctx, &campaign)
+	check(err)
+	if retried != 1 {
+		t.Fatalf("retried = %d", retried)
+	}
+	if status := reloadCampaign(client, &campaign).Status; status != models.CampaignSending {
+		t.Errorf("status = %s", status)
+	}
+	q.AssertPushed(func(job queuetest.Job[campaigns.FeedCampaign]) bool {
+		return job.Job.CampaignID == campaign.ID
+	})
+}
+
+func TestShowingAScheduledRelayedCampaignWithoutAListSucceeds(t *testing.T) {
+	client := tests.New(t)
+	s := setupCampaign(client)
+	soon := date.Now(client.Context()).Add(time.Hour)
+	campaign := models.Campaign{
+		WorkspaceID: s.workspace.ID,
+		IdentityID:  &s.sender.ID,
+		RelayKey:    new("relay-1"),
+		Name:        "Relayed",
+		FromAddress: "news@acme.io",
+		Status:      models.CampaignScheduled,
+		ScheduledAt: &soon,
+		Total:       5,
+	}
+	check(model.Create(client.Context(), &campaign))
+
+	client.ActingAs(&s.owner).Get(campaignPath(&s.workspace, &campaign)).AssertOK()
+}

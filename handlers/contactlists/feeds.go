@@ -135,11 +135,14 @@ func (FeedDrafts) Store(r *web.Request) *web.Response {
 }
 
 func feedFromRoute(r *web.Request) (models.ContactList, models.Feed, error) {
-	_, list, err := listFromRoute(r)
+	workspace, list, err := listFromRoute(r)
 	if err != nil {
 		return list, models.Feed{}, err
 	}
-	feed, err := model.Query[models.Feed]().With("workspace", "list").WhereEq("list_id", list.ID).First(r)
+	feed, err := model.Query[models.Feed]().WhereEq("list_id", list.ID).First(r)
+	if err == nil {
+		feed.Workspace, feed.List = &workspace, &list
+	}
 
 	return list, feed, err
 }

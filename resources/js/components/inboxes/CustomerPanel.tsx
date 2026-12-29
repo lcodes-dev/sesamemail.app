@@ -5,18 +5,17 @@ import Button from '@/components/ui/Button';
 import EventPill from '@/components/EventPill';
 import Icon from '@/components/ui/Icon';
 import Pill from '@/components/ui/Pill';
-import { useToast } from '@/components/ui/Toast';
 import { IconButton, type Pane, conversationHref } from '@/components/inboxes/ConversationPane';
 import { deliveryLabels } from '@/components/inboxes/MessageCard';
 import { day } from '@/lib/format';
-import { useWorkspace } from '@/lib/hooks';
+import { useCopy, useWorkspace } from '@/lib/hooks';
 
 const shown = ['delivery', 'open', 'click', 'bounce', 'complaint'];
 
 export default function CustomerPanel({ pane, onClose }: { pane: Pane; onClose: () => void }) {
     const { conversation, contact, sent, previous, messages, deliveries } = pane;
     const { base } = useWorkspace();
-    const toast = useToast();
+    const copy = useCopy('Email copied.');
     const support = pane.inbox.kind === 'support';
     const name = conversation.customer_name ?? conversation.customer_email;
     const first = name.split(' ')[0];
@@ -39,14 +38,7 @@ export default function CustomerPanel({ pane, onClose }: { pane: Pane; onClose: 
                         <div className="truncate text-xs text-ink-muted">{conversation.customer_email}</div>
                     </div>
                 </div>
-                <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={async () => {
-                        await navigator.clipboard.writeText(conversation.customer_email);
-                        toast('Email copied.');
-                    }}
-                >
+                <Button variant="secondary" size="sm" onClick={() => copy(conversation.customer_email)}>
                     <Icon name="copy" className="size-3.5" />
                     Copy email
                 </Button>

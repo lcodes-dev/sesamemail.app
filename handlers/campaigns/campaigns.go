@@ -2,7 +2,6 @@ package campaigns
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"time"
 
@@ -227,7 +226,9 @@ func Store(r *web.Request) *web.Response {
 		rule.Field(&form.FromAddress, rule.Required, rule.Email, rule.Max(254), models.VerifiedSender(&workspace)),
 		rule.Field(&form.TemplateVersionID, rule.Required),
 		rule.Field(&form.SubjectOverride, rule.Max(998)),
-		rule.Field(&form.LinkTags, linkTagsRule),
+		rule.Field(&form.LinkTags, rule.Func(func(_ context.Context, field validation.Field) error {
+			return checkLinkTags(field, form.LinkTags)
+		})),
 		rule.Field(&form.Pace),
 		rule.Field(&form.ScheduledAt, rule.Message(rule.After(date.Now(r)), "Pick a time in the future, or send it now.")),
 	)
@@ -304,20 +305,19 @@ func sendRate(ctx context.Context, workspace *models.Workspace, region string) (
 	return &rate, nil
 }
 
-var linkTagsRule = rule.Func(func(_ context.Context, field validation.Field) error {
-	tags, given := field.Value.(links.Tags)
-	if !given {
+func checkLinkTags(field validation.Field, tags *links.Tags) error {
+	if tags == nil {
 		return nil
 	}
 	if !slices.Contains([]links.Mode{links.AddMissing, links.Overwrite, links.Off}, tags.Mode) {
-		return errors.New("Pick how links are tagged.")
+		return field.Fail("Pick how links are tagged.")
 	}
 	if max(len(tags.Source), len(tags.Medium), len(tags.Campaign)) > 100 {
-		return errors.New("Keep each tag under 100 characters.")
+		return field.Fail("Keep each tag under 100 characters.")
 	}
 
 	return nil
-})
+}
 
 func first[T any](found []T) *T {
 	if len(found) == 0 {

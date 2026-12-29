@@ -135,7 +135,7 @@ export default function ApiDocs({ spec, root }: { spec: Spec; root: string }) {
                         <div className="flex flex-col gap-3 text-ui">
                             <p className="m-0">
                                 Sesame signs every request the{' '}
-                                <a href="https://www.standardwebhooks.com" target="_blank" rel="noopener">
+                                <a href="https://www.standardwebhooks.com" target="_blank" rel="noopener noreferrer">
                                     Standard Webhooks
                                 </a>{' '}
                                 way, so its libraries can check one for you:

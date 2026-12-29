@@ -1,3 +1,4 @@
+import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 
 import Button from '@/components/ui/Button';
@@ -43,9 +44,9 @@ export default function Unsubscribe({ list, email, status, preferences_url }: Pr
                         </>
                     )}
                     {preferences_url && (
-                        <a href={preferences_url} className="text-ui">
+                        <Link href={preferences_url} className="text-ui">
                             Choose which emails you get
-                        </a>
+                        </Link>
                     )}
                 </div>
             </Card>

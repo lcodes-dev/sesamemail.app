@@ -7,10 +7,9 @@ import Button from '@/components/ui/Button';
 import Icon from '@/components/ui/Icon';
 import PageHeader from '@/components/ui/PageHeader';
 import Select from '@/components/ui/Select';
-import { useToast } from '@/components/ui/Toast';
 import AppLayout from '@/layouts/AppLayout';
 import { people as peopleOf } from '@/lib/format';
-import { usePollWhile, useWorkspace } from '@/lib/hooks';
+import { useCopy, usePollWhile, useWorkspace } from '@/lib/hooks';
 import type { AutomationRecipe, ContactList, MemberCounts, SenderOption } from '@/types';
 
 interface Props {
@@ -167,18 +166,14 @@ function TellUs({ recipe, arrived, onDone }: { recipe: AutomationRecipe; arrived
 }
 
 function Copy({ value, label }: { value: string; label: string }) {
-    const toast = useToast();
-    const copy = async () => {
-        await navigator.clipboard.writeText(value);
-        toast('Copied to clipboard');
-    };
+    const copy = useCopy();
 
     return (
         <button
             type="button"
             aria-label={label}
             title={label}
-            onClick={() => void copy()}
+            onClick={() => copy(value)}
             className="grid size-8 cursor-pointer place-items-center rounded-lg border border-line bg-surface text-ink-muted hover:text-ink"
         >
             <Icon name="copy" className="size-3.5" />

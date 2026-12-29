@@ -14,6 +14,7 @@ import (
 
 	"app/access"
 	"app/actions"
+	"app/automations"
 	"app/models"
 )
 
@@ -165,6 +166,18 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	name, err := automations.UsingList(r, list.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if name != "" {
+		return web.Fail(&actions.SendError{
+			Status:  http.StatusConflict,
+			Code:    "list_in_use",
+			Message: "The automation “" + name + "” uses this list. Delete it in Sesame first.",
+			Details: map[string]any{},
+		})
+	}
 	used, err := model.Query[models.Campaign]().WhereEq("list_id", list.ID).Exists(r)
 	if err != nil {
 		return web.Fail(err)
@@ -187,11 +200,7 @@ func Destroy(r *web.Request) *web.Response {
 
 func find(r *web.Request) (models.Workspace, models.ContactList, error) {
 	workspace := access.Workspace(r)
-	parsed, err := uuid.Parse(r.PathValue("list"))
-	if err != nil {
-		return workspace, models.ContactList{}, &db.NotFoundError{Table: "contact_lists"}
-	}
-	list, err := model.Related[models.ContactList](&workspace, "contact_lists").WhereEq("id", parsed).First(r)
+	list, err := model.Related[models.ContactList](&workspace, "contact_lists").FromRoute(r, "list")
 
 	return workspace, list, err
 }

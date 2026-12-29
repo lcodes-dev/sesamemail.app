@@ -1,4 +1,4 @@
-import Pill, { type Tone } from '@/components/ui/Pill';
+import Pill, { type Tone, dotTones } from '@/components/ui/Pill';
 
 const tones: Record<string, Tone> = {
     delivery: 'ok',
@@ -28,20 +28,12 @@ export function eventLabel(type: string) {
     return labels[type] ?? type;
 }
 
-const dots: Record<Tone, string> = {
-    ok: 'bg-ok',
-    info: 'bg-ink-muted',
-    warn: 'bg-warn',
-    bad: 'bg-bad',
-    neutral: 'bg-ink-muted',
-};
-
 export function EventDot({ type }: { type: string }) {
     const tone = tones[type] ?? 'neutral';
 
     return (
         <span className={`inline-flex items-center gap-1.5 whitespace-nowrap ${tone === 'bad' ? 'text-bad' : ''}`}>
-            <span className={`size-1.5 rounded-full ${dots[tone]}`} />
+            <span className={`size-1.5 rounded-full ${dotTones[tone]}`} />
             {eventLabel(type)}
         </span>
     );

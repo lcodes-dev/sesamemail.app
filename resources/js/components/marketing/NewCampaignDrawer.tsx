@@ -57,12 +57,16 @@ const times = Array.from({ length: 48 }, (_, slot) =>
 );
 const weekday = new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' });
 
-function tomorrow() {
-    const date = new Date(Date.now() + 86_400_000);
+function localDate(offsetDays = 0) {
+    const date = new Date(Date.now() + offsetDays * 86_400_000);
 
     return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
         .map((part) => String(part).padStart(2, '0'))
         .join('-');
+}
+
+function tomorrow() {
+    return localDate(1);
 }
 
 export default function NewCampaignDrawer({
@@ -198,7 +202,7 @@ export default function NewCampaignDrawer({
                                 type="date"
                                 aria-label="Date"
                                 value={when.date}
-                                min={new Date().toISOString().slice(0, 10)}
+                                min={localDate()}
                                 onChange={(event) => setWhen({ ...when, date: event.target.value })}
                                 className="h-10 rounded-lg border border-line bg-surface px-3 text-ui outline-none focus:border-primary"
                             />

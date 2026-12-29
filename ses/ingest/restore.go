@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/model"
 	"uuid"
 
+	"app/aws"
 	"app/mailbox"
 	"app/models"
 	"app/services"
@@ -43,11 +44,7 @@ func RestoreBlocked(ctx context.Context) error {
 		if mailbox.RefusalIn(one.Detail) == "" {
 			continue
 		}
-		connection, err := model.Find[models.AwsConnection](ctx, one.ConnectionID)
-		if err != nil {
-			return err
-		}
-		if err := driver.Unsuppress(ctx, connection.Target(one.Region), one.Email); err != nil {
+		if err := driver.Unsuppress(ctx, aws.Target{Connection: one.ConnectionID, Region: one.Region}, one.Email); err != nil {
 			slog.WarnContext(ctx, "couldn't lift an SES suppression", "workspace", one.WorkspaceID, "error", err)
 			continue
 		}

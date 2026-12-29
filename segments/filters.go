@@ -4,6 +4,7 @@ package segments
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -358,11 +359,13 @@ func list(value any) ([]any, error) {
 func number(value any) (float64, error) {
 	switch value := value.(type) {
 	case float64:
-		return value, nil
+		if !math.IsNaN(value) && !math.IsInf(value, 0) {
+			return value, nil
+		}
 	case int:
 		return float64(value), nil
 	case string:
-		if parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil {
+		if parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) {
 			return parsed, nil
 		}
 	}

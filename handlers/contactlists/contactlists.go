@@ -255,6 +255,11 @@ func Destroy(r *web.Request) *web.Response {
 	if name != "" {
 		return web.Invalid("list", "The automation “"+name+"” uses this list. Delete it first.")
 	}
+	if used, err := model.Query[models.Campaign]().WhereEq("list_id", list.ID).Exists(r); err != nil {
+		return web.Fail(err)
+	} else if used {
+		return web.Invalid("list", "Campaigns were sent to this list, so it stays. Delete them first.")
+	}
 
 	if err := model.Delete(r, &list); err != nil {
 		return web.Fail(err)

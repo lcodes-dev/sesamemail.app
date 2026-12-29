@@ -13,8 +13,6 @@ import {
     templateCommand,
 } from '@/lib/commands';
 
-export type { Command };
-
 interface Group {
     title: string;
     commands: Command[];

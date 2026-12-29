@@ -32,7 +32,7 @@ func (Pause) Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	form, err := r.Validate[GoAhead]()
+	form, err := r.Bind[GoAhead]()
 	if err != nil {
 		return web.Fail(err)
 	}

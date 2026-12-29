@@ -10,8 +10,7 @@ import Pill from '@/components/ui/Pill';
 import { escapeHTML } from '@/components/ui/RichText';
 import SettingRow, { SettingRows } from '@/components/ui/SettingRow';
 import Switch from '@/components/ui/Switch';
-import { useToast } from '@/components/ui/Toast';
-import { useWorkspace } from '@/lib/hooks';
+import { useCopy, useWorkspace } from '@/lib/hooks';
 import type { Automation, ContactList, SignupForm, SignupSettings } from '@/types';
 
 const mostFields = 5;
@@ -125,13 +124,9 @@ export default function SignupFormTab({ list, form: saved, path, welcome }: Prop
 }
 
 function Address({ form }: { form: SignupForm }) {
-    const toast = useToast();
+    const copy = useCopy();
     const { public_url } = usePage().props;
     const url = `${public_url}/f/${form.id}`;
-    const copy = async () => {
-        await navigator.clipboard.writeText(url);
-        toast('Copied to clipboard');
-    };
 
     return (
         <span className="ml-auto flex min-w-0 items-center gap-1.5 max-sm:w-full">
@@ -143,7 +138,7 @@ function Address({ form }: { form: SignupForm }) {
             >
                 {url.replace(/^https?:\/\//, '')}
             </a>
-            <Button variant="secondary" size="sm" onClick={() => void copy()}>
+            <Button variant="secondary" size="sm" onClick={() => copy(url)}>
                 <Icon name="copy" className="size-3.5" />
                 Copy
             </Button>
@@ -311,16 +306,12 @@ function Next({ welcome, list }: { welcome: Props['welcome']; list: ContactList 
 }
 
 function CopyHTML({ form }: { form: SignupForm }) {
-    const toast = useToast();
+    const copy = useCopy();
     const { public_url } = usePage().props;
-    const copy = async () => {
-        await navigator.clipboard.writeText(embedCode(form, `${public_url}/f/${form.id}`));
-        toast('Copied to clipboard');
-    };
 
     return (
         <div className="flex items-center gap-3">
-            <Button variant="secondary" onClick={() => void copy()}>
+            <Button variant="secondary" onClick={() => copy(embedCode(form, `${public_url}/f/${form.id}`))}>
                 Copy HTML
             </Button>
             <span className="text-ui text-ink-muted">Puts the form on your own site.</span>

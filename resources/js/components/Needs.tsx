@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 
 import Button, { buttonClass } from '@/components/ui/Button';
 import Icon, { type IconName } from '@/components/ui/Icon';
+import { dotTones } from '@/components/ui/Pill';
 
 export type Tone = 'bad' | 'warn' | 'info' | 'ok';
 
@@ -17,8 +18,6 @@ export interface Need {
     icon?: IconName;
 }
 
-const dots: Record<Tone, string> = { bad: 'bg-bad', warn: 'bg-warn', info: 'bg-ink-muted', ok: 'bg-ok' };
-
 /** With buttons, the action is a button that fixes the need there and then, instead of the whole row being a link. */
 export function NeedRow({ need, buttons = false }: { need: Need; buttons?: boolean }) {
     if (buttons) {
@@ -27,7 +26,7 @@ export function NeedRow({ need, buttons = false }: { need: Need; buttons?: boole
 
     const body = (
         <>
-            <span className={`size-2 flex-none rounded-full ${dots[need.tone]}`} />
+            <span className={`size-2 flex-none rounded-full ${dotTones[need.tone]}`} />
             <span className="min-w-0">
                 <b className="block font-semibold">{need.title}</b>
                 <small className="block text-xs text-ink-muted">{need.detail}</small>

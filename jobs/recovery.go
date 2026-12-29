@@ -41,10 +41,16 @@ func RequeueOrphans(ctx context.Context) error {
 
 	for i := range orphans {
 		err := db.Transaction(ctx, func(ctx context.Context) error {
-			if err := model.Update(ctx, &orphans[i], db.Values{"dispatched_at": date.Now(ctx), "send_after": date.Now(ctx)}); err != nil {
+			now := date.Now(ctx)
+			updated, err := model.Query[models.Message]().
+				WhereEq("id", orphans[i].ID).
+				WhereEq("state", models.Queued).
+				WhereNull("claimed_at").
+				Update(ctx, db.Values{"dispatched_at": now, "send_after": now})
+			if err != nil || updated == 0 {
 				return err
 			}
-			_, err := queue.Dispatch(ctx, SendMessage{MessageID: orphans[i].ID})
+			_, err = queue.Dispatch(ctx, SendMessage{MessageID: orphans[i].ID})
 
 			return err
 		})
@@ -82,7 +88,21 @@ func GiveUpStaleClaims(ctx context.Context) error {
 	}
 
 	for i := range stale {
-		if err := finishMessage(ctx, &stale[i], models.Uncertain, "recovered_stale_claim", ""); err != nil {
+		err := db.Transaction(ctx, func(ctx context.Context) error {
+			still, err := model.Query[models.Message]().
+				WhereEq("id", stale[i].ID).
+				WhereEq("state", models.Sending).
+				LockForNoKeyUpdate().
+				First(ctx)
+			if db.IsNotFound(err) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+
+			return finishMessage(ctx, &still, models.Uncertain, "recovered_stale_claim", "")
+		})
+		if err != nil {
 			return err
 		}
 	}

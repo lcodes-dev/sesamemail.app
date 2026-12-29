@@ -111,7 +111,7 @@ func pauseWorkspace(ctx context.Context, workspaceID uuid.UUID, reason string) e
 	if err != nil {
 		return err
 	}
-	note := fmt.Sprintf("Auto-paused %s · %s", date.Of(date.Now(ctx)), reason)
+	note := fmt.Sprintf("Auto-paused %s · %s", date.Today(ctx), reason)
 
 	return db.Transaction(ctx, func(ctx context.Context) error {
 		if err := model.Update(ctx, &workspace, db.Values{"sending_status": models.Paused, "status_note": note}); err != nil {

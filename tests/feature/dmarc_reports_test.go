@@ -7,11 +7,14 @@ import (
 	"encoding/base64"
 	"fmt"
 	"testing"
+	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/model"
 
 	"app/dmarc"
 	"app/models"
+	"app/ses/inbound"
 	"app/tests"
 )
 
@@ -82,4 +85,24 @@ func TestDMARCReportsShowWhoSendsForADomain(t *testing.T) {
 		t.Errorf("sources = %+v", sources)
 	}
 	client.ActingAs(&owner).Get("/w/" + workspace.Slug + "/deliverability").AssertOK()
+}
+
+func TestDMARCReportsAreRecoveredFromS3(t *testing.T) {
+	client := tests.New(t)
+	_, workspace := tests.Member(client, models.Owner)
+	receivingInbox(client, &workspace)
+	ctx := client.Context()
+	fake := tests.FakeAWS(client)
+	end := client.Now().Unix()
+	raw := "Received: from mx.google.com by inbound-smtp.eu-west-1.amazonaws.com with SMTP id r\r\n for dmarc-reports@in.acme.io;\r\n Mon, 1 Dec 2025 10:00:00 +0000 (UTC)\r\n" +
+		reportEmail("", "missed.xml.gz", gzipped(fmt.Sprintf(report, "missed-1", end-86400, end, "acme.io")))
+	if _, ok := fake.StoreEmail("eu-west-1", "dmarc-reports@in.acme.io", raw, date.Now(ctx).Add(-2*time.Hour)); !ok {
+		t.Fatal("no receipt rule for dmarc-reports")
+	}
+
+	check(inbound.RecoverMissed(ctx))
+
+	if stored := must(model.Query[models.DmarcReport]().Count(ctx)); stored != 1 {
+		t.Fatalf("stored %d reports; want 1", stored)
+	}
 }

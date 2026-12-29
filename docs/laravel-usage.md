@@ -8,7 +8,7 @@ row when the code it describes changes.
 
 | Task | The one way | Notes |
 |---|---|---|
-| Send an email | `actions.Send` stores a `messages` row, reserves the region's next send slot and dispatches `jobs.SendMessage` with `queue.DelayUntil` | API, MCP, test sends, replies, automations and campaigns (through `campaigns.FeedCampaign`) all call it. Only `jobs.SendMessage` calls the driver's `SendEmail`. |
+| Send an email | `actions.Admit` (or `(*actions.Admission).Send`) stores a `messages` row, reserves the region's next send slot and dispatches `jobs.SendMessage` with `queue.DelayUntil` | API, MCP, test sends, replies, automations and campaigns (through `campaigns.FeedCampaign`) all call it. Only `jobs.SendMessage` calls the driver's `SendEmail`. |
 | Receive AWS notifications | SNS HTTPS webhooks (`webhooks.ses.events`, `webhooks.ses.inbound`, `webhooks.aws.onboarding`) | Event ingest, inbound mail and `onboarding`, backed by daily S3 recovery sweeps (`ses/inbound/recover.go`). |
 | Limit a rate | `rate` | HTTP routes use `middleware.Throttle`, `auth.Attempt` limits logins itself, the AWS limiter uses `rate.Attempt`. The send rate itself is the send slot on `connection_regions.next_send_at`, not a limiter. |
 | Count usage | `models.CountUsage` (`UpsertSet` with `db.Excluded`) | Ingest drops use `models.CountDrop`, same shape. |

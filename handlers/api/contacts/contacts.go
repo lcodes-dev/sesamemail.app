@@ -79,13 +79,13 @@ type Membership struct {
 }
 
 func Index(r *web.Request) *web.Response {
-	key := r.User[models.ApiKey]()
+	workspace := access.Workspace(r)
 	filters, err := r.Query[ContactFilters]()
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	query := model.Query[models.Contact]().With("lists").WhereEq("workspace_id", key.WorkspaceID)
+	query := model.Query[models.Contact]().With("lists").WhereEq("workspace_id", workspace.ID)
 	if filters.ListID != "" {
 		members := db.Table("list_members").Select("contact_id").WhereEq("list_id", filters.ListID)
 		if filters.Status != "" {
@@ -297,7 +297,7 @@ func consentOf(kind models.ConsentKind, proof ConsentProof) audience.Consent {
 func find(r *web.Request) (models.Contact, error) {
 	return model.Query[models.Contact]().
 		With("lists").
-		WhereEq("workspace_id", r.User[models.ApiKey]().WorkspaceID).
+		WhereEq("workspace_id", access.Workspace(r).ID).
 		WhereEq("email", strings.ToLower(r.PathValue("email"))).
 		First(r)
 }

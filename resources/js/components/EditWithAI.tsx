@@ -7,9 +7,8 @@ import Drawer from '@/components/ui/Drawer';
 import Notice from '@/components/ui/Notice';
 import Step from '@/components/ui/Step';
 import Tabs from '@/components/ui/Tabs';
-import { useToast } from '@/components/ui/Toast';
 import { clock } from '@/lib/format';
-import { useWorkspace } from '@/lib/hooks';
+import { useCopy, useWorkspace } from '@/lib/hooks';
 
 export interface AiPanel {
     mcp_url: string;
@@ -27,7 +26,7 @@ const ideas = [
 
 export default function EditWithAI({ ai }: { ai: AiPanel }) {
     const { base, name } = useWorkspace();
-    const toast = useToast();
+    const copy = useCopy();
     const [connecting, setConnecting] = useState(false);
 
     if (!ai.connected) {
@@ -53,11 +52,6 @@ export default function EditWithAI({ ai }: { ai: AiPanel }) {
         );
     }
 
-    const copy = async (idea: string) => {
-        await navigator.clipboard.writeText(idea);
-        toast(`Copied. Paste it into ${ai.connected}.`);
-    };
-
     return (
         <div className="flex flex-col gap-2.5 text-ui">
             <p className="m-0 flex items-center gap-2 rounded-lg bg-ok-bg px-3 py-2 font-semibold text-ok">
@@ -69,7 +63,7 @@ export default function EditWithAI({ ai }: { ai: AiPanel }) {
                 <button
                     key={idea}
                     type="button"
-                    onClick={() => void copy(idea)}
+                    onClick={() => copy(idea, `Copied. Paste it into ${ai.connected}.`)}
                     className="flex cursor-pointer items-center rounded-lg border border-line bg-surface px-3 py-2 text-left text-ui hover:border-ink-muted"
                 >
                     “{idea}”<span className="ml-auto pl-2 text-xs text-ink-muted">copy</span>

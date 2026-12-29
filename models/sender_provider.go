@@ -202,7 +202,7 @@ func SentToday(days []SenderDay, today date.Date) int {
 }
 
 // Today is the UTC day warm-up counts in, wherever the workspace is.
-func Today(ctx context.Context) date.Date { return date.Of(date.Now(ctx).UTC()) }
+func Today(ctx context.Context) date.Date { return date.TodayIn(ctx, time.UTC) }
 
 // CountSent adds to what the sender sent the provider today. A negative n takes back emails that didn't go out.
 func CountSent(ctx context.Context, identityID uuid.UUID, provider Provider, n, overCap int) error {

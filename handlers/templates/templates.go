@@ -207,6 +207,12 @@ func Destroy(r *web.Request) *web.Response {
 	if name != "" {
 		return web.Invalid("template", "The automation “"+name+"” sends this email. Pick another there first.")
 	}
+	versions := model.Related[models.TemplateVersion](&template, "versions").Select("id")
+	if used, err := model.Query[models.Campaign]().WhereIn("template_version_id", versions).Exists(r); err != nil {
+		return web.Fail(err)
+	} else if used {
+		return web.Invalid("template", "Campaigns used this email, so it stays.")
+	}
 
 	if err := model.Delete(r, &template); err != nil {
 		return web.Fail(err)

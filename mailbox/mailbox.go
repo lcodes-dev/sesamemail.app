@@ -77,12 +77,12 @@ func Of(ctx context.Context, domain string) (models.Provider, error) {
 	}
 
 	return cache.Remember(ctx, "mailbox:"+domain, remembered, func(ctx context.Context) (models.Provider, error) {
-		found, err := db.Table("email_domains").WhereEq("domain", domain).Get[models.EmailDomain](ctx)
-		if err != nil {
+		found, err := db.Table("email_domains").WhereEq("domain", domain).First[models.EmailDomain](ctx)
+		if err != nil && !db.IsNotFound(err) {
 			return "", err
 		}
-		if len(found) > 0 && found[0].Provider != nil {
-			return *found[0].Provider, nil
+		if err == nil && found.Provider != nil {
+			return *found.Provider, nil
 		}
 
 		return models.OtherProvider, Learn(ctx, domain)
@@ -211,12 +211,12 @@ func Unreachable(ctx context.Context, domain string) (bool, error) {
 	if _, ok := Known(domain); ok || reserved(domain) {
 		return false, nil
 	}
-	found, err := db.Table("email_domains").WhereEq("domain", domain).Get[models.EmailDomain](ctx)
-	if err != nil {
+	found, err := db.Table("email_domains").WhereEq("domain", domain).First[models.EmailDomain](ctx)
+	if err != nil && !db.IsNotFound(err) {
 		return false, err
 	}
-	if len(found) > 0 && found[0].HasMX != nil {
-		return !*found[0].HasMX, nil
+	if err == nil && found.HasMX != nil {
+		return !*found.HasMX, nil
 	}
 	answer := look(ctx, domain)
 

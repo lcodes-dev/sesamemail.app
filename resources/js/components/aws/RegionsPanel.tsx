@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import RegionStatus from '@/components/aws/RegionStatus';
 import { checkCopy } from '@/components/aws/RequestProductionAccess';
@@ -9,10 +9,9 @@ import Menu from '@/components/ui/Menu';
 import Meter from '@/components/ui/Meter';
 import Notice from '@/components/ui/Notice';
 import Pill from '@/components/ui/Pill';
-import { useToast } from '@/components/ui/Toast';
 import { wiringPills } from '@/lib/aws';
 import { clock, dateTime, number, regionName } from '@/lib/format';
-import { useWorkspace } from '@/lib/hooks';
+import { useCopy, useWorkspace } from '@/lib/hooks';
 import { type ReadinessCheck, checkNames, supportCaseUrl, whatWeChanged } from '@/lib/productionAccess';
 import type { ConnectionRegion } from '@/types';
 
@@ -150,7 +149,10 @@ function RegionBlock({
                             ...(region.receiving_status === null
                                 ? [{ label: 'Set up receiving', onSelect: () => router.visit(`${base}/inboxes?add=1`) }]
                                 : []),
-                            { label: 'Open in the AWS console ↗', onSelect: () => window.open(awsConsole, '_blank') },
+                            {
+                                label: 'Open in the AWS console ↗',
+                                onSelect: () => window.open(awsConsole, '_blank', 'noopener,noreferrer'),
+                            },
                         ]}
                     />
                 </span>
@@ -173,7 +175,12 @@ function RegionBlock({
                     {sandboxed ? (
                         <span className={label}>Verified recipients only</span>
                     ) : (
-                        <a href={awsConsole} target="_blank" rel="noopener" className="text-xs font-semibold">
+                        <a
+                            href={awsConsole}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs font-semibold"
+                        >
                             Request higher limits ↗
                         </a>
                     )}
@@ -257,18 +264,12 @@ function RegionBlock({
     );
 }
 
-function useCopy() {
-    const toast = useToast();
-
-    return (text: string) => void navigator.clipboard.writeText(text).then(() => toast('Copied to clipboard'));
-}
-
 function CaseLink({ region, primary = false }: { region: ConnectionRegion; primary?: boolean }) {
     return region.pa_case_id ? (
         <a
             href={supportCaseUrl(region.pa_case_id)}
             target="_blank"
-            rel="noopener"
+            rel="noopener noreferrer"
             className={buttonClass(primary ? 'primary' : 'secondary', 'sm')}
         >
             Open case in AWS Support ↗
@@ -403,7 +404,14 @@ function Declined({
 
 function Granted({ region }: { region: ConnectionRegion }) {
     const key = `production-access-granted:${region.id}`;
-    const [dismissed, setDismissed] = useState(() => localStorage.getItem(key) !== null);
+    const [dismissed, setDismissed] = useState(false);
+
+    useEffect(() => {
+        if (localStorage.getItem(key) !== null) {
+            setDismissed(true);
+        }
+    }, [key]);
+
     if (dismissed) {
         return null;
     }

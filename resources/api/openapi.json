@@ -3,7 +3,7 @@
     "info": {
         "title": "Sesame API",
         "version": "1",
-        "description": "Send email and keep your contacts and lists in sync with your Sesame workspace. Authenticate with an API key from the Developers page as a bearer token. Every email you send shows on the Events page, with the key that sent it. Lists and contacts need the Marketing add-on."
+        "description": "Send email and keep your contacts and lists in sync with your Sesame workspace. Authenticate with an API key from the Developers page as a bearer token. Every email you send shows on the Events page, with the key that sent it. Lists, contacts, events and automations need the Marketing add-on."
     },
     "servers": [
         {
@@ -75,6 +75,9 @@
                     "402": {
                         "$ref": "#/components/responses/Error"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
                     "409": {
                         "$ref": "#/components/responses/Error"
                     },
@@ -115,6 +118,9 @@
                     },
                     "402": {
                         "$ref": "#/components/responses/Error"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
                     }
                 }
             },
@@ -125,7 +131,7 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/ListPatchRequest"
+                                "$ref": "#/components/schemas/ListRequest"
                             },
                             "example": {
                                 "name": "Product news",
@@ -150,6 +156,9 @@
                         "$ref": "#/components/responses/Unauthenticated"
                     },
                     "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "403": {
                         "$ref": "#/components/responses/Error"
                     },
                     "422": {
@@ -188,6 +197,9 @@
                         "$ref": "#/components/responses/Unauthenticated"
                     },
                     "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "403": {
                         "$ref": "#/components/responses/Error"
                     },
                     "404": {
@@ -240,6 +252,9 @@
                     "402": {
                         "$ref": "#/components/responses/Error"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
                     "404": {
                         "$ref": "#/components/responses/Error"
                     },
@@ -271,6 +286,9 @@
                         "$ref": "#/components/responses/Unauthenticated"
                     },
                     "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "403": {
                         "$ref": "#/components/responses/Error"
                     },
                     "404": {
@@ -342,6 +360,9 @@
                     "402": {
                         "$ref": "#/components/responses/Error"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
                     "422": {
                         "$ref": "#/components/responses/Error"
                     }
@@ -378,6 +399,9 @@
                         "$ref": "#/components/responses/Unauthenticated"
                     },
                     "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "403": {
                         "$ref": "#/components/responses/Error"
                     },
                     "404": {
@@ -452,6 +476,9 @@
                     "402": {
                         "$ref": "#/components/responses/Error"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
                     "409": {
                         "$ref": "#/components/responses/Error"
                     },
@@ -483,6 +510,9 @@
                         "$ref": "#/components/responses/Unauthenticated"
                     },
                     "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "403": {
                         "$ref": "#/components/responses/Error"
                     }
                 }
@@ -720,6 +750,9 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
                     "422": {
                         "$ref": "#/components/responses/Error"
                     },
@@ -769,6 +802,9 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
                     "404": {
                         "$ref": "#/components/responses/Error"
                     }
@@ -801,6 +837,9 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
                     },
                     "404": {
                         "$ref": "#/components/responses/Error"
@@ -865,6 +904,9 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
                     "422": {
                         "$ref": "#/components/responses/Error"
                     }
@@ -914,6 +956,12 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
                     },
                     "422": {
                         "$ref": "#/components/responses/Error"
@@ -968,6 +1016,12 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
                     },
                     "422": {
                         "$ref": "#/components/responses/Error"
@@ -1035,6 +1089,12 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
+                    },
                     "404": {
                         "$ref": "#/components/responses/Error"
                     },
@@ -1077,6 +1137,12 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "402": {
+                        "$ref": "#/components/responses/Error"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Error"
                     },
                     "404": {
                         "$ref": "#/components/responses/Error"
@@ -1490,8 +1556,19 @@
                         "type": "string",
                         "format": "uuid"
                     },
+                    "workspace_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
                     "url": {
                         "type": "string"
+                    },
+                    "description": {
+                        "type": ["string", "null"]
+                    },
+                    "previous_secret_expires_at": {
+                        "type": ["string", "null"],
+                        "format": "date-time"
                     },
                     "event_types": {
                         "type": "array",
@@ -1507,6 +1584,18 @@
                     },
                     "failing_since": {
                         "type": ["string", "null"],
+                        "format": "date-time"
+                    },
+                    "created_by": {
+                        "type": ["string", "null"],
+                        "format": "uuid"
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "updated_at": {
+                        "type": "string",
                         "format": "date-time"
                     },
                     "secret": {

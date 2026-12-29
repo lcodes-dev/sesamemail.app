@@ -1,5 +1,13 @@
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'neutral';
 
+export const dotTones: Record<Tone, string> = {
+    ok: 'bg-ok',
+    warn: 'bg-warn',
+    bad: 'bg-bad',
+    info: 'bg-ink-muted',
+    neutral: 'bg-ink-muted',
+};
+
 const tones: Record<Tone, string> = {
     ok: 'bg-ok-bg text-ok',
     warn: 'bg-warn-bg text-warn',
