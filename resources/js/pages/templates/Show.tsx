@@ -3,6 +3,9 @@ import { useEffect, useEffectEvent, useState } from 'react';
 
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import DeleteDialog from '@/components/ui/DeleteDialog';
+import KeptByCampaigns from '@/components/marketing/KeptByCampaigns';
+import Notice from '@/components/ui/Notice';
 import EmailLayoutCard, { type EmailLayout } from '@/components/EmailLayoutCard';
 import CopyField from '@/components/ui/CopyField';
 import SourceField from '@/components/email/SourceField';
@@ -55,6 +58,8 @@ export default function Show(props: Props) {
     const { template, layout, sample, draft, versions, ai } = props;
     const { base } = useWorkspace();
     const path = `${base}/templates/${template.id}`;
+    const { errors } = usePage().props;
+    const [deleting, setDeleting] = useState(false);
     const [editing, setEditing] = useState(false);
     const [writing, setWriting] = useState<Writing | null>(null);
     const [look, setLook] = useState<EmailLayout | null>(null);
@@ -91,6 +96,8 @@ export default function Show(props: Props) {
 
             <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
                 <div className="flex flex-col gap-3">
+                    {errors.template && <Notice tone="bad">{errors.template}</Notice>}
+                    {errors.campaigns && <KeptByCampaigns>{errors.campaigns}</KeptByCampaigns>}
                     <PreviewCard {...props} preview={preview ?? props.preview} path={path} />
                     {draft && (
                         <Editor
@@ -156,12 +163,20 @@ export default function Show(props: Props) {
                     </Card>
                     {template.format === 'markdown' && <EmailLayoutCard layout={layout} onChange={setLook} />}
                     <div>
-                        <Button variant="danger" onClick={() => router.delete(path)}>
+                        <Button variant="danger" onClick={() => setDeleting(true)}>
                             Delete template
                         </Button>
                     </div>
                 </div>
             </div>
+            {deleting && (
+                <DeleteDialog
+                    title={`Delete ${template.name}?`}
+                    lead="All its versions go too. This can’t be undone."
+                    path={path}
+                    onClose={() => setDeleting(false)}
+                />
+            )}
         </AppLayout>
     );
 }

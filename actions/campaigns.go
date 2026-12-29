@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"slices"
@@ -651,7 +652,7 @@ func dispatchCampaignFeed(ctx context.Context, campaignID uuid.UUID) error {
 	return err
 }
 
-// CancelCampaign ends the campaign; nobody still waiting gets the email.
+// CancelCampaign ends the campaign; nobody still waiting gets the email, not even those whose email was already queued.
 func CancelCampaign(ctx context.Context, campaign *models.Campaign) (bool, error) {
 	switch campaign.Status {
 	case models.CampaignScheduled, models.CampaignSending, models.CampaignPaused:
@@ -661,8 +662,7 @@ func CancelCampaign(ctx context.Context, campaign *models.Campaign) (bool, error
 	now := date.Now(ctx)
 
 	return true, db.Transaction(ctx, func(ctx context.Context) error {
-		_, err := recipientsOf(campaign.ID, models.RecipientQueued).Update(ctx, db.Values{"status": models.RecipientCancelled})
-		if err != nil {
+		if err := stopSending(ctx, campaign.ID); err != nil {
 			return err
 		}
 
@@ -674,6 +674,130 @@ func CancelCampaign(ctx context.Context, campaign *models.Campaign) (bool, error
 	})
 }
 
+// DeleteCampaign stops the campaign, whatever it's doing, and deletes it with its results. Emails that already went out
+// keep their events and their unsubscribe links.
+func DeleteCampaign(ctx context.Context, campaign *models.Campaign, user *models.User) error {
+	name, err := filteringOn(ctx, campaign)
+	if err != nil {
+		return err
+	}
+	if name != "" {
+		return Invalid("campaign", name+" picks people by what they did with this campaign. Change that first.")
+	}
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := stopSending(ctx, campaign.ID); err != nil {
+			return err
+		}
+		// The feeder can't add an email for a recipient that's locked, and won't find them afterwards.
+		_, err := model.Query[models.CampaignRecipient]().WhereEq("campaign_id", campaign.ID).LockForUpdate().Pluck[uuid.UUID](ctx, "id")
+		if err != nil {
+			return err
+		}
+		if err := model.Delete(ctx, campaign); err != nil {
+			return err
+		}
+		_, err = models.Audit{
+			ActorType: models.ActorUser, ActorID: &user.ID, Action: "campaign.deleted",
+			WorkspaceID: &campaign.WorkspaceID, TargetType: "campaign", TargetID: campaign.ID.String(),
+			Summary: map[string]any{"name": campaign.Name, "status": campaign.Status, "sent": campaign.Sent},
+		}.Record(ctx)
+
+		return err
+	})
+}
+
+// stopSending cancels everybody still waiting for the campaign, and the emails to them that are queued. Without its
+// content, an email SES is asked to take right now can't be tried again later either.
+func stopSending(ctx context.Context, campaignID uuid.UUID) error {
+	_, err := model.Query[models.CampaignRecipient]().
+		WhereEq("campaign_id", campaignID).
+		WhereGroup(func(q *model.Builder[models.CampaignRecipient]) *model.Builder[models.CampaignRecipient] {
+			return q.WhereEq("status", models.RecipientQueued).
+				OrWhereGroup(func(q *model.Builder[models.CampaignRecipient]) *model.Builder[models.CampaignRecipient] {
+					return q.WhereEq("status", models.RecipientSending).WhereNull("message_id")
+				})
+		}).
+		Update(ctx, db.Values{"status": models.RecipientCancelled})
+	if err != nil {
+		return err
+	}
+
+	pending, err := model.Query[models.Message]().
+		WhereIn("campaign_recipient_id", model.Query[models.CampaignRecipient]().WhereEq("campaign_id", campaignID).Select("id")).
+		WhereIn("state", []models.MessageState{models.Scheduled, models.Queued, models.Sending}).
+		LockForUpdate().
+		Get(ctx)
+	if err != nil {
+		return err
+	}
+	for chunk := range slices.Chunk(pending, 1000) {
+		var all, queued, recipients []uuid.UUID
+		for _, message := range chunk {
+			all = append(all, message.ID)
+			if message.State != models.Sending {
+				queued, recipients = append(queued, message.ID), append(recipients, *message.CampaignRecipientID)
+			}
+		}
+		if _, err := model.Query[models.TransientPayload]().WhereIn("message_id", all).Delete(ctx); err != nil {
+			return err
+		}
+		if len(queued) == 0 {
+			continue
+		}
+		_, err := model.Query[models.Message]().WhereIn("id", queued).
+			Update(ctx, db.Values{"state": models.Cancelled, "terminal_at": date.Now(ctx)})
+		if err != nil {
+			return err
+		}
+		_, err = model.Query[models.CampaignRecipient]().WhereIn("id", recipients).
+			Update(ctx, db.Values{"status": models.RecipientCancelled})
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// filteringOn names what picks people by what they did with the campaign, or "". Without the campaign, "didn't open it"
+// would match everybody.
+func filteringOn(ctx context.Context, campaign *models.Campaign) (string, error) {
+	mentions := "%" + campaign.ID.String() + "%"
+	name, err := db.SelectOne[string](ctx, `
+		select name from (
+			select 'The segment “' || name || '”' as name from segments where workspace_id = ? and filter::text like ?
+			union all
+			select 'The automation “' || automations.name || '”' from automations
+			left join automation_versions on automation_versions.automation_id = automations.id
+			where automations.workspace_id = ? and (automations.draft::text like ? or automation_versions.flow::text like ?
+			  and (automation_versions.id = automations.version_id or exists (
+			    select 1 from enrollments where enrollments.version_id = automation_versions.id and enrollments.status = 'running')))
+			union all
+			select 'The campaign “' || name || '”' from campaigns
+			where workspace_id = ? and id <> ? and started_at is null and status <> 'cancelled' and audience_filter::text like ?
+		) filters order by name limit 1`,
+		campaign.WorkspaceID, mentions, campaign.WorkspaceID, mentions, mentions, campaign.WorkspaceID, campaign.ID, mentions)
+	if db.IsNotFound(err) {
+		return "", nil
+	}
+
+	return name, err
+}
+
+// CampaignsKeeping says which campaigns keep something from being deleted, such as "list", or "" when none do.
+func CampaignsKeeping(ctx context.Context, thing string, campaigns *model.Builder[models.Campaign]) (string, error) {
+	names, err := campaigns.OrderByDesc("created_at").Pluck[string](ctx, "name")
+	switch {
+	case err != nil || len(names) == 0:
+		return "", err
+	case len(names) == 1:
+		return fmt.Sprintf("The campaign “%s” uses this %s. Delete the campaign first.", names[0], thing), nil
+	}
+
+	return fmt.Sprintf("%d campaigns use this %s, such as “%s”. Delete them first.", len(names), thing, names[0]), nil
+}
+
 // RetryFailedRecipients puts every failed recipient back in the queue for a fresh set of tries.
 func RetryFailedRecipients(ctx context.Context, campaign *models.Campaign) (int64, error) {
 	switch campaign.Status {
@@ -681,19 +805,26 @@ func RetryFailedRecipients(ctx context.Context, campaign *models.Campaign) (int6
 	default:
 		return 0, nil
 	}
-	retried, err := moveFailed(ctx, campaign.ID, models.RecipientQueued)
+	retried, reopened := int64(0), int64(0)
+	err := db.Transaction(ctx, func(ctx context.Context) (err error) {
+		if retried, err = moveFailed(ctx, campaign.ID, models.RecipientQueued); err != nil || retried == 0 {
+			return err
+		}
+		// A campaign that's still sending has its own feeder, and a second one would never stop repeating.
+		reopened, err = model.Query[models.Campaign]().
+			WhereEq("id", campaign.ID).
+			WhereEq("status", models.CampaignCompleted).
+			Update(ctx, db.Values{"status": models.CampaignSending, "completed_at": nil})
+
+		return err
+	})
 	if err != nil {
 		return 0, err
-	}
-	if retried > 0 && campaign.Status == models.CampaignCompleted {
-		if err := model.Update(ctx, campaign, db.Values{"status": models.CampaignSending, "completed_at": nil}); err != nil {
-			return 0, err
-		}
 	}
 	if err := reloadAfterFinish(ctx, campaign); err != nil {
 		return retried, err
 	}
-	if retried > 0 && campaign.Status == models.CampaignSending {
+	if reopened > 0 {
 		return retried, dispatchCampaignFeed(ctx, campaign.ID)
 	}
 

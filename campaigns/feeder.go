@@ -487,6 +487,9 @@ func prepareRecipients(ctx context.Context, f *feeding, recipients []models.Camp
 	return eligible, nil
 }
 
+// errStopped is a campaign that was cancelled or deleted while this tick was sending it.
+var errStopped = errors.New("the campaign was stopped")
+
 // admitPrepared turns one eligible recipient into a message on the send pipeline, or settles them when refused. It
 // reports false when the campaign was held and should stop for now.
 func admitPrepared(ctx context.Context, f *feeding, recipient *models.CampaignRecipient, payload models.Payload, slot time.Time) (bool, error) {
@@ -503,8 +506,17 @@ func admitPrepared(ctx context.Context, f *feeding, recipient *models.CampaignRe
 			return err
 		}
 
-		return model.Update(ctx, recipient, db.Values{"message_id": message.ID})
+		linked, err := model.Query[models.CampaignRecipient]().WhereEq("id", recipient.ID).WhereEq("status", models.RecipientSending).
+			Update(ctx, db.Values{"message_id": message.ID})
+		if err == nil && linked == 0 {
+			return errStopped
+		}
+
+		return err
 	})
+	if errors.Is(err, errStopped) {
+		return true, nil
+	}
 	refused, isRefusal := errors.AsType[*actions.SendError](err)
 	switch {
 	case err == nil:
@@ -581,7 +593,8 @@ func requeue(ctx context.Context, recipientIDs ...uuid.UUID) error {
 	if len(recipientIDs) == 0 {
 		return nil
 	}
-	_, err := model.Query[models.CampaignRecipient]().WhereIn("id", recipientIDs).Update(ctx, db.Values{"status": models.RecipientQueued})
+	_, err := model.Query[models.CampaignRecipient]().WhereIn("id", recipientIDs).WhereEq("status", models.RecipientSending).
+		Update(ctx, db.Values{"status": models.RecipientQueued})
 
 	return err
 }

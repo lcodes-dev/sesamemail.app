@@ -270,11 +270,7 @@ func Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if campaign.Status != models.CampaignDraft && campaign.Status != models.CampaignScheduled {
-		return web.Invalid("campaign", "A campaign that started stays for the record; cancel it instead.")
-	}
-
-	if err := model.Delete(r, &campaign); err != nil {
+	if err := actions.DeleteCampaign(r, &campaign, models.CurrentUser(r)); err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "toast", "Campaign deleted.")

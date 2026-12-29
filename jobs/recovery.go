@@ -79,9 +79,10 @@ func GiveUpStaleClaims(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	cutoff := date.Now(ctx).Add(-time.Duration(seconds) * time.Second)
 	stale, err := model.Query[models.Message]().
 		WhereEq("state", models.Sending).
-		Where("claimed_at", "<", date.Now(ctx).Add(-time.Duration(seconds)*time.Second)).
+		Where("claimed_at", "<", cutoff).
 		Get(ctx)
 	if err != nil {
 		return err
@@ -92,6 +93,7 @@ func GiveUpStaleClaims(ctx context.Context) error {
 			still, err := model.Query[models.Message]().
 				WhereEq("id", stale[i].ID).
 				WhereEq("state", models.Sending).
+				Where("claimed_at", "<", cutoff).
 				LockForNoKeyUpdate().
 				First(ctx)
 			if db.IsNotFound(err) {

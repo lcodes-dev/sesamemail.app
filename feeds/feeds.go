@@ -254,7 +254,7 @@ func plain(source string) string {
 	for tokens := html.NewTokenizer(strings.NewReader(source)); ; {
 		switch tokens.Next() {
 		case html.ErrorToken:
-			return html.UnescapeString(out.String())
+			return out.String()
 		case html.TextToken:
 			if hidden == 0 {
 				out.Write(tokens.Text())

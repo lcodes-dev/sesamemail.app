@@ -1,7 +1,9 @@
 import { Link, router, usePage } from '@inertiajs/react';
+import { useState } from 'react';
 
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import DeleteDialog from '@/components/ui/DeleteDialog';
 import SettingRow from '@/components/ui/SettingRow';
 import type { DeliveryStats } from '@/components/deliverability/Monitoring';
 import { percent } from '@/components/Stats';
@@ -9,6 +11,7 @@ import { ProgressCard, SendingRows, type Delivery, type Placement } from '@/comp
 import LinkCheckCard from '@/components/marketing/LinkCheckCard';
 import SubjectResults from '@/components/marketing/SubjectResults';
 import KeyValueList from '@/components/ui/KeyValueList';
+import Menu from '@/components/ui/Menu';
 import Notice from '@/components/ui/Notice';
 import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
@@ -60,6 +63,7 @@ export default function Show({
 }: Props) {
     const { base } = useWorkspace();
     const { errors } = usePage().props;
+    const [deleting, setDeleting] = useState(false);
     const path = `${base}/campaigns/${campaign.id}`;
     const unsent = campaign.status === 'draft' || campaign.status === 'scheduled';
     const live = ['scheduled', 'sending', 'paused'].includes(campaign.status);
@@ -75,11 +79,10 @@ export default function Show({
                 badge={<Pill status={campaign.status}>{label(campaign.status)}</Pill>}
                 actions={
                     <>
-                        {unsent && (
-                            <Button variant="danger" onClick={() => router.delete(path)}>
-                                Delete
-                            </Button>
-                        )}
+                        <Menu
+                            label="More for this campaign"
+                            items={[{ label: 'Delete campaign', danger: true, onSelect: () => setDeleting(true) }]}
+                        />
                         {live && (
                             <Button variant="danger" onClick={() => post('cancellations')}>
                                 Cancel remaining
@@ -299,6 +302,24 @@ export default function Show({
                     </SettingRow>
                 </Card>
             </div>
+            {deleting && (
+                <DeleteDialog
+                    title={`Delete ${campaign.name}?`}
+                    lead={deleteLead(campaign)}
+                    path={path}
+                    onClose={() => setDeleting(false)}
+                />
+            )}
         </AppLayout>
     );
+}
+
+function deleteLead({ status, started_at }: Campaign) {
+    if (!started_at) {
+        return 'It hasn’t gone out to anybody. This can’t be undone.';
+    }
+
+    return ['sending', 'paused'].includes(status)
+        ? 'It stops right away, and everybody still waiting won’t get it. Its results are deleted too. This can’t be undone.'
+        : 'Its results are deleted too. This can’t be undone.';
 }

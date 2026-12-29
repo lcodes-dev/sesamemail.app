@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"app/access"
+	"app/actions"
 	"app/automations"
 	"app/models"
 	"app/segments"
@@ -255,10 +256,12 @@ func Destroy(r *web.Request) *web.Response {
 	if name != "" {
 		return web.Invalid("list", "The automation “"+name+"” uses this list. Delete it first.")
 	}
-	if used, err := model.Query[models.Campaign]().WhereEq("list_id", list.ID).Exists(r); err != nil {
+	kept, err := actions.CampaignsKeeping(r, "list", model.Query[models.Campaign]().WhereEq("list_id", list.ID))
+	if err != nil {
 		return web.Fail(err)
-	} else if used {
-		return web.Invalid("list", "Campaigns were sent to this list, so it stays. Delete them first.")
+	}
+	if kept != "" {
+		return web.Invalid("campaigns", kept)
 	}
 
 	if err := model.Delete(r, &list); err != nil {

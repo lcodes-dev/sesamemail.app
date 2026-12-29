@@ -178,15 +178,15 @@ func Destroy(r *web.Request) *web.Response {
 			Details: map[string]any{},
 		})
 	}
-	used, err := model.Query[models.Campaign]().WhereEq("list_id", list.ID).Exists(r)
+	kept, err := actions.CampaignsKeeping(r, "list", model.Query[models.Campaign]().WhereEq("list_id", list.ID))
 	if err != nil {
 		return web.Fail(err)
 	}
-	if used {
+	if kept != "" {
 		return web.Fail(&actions.SendError{
 			Status:  http.StatusConflict,
 			Code:    "list_in_use",
-			Message: "Campaigns were sent to this list, so it stays. Delete them in Sesame first.",
+			Message: kept,
 			Details: map[string]any{},
 		})
 	}
