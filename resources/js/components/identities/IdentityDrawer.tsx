@@ -311,7 +311,7 @@ function checkLabel(status: Identity['status'], isDomain: boolean, checkNow: boo
 function lead(identity: Identity, records: number, inboxes: Props['inboxes'], provider: string | null, found: boolean) {
     if (identity.imported) {
         return identity.status === 'verified'
-            ? 'Imported from your AWS account. Sesame sends from it, can receive at its in. sub-domain, and follows its status, but never changes or deletes it in AWS.'
+            ? `Imported from your AWS account. Sesame sends from it, ${identity.receives_directly ? 'receives its email' : 'can receive at its in. sub-domain'}, and follows its status, but never changes or deletes it in AWS.`
             : 'Imported from your AWS account. SES hasn’t verified it yet: finish its setup in the AWS console and Sesame keeps checking.';
     }
     if (identity.kind === 'email') {
@@ -464,8 +464,10 @@ function DeleteIdentity({
             detail: `${campaigns.map((campaign) => `“${campaign.name}”${campaign.scheduled_at ? `, scheduled for ${dateTime(campaign.scheduled_at)}` : ''}`).join('; ')} wait${campaigns.length === 1 ? 's' : ''} until you pick another sender.`,
         },
         receives && {
-            title: `Receiving at in.${identity.name} stops`,
-            detail: `Sesame removes its receiving rule and in.${identity.name} from your AWS account.`,
+            title: `Receiving at ${identity.receives_directly ? '' : 'in.'}${identity.name} stops`,
+            detail: identity.receives_directly
+                ? 'Sesame removes its receiving rule from your AWS account. Change the domain’s MX record yourself.'
+                : `Sesame removes its receiving rule and in.${identity.name} from your AWS account.`,
         },
         isDomain &&
             records > 0 && {

@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/webtest"
 	"go.laravel.com/workflowtest"
 
+	"app/actions"
 	"app/dns"
 	"app/models"
 	"app/tests"
@@ -175,4 +176,68 @@ func TestInboxSettingsShowTheMxRecordUntilItIsInPlace(t *testing.T) {
 
 	fake.Publish(dns.MX, "acme.io", "10 inbound-smtp.eu-west-1.amazonaws.com")
 	client.ActingAs(&user).Get(settings).AssertOK().AssertProp("inbound_mx.status", string(models.RecordVerified))
+}
+
+// directDomain is acme.io receiving through its own MX, with no inbox yet and in.acme.io in SES from another Sesame.
+func directDomain(client *laraveltest.Client, workspace *models.Workspace) models.Identity {
+	ctx := client.Context()
+	domain := tests.VerifiedDomain(client, workspace, "acme.io")
+	check(actions.ReceiveDirectly(ctx, &domain))
+	workflowtest.Start(client, workflows.EnableReceiving{IdentityID: domain.ID}).AssertCompleted()
+	must(tests.FakeAWS(client).CreateEmailIdentity(ctx, domain.Target(), "in.acme.io", ""))
+
+	return domain
+}
+
+func TestAddressesShowADirectlyReceivingDomainAsReceiving(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	domain := directDomain(client, &workspace)
+	check(model.Update(client.Context(), &domain, db.Values{"imported": true}))
+	page := "/w/" + workspace.Slug + "/identities"
+	receiving := "receiving." + domain.ID.String()
+
+	client.ActingAs(&user).Get(page).AssertOK().
+		AssertProp(receiving+".status", string(models.IdentityVerifying)).
+		AssertProp(receiving+".records.0.host", "acme.io")
+
+	tests.FakeAWS(client).Publish(dns.MX, "acme.io", "10 inbound-smtp.eu-west-1.amazonaws.com")
+	client.ActingAs(&user).Get(page).AssertOK().
+		AssertProp(receiving+".name", "acme.io").
+		AssertProp(receiving+".status", string(models.IdentityVerified))
+
+	setUpReceiving(client, &user, &workspace, &domain).AssertInvalid("identity")
+}
+
+func TestADirectlyReceivingDomainCanStopReceiving(t *testing.T) {
+	client := tests.New(t)
+	user, workspace := tests.Member(client, models.Owner)
+	domain := directDomain(client, &workspace)
+
+	client.ActingAs(&user).Delete("/w/" + workspace.Slug + "/identities/" + domain.ID.String() + "/receiving").
+		AssertRedirect("/w/" + workspace.Slug + "/identities")
+
+	if must(model.Find[models.Identity](client.Context(), domain.ID)).ReceivesDirectly {
+		t.Error("the domain still receives directly")
+	}
+	if _, ok := tests.FakeAWS(client).ReceiptRule("eu-west-1", workflows.RuleName(&domain)); ok {
+		t.Error("the receipt rule is still there")
+	}
+	if calls := tests.FakeAWS(client).CallsTo("ses:DeleteEmailIdentity"); calls != 0 {
+		t.Errorf("DeleteEmailIdentity calls = %d; want none", calls)
+	}
+}
+
+func TestANewInboxPutsADirectDomainsRuleBack(t *testing.T) {
+	client := tests.New(t)
+	started := workflowtest.New(client)
+	user, workspace := tests.Member(client, models.Owner)
+	domain := tests.VerifiedDomain(client, &workspace, "acme.io")
+	check(model.Update(client.Context(), &domain, db.Values{"receives_directly": true}))
+
+	client.ActingAs(&user).PostJSON(inboxesPath(&workspace), map[string]any{
+		"name": "Support", "local_part": "support", "identity_id": domain.ID, "forwarded": false, "auto_reply": false,
+	}).AssertRedirectContains("/inboxes/")
+
+	started.AssertStarted(func(w workflows.EnableReceiving) bool { return w.IdentityID == domain.ID })
 }
