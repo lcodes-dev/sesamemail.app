@@ -19,6 +19,9 @@ func (Receiving) Store(r *web.Request) *web.Response {
 	if identity.Kind != models.DomainIdentity || identity.Receiving || identity.Status != models.IdentityVerified {
 		return web.Invalid("identity", "Only a verified domain can receive email.")
 	}
+	if identity.ReceivesDirectly {
+		return web.Invalid("identity", identity.Name+" already receives email directly.")
+	}
 
 	if _, err := actions.Receive(r, models.CurrentUser(r), &workspace, &identity, "identity"); err != nil {
 		return web.Fail(err)

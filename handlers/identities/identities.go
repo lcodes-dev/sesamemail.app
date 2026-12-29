@@ -163,6 +163,14 @@ func addressesPage(ctx context.Context, workspace *models.Workspace) (inertia.Pr
 	if err != nil {
 		return nil, nil, err
 	}
+	for i := range identities {
+		if !identities[i].ReceivesDirectly {
+			continue
+		}
+		if receiving[identities[i].ID], err = receivingDirectly(ctx, &identities[i]); err != nil {
+			return nil, nil, err
+		}
+	}
 	canManageAws, err := auth.Can(ctx, models.ManageAwsConnection(workspace))
 	if err != nil {
 		return nil, nil, err
@@ -197,4 +205,19 @@ func addressesPage(ctx context.Context, workspace *models.Workspace) (inertia.Pr
 		"account":        account,
 		"can_manage_aws": canManageAws,
 	}, connection, nil
+}
+
+// receivingDirectly is how a domain whose own MX points at SES receives: ready once that record is in place.
+func receivingDirectly(ctx context.Context, domain *models.Identity) (models.Receiving, error) {
+	receiving := models.Receiving{ID: domain.ID, Name: domain.Name, Status: models.IdentityVerifying, Records: []models.DnsRecord{}}
+	mx, err := actions.CheckInboundMx(ctx, domain)
+	if err != nil || mx == nil {
+		return receiving, err
+	}
+	receiving.Records = append(receiving.Records, *mx)
+	if mx.Status == models.RecordVerified {
+		receiving.Status = models.IdentityVerified
+	}
+
+	return receiving, nil
 }

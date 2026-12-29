@@ -40,6 +40,7 @@ export interface Identity {
     kind: 'domain' | 'email';
     region: string;
     imported: boolean;
+    receives_directly: boolean;
     status: 'pending' | 'verifying' | 'verified' | 'failed';
     dkim_status: string | null;
     mail_from_domain: string | null;

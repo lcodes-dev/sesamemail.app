@@ -166,8 +166,8 @@ func ReceiveDirectly(ctx context.Context, domain *models.Identity) error {
 
 // stopReceivingDirectly goes back to receiving through the in. sub-domain. The domain's MX is the customer's to
 // change back.
-func stopReceivingDirectly(ctx context.Context, domain *models.Identity) error {
-	if err := removeReceiptRule(ctx, domain, "mode"); err != nil {
+func stopReceivingDirectly(ctx context.Context, domain *models.Identity, field string) error {
+	if err := removeReceiptRule(ctx, domain, field); err != nil {
 		return err
 	}
 	if err := deleteInboundMx(ctx, domain); err != nil {
@@ -384,8 +384,9 @@ func cancelVerifying(ctx context.Context, identity *models.Identity, reason stri
 	return nil
 }
 
-// StopReceiving takes back a domain's receiving, pending or set up: the in. sub-domain's receipt rule, the
-// sub-domain in SES and in Sesame. Inboxes on the domain go first, since their email would stop arriving.
+// StopReceiving takes back a domain's receiving, pending or set up: its own receipt rule when it receives directly,
+// and the in. sub-domain's receipt rule, the sub-domain in SES and in Sesame. Inboxes on the domain go first, since
+// their email would stop arriving.
 func StopReceiving(ctx context.Context, user *models.User, domain *models.Identity) error {
 	inboxes, err := model.Query[models.Inbox]().WhereEq("identity_id", domain.ID).Count(ctx)
 	if err != nil {
@@ -394,6 +395,11 @@ func StopReceiving(ctx context.Context, user *models.User, domain *models.Identi
 	if inboxes > 0 {
 		noun := str.Plural("inbox", inboxes)
 		return Invalid("identity", fmt.Sprintf("%s has %d %s. Delete the %s first.", domain.Name, inboxes, noun, noun))
+	}
+	if domain.ReceivesDirectly {
+		if err := stopReceivingDirectly(ctx, domain, "identity"); err != nil {
+			return err
+		}
 	}
 
 	return deleteReceivingSubDomain(ctx, user, domain)

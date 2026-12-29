@@ -202,7 +202,8 @@ func TakenIdentity(ctx context.Context, awsConnectionID uuid.UUID, region, name 
 		First(ctx)
 }
 
-// Receiving is a domain's in. sub-domain, and the records that point its mail at SES.
+// Receiving is where a domain's email reaches SES, its in. sub-domain or the domain itself, and the records that
+// point it there.
 type Receiving struct {
 	ID      uuid.UUID      `json:"id"`
 	Name    string         `json:"name"`

@@ -69,7 +69,11 @@ func CreateInbox(ctx context.Context, user *models.User, workspace *models.Works
 		if err := EnableDirectReceiving(ctx, &domain, "identity_id"); err != nil {
 			return models.Inbox{}, err
 		}
-	case !direct:
+	case direct:
+		if err := EnableReceiving(ctx, &domain); err != nil {
+			return models.Inbox{}, err
+		}
+	default:
 		if _, err := Receive(ctx, user, workspace, &domain, "identity_id"); err != nil {
 			return models.Inbox{}, err
 		}
@@ -118,7 +122,7 @@ func ChangeInboxDelivery(ctx context.Context, user *models.User, workspace *mode
 		}
 	case mode != DeliveryDirect:
 		if domain.ReceivesDirectly {
-			if err := stopReceivingDirectly(ctx, domain); err != nil {
+			if err := stopReceivingDirectly(ctx, domain, "mode"); err != nil {
 				return err
 			}
 		}
