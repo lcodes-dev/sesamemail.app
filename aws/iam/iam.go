@@ -2,6 +2,9 @@
 package iam
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -37,10 +40,11 @@ var sesActions = []string{
 }
 
 type Statement struct {
-	Sid      string `json:"Sid"`
-	Effect   string `json:"Effect"`
-	Resource any    `json:"Resource"`
-	Action   any    `json:"Action"`
+	Sid       string         `json:"Sid"`
+	Effect    string         `json:"Effect"`
+	Resource  any            `json:"Resource"`
+	Action    any            `json:"Action"`
+	Condition map[string]any `json:"Condition,omitempty"`
 }
 
 type Policy struct {
@@ -88,6 +92,30 @@ func NewPolicy(partition string, trackingDomains bool) Policy {
 				},
 			},
 			{Sid: "SesameWhoAmI", Effect: "Allow", Resource: "*", Action: "sts:GetCallerIdentity"},
+			{
+				Sid:      "SesameSendUsers",
+				Effect:   "Allow",
+				Resource: "arn:" + partition + ":iam::*:user" + SendPath + "*",
+				Action: []string{
+					"iam:CreateUser",
+					"iam:DeleteUser",
+					"iam:CreateAccessKey",
+					"iam:DeleteAccessKey",
+					"iam:ListAccessKeys",
+					"iam:ListAttachedUserPolicies",
+					"iam:DetachUserPolicy",
+				},
+			},
+			{
+				Sid:      "SesameAttachSendPolicy",
+				Effect:   "Allow",
+				Resource: "arn:" + partition + ":iam::*:user" + SendPath + "*",
+				Action:   "iam:AttachUserPolicy",
+				Condition: map[string]any{
+					"ArnLike": map[string]string{"iam:PolicyARN": "arn:" + partition + ":iam::*:policy" + SendPath + "*"},
+				},
+			},
+			{Sid: "SesameListSendPolicy", Effect: "Allow", Resource: "*", Action: "iam:ListPolicies"},
 		},
 	}
 	if trackingDomains {
@@ -108,15 +136,18 @@ func (p Policy) JSON() string {
 
 // TemplateVersion is bumped when the policy changes; connections made from an older version are offered
 // "Update permissions".
-const TemplateVersion = 6
+const TemplateVersion = 7
 
 // The template versions that brought the permissions a feature can't do without: older roles keep every other feature.
 const (
-	DnsSetupSince     = 4
-	ReceivingSince    = 5
-	ListsInboundSince = 6
-	DedicatedIPsSince = 6
+	DnsSetupSince        = 4
+	ReceivingSince       = 5
+	ListsInboundSince    = 6
+	DedicatedIPsSince    = 6
+	SendCredentialsSince = 7
 )
+
+const SendPath = "/sesame-send/"
 
 func TemplateName() string {
 	return fmt.Sprintf("sesame-role-v%d.yaml", TemplateVersion)
@@ -165,6 +196,20 @@ Resources:
         - PolicyName: SesameSes
           PolicyDocument:
             %[4]s
+  SesameSendOnlyPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Path: /sesame-send/
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SesameSendOnly
+            Effect: Allow
+            Resource: "*"
+            Action:
+              - ses:SendEmail
+              - ses:SendRawEmail
+              - ses:SendBulkEmail
   SesameConnection:
     Type: Custom::SesameConnection
     Condition: HasCallback
@@ -203,4 +248,19 @@ func Partition(arn string) string {
 	}
 
 	return "aws"
+}
+
+// SMTPPassword derives the SES SMTP password from an IAM secret access key for the region's SES endpoint.
+func SMTPPassword(secretAccessKey, region string) string {
+	key := []byte("AWS4" + secretAccessKey)
+	for _, part := range []string{"11111111", region, "ses", "aws4_request"} {
+		mac := hmac.New(sha256.New, key)
+		mac.Write([]byte(part))
+		key = mac.Sum(nil)
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("SendRawEmail"))
+	signature := mac.Sum(nil)
+
+	return base64.StdEncoding.EncodeToString(append([]byte{0x04}, signature...))
 }

@@ -1,4 +1,4 @@
-import type { SharedProps } from '@/types';
+import type { CreatedSendCredential, SharedProps } from '@/types';
 
 declare module '@inertiajs/core' {
     export interface InertiaConfig {
@@ -9,6 +9,7 @@ declare module '@inertiajs/core' {
             list_id?: string;
             email_version_id?: string;
             api_key?: string;
+            send_credential?: CreatedSendCredential;
             webhook_secret?: string;
             share_url?: string;
             signed_up?: string;

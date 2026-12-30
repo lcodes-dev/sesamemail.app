@@ -80,6 +80,10 @@ type Driver interface {
 	// SendEmail must never retry: a retried send can deliver the same email twice... It returns an error only when
 	// the email never left Sesame, such as when the credentials couldn't be loaded, so sending again is safe.
 	SendEmail(ctx context.Context, target Target, email OutgoingEmail) (SendOutcome, error)
+	// CreateSendCredentials makes an IAM user under /sesame-send/ with the send-only managed policy and an access key.
+	CreateSendCredentials(ctx context.Context, target Target, userName string) (SendCredentials, error)
+	// DeleteSendCredentials removes the user, its keys and attached policies, and succeeds when it's already gone.
+	DeleteSendCredentials(ctx context.Context, target Target, userName string) error
 
 	// SNS event pipeline (push via HTTPS webhooks)
 	CreateTopic(ctx context.Context, target Target, name string) (string, error)
@@ -161,6 +165,15 @@ type Distribution struct {
 
 // ErrDnsSetupUnsupported means the domain's DNS provider can't publish records on the owner's approval.
 var ErrDnsSetupUnsupported = errors.New("the domain's DNS provider doesn't support automatic setup")
+
+// ErrSendPolicyMissing means the CloudFormation stack hasn't created the send-only managed policy in this account.
+var ErrSendPolicyMissing = errors.New("the Sesame send-only IAM policy wasn't found in this AWS account")
+
+type SendCredentials struct {
+	UserName        string
+	AccessKeyID     string
+	SecretAccessKey string
+}
 
 type DnsSetup struct {
 	Provider string

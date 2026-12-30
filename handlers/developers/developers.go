@@ -4,15 +4,18 @@ package developers
 import (
 	"context"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/urls"
 	"go.laravel.com/web"
 
 	"app/access"
+	"app/aws/iam"
 	"app/events"
 	"app/mcp"
 	"app/models"
+	"app/onboarding"
 )
 
 type directRegion struct {
@@ -25,6 +28,11 @@ func Show(r *web.Request) *web.Response {
 	workspace := access.Workspace(r)
 	user := models.CurrentUser(r)
 	keys, err := model.Related[models.ApiKey](&workspace, "api_keys").WhereNull("revoked_at").Latest("created_at").Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	sendCredentials, err := model.Related[models.SendCredential](&workspace, "send_credentials").
+		WhereNull("revoked_at").Latest("created_at").Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -44,15 +52,34 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	canManageAws, err := auth.Can(r, models.ManageAwsConnection(&workspace))
+	if err != nil {
+		return web.Fail(err)
+	}
+	connection, err := models.ConnectionOf(r, &workspace)
+	if err != nil {
+		return web.Fail(err)
+	}
+	sendPermissionsOutdated := connection != nil && connection.Lacks(iam.SendCredentialsSince)
+	var updatePermissionsURL *string
+	if sendPermissionsOutdated && canManageAws {
+		if updatePermissionsURL, err = onboarding.UpdatePermissionsURL(r, connection); err != nil {
+			return web.Fail(err)
+		}
+	}
 
 	return inertia.Render("developers/Show", inertia.Props{
-		"keys":        keys,
-		"regions":     regions,
-		"connections": connections,
-		"mailgun_url": urls.To(r, "/v3"),
-		"ai":          ai,
-		"webhooks":    endpoints,
-		"types":       events.Types,
+		"keys":                      keys,
+		"send_credentials":          sendCredentials,
+		"regions":                   regions,
+		"connections":               connections,
+		"mailgun_url":               urls.To(r, "/v3"),
+		"ai":                        ai,
+		"webhooks":                  endpoints,
+		"types":                     events.Types,
+		"can_manage_aws":            canManageAws,
+		"send_permissions_outdated": sendPermissionsOutdated,
+		"update_permissions_url":    updatePermissionsURL,
 	})
 }
 
@@ -66,10 +93,14 @@ func directSending(ctx context.Context, workspace *models.Workspace) ([]directRe
 	for _, region := range active {
 		regions = append(regions, directRegion{
 			Region:           region.Region,
-			SMTPHost:         "email-smtp." + region.Region + ".amazonaws.com",
+			SMTPHost:         smtpHost(region.Region),
 			ConfigurationSet: region.ConfigSet,
 		})
 	}
 
 	return regions, err
+}
+
+func smtpHost(region string) string {
+	return "email-smtp." + region + ".amazonaws.com"
 }

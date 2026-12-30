@@ -161,9 +161,11 @@ const event = new Webhook(process.env.SESAME_WEBHOOK_SECRET).verify(rawBody, req
                         <div className="flex flex-col gap-3 text-ui">
                             <p className="m-0">
                                 With your own AWS account, apps can also send straight through SES and Sesame still
-                                tracks those emails. Use SMTP on port <b>587</b> (STARTTLS) or <b>465</b> (TLS) with SES
-                                SMTP credentials from IAM, and name your workspace’s configuration set, shown on the
-                                Developers page, in every email so its events reach Sesame:
+                                tracks those emails. Create send-only SES credentials right on the Developers page
+                                (Other ways to send): each key is a scoped IAM user that works with the AWS SDK (such as
+                                Laravel Go’s <code className="font-mono">MAIL_MAILER=ses</code>) and with SMTP on port{' '}
+                                <b>587</b> (STARTTLS) or <b>465</b> (TLS). Name your workspace’s configuration set,
+                                shown on the Developers page, in every email so its events reach Sesame:
                             </p>
                             <Code>X-SES-CONFIGURATION-SET: sesame-acme</Code>
                             <p className="m-0">With an AWS SDK, pass it as the configuration set name:</p>

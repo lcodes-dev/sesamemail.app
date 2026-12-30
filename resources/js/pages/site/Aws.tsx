@@ -554,6 +554,21 @@ export default function Aws() {
                                     <HeroIcon name="check" variant="micro" />
                                 </span>
                             </div>
+                            <div className="perm">
+                                <span className="ps" style={{ '--c': 'var(--p-honey)' } as React.CSSProperties}>
+                                    <HeroIcon name="key" variant="outline" />
+                                </span>
+                                <div>
+                                    <b>Create scoped send-only SES keys</b>
+                                    <span className="t">
+                                        IAM users and access keys under <code>/sesame-send/</code>, limited to sending
+                                        through SES.
+                                    </span>
+                                </div>
+                                <span className="yes">
+                                    <HeroIcon name="check" variant="micro" />
+                                </span>
+                            </div>
                             <div className="never">
                                 <span className="tile" style={{ '--c': 'var(--honey)' } as React.CSSProperties}>
                                     <HeroIcon name="lock-closed" variant="outline" />

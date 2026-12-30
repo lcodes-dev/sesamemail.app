@@ -34,6 +34,10 @@ func sendingRoutes(route *routing.Router) {
 		Store:   developers.APIKeys{}.Store,
 		Destroy: developers.APIKeys{}.Destroy,
 	})
+	route.Resource("send-credentials", routing.Resource{
+		Store:   developers.SendCredentials{}.Store,
+		Destroy: developers.SendCredentials{}.Destroy,
+	})
 	route.Redirect("/webhooks", "/w/{workspace}/developers")
 	route.Resource("webhooks", routing.Resource{
 		Store:   developers.Webhooks{}.Store,

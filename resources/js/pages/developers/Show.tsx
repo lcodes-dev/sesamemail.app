@@ -1,4 +1,4 @@
-import { Link, router, useForm, usePage } from '@inertiajs/react';
+import { router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 import Button, { ButtonLink } from '@/components/ui/Button';
@@ -6,6 +6,7 @@ import Card from '@/components/ui/Card';
 import CopyField from '@/components/ui/CopyField';
 import { Counted, RowAction } from '@/components/ui/primitives';
 import Dialog from '@/components/ui/Dialog';
+import DirectSending from '@/components/developers/DirectSending';
 import Drawer, { FormDrawer } from '@/components/ui/Drawer';
 import WebhooksCard, { EndpointDrawer } from '@/components/developers/Webhooks';
 import SettingRow, { SettingRows } from '@/components/ui/SettingRow';
@@ -20,7 +21,7 @@ import AppLayout from '@/layouts/AppLayout';
 import { ago, dateTime, keyHint } from '@/lib/format';
 import { useQuery, useWorkspace } from '@/lib/hooks';
 import { label } from '@/lib/labels';
-import type { ApiKey, WebhookEndpoint } from '@/types';
+import type { ApiKey, SendCredential, WebhookEndpoint } from '@/types';
 
 interface Connection {
     id: string;
@@ -32,16 +33,32 @@ interface Connection {
 
 interface Props {
     keys: ApiKey[];
+    send_credentials: SendCredential[];
     regions: { region: string; smtp_host: string; configuration_set: string | null }[];
     connections: Connection[];
     mailgun_url: string;
     ai: AiPanel;
     webhooks: WebhookEndpoint[];
     types: string[];
+    can_manage_aws: boolean;
+    send_permissions_outdated: boolean;
+    update_permissions_url: string | null;
 }
 
 export default function Show(props: Props) {
-    const { keys, regions, connections, mailgun_url, ai, webhooks, types } = props;
+    const {
+        keys,
+        send_credentials,
+        regions,
+        connections,
+        mailgun_url,
+        ai,
+        webhooks,
+        types,
+        can_manage_aws,
+        send_permissions_outdated,
+        update_permissions_url,
+    } = props;
     const { base, name } = useWorkspace();
     const page = usePage();
     const query = useQuery();
@@ -110,7 +127,14 @@ export default function Show(props: Props) {
 
                 <WebhooksCard endpoints={webhooks} types={types} onAdd={() => setAdding(true)} />
 
-                <OtherWays regions={regions} url={mailgun_url} />
+                <DirectSending
+                    regions={regions}
+                    url={mailgun_url}
+                    credentials={send_credentials}
+                    canManageAws={can_manage_aws}
+                    permissionsOutdated={send_permissions_outdated}
+                    updatePermissionsUrl={update_permissions_url}
+                />
 
                 <Card
                     title="AI apps"
@@ -173,57 +197,6 @@ const scopes = ['send', 'marketing', 'webhooks:manage', 'events:write', 'stats:r
 
 function accessOf(granted: string[]) {
     return granted.includes('*') ? 'Everything' : granted.map(label).join(', ');
-}
-
-function OtherWays({ regions, url }: { regions: Props['regions']; url: string }) {
-    const configurationSet = regions[0]?.configuration_set;
-
-    return (
-        <Card
-            title="Other ways to send"
-            description={
-                <>
-                    Over SMTP (port 587, STARTTLS) or the AWS SDK
-                    {configurationSet && (
-                        <>
-                            , with configuration set <code className="font-mono">{configurationSet}</code>
-                        </>
-                    )}{' '}
-                    so events still reach Sesame. <Link href="/docs/api#direct-sending">More in the API docs</Link>
-                </>
-            }
-            flush
-        >
-            <table className="data-table">
-                <thead>
-                    <tr>
-                        <th>Region</th>
-                        <th>SMTP host</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {regions.map((region) => (
-                        <tr key={region.region}>
-                            <td className="font-mono text-ui">{region.region}</td>
-                            <td className="font-mono text-ui">{region.smtp_host}</td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line px-3.5 py-2.5 text-ui">
-                <b className="font-semibold">Mailgun-compatible</b>
-                <div className="min-w-0 flex-1">
-                    <CopyField value={url} />
-                </div>
-                <Link href="/docs/api#mailgun">Docs</Link>
-            </div>
-            <p className="m-0 border-t border-line px-3.5 py-2.5 text-ui text-ink-muted">
-                {regions.length === 0
-                    ? 'No region has finished setting up yet.'
-                    : 'SMTP credentials and SDK access come from IAM in your AWS account.'}
-            </p>
-        </Card>
-    );
 }
 
 function CreateKey({ base, workspace, onClose }: { base: string; workspace: string; onClose: () => void }) {

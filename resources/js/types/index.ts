@@ -125,6 +125,26 @@ export interface ApiKey {
     created_at: string;
 }
 
+export interface SendCredential {
+    id: string;
+    name: string;
+    region: string;
+    access_key_id: string;
+    created_at: string;
+}
+
+export interface CreatedSendCredential {
+    id: string;
+    name: string;
+    region: string;
+    configuration_set: string | null;
+    from_address: string;
+    smtp_host: string;
+    access_key_id: string;
+    secret_access_key: string;
+    smtp_password: string;
+}
+
 export interface FilterCondition {
     field: string;
     op: string;

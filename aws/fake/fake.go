@@ -61,6 +61,9 @@ type AWS struct {
 	keepDays map[string]int
 	// published are DNS answers the customer has outside Sesame, such as a mail provider's MX, keyed by type and host.
 	published map[key][]string
+	// sendUsers are the IAM users created under /sesame-send/ for direct sending.
+	sendUsers         map[string]aws.SendCredentials
+	withoutSendPolicy bool
 }
 
 type key struct{ region, name string }
@@ -94,6 +97,7 @@ func New(productionRegion string, throttle func(ctx context.Context, target aws.
 		objects:             map[key]object{},
 		subscriptions:       map[key]string{},
 		keepDays:            map[string]int{},
+		sendUsers:           map[string]aws.SendCredentials{},
 	}
 }
 
