@@ -33,7 +33,7 @@ func TestEventsSayWhichKeySentThroughTheAPI(t *testing.T) {
 	client := tests.New(t)
 	user, workspace, region := sendingMember(client, models.Member)
 	addedDomain(client, &region, "acme.io", models.IdentityVerified)
-	key, plaintext := must2(models.IssueApiKey(client.Context(), &workspace, "Billing service", []models.Scope{models.ScopeAll}, &user))
+	key, plaintext := must2(models.IssueApiKey(client.Context(), &workspace, "Billing service", []models.Scope{models.ScopeAll}, nil, &user))
 	other, _ := issued(client, &workspace, &user)
 	client.WithToken(plaintext).PostJSON("/v1/send", email("a@example.com")).AssertAccepted()
 	deliverEvents(client)

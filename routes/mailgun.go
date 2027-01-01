@@ -15,7 +15,7 @@ import (
 // mailgunRoutes are the parts of Mailgun's API that apps send with. They sit at the root because Ghost keeps only the
 // host of the address it's given.
 func mailgunRoutes(route *routing.Router) {
-	route.Middleware(access.MailgunKey{}, middleware.ThrottlePerMinute(600)).Group(func(route *routing.Router) {
+	route.Middleware(access.MailgunKey{}, access.RecordAPIUsage{}, middleware.ThrottlePerMinute(600)).Group(func(route *routing.Router) {
 		route.Prefix("/v3/{domain}").Middleware(relays.Domain{}).Group(func(route *routing.Router) {
 			route.Post("/messages", relays.Messages{}.Store).Limits(relays.Limits).Middleware(relays.Form{})
 			route.Get("/events", relays.Events{}.Index)

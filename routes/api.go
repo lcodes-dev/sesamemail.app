@@ -23,7 +23,7 @@ import (
 func API(route *routing.Router, cfg *config.Config) {
 	route.Get("/openapi.json", developers.APIDocs{}.Spec)
 
-	route.Name("api.").Middleware(auth.Via(access.APIKey), middleware.ThrottlePerMinute(600), access.KeyWorkspace{}).Group(func(route *routing.Router) {
+	route.Name("api.").Middleware(auth.Via(access.APIKey), access.RecordAPIUsage{}, middleware.ThrottlePerMinute(600), access.KeyWorkspace{}).Group(func(route *routing.Router) {
 		route.Middleware(access.Scope(models.ScopeSend)).Group(func(route *routing.Router) {
 			// A send can be up to 10 MB with its attachments, and JSON adds a little around them.
 			route.Post("/send", sends.Store).Limits(web.Limits{Body: 12 << 20})

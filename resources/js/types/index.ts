@@ -133,7 +133,26 @@ export interface ApiKey {
     hint: string;
     scopes: string[];
     last_used_at: string | null;
+    expires_at: string | null;
     revoked_at: string | null;
+    created_at: string;
+}
+
+export interface ApiKeySummary extends ApiKey {
+    requests_30d: number;
+    errors_30d: number;
+}
+
+export interface ApiKeyFailure {
+    id: string;
+    api_key_id: string;
+    key_name: string;
+    method: string;
+    path: string;
+    status: number;
+    error_code: string | null;
+    error_message: string | null;
+    duration_ms: number;
     created_at: string;
 }
 

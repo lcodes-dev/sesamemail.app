@@ -78,4 +78,5 @@ var All = []db.Migration{
 	{Name: "2026_12_30_100000_create_send_credentials_table", Run: createSendCredentialsTable},
 	{Name: "2027_01_01_100000_add_suppression_sync_columns", Run: addSuppressionSyncColumns},
 	{Name: "2027_01_01_110000_create_conversation_drafts_and_sender_rules", Run: createConversationDraftsAndSenderRules},
+	{Name: "2027_01_01_120000_add_api_key_expiry_and_usage", Run: addApiKeyExpiryAndUsage},
 }

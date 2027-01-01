@@ -31,6 +31,15 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	usage, err := models.ApiKeyUsageSummary(r, workspace.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	summaries := make([]models.ApiKeySummary, len(keys))
+	for i, key := range keys {
+		u := usage[key.ID]
+		summaries[i] = models.ApiKeySummary{ApiKey: key, Requests30d: u.Requests30d, Errors30d: u.Errors30d}
+	}
 	sendCredentials, err := model.Related[models.SendCredential](&workspace, "send_credentials").
 		WhereNull("revoked_at").Latest("created_at").Get(r)
 	if err != nil {
@@ -69,7 +78,10 @@ func Show(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("developers/Show", inertia.Props{
-		"keys":                      keys,
+		"keys": summaries,
+		"api_failures": inertia.Lazy(func(ctx context.Context) ([]models.ApiKeyFailureRow, error) {
+			return models.RecentApiKeyFailures(ctx, workspace.ID, 100)
+		}),
 		"send_credentials":          sendCredentials,
 		"regions":                   regions,
 		"connections":               connections,

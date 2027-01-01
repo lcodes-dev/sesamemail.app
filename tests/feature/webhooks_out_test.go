@@ -149,7 +149,7 @@ func TestAKeyOnlyDoesWhatItsAccessCovers(t *testing.T) {
 	user, workspace := tests.Member(client, models.Owner)
 	tests.VerifiedDomain(client, &workspace, "acme.io")
 	key := func(scopes ...models.Scope) string {
-		_, plaintext, err := models.IssueApiKey(client.Context(), &workspace, "App", scopes, &user)
+		_, plaintext, err := models.IssueApiKey(client.Context(), &workspace, "App", scopes, nil, &user)
 		check(err)
 		return plaintext
 	}

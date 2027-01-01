@@ -61,4 +61,5 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("webhooks.prune", webhooks.Prune).Daily().OnOneRunner().WithoutOverlapping()
 	s.Call("campaigns.forget_relayed", actions.ForgetRelayed).Daily().OnOneRunner().WithoutOverlappingFor(time.Hour)
 	s.Call("mcp_calls.prune", models.PruneMcpCalls).Daily().OnOneRunner().WithoutOverlapping()
+	s.Call("api_keys.prune", models.PruneApiKeyUsage).Daily().OnOneRunner().WithoutOverlapping()
 }
