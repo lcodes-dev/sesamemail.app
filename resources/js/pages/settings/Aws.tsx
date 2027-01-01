@@ -18,7 +18,7 @@ import { connectionPills, credentialModes } from '@/lib/aws';
 import { dateTime } from '@/lib/format';
 import { useQuery, useWorkspace } from '@/lib/hooks';
 import type { Draft, ReadinessCheck } from '@/lib/productionAccess';
-import type { AwsConnection, ConnectionRegion, RegionHealth } from '@/types';
+import type { AwsConnection, ConnectionRegion, RegionHealth, RegionProbe } from '@/types';
 
 interface Props {
     draft: Draft;
@@ -31,6 +31,7 @@ interface Props {
     ingest: RegionHealth[];
     drops: DroppedEvents[] | null;
     readiness?: ReadinessCheck[] | null;
+    region_probes?: RegionProbe[] | null;
 }
 
 export default function Aws({

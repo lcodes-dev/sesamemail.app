@@ -101,6 +101,18 @@ export interface ConnectionRegion {
     last_event_at: string | null;
 }
 
+export interface RegionProbe {
+    region: string;
+    available: boolean;
+    production_access: boolean;
+    sending_enabled: boolean;
+    max_24h: number;
+    max_rate: number;
+    identities_count: number;
+    verified_count: number;
+    error?: string | null;
+}
+
 export interface AwsConnection {
     id: string;
     credential_mode: 'workload' | 'static' | 'assume_role';

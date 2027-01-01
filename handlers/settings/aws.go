@@ -26,9 +26,10 @@ type sendingIdentity struct {
 	Status models.IdentityStatus `json:"status"`
 }
 
-// readinessQuery names the region a production access request is being prepared for.
-type readinessQuery struct {
-	Readiness string `json:"readiness"`
+// awsQuery names the region a production access request is being prepared for and whether to refresh region probes.
+type awsQuery struct {
+	Readiness    string `json:"readiness"`
+	ProbeRefresh string `json:"probe_refresh"`
 }
 
 // AWS shows the details of a workspace's AWS connection and what each of its regions can do.
@@ -73,6 +74,8 @@ func (AWS) Show(r *web.Request) *web.Response {
 		sending[i] = sendingIdentity{identity.ID, identity.Name, identity.Kind, identity.Region, identity.Status}
 	}
 
+	available := actions.RegionsNotConnected(r, regions)
+
 	return inertia.Render("settings/Aws", inertia.Props{
 		"draft":                  draft,
 		"identities":             sending,
@@ -80,11 +83,11 @@ func (AWS) Show(r *web.Request) *web.Response {
 		"external_id":            externalID,
 		"update_permissions_url": updatePermissionsURL,
 		"regions":                regions,
-		"available":              actions.RegionsNotConnected(r, regions),
+		"available":              available,
 		"ingest":                 ingest.HealthForConnection(connection, regions),
 		// The checks look up DNS and load the website, so they run only when a request is being prepared.
 		"readiness": inertia.Optional(func(ctx context.Context) ([]actions.ReadinessCheck, error) {
-			query, err := r.Query[readinessQuery]()
+			query, err := r.Query[awsQuery]()
 			if err != nil {
 				return nil, err
 			}
@@ -95,6 +98,18 @@ func (AWS) Show(r *web.Request) *web.Response {
 			}
 
 			return nil, nil
+		}),
+		// The probes call SES in every offered region, so they run only when the enable drawer asks for them.
+		"region_probes": inertia.Optional(func(ctx context.Context) ([]actions.RegionProbe, error) {
+			if connection == nil || len(available) == 0 {
+				return nil, nil
+			}
+			query, err := r.Query[awsQuery]()
+			if err != nil {
+				return nil, err
+			}
+
+			return actions.ProbeAvailableRegions(ctx, connection, available, query.ProbeRefresh == "1")
 		}),
 		"drops": inertia.Lazy(func(ctx context.Context) (any, error) {
 			if services.From(ctx).Sesame.SaasEnabled {
