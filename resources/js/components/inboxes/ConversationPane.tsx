@@ -4,8 +4,10 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
 import Icon from '@/components/ui/Icon';
 import Menu from '@/components/ui/Menu';
+import Notice from '@/components/ui/Notice';
 import Pill from '@/components/ui/Pill';
 import { Avatar, Kbd } from '@/components/ui/primitives';
+import BlockSenderDialog from '@/components/inboxes/BlockSenderDialog';
 import PriorityBars from '@/components/inboxes/PriorityBars';
 import MessageCard, { type Delivery, deliveryLabels } from '@/components/inboxes/MessageCard';
 import { ReadOnlyNotice, useInboxReadOnly } from '@/components/inboxes/ReadOnly';
@@ -23,6 +25,7 @@ export interface Pane {
     sent: { ses_message_id: string; subject: string | null; sent_at: string; events: string[] }[];
     previous: Conversation[];
     saved_replies: { id: string; name: string; body: string }[];
+    draft: { body: string; author_name: string; source: string; updated_at: string } | null;
     refused_types: string[];
 }
 
@@ -100,6 +103,7 @@ export default function ConversationPane({
     const composer = useRef<ComposerHandle>(null);
     const readOnly = useInboxReadOnly();
     const [expanded, setExpanded] = useState(false);
+    const [blocking, setBlocking] = useState(false);
     const support = inbox.kind === 'support';
     const customer = conversation.customer_name ?? conversation.customer_email;
     const change = (data: Record<string, string | boolean>) =>
@@ -178,13 +182,9 @@ export default function ConversationPane({
                         ? `${pane.previous.length} earlier conversation${pane.previous.length === 1 ? '' : 's'}`
                         : 'first conversation'}
                 </p>
-                {!readOnly && (
+                {!readOnly && conversation.status !== 'spam' && (
                     <div className="flex flex-wrap items-center gap-2">
-                        {conversation.status === 'spam' ? (
-                            <Button variant="secondary" size="sm" onClick={() => change({ status: 'open' })}>
-                                Not spam
-                            </Button>
-                        ) : support ? (
+                        {support ? (
                             <>
                                 <span className="flex h-8 items-center rounded-control border border-line bg-surface p-0.5">
                                     {statuses.map(({ status, label }) => (
@@ -248,6 +248,7 @@ export default function ConversationPane({
                                                 onSelect: () => router.put(path, { unread: true }),
                                             },
                                             { label: 'Spam', onSelect: () => change({ status: 'spam' }), danger: true },
+                                            { label: 'Block sender…', onSelect: () => setBlocking(true) },
                                         ]}
                                     />
                                 </span>
@@ -278,11 +279,40 @@ export default function ConversationPane({
                                     <Icon name="spam" className="size-4" />
                                     Spam
                                 </Button>
+                                <span className="ml-auto">
+                                    <Menu
+                                        label="More"
+                                        items={[{ label: 'Block sender…', onSelect: () => setBlocking(true) }]}
+                                    />
+                                </span>
                             </>
                         )}
                     </div>
                 )}
             </header>
+
+            {conversation.status === 'spam' && (
+                <div className="border-b border-line bg-page px-6 py-3">
+                    <Notice
+                        tone="neutral"
+                        icon="spam"
+                        action={
+                            !readOnly && (
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => change({ status: 'open', allow_sender: true })}
+                                >
+                                    Not spam
+                                </Button>
+                            )
+                        }
+                    >
+                        This conversation is in Spam. Not spam moves it to your inbox and allows{' '}
+                        <b className="font-semibold text-ink">{conversation.customer_email}</b>.
+                    </Notice>
+                </div>
+            )}
 
             <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-auto bg-page px-6 py-4">
                 {lastHidden && (
@@ -322,6 +352,13 @@ export default function ConversationPane({
                 <div className="bg-page px-6 pb-4">
                     <ReplyComposer ref={composer} pane={pane} members={members} path={path} />
                 </div>
+            )}
+            {blocking && (
+                <BlockSenderDialog
+                    conversationId={conversation.id}
+                    email={conversation.customer_email}
+                    onClose={() => setBlocking(false)}
+                />
             )}
         </div>
     );

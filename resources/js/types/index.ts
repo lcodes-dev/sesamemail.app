@@ -549,6 +549,8 @@ export interface Conversation {
     customer_email: string;
     customer_name: string | null;
     preview: string;
+    draft_preview?: string;
+    draft_author?: string;
     last_from_us: boolean;
     unread: boolean;
     last_message_at: string;

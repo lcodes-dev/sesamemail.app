@@ -21,11 +21,97 @@ import (
 func Reply(ctx context.Context, conversation *models.Conversation, author *models.User, body string, files []models.Attachment) (stored models.ConversationMessage, err error) {
 	err = db.Transaction(ctx, func(ctx context.Context) error {
 		stored, err = reply(ctx, conversation, author, body, files)
+		if err != nil {
+			return err
+		}
+
+		return models.DeleteConversationDraft(ctx, conversation.ID)
+	})
+
+	return stored, err
+}
+
+// ComposeConversation starts a new conversation with an outbound email through an inbox.
+func ComposeConversation(ctx context.Context, workspace *models.Workspace, inbox *models.Inbox, author *models.User, to, subject, body string, files []models.Attachment) (conversation models.Conversation, err error) {
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		number, err := models.NextConversationNumber(ctx, workspace.ID)
+		if err != nil {
+			return err
+		}
+		domain, err := model.Find[models.Identity](ctx, inbox.IdentityID)
+		if err != nil {
+			return err
+		}
+		contact, _, err := model.FirstOrCreate[models.Contact](ctx,
+			db.Values{"workspace_id": workspace.ID, "email": to},
+			db.Values{},
+		)
+		if err != nil {
+			return err
+		}
+		now := date.Now(ctx)
+		status := models.ConversationOpen
+		if inbox.ForSupport() {
+			status = models.ConversationWaiting
+		}
+		conversation = models.Conversation{
+			WorkspaceID:   workspace.ID,
+			InboxID:       inbox.ID,
+			Number:        number,
+			Subject:       subject,
+			Status:        status,
+			Priority:      models.NoPriority,
+			ContactID:     &contact.ID,
+			CustomerEmail: to,
+			CustomerName:  contact.Name,
+			Preview:       models.PreviewOf(cmp.Or(body, fileNames(files))),
+			LastFromUs:    true,
+			Unread:        false,
+			LastMessageAt: now,
+			CreatedAt:     now,
+		}
+		if err := model.Create(ctx, &conversation); err != nil {
+			return err
+		}
+		text := withSignature(body, inbox.Signature)
+		replyTo, err := signedReplyTo(ctx, inbox, &domain, conversation.Number)
+		if err != nil {
+			return err
+		}
+		payload := models.Payload{
+			From:    inboxFrom(inbox, &domain),
+			To:      []string{to},
+			ReplyTo: []string{replyTo},
+			Subject: subject,
+			Text:    &text,
+			Files:   toPayloadFiles(files),
+		}
+		message, _, err := Admit(ctx, workspace, InboxSend, Outgoing{Payload: payload, Region: domain.Region}, "")
+		if err != nil {
+			return err
+		}
+		thread := replyThread{inbox: *inbox, domain: domain, workspace: *workspace}
+		_, err = storeReplyCopy(ctx, &conversation, &thread, author, payload, files, message.ID)
 
 		return err
 	})
 
-	return stored, err
+	return conversation, err
+}
+
+// AllowSender upserts an allow rule for an address, unless it belongs to one of the workspace's own domains.
+func AllowSender(ctx context.Context, workspaceID uuid.UUID, email string, userID uuid.UUID) error {
+	pattern, ok := models.NormalizeSenderPattern(email)
+	if !ok {
+		return nil
+	}
+	own, err := models.BlocksOwnDomain(ctx, workspaceID, pattern)
+	if err != nil || own {
+		return err
+	}
+	_, err = models.UpsertSenderRule(ctx, workspaceID, pattern, models.RuleAllow, nil, userID)
+
+	return err
 }
 
 func reply(ctx context.Context, conversation *models.Conversation, author *models.User, body string, files []models.Attachment) (models.ConversationMessage, error) {
@@ -34,8 +120,8 @@ func reply(ctx context.Context, conversation *models.Conversation, author *model
 		return models.ConversationMessage{}, err
 	}
 	text := body
-	if author != nil && thread.inbox.Signature != nil && strings.TrimSpace(*thread.inbox.Signature) != "" {
-		text = strings.TrimLeft(body+"\n\n", "\n") + *thread.inbox.Signature
+	if author != nil {
+		text = withSignature(body, thread.inbox.Signature)
 	}
 	payload, err := composeReply(ctx, conversation, &thread, text, files, author == nil)
 	if err != nil {
@@ -105,11 +191,7 @@ func loadReplyThread(ctx context.Context, conversation *models.Conversation) (re
 // composeReply addresses the reply from the inbox, with a signed reply-to so the customer's answer comes back to
 // this conversation.
 func composeReply(ctx context.Context, conversation *models.Conversation, thread *replyThread, text string, files []models.Attachment, automatic bool) (models.Payload, error) {
-	token, err := models.SignedConversationToken(ctx, &thread.inbox, conversation.Number)
-	if err != nil {
-		return models.Payload{}, err
-	}
-	replyTo, err := models.ReplyAddress(ctx, &thread.inbox, &thread.domain, token)
+	replyTo, err := signedReplyTo(ctx, &thread.inbox, &thread.domain, conversation.Number)
 	if err != nil {
 		return models.Payload{}, err
 	}
@@ -118,20 +200,45 @@ func composeReply(ctx context.Context, conversation *models.Conversation, thread
 		subject = "Re: " + subject
 	}
 
-	sent := make([]models.File, len(files))
-	for i, file := range files {
-		sent[i] = models.File{Filename: file.Filename, ContentType: file.ContentType, Path: file.Path}
-	}
-
 	return models.Payload{
-		From:    thread.inbox.Name + " <" + thread.inbox.Address(thread.domain.Name) + ">",
+		From:    inboxFrom(&thread.inbox, &thread.domain),
 		To:      []string{conversation.CustomerEmail},
 		ReplyTo: []string{replyTo},
 		Subject: subject,
 		Text:    &text,
 		Headers: threading(thread.latestInbound, automatic),
-		Files:   sent,
+		Files:   toPayloadFiles(files),
 	}, nil
+}
+
+func withSignature(body string, signature *string) string {
+	if signature != nil && strings.TrimSpace(*signature) != "" {
+		return strings.TrimLeft(body+"\n\n", "\n") + *signature
+	}
+
+	return body
+}
+
+func toPayloadFiles(files []models.Attachment) []models.File {
+	sent := make([]models.File, len(files))
+	for i, file := range files {
+		sent[i] = models.File{Filename: file.Filename, ContentType: file.ContentType, Path: file.Path}
+	}
+
+	return sent
+}
+
+func signedReplyTo(ctx context.Context, inbox *models.Inbox, domain *models.Identity, number int32) (string, error) {
+	token, err := models.SignedConversationToken(ctx, inbox, number)
+	if err != nil {
+		return "", err
+	}
+
+	return models.ReplyAddress(ctx, inbox, domain, token)
+}
+
+func inboxFrom(inbox *models.Inbox, domain *models.Identity) string {
+	return inbox.Name + " <" + inbox.Address(domain.Name) + ">"
 }
 
 // storeReplyCopy is the conversation's copy of the reply, linked to the message that sends it.

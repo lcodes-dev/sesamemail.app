@@ -177,6 +177,13 @@ const paths = {
     split: <path d="M12 21v-7M12 14c0-4-6-3-6-10M12 14c0-4 6-3 6-10M3 7l3-3 3 3M15 7l3-3 3 3" />,
     flag: <path d="M6 21V4M6 5c4-2.5 8 2.5 12 0v9c-4 2.5-8-2.5-12 0" />,
     undo: <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />,
+    pencil: (
+        <>
+            <path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" />
+            <path d="m15 5 4 4" />
+        </>
+    ),
+    filter: <path d="M3 5h18l-7 8v6l-4-2v-4z" />,
 };
 
 export type IconName = keyof typeof paths;

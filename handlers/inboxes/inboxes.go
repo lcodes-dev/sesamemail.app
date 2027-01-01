@@ -16,6 +16,7 @@ import (
 	"app/access"
 	"app/actions"
 	"app/aws/iam"
+	"app/email"
 	"app/models"
 	"app/onboarding"
 )
@@ -145,8 +146,22 @@ func Index(r *web.Request) *web.Response {
 			if err != nil {
 				return nil, err
 			}
+			ids := make([]uuid.UUID, len(page.Items()))
+			for i, conversation := range page.Items() {
+				ids[i] = conversation.ID
+			}
+			drafts, err := models.DraftPreviewsOf(ctx, ids)
+			if err != nil {
+				return nil, err
+			}
 
-			return page.Appends(filters.values()), nil
+			return page.Map(func(conversation models.Conversation) models.Conversation {
+				if draft, ok := drafts[conversation.ID]; ok {
+					conversation.DraftPreview = draft.Body
+					conversation.DraftAuthor = draft.AuthorName
+				}
+				return conversation
+			}).Appends(filters.values()), nil
 		}),
 		"view": filters.View,
 		"inboxes": inertia.Lazy(func(ctx context.Context) ([]models.InboxRow, error) {
@@ -157,6 +172,12 @@ func Index(r *web.Request) *web.Response {
 		}),
 		"members": inertia.Lazy(func(ctx context.Context) ([]actions.WorkspaceMember, error) {
 			return actions.WorkspaceMembers(ctx, &workspace)
+		}),
+		"saved_replies": inertia.Lazy(func(ctx context.Context) ([]models.SavedReply, error) {
+			return model.Related[models.SavedReply](&workspace, "saved_replies").OrderBy("name").Get(ctx)
+		}),
+		"refused_types": inertia.Lazy(func(context.Context) ([]string, error) {
+			return email.RefusedTypes, nil
 		}),
 		"open": inertia.Lazy(func(ctx context.Context) (*actions.ConversationPane, error) {
 			if filters.Conversation == nil {

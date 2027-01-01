@@ -19,10 +19,11 @@ const (
 	ViewWaiting ConversationView = "waiting"
 	ViewClosed  ConversationView = "closed"
 	ViewSpam    ConversationView = "spam"
+	ViewDrafts  ConversationView = "drafts"
 )
 
 var (
-	KnownConversationView = rule.In(ViewUnread, ViewAll, ViewOpen, ViewWaiting, ViewClosed, ViewSpam)
+	KnownConversationView = rule.In(ViewUnread, ViewAll, ViewOpen, ViewWaiting, ViewClosed, ViewSpam, ViewDrafts)
 	KnownStatus           = rule.In(ConversationOpen, ConversationWaiting, ConversationClosed, ConversationSpam)
 	KnownPriority         = rule.In(NoPriority, LowPriority, MediumPriority, HighPriority, Urgent)
 )
@@ -80,17 +81,22 @@ func inView(view ConversationView) *model.Builder[Conversation] {
 		return query.WhereEq("status", ConversationClosed)
 	case ViewSpam:
 		return query.WhereEq("status", ConversationSpam)
+	case ViewDrafts:
+		return query.
+			WhereRaw("exists (select 1 from conversation_drafts where conversation_drafts.conversation_id = conversations.id)").
+			WhereNe("status", ConversationSpam)
 	}
 
 	return query.WhereEq("status", ConversationOpen)
 }
 
 type InboxRow struct {
-	ID      uuid.UUID `json:"id"`
-	Name    string    `json:"name"`
-	Address string    `json:"address"`
-	Kind    InboxKind `json:"kind"`
-	Unread  int64     `json:"unread"`
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	Address   string    `json:"address"`
+	Kind      InboxKind `json:"kind"`
+	Signature *string   `json:"signature"`
+	Unread    int64     `json:"unread"`
 }
 
 func InboxRowsOf(ctx context.Context, workspace *Workspace) ([]InboxRow, error) {
@@ -105,7 +111,10 @@ func InboxRowsOf(ctx context.Context, workspace *Workspace) ([]InboxRow, error) 
 	}
 	rows := make([]InboxRow, len(inboxes))
 	for i, inbox := range inboxes {
-		rows[i] = InboxRow{ID: inbox.ID, Name: inbox.Name, Address: inbox.Address(inbox.Identity.Name), Kind: inbox.Kind, Unread: unreadIn[inbox.ID]}
+		rows[i] = InboxRow{
+			ID: inbox.ID, Name: inbox.Name, Address: inbox.Address(inbox.Identity.Name),
+			Kind: inbox.Kind, Signature: inbox.Signature, Unread: unreadIn[inbox.ID],
+		}
 	}
 
 	return rows, nil

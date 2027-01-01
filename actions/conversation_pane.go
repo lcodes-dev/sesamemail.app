@@ -45,6 +45,14 @@ type ConversationInbox struct {
 	Signature *string          `json:"signature"`
 }
 
+// ConversationDraftView is the shared draft shown in the reply composer.
+type ConversationDraftView struct {
+	Body       string    `json:"body"`
+	AuthorName string    `json:"author_name"`
+	Source     string    `json:"source"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
 // ConversationPane is everything the inbox shows of an open conversation: its messages, who wrote in and what else they got.
 type ConversationPane struct {
 	Conversation models.Conversation                `json:"conversation"`
@@ -55,6 +63,7 @@ type ConversationPane struct {
 	Sent         []models.SentEmail                 `json:"sent"`
 	Previous     []models.Conversation              `json:"previous"`
 	SavedReplies []models.SavedReply                `json:"saved_replies"`
+	Draft        *ConversationDraftView             `json:"draft"`
 	// RefusedTypes are the file extensions email providers refuse, for the composer to say so before sending.
 	RefusedTypes []string `json:"refused_types"`
 }
@@ -103,6 +112,19 @@ func OpenConversationPane(ctx context.Context, workspace *models.Workspace, id u
 	if err != nil {
 		return nil, err
 	}
+	var draft *ConversationDraftView
+	foundDraft, err := model.Query[models.ConversationDraft]().With("author").WhereEq("conversation_id", conversation.ID).First(ctx)
+	if err == nil {
+		authorName := ""
+		if foundDraft.Author != nil {
+			authorName = foundDraft.Author.Name
+		}
+		draft = &ConversationDraftView{
+			Body: foundDraft.Body, AuthorName: authorName, Source: foundDraft.Source, UpdatedAt: foundDraft.UpdatedAt,
+		}
+	} else if !db.IsNotFound(err) {
+		return nil, err
+	}
 
 	return &ConversationPane{
 		Conversation: conversation,
@@ -119,6 +141,7 @@ func OpenConversationPane(ctx context.Context, workspace *models.Workspace, id u
 		Sent:         sent,
 		Previous:     previous,
 		SavedReplies: savedReplies,
+		Draft:        draft,
 		RefusedTypes: email.RefusedTypes,
 	}, nil
 }

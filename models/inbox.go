@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"go.laravel.com/crypt"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"uuid"
@@ -91,7 +92,10 @@ type Conversation struct {
 	// LastFromUs means the latest message was ours, so the customer has the next word.
 	LastFromUs bool `json:"last_from_us" db:",default"`
 	// Unread is a conversation with news nobody on the team has opened yet.
-	Unread        bool      `json:"unread" db:",default"`
+	Unread bool `json:"unread" db:",default"`
+	// DraftPreview and DraftAuthor are the team's unsaved draft, filled in for the list.
+	DraftPreview  string    `json:"draft_preview,omitempty" db:"-"`
+	DraftAuthor   string    `json:"draft_author,omitempty" db:"-"`
 	LastMessageAt time.Time `json:"last_message_at"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
@@ -214,6 +218,87 @@ type SavedReply struct {
 }
 
 func (SavedReply) TableName() string { return "saved_replies" }
+
+// ConversationDraft is the shared unsaved reply on a conversation, kept so anyone on the team can pick it up.
+type ConversationDraft struct {
+	ID             uuid.UUID  `json:"id"`
+	ConversationID uuid.UUID  `json:"conversation_id"`
+	WorkspaceID    uuid.UUID  `json:"workspace_id"`
+	AuthorID       *uuid.UUID `json:"author_id"`
+	Source         string     `json:"source" db:",default"`
+	Body           string     `json:"body"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+
+	Author *User `json:"author,omitzero" model:"belongs_to,foreign_key=author_id"`
+}
+
+func UpsertConversationDraft(ctx context.Context, conversationID, workspaceID, authorID uuid.UUID, source, body string) (ConversationDraft, error) {
+	now := date.Now(ctx)
+	id := uuid.NewV7()
+	_, err := db.Exec(ctx, `
+		insert into conversation_drafts (id, conversation_id, workspace_id, author_id, source, body, created_at, updated_at)
+		values (?, ?, ?, ?, ?, ?, ?, ?)
+		on conflict (conversation_id) do update set
+			author_id = excluded.author_id,
+			source = excluded.source,
+			body = excluded.body,
+			updated_at = excluded.updated_at`,
+		id, conversationID, workspaceID, authorID, source, body, now, now)
+	if err != nil {
+		return ConversationDraft{}, err
+	}
+
+	return ConversationDraft{
+		ID: id, ConversationID: conversationID, WorkspaceID: workspaceID, AuthorID: &authorID,
+		Source: source, Body: body, CreatedAt: now, UpdatedAt: now,
+	}, nil
+}
+
+func DeleteConversationDraft(ctx context.Context, conversationID uuid.UUID) error {
+	_, err := db.Table("conversation_drafts").WhereEq("conversation_id", conversationID).Delete(ctx)
+
+	return err
+}
+
+// DraftPreview is what a conversation's list row shows of its shared draft.
+type DraftPreview struct {
+	Body       string
+	AuthorName string
+}
+
+// DraftPreviewsOf loads the shared drafts for a page of conversations in one batch.
+func DraftPreviewsOf(ctx context.Context, conversationIDs []uuid.UUID) (map[uuid.UUID]DraftPreview, error) {
+	previews := make(map[uuid.UUID]DraftPreview, len(conversationIDs))
+	if len(conversationIDs) == 0 {
+		return previews, nil
+	}
+	drafts, err := model.Query[ConversationDraft]().
+		With("author").
+		WhereIn("conversation_id", conversationIDs).
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, draft := range drafts {
+		author := ""
+		if draft.Author != nil {
+			author = firstName(draft.Author.Name)
+		}
+		previews[draft.ConversationID] = DraftPreview{Body: PreviewOf(draft.Body), AuthorName: author}
+	}
+
+	return previews, nil
+}
+
+func firstName(name string) string {
+	fields := strings.Fields(name)
+	if len(fields) == 0 {
+		return ""
+	}
+
+	return fields[0]
+}
 
 // PreviewOf is the start of a message, on one line.
 func PreviewOf(text string) string {

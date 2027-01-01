@@ -9,6 +9,7 @@ import BulkBar from '@/components/inboxes/BulkBar';
 import { ListHeader, NothingHere, Row } from '@/components/inboxes/ConversationList';
 import { ReadOnlyNotice, useInboxReadOnly } from '@/components/inboxes/ReadOnly';
 import ConversationPane, { type Member, type Pane, isShortcut } from '@/components/inboxes/ConversationPane';
+import ComposeDrawer from '@/components/inboxes/ComposeDrawer';
 import CreateInboxDrawer, { type DomainChoice } from '@/components/inboxes/CreateInboxDrawer';
 import CustomerPanel from '@/components/inboxes/CustomerPanel';
 import { Empty, UpNext } from '@/components/inboxes/EmptyStates';
@@ -24,6 +25,8 @@ interface Props {
     inboxes: InboxRow[];
     counts: Record<CountedView, number>;
     members: Member[];
+    saved_replies: { id: string; name: string; body: string }[];
+    refused_types: string[];
     open: Pane | null;
     domains: DomainChoice[];
     held_emails: number;
@@ -33,13 +36,24 @@ interface Props {
 const emptySet = new Set<string>();
 
 export default function Index(props: Props) {
-    const { inboxes, domains, update_permissions_url } = props;
+    const { inboxes, domains, update_permissions_url, saved_replies, refused_types } = props;
     const canManage = !useInboxReadOnly();
     const query = useQuery();
     const [creating, setCreating] = useState(canManage && query.get('add') !== null);
+    const [composing, setComposing] = useState(false);
     const create = () => canManage && setCreating(true);
+    const compose = () => canManage && setComposing(true);
     const drawer = creating && canManage && (
         <CreateInboxDrawer domains={domains} updateUrl={update_permissions_url} onClose={() => setCreating(false)} />
+    );
+    const composeDrawer = composing && canManage && (
+        <ComposeDrawer
+            inboxes={inboxes}
+            defaultInboxId={query.get('inbox') ?? undefined}
+            savedReplies={saved_replies}
+            refusedTypes={refused_types}
+            onClose={() => setComposing(false)}
+        />
     );
 
     if (inboxes.length === 0) {
@@ -54,8 +68,9 @@ export default function Index(props: Props) {
 
     return (
         <AppLayout title={props.open ? props.open.conversation.subject : 'Inbox'} bleed>
-            <Workspace {...props} onCreate={create} />
+            <Workspace {...props} onCreate={create} onCompose={compose} />
             {drawer}
+            {composeDrawer}
         </AppLayout>
     );
 }
@@ -69,7 +84,8 @@ function Workspace({
     open,
     held_emails,
     onCreate,
-}: Props & { onCreate: () => void }) {
+    onCompose,
+}: Props & { onCreate: () => void; onCompose: () => void }) {
     const { base } = useWorkspace();
     const me = usePage().props.user?.id ?? '';
     const query = useQuery();
@@ -141,6 +157,9 @@ function Workspace({
         } else if (event.key === '/') {
             event.preventDefault();
             setSearching(true);
+        } else if (event.key === 'c' && !readOnly) {
+            event.preventDefault();
+            onCompose();
         } else if (event.key === 'x' && open && !readOnly) {
             toggle(open.conversation.id);
         } else if ((event.key === 'j' || event.key === 'Enter') && !open) {
@@ -173,6 +192,7 @@ function Workspace({
                     canManage={!readOnly}
                     searching={searching}
                     onSearch={setSearching}
+                    onCompose={onCompose}
                     onCreate={onCreate}
                     filter={filter}
                     href={href}

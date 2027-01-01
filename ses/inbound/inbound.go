@@ -343,6 +343,19 @@ func confirmsForward(ctx context.Context, inbox *models.Inbox, parsed *email.Par
 // storeInboundMessage files the email, and returns the conversation when it opened a new one that isn't spam.
 func storeInboundMessage(ctx context.Context, inbox *models.Inbox, token models.ReplyToken, parsed *email.Parsed, verdicts models.Verdicts, rawKey string, receivedAt time.Time) (*models.Conversation, error) {
 	fromEmail, _ := senderOf(parsed)
+	rule, err := models.MatchSenderRule(ctx, inbox.WorkspaceID, fromEmail)
+	if err != nil {
+		return nil, err
+	}
+	if rule != nil {
+		if err := models.RecordSenderRuleHit(ctx, rule.ID); err != nil {
+			return nil, err
+		}
+		if rule.Kind == models.RuleBlock {
+			return nil, models.CountDrop(ctx, "inbound_blocked_sender")
+		}
+		verdicts.Spam = false
+	}
 	conversation, err := conversationForReply(ctx, inbox, token, fromEmail, append(parsed.IDs("In-Reply-To"), parsed.IDs("References")...))
 	if err != nil {
 		return nil, err

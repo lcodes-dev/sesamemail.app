@@ -116,6 +116,7 @@ type ConversationCounts struct {
 	Open    int64 `json:"open"`
 	Waiting int64 `json:"waiting"`
 	Spam    int64 `json:"spam"`
+	Drafts  int64 `json:"drafts"`
 }
 
 // ConversationCountsOf counts the workspace's conversations, or one inbox's when inbox is set.
@@ -126,10 +127,13 @@ func ConversationCountsOf(ctx context.Context, workspaceID uuid.UUID, inbox *uui
 			count(*) filter (where status in (?, ?)) as "all",
 			count(*) filter (where status = ?) as open,
 			count(*) filter (where status = ?) as waiting,
-			count(*) filter (where status = ?) as spam
+			count(*) filter (where status = ?) as spam,
+			count(*) filter (where status <> ? and exists (
+				select 1 from conversation_drafts where conversation_drafts.conversation_id = conversations.id
+			)) as drafts
 		from conversations where workspace_id = ? and (?::uuid is null or inbox_id = ?)`,
 		ConversationSpam, ConversationOpen, ConversationWaiting, ConversationOpen, ConversationWaiting, ConversationSpam,
-		workspaceID, inbox, inbox)
+		ConversationSpam, workspaceID, inbox, inbox)
 }
 
 // unreadPerInbox counts each inbox's unread conversations, spam aside.

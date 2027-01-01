@@ -54,6 +54,7 @@ type Workspace struct {
 	Inboxes             []Inbox              `json:"inboxes,omitzero" model:"has_many"`
 	Conversations       []Conversation       `json:"conversations,omitzero" model:"has_many"`
 	SavedReplies        []SavedReply         `json:"saved_replies,omitzero" model:"has_many"`
+	SenderRules         []SenderRule         `json:"sender_rules,omitzero" model:"has_many"`
 }
 
 type SendingStatus string

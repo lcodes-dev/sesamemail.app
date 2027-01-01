@@ -1,33 +1,27 @@
 import { useForm } from '@inertiajs/react';
-import { type Ref, useImperativeHandle, useRef, useState } from 'react';
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 import Button from '@/components/ui/Button';
 import FileChip from '@/components/inboxes/FileChip';
 import Icon from '@/components/ui/Icon';
 import { Kbd } from '@/components/ui/primitives';
+import { attachmentRefusal } from '@/components/inboxes/attachments';
 import type { Member, Pane } from '@/components/inboxes/ConversationPane';
 
 export interface ComposerHandle {
     focus: (mode: 'reply' | 'note') => void;
 }
 
-const maxBytes = 25 * 1024 * 1024;
+type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
-/** Why the files can't go out, or null when they can. */
-function refusal(files: File[], refusedTypes: string[]) {
-    for (const file of files) {
-        const type = file.name.includes('.') ? file.name.split('.').pop()!.toLowerCase() : '';
-        if (refusedTypes.includes(type)) {
-            return `Email providers refuse .${type} files. Remove it, or send a link instead.`;
-        }
-    }
-    if (files.length > 20) {
-        return 'A reply can have up to 20 files.';
-    }
+function xsrfToken() {
+    const value =
+        document.cookie
+            .split('; ')
+            .find((row) => row.startsWith('XSRF-TOKEN='))
+            ?.slice('XSRF-TOKEN='.length) ?? '';
 
-    return files.reduce((total, file) => total + file.size, 0) > maxBytes
-        ? 'Files can add up to 25 MB per reply. Remove one, or send a link instead.'
-        : null;
+    return decodeURIComponent(value);
 }
 
 const suggestion = 'cursor-pointer rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-ui hover:bg-fill';
@@ -45,17 +39,27 @@ export default function ReplyComposer({
 }) {
     const { conversation, inbox, saved_replies } = pane;
     const [mode, setMode] = useState<'reply' | 'note'>('reply');
+    const [noteBody, setNoteBody] = useState('');
+    const [sending, setSending] = useState(false);
     const field = useRef<HTMLTextAreaElement>(null);
     const form = useForm<{ body: string; close: boolean; attachments: File[] }>({
-        body: '',
+        body: pane.draft?.body ?? '',
         close: false,
         attachments: [],
     });
     const picker = useRef<HTMLInputElement>(null);
     const [dragging, setDragging] = useState(false);
+    const [savedBody, setSavedBody] = useState(pane.draft?.body ?? '');
+    const [draftExists, setDraftExists] = useState(pane.draft !== null);
+    const [saveState, setSaveState] = useState<SaveState>('idle');
+    const saveSeq = useRef(0);
+    const saveTimer = useRef<number | null>(null);
+    const saveController = useRef<AbortController | null>(null);
+    const replyBody = form.data.body;
+    const body = mode === 'reply' ? replyBody : noteBody;
     const files = form.data.attachments;
-    const refused = refusal(files, pane.refused_types);
-    const empty = form.data.body.trim() === '' && (mode === 'note' || files.length === 0);
+    const refused = attachmentRefusal(files, pane.refused_types);
+    const empty = body.trim() === '' && (mode === 'note' || files.length === 0);
     const blocked = form.processing || empty || (mode === 'reply' && refused !== null);
     const attach = (added: FileList) => {
         if (mode === 'reply' && added.length > 0) {
@@ -65,10 +69,10 @@ export default function ReplyComposer({
     };
     const support = inbox.kind === 'support';
     const customer = conversation.customer_name ?? conversation.customer_email;
-    const slash = mode === 'reply' && form.data.body.startsWith('/');
-    const query = form.data.body.slice(1).toLowerCase();
+    const slash = mode === 'reply' && replyBody.startsWith('/');
+    const query = replyBody.slice(1).toLowerCase();
     const matches = slash ? saved_replies.filter((reply) => reply.name.toLowerCase().includes(query)) : [];
-    const mention = mode === 'note' ? /@(\w*)$/.exec(form.data.body) : null;
+    const mention = mode === 'note' ? /@(\w*)$/.exec(noteBody) : null;
     const people = mention
         ? members.filter((member) => member.name.toLowerCase().startsWith(mention[1].toLowerCase()))
         : [];
@@ -80,6 +84,68 @@ export default function ReplyComposer({
         },
     }));
 
+    useEffect(() => {
+        if (sending || mode !== 'reply' || conversation.status === 'spam' || replyBody === savedBody) {
+            return;
+        }
+        const seq = ++saveSeq.current;
+        const controller = new AbortController();
+        saveController.current = controller;
+        setSaveState('saving');
+        const timer = window.setTimeout(() => {
+            saveTimer.current = null;
+            void fetch(`${path}/draft`, {
+                method: 'PUT',
+                credentials: 'same-origin',
+                signal: controller.signal,
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-XSRF-TOKEN': xsrfToken(),
+                },
+                body: JSON.stringify({ body: replyBody }),
+            })
+                .then(async (response) => {
+                    if (!response.ok) {
+                        throw new Error('draft was not saved');
+                    }
+                    const data = (await response.json()) as { draft: { body: string } | null };
+                    if (saveSeq.current !== seq) {
+                        return;
+                    }
+                    setSavedBody(data.draft?.body ?? '');
+                    setDraftExists(data.draft !== null);
+                    setSaveState(data.draft ? 'saved' : 'idle');
+                })
+                .catch(() => {
+                    if (!controller.signal.aborted && saveSeq.current === seq) {
+                        setSaveState('error');
+                    }
+                });
+        }, 800);
+        saveTimer.current = timer;
+
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+            if (saveTimer.current === timer) {
+                saveTimer.current = null;
+            }
+            if (saveController.current === controller) {
+                saveController.current = null;
+            }
+        };
+    }, [conversation.status, mode, path, replyBody, savedBody, sending]);
+
+    const cancelAutosave = () => {
+        saveSeq.current++;
+        if (saveTimer.current !== null) {
+            window.clearTimeout(saveTimer.current);
+            saveTimer.current = null;
+        }
+        saveController.current?.abort();
+        saveController.current = null;
+    };
     const fill = (reply: { body: string }) =>
         form.setData(
             'body',
@@ -87,17 +153,50 @@ export default function ReplyComposer({
                 .replaceAll('{{contact.name}}', conversation.customer_name ?? '')
                 .replaceAll('{{conversation.number}}', String(conversation.number)),
         );
+    const discard = () => {
+        cancelAutosave();
+        void fetch(`${path}/draft`, {
+            method: 'DELETE',
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json', 'X-XSRF-TOKEN': xsrfToken() },
+        });
+        form.setData('body', '');
+        form.clearErrors('body');
+        setSavedBody('');
+        setDraftExists(false);
+        setSaveState('idle');
+    };
     const send = (close = false) => {
         if (blocked) {
             return;
         }
-        form.transform((data) => (mode === 'reply' ? { ...data, close } : { body: data.body }));
+        if (mode === 'reply') {
+            cancelAutosave();
+            setSending(true);
+        }
+        form.transform((data) =>
+            mode === 'reply' ? { body: data.body, close, attachments: data.attachments } : { body: noteBody },
+        );
         form.post(`${path}/${mode === 'reply' ? 'replies' : 'notes'}`, {
             preserveScroll: true,
             preserveState: true,
             // As JSON, a reply without files would send an empty list, which isn't an upload.
             forceFormData: mode === 'reply',
-            onSuccess: () => form.reset(),
+            onSuccess: () => {
+                if (mode === 'reply') {
+                    form.setData({ body: '', close: false, attachments: [] });
+                    setSavedBody('');
+                    setDraftExists(false);
+                    setSaveState('idle');
+                } else {
+                    setNoteBody('');
+                }
+            },
+            onFinish: () => {
+                if (mode === 'reply') {
+                    setSending(false);
+                }
+            },
         });
     };
     const tab = (value: 'reply' | 'note', text: string, key: string) => (
@@ -159,8 +258,14 @@ export default function ReplyComposer({
             </div>
             <textarea
                 ref={field}
-                value={form.data.body}
-                onChange={(event) => form.setData('body', event.target.value)}
+                value={body}
+                onChange={(event) => {
+                    if (mode === 'reply') {
+                        form.setData('body', event.target.value);
+                    } else {
+                        setNoteBody(event.target.value);
+                    }
+                }}
                 onPaste={(event) => {
                     if (
                         mode === 'reply' &&
@@ -186,7 +291,7 @@ export default function ReplyComposer({
                 rows={3}
                 className="block w-full resize-y border-0 bg-transparent px-3 py-2.5 text-sm outline-none"
             />
-            {mode === 'reply' && inbox.signature && form.data.body !== '' && (
+            {mode === 'reply' && inbox.signature && replyBody !== '' && (
                 <div className="px-3 pb-2 text-ui whitespace-pre-wrap text-ink-muted">{inbox.signature}</div>
             )}
             {(matches.length > 0 || people.length > 0) && (
@@ -202,10 +307,7 @@ export default function ReplyComposer({
                                 key={member.id}
                                 type="button"
                                 onClick={() =>
-                                    form.setData(
-                                        'body',
-                                        form.data.body.slice(0, mention.index) + `@${member.name.split(' ')[0]} `,
-                                    )
+                                    setNoteBody(noteBody.slice(0, mention.index) + `@${member.name.split(' ')[0]} `)
                                 }
                                 className={suggestion}
                             >
@@ -266,9 +368,23 @@ export default function ReplyComposer({
                         >
                             <Icon name="paperclip" className="size-4" />
                         </button>
+                        {(saveState === 'saving' || saveState === 'saved' || saveState === 'error') && (
+                            <span className={`text-xs ${saveState === 'error' ? 'text-bad' : 'text-ink-muted'}`}>
+                                {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Not saved'}
+                            </span>
+                        )}
+                        {(draftExists || replyBody.trim() !== '') && (
+                            <button
+                                type="button"
+                                onClick={discard}
+                                className="cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-ink-muted hover:text-ink"
+                            >
+                                Discard
+                            </button>
+                        )}
                     </>
                 )}
-                <span className="mr-auto flex items-center gap-1.5 text-xs text-ink-muted">
+                <span className="mr-auto flex min-w-0 items-center gap-1.5 truncate text-xs text-ink-muted">
                     {mode === 'reply' ? (
                         <>
                             <Kbd>/</Kbd> saved replies

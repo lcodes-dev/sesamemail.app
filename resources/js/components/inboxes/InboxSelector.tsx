@@ -7,7 +7,7 @@ import { number } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import type { InboxKind } from '@/types';
 
-export type InboxView = 'unread' | 'all' | 'open' | 'waiting' | 'closed' | 'spam';
+export type InboxView = 'unread' | 'all' | 'open' | 'waiting' | 'closed' | 'spam' | 'drafts';
 /** The views the inbox counts: all but closed, which only grows. */
 export type CountedView = Exclude<InboxView, 'closed'>;
 
@@ -16,6 +16,7 @@ export interface InboxRow {
     name: string;
     address: string;
     kind: InboxKind;
+    signature: string | null;
     unread: number;
 }
 
