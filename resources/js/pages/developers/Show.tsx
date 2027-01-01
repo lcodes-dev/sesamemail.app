@@ -74,7 +74,56 @@ export default function Show(props: Props) {
                     <ApiKeysCard keys={keys} failures={api_failures} />
                 </div>
 
-                <WebhooksCard endpoints={webhooks} types={types} onAdd={() => setAdding(true)} />
+                <div className="grid min-w-0 gap-3">
+                    <WebhooksCard endpoints={webhooks} types={types} onAdd={() => setAdding(true)} />
+
+                    <Card
+                        title="AI apps"
+                        description="Let Claude or Codex edit templates."
+                        actions={
+                            <Button variant="secondary" onClick={() => setConnecting(true)}>
+                                + Connect Claude or Codex
+                            </Button>
+                        }
+                        flush
+                    >
+                        <table className="data-table">
+                            <tbody>
+                                {connections.map((connection) => (
+                                    <tr key={`${connection.id}-${connection.connected_by}`}>
+                                        <td>
+                                            <span className="font-semibold">{connection.name}</span>
+                                            <span className="block text-ui text-ink-muted">
+                                                Connected by {connection.connected_by} · Templates, read and write
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <Pill tone="ok">Connected</Pill>
+                                        </td>
+                                        <td className="text-right whitespace-nowrap text-ink-muted">
+                                            {ago(connection.last_used_at)}
+                                        </td>
+                                        <td className="w-0 text-right">
+                                            {connection.mine && (
+                                                <RowAction
+                                                    label="Disconnect"
+                                                    onClick={() =>
+                                                        router.delete(`${base}/ai-connections/${connection.id}`, {
+                                                            preserveScroll: true,
+                                                        })
+                                                    }
+                                                />
+                                            )}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                        {connections.length === 0 && (
+                            <p className="m-0 px-3.5 py-3 text-ink-muted">No AI apps connected yet.</p>
+                        )}
+                    </Card>
+                </div>
 
                 <DirectSending
                     regions={regions}
@@ -84,51 +133,6 @@ export default function Show(props: Props) {
                     permissionsOutdated={send_permissions_outdated}
                     updatePermissionsUrl={update_permissions_url}
                 />
-
-                <Card
-                    title="AI apps"
-                    description="Let Claude or Codex edit templates."
-                    actions={
-                        <Button variant="secondary" onClick={() => setConnecting(true)}>
-                            + Connect Claude or Codex
-                        </Button>
-                    }
-                    flush
-                >
-                    <table className="data-table">
-                        <tbody>
-                            {connections.map((connection) => (
-                                <tr key={`${connection.id}-${connection.connected_by}`}>
-                                    <td>
-                                        <span className="font-semibold">{connection.name}</span>
-                                        <span className="block text-ui text-ink-muted">
-                                            Connected by {connection.connected_by} · Templates, read and write
-                                        </span>
-                                    </td>
-                                    <td>
-                                        <Pill tone="ok">Connected</Pill>
-                                    </td>
-                                    <td className="text-right text-ink-muted">{ago(connection.last_used_at)}</td>
-                                    <td className="w-0 text-right">
-                                        {connection.mine && (
-                                            <RowAction
-                                                label="Disconnect"
-                                                onClick={() =>
-                                                    router.delete(`${base}/ai-connections/${connection.id}`, {
-                                                        preserveScroll: true,
-                                                    })
-                                                }
-                                            />
-                                        )}
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                    {connections.length === 0 && (
-                        <p className="m-0 px-3.5 py-3 text-ink-muted">No AI apps connected yet.</p>
-                    )}
-                </Card>
             </div>
 
             {adding && <EndpointDrawer types={types} onClose={() => setAdding(false)} />}
