@@ -2,9 +2,11 @@ package models
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"go.laravel.com/db"
+	"go.laravel.com/pagination"
 	"uuid"
 )
 
@@ -81,20 +83,6 @@ func ApprovedEmailsOf(ctx context.Context, workspaceID uuid.UUID, kind TemplateK
 		order by templates.name`, workspaceID, kind)
 }
 
-type RecipientCount struct {
-	Status RecipientStatus `json:"status"`
-	Count  int64           `json:"count"`
-}
-
-func RecipientCountsOf(ctx context.Context, campaignID uuid.UUID) ([]RecipientCount, error) {
-	return db.Table("campaign_recipients").
-		Select("status").
-		SelectRaw("count(*) as count").
-		WhereEq("campaign_id", campaignID).
-		GroupBy("status").
-		Get[RecipientCount](ctx)
-}
-
 // EmailVersionsOf are the versions by their ids, approved or since replaced, as ApprovedEmailsOf lists them.
 func EmailVersionsOf(ctx context.Context, workspaceID uuid.UUID, versionIDs []uuid.UUID) ([]ApprovedEmail, error) {
 	return db.Select[ApprovedEmail](ctx, `
@@ -135,4 +123,99 @@ func PublishedIssuesOf(ctx context.Context, listID uuid.UUID, most int) ([]Publi
 		left join campaign_variants on campaign_variants.id = campaigns.winner_variant_id
 		where campaigns.list_id = ? and campaigns.published_at is not null and campaigns.started_at is not null
 		order by campaigns.started_at desc limit ?`, listID, most)
+}
+
+// RecipientLedgerRow is one person on a campaign's recipient ledger, with what became of their email.
+type RecipientLedgerRow struct {
+	ID           uuid.UUID       `json:"id"`
+	ContactID    *uuid.UUID      `json:"contact_id"`
+	Email        string          `json:"email"`
+	Name         *string         `json:"name"`
+	Status       RecipientStatus `json:"status"`
+	Engagement   string          `json:"engagement"`
+	VariantLabel string          `json:"variant_label"`
+	LastError    *string         `json:"last_error"`
+	SentAt       *time.Time      `json:"sent_at"`
+	UpdatedAt    time.Time       `json:"updated_at"`
+}
+
+// RecipientSummary counts the campaign's recipients by what became of them, for the ledger's tabs.
+type RecipientSummary struct {
+	All     int64 `json:"all"`
+	Opened  int64 `json:"opened"`
+	Clicked int64 `json:"clicked"`
+	Bounced int64 `json:"bounced"`
+	Failed  int64 `json:"failed"`
+	Skipped int64 `json:"skipped"`
+	Queued  int64 `json:"queued"`
+}
+
+const (
+	recipientOpened     = `exists (select 1 from email_events where email_events.message_id = campaign_recipients.message_id and email_events.event_type = 'open' and not email_events.machine)`
+	recipientClicked    = `exists (select 1 from email_events where email_events.message_id = campaign_recipients.message_id and email_events.event_type = 'click' and not email_events.machine)`
+	recipientBounced    = `exists (select 1 from email_events where email_events.message_id = campaign_recipients.message_id and email_events.event_type = 'bounce')`
+	recipientComplained = `exists (select 1 from email_events where email_events.message_id = campaign_recipients.message_id and email_events.event_type = 'complaint')`
+	recipientDelivered  = `exists (select 1 from email_events where email_events.message_id = campaign_recipients.message_id and email_events.event_type = 'delivery')`
+)
+
+const recipientPageSize = 50
+
+// CampaignRecipientSummary counts everyone on the campaign by tab in one query.
+func CampaignRecipientSummary(ctx context.Context, campaignID uuid.UUID) (RecipientSummary, error) {
+	return db.SelectOne[RecipientSummary](ctx, `
+		select count(*) as "all",
+		       count(*) filter (where `+recipientOpened+`) as opened,
+		       count(*) filter (where `+recipientClicked+`) as clicked,
+		       count(*) filter (where `+recipientBounced+`) as bounced,
+		       count(*) filter (where status = ?) as failed,
+		       count(*) filter (where status = ?) as skipped,
+		       count(*) filter (where status = ?) as queued
+		from campaign_recipients
+		where campaign_id = ?`,
+		RecipientFailed, RecipientSkipped, RecipientQueued, campaignID)
+}
+
+// CampaignRecipientsPage lists the campaign's recipients a page at a time, filtered by status tab and searched by
+// email or contact name.
+func CampaignRecipientsPage(ctx context.Context, campaignID uuid.UUID, status, search string, page pagination.Page) (*pagination.Paginator[RecipientLedgerRow], error) {
+	page.Size = recipientPageSize
+	query := db.Table("campaign_recipients").
+		LeftJoin("contacts", "contacts.id", "=", "campaign_recipients.contact_id").
+		LeftJoin("campaign_variants", "campaign_variants.id", "=", "campaign_recipients.variant_id").
+		Select("campaign_recipients.id", "campaign_recipients.contact_id", "campaign_recipients.email", "contacts.name",
+			"campaign_recipients.status", "campaign_recipients.last_error", "campaign_recipients.sent_at",
+			"campaign_recipients.updated_at").
+		SelectRaw(`case when campaign_variants.id is not null then chr(65 + campaign_variants.position) else '' end as variant_label`).
+		SelectRaw(`case
+			when `+recipientClicked+` then 'clicked'
+			when `+recipientOpened+` then 'opened'
+			when `+recipientBounced+` then 'bounced'
+			when `+recipientComplained+` then 'complained'
+			when `+recipientDelivered+` then 'delivered'
+			else ''
+		end as engagement`).
+		WhereEq("campaign_recipients.campaign_id", campaignID)
+	switch status {
+	case "opened":
+		query = query.WhereRaw(recipientOpened)
+	case "clicked":
+		query = query.WhereRaw(recipientClicked)
+	case "bounced":
+		query = query.WhereRaw(recipientBounced)
+	case "failed":
+		query = query.WhereEq("campaign_recipients.status", RecipientFailed)
+	case "skipped":
+		query = query.WhereEq("campaign_recipients.status", RecipientSkipped)
+	case "queued":
+		query = query.WhereEq("campaign_recipients.status", RecipientQueued)
+	}
+	if text := strings.TrimSpace(search); text != "" {
+		query = query.WhereGroup(func(q *db.Query) *db.Query {
+			return q.WhereRaw("strpos(lower(campaign_recipients.email), lower(?)) > 0", text).
+				OrWhereRaw("strpos(lower(coalesce(contacts.name, '')), lower(?)) > 0", text)
+		})
+	}
+
+	return query.OrderByDesc("campaign_recipients.updated_at").OrderBy("campaign_recipients.id").
+		Paginate[RecipientLedgerRow](ctx, page)
 }

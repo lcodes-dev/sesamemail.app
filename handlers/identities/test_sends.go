@@ -19,7 +19,7 @@ func (TestSends) Store(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 	subject := "Test from " + identity.Name + " via Sesame"
 	text := "This test was sent from " + identity.Name + " in " + identity.Region + "."
-	reason, err := actions.SendTestEmail(r, &workspace, &identity, user.Email, subject, nil, &text)
+	reason, err := actions.SendTestEmail(r, &workspace, &identity, "", user.Email, subject, nil, &text)
 	if err != nil {
 		return web.Fail(err)
 	}

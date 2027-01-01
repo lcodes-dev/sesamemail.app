@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
+	"go.laravel.com/str"
 
 	"uuid"
 
@@ -51,55 +53,76 @@ type NewCampaign struct {
 	SendAnyway bool
 }
 
-// CreateCampaign validates the approved template, sender, and optional reply inbox, creates the campaign in one
-// insert, and launches it when requested — all in one transaction.
-func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *models.User, input NewCampaign) (models.Campaign, error) {
+type preparedCampaign struct {
+	sender          models.Identity
+	filter          *db.JSON[models.Filter]
+	subjects        []string
+	subjectOverride *string
+}
+
+// prepareCampaign validates the approved template, sender, optional reply inbox, audience and subject test.
+func prepareCampaign(ctx context.Context, workspace *models.Workspace, input NewCampaign) (preparedCampaign, error) {
 	approved, err := model.Related[models.Template](workspace, "templates").
 		WhereEq("kind", models.TemplateMarketing).
 		WhereEq("approved_version_id", input.TemplateVersionID).
 		Exists(ctx)
 	if err != nil {
-		return models.Campaign{}, err
+		return preparedCampaign{}, err
 	}
 	if !approved {
-		return models.Campaign{}, Invalid("template_version_id", "Pick an approved marketing email.")
+		return preparedCampaign{}, Invalid("template_version_id", "Pick an approved marketing email.")
 	}
 
 	sender, err := findSendingIdentity(ctx, workspace, input.FromAddress, "")
 	if refused, ok := errors.AsType[*SendError](err); ok {
-		return models.Campaign{}, Invalid("from_address", refused.Message)
+		return preparedCampaign{}, Invalid("from_address", refused.Message)
 	} else if err != nil {
-		return models.Campaign{}, err
+		return preparedCampaign{}, err
 	}
 
 	if input.ReplyInboxID != nil {
 		gate, err := billing.GateOf(ctx, workspace)
 		if err != nil {
-			return models.Campaign{}, err
+			return preparedCampaign{}, err
 		}
 		allowed := gate.Has(models.Mailboxes)
 		if allowed {
 			allowed, err = model.Related[models.Inbox](workspace, "inboxes").WhereEq("id", *input.ReplyInboxID).Exists(ctx)
 			if err != nil {
-				return models.Campaign{}, err
+				return preparedCampaign{}, err
 			}
 		}
 		if !allowed {
-			return models.Campaign{}, Invalid("reply_inbox_id", "Pick one of this workspace's inboxes.")
+			return preparedCampaign{}, Invalid("reply_inbox_id", "Pick one of this workspace's inboxes.")
 		}
 	}
 
 	filter, err := chosenFilter(ctx, workspace, input)
 	if err != nil {
-		return models.Campaign{}, err
+		return preparedCampaign{}, err
 	}
 	subjects, err := subjectsOf(input.SubjectTest)
+	if err != nil {
+		return preparedCampaign{}, err
+	}
+	subjectOverride := input.SubjectOverride
+	if subjectOverride != nil && strings.TrimSpace(*subjectOverride) == "" {
+		subjectOverride = nil
+	}
+
+	return preparedCampaign{sender: sender, filter: filter, subjects: subjects, subjectOverride: subjectOverride}, nil
+}
+
+// CreateCampaign validates the approved template, sender, and optional reply inbox, creates the campaign in one
+// insert, and launches it when requested — all in one transaction.
+func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *models.User, input NewCampaign) (models.Campaign, error) {
+	parts, err := prepareCampaign(ctx, workspace, input)
 	if err != nil {
 		return models.Campaign{}, err
 	}
 
 	if input.Launch {
-		if reason, err := launchReady(ctx, workspace, &sender, input.FromAddress); err != nil {
+		if reason, err := launchReady(ctx, workspace, &parts.sender, input.FromAddress); err != nil {
 			return models.Campaign{}, err
 		} else if reason != "" {
 			return models.Campaign{}, Invalid("campaign", reason)
@@ -111,11 +134,6 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 		}
 	}
 
-	subjectOverride := input.SubjectOverride
-	if subjectOverride != nil && strings.TrimSpace(*subjectOverride) == "" {
-		subjectOverride = nil
-	}
-
 	return db.TransactionValue(ctx, func(ctx context.Context) (models.Campaign, error) {
 		campaign := models.Campaign{
 			WorkspaceID:       workspace.ID,
@@ -124,32 +142,32 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 			ListID:            &input.ListID,
 			TemplateVersionID: &input.TemplateVersionID,
 			FromAddress:       input.FromAddress,
-			IdentityID:        &sender.ID,
-			Region:            sender.Region,
-			SubjectOverride:   subjectOverride,
+			IdentityID:        &parts.sender.ID,
+			Region:            parts.sender.Region,
+			SubjectOverride:   parts.subjectOverride,
 			ReplyInboxID:      input.ReplyInboxID,
 			ScheduledAt:       input.ScheduledAt,
 			SkipUnengaged:     input.SkipUnengaged,
 			LinkTags:          linkTags(input.LinkTags),
 			SegmentID:         input.SegmentID,
-			AudienceFilter:    filter,
+			AudienceFilter:    parts.filter,
 			SendsBrokenLinks:  input.Launch && input.SendAnyway,
 			CreatedBy:         &user.ID,
 		}
 		if input.Publish {
 			campaign.PublishedAt = new(date.Now(ctx))
 		}
-		if len(subjects) > 0 {
+		if len(parts.subjects) > 0 {
 			campaign.SubjectTest = new(db.NewJSON(input.SubjectTest.SubjectTest))
 		}
 		if err := model.Create(ctx, &campaign); err != nil {
 			return campaign, err
 		}
-		if err := addVariants(ctx, &campaign, subjects); err != nil {
+		if err := addVariants(ctx, &campaign, parts.subjects); err != nil {
 			return campaign, err
 		}
 		if input.Pace != nil {
-			if err := ChangeCampaignPace(ctx, &campaign, &sender, user, *input.Pace); err != nil {
+			if err := ChangeCampaignPace(ctx, &campaign, &parts.sender, user, *input.Pace); err != nil {
 				return campaign, err
 			}
 		}
@@ -159,13 +177,290 @@ func CreateCampaign(ctx context.Context, workspace *models.Workspace, user *mode
 			}
 		}
 		if input.Launch {
-			if err := LaunchCampaign(ctx, &campaign, &sender); err != nil {
+			if err := LaunchCampaign(ctx, &campaign, &parts.sender); err != nil {
 				return campaign, err
 			}
 		}
 
 		return campaign, nil
 	})
+}
+
+// UpdateCampaignDraft changes a campaign that hasn't started, rescheduling it when its time changes.
+func UpdateCampaignDraft(ctx context.Context, workspace *models.Workspace, campaign *models.Campaign, user *models.User, input NewCampaign) error {
+	if !campaign.Editable() {
+		if campaign.Relayed() {
+			return Invalid("campaign", "Campaigns sent by another app can’t be edited.")
+		}
+		return Invalid("campaign", "This campaign has already started, so it can’t be edited.")
+	}
+	parts, err := prepareCampaign(ctx, workspace, input)
+	if err != nil {
+		return err
+	}
+	wasScheduled := campaign.Status == models.CampaignScheduled
+	scheduledChanged := !sameTime(campaign.ScheduledAt, input.ScheduledAt)
+	now := date.Now(ctx)
+
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		values := db.Values{
+			"name":                input.Name,
+			"list_id":             input.ListID,
+			"template_version_id": input.TemplateVersionID,
+			"from_address":        input.FromAddress,
+			"identity_id":         parts.sender.ID,
+			"region":              parts.sender.Region,
+			"subject_override":    parts.subjectOverride,
+			"reply_inbox_id":      input.ReplyInboxID,
+			"scheduled_at":        input.ScheduledAt,
+			"segment_id":          input.SegmentID,
+			"winner_variant_id":   nil,
+			"test_ends_at":        nil,
+			"sends_broken_links":  false,
+		}
+		if input.SkipUnengaged != nil {
+			values["skip_unengaged"] = *input.SkipUnengaged
+		}
+		if parts.filter != nil {
+			values["audience_filter"] = *parts.filter
+		} else {
+			values["audience_filter"] = nil
+		}
+		if input.LinkTags != nil {
+			values["link_tags"] = *linkTags(input.LinkTags)
+		} else {
+			values["link_tags"] = nil
+		}
+		if len(parts.subjects) > 0 {
+			values["subject_test"] = db.NewJSON(input.SubjectTest.SubjectTest)
+		} else {
+			values["subject_test"] = nil
+		}
+		if input.Publish {
+			if campaign.PublishedAt == nil {
+				values["published_at"] = now
+			}
+		} else {
+			values["published_at"] = nil
+		}
+		if wasScheduled && input.ScheduledAt == nil {
+			values["status"] = models.CampaignDraft
+		}
+		if err := model.Update(ctx, campaign, values); err != nil {
+			return err
+		}
+		if wasScheduled && input.ScheduledAt != nil {
+			if err := freezeSegment(ctx, campaign); err != nil {
+				return err
+			}
+		}
+		if _, err := model.Query[models.CampaignVariant]().WhereEq("campaign_id", campaign.ID).Delete(ctx); err != nil {
+			return err
+		}
+		if err := addVariants(ctx, campaign, parts.subjects); err != nil {
+			return err
+		}
+		if input.Pace == nil {
+			if campaign.Pace != nil {
+				return model.Update(ctx, campaign, db.Values{"pace": nil})
+			}
+			return nil
+		}
+		if campaignPaceChanged(campaign, &parts.sender, input.Pace) {
+			return ChangeCampaignPace(ctx, campaign, &parts.sender, user, *input.Pace)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if wasScheduled && input.ScheduledAt != nil && scheduledChanged {
+		if _, err := queue.DelayUntil(*input.ScheduledAt).Dispatch(ctx, LaunchScheduledCampaign{CampaignID: campaign.ID}); err != nil {
+			return err
+		}
+		if recheck := input.ScheduledAt.Add(-recheckBefore); recheck.After(now) {
+			if _, err := queue.DelayUntil(recheck).Dispatch(ctx, RecheckLinks{CampaignID: campaign.ID}); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func sameTime(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+
+	return a.Equal(*b)
+}
+
+func campaignPaceChanged(campaign *models.Campaign, sender *models.Identity, pace *ChosenPace) bool {
+	if pace == nil {
+		return campaign.Pace != nil
+	}
+	if pace.ForSender || pace.Name == models.CustomPace {
+		if campaign.Pace != nil {
+			return true
+		}
+		if sender.Pace == nil || *sender.Pace != pace.Name {
+			return true
+		}
+		if pace.Name != models.CustomPace {
+			return false
+		}
+		if pace.Custom == nil || sender.CustomPace == nil {
+			return true
+		}
+		chosen, current := *pace.Custom, sender.CustomPace.V
+
+		return chosen.Start != current.Start || chosen.Growth != current.Growth || chosen.Every != current.Every ||
+			chosen.Max != current.Max || !maps.Equal(chosen.Starts, current.Starts)
+	}
+	if campaign.Pace == nil {
+		return sender.Pace == nil || *sender.Pace != pace.Name
+	}
+
+	return *campaign.Pace != pace.Name
+}
+
+// DuplicateCampaign copies a campaign's content and settings into a fresh draft.
+func DuplicateCampaign(ctx context.Context, workspace *models.Workspace, campaign *models.Campaign, user *models.User) (models.Campaign, error) {
+	if campaign.Relayed() || campaign.ListID == nil || campaign.TemplateVersionID == nil {
+		return models.Campaign{}, Invalid("campaign", "Campaigns sent by another app can’t be duplicated.")
+	}
+	variants, err := model.Related[models.CampaignVariant](campaign, "variants").OrderBy("position").Get(ctx)
+	if err != nil {
+		return models.Campaign{}, err
+	}
+	now := date.Now(ctx)
+	var pace *models.PaceName
+	if campaign.Pace != nil {
+		own := *campaign.Pace
+		pace = &own
+	}
+
+	return db.TransactionValue(ctx, func(ctx context.Context) (models.Campaign, error) {
+		copied := models.Campaign{
+			WorkspaceID:       workspace.ID,
+			Name:              clip(campaign.Name+" (copy)", 255),
+			Status:            models.CampaignDraft,
+			ListID:            campaign.ListID,
+			TemplateVersionID: campaign.TemplateVersionID,
+			FromAddress:       campaign.FromAddress,
+			IdentityID:        campaign.IdentityID,
+			Region:            campaign.Region,
+			SubjectOverride:   campaign.SubjectOverride,
+			ReplyInboxID:      campaign.ReplyInboxID,
+			SkipUnengaged:     campaign.SkipUnengaged,
+			SegmentID:         campaign.SegmentID,
+			Pace:              pace,
+			CreatedBy:         &user.ID,
+		}
+		if campaign.LinkTags != nil {
+			tags := db.NewJSON(campaign.LinkTags.V)
+			copied.LinkTags = &tags
+		}
+		if campaign.AudienceFilter != nil {
+			filter := db.NewJSON(campaign.AudienceFilter.V)
+			copied.AudienceFilter = &filter
+		}
+		if campaign.SubjectTest != nil {
+			test := db.NewJSON(campaign.SubjectTest.V)
+			copied.SubjectTest = &test
+		}
+		if campaign.PublishedAt != nil {
+			copied.PublishedAt = &now
+		}
+		if err := model.Create(ctx, &copied); err != nil {
+			return copied, err
+		}
+		subjects := make([]string, len(variants))
+		for i, variant := range variants {
+			subjects[i] = variant.Subject
+		}
+		if err := addVariants(ctx, &copied, subjects); err != nil {
+			return copied, err
+		}
+
+		return copied, nil
+	})
+}
+
+// SendCampaignTest sends a campaign's email to one address, as the chosen contact would see it.
+func SendCampaignTest(ctx context.Context, workspace *models.Workspace, campaign *models.Campaign, toEmail string) (string, error) {
+	if campaign.Relayed() || campaign.TemplateVersionID == nil {
+		return "", Invalid("campaign", "Send the test from the app this campaign comes from.")
+	}
+	sender, err := findSendingIdentity(ctx, workspace, campaign.FromAddress, "")
+	if refused, ok := errors.AsType[*SendError](err); ok {
+		return "", Invalid("campaign", refused.Message)
+	} else if err != nil {
+		return "", err
+	}
+	version, err := model.Find[models.TemplateVersion](ctx, *campaign.TemplateVersionID)
+	if err != nil {
+		return "", err
+	}
+	toEmail = strings.ToLower(strings.TrimSpace(toEmail))
+	vars, err := campaignTestVars(ctx, workspace, toEmail)
+	if err != nil {
+		return "", err
+	}
+	subject := version.Subject
+	if campaign.SubjectOverride != nil {
+		subject = *campaign.SubjectOverride
+	} else if variant, err := model.Related[models.CampaignVariant](campaign, "variants").OrderBy("position").First(ctx); err == nil {
+		subject = variant.Subject
+	} else if !db.IsNotFound(err) {
+		return "", err
+	}
+	html, err := TaggedCampaignHTML(ctx, campaign, version.HTML)
+	if err != nil {
+		return "", err
+	}
+	rendered, err := RenderParts(subject, html, version.Text, vars)
+	if err != nil {
+		return "", Invalid("campaign", "The email doesn’t render: "+err.Error())
+	}
+
+	return SendTestEmail(ctx, workspace, &sender, campaign.FromAddress, toEmail, "[Test] "+rendered.Subject, &rendered.HTML, rendered.Text)
+}
+
+func campaignTestVars(ctx context.Context, workspace *models.Workspace, email string) (map[string]any, error) {
+	contact, err := model.Related[models.Contact](workspace, "contacts").WhereEq("email", email).First(ctx)
+	if db.IsNotFound(err) {
+		return SampleVars(ctx, workspace)
+	} else if err != nil {
+		return nil, err
+	}
+
+	return ContactVars(contact.Email, contact.Name, contact.Attributes.V, "#", "#"), nil
+}
+
+// TaggedCampaignHTML is the email's source with the campaign's UTM tags in its links, so each recipient's copy has them.
+func TaggedCampaignHTML(ctx context.Context, campaign *models.Campaign, html string) (string, error) {
+	if campaign.LinkTags == nil {
+		return html, nil
+	}
+	tags := campaign.LinkTags.V
+	if tags.Campaign == "" {
+		tags.Campaign = str.Slug(campaign.Name)
+	}
+	domains, err := model.Query[models.Identity]().
+		WhereEq("workspace_id", campaign.WorkspaceID).
+		WhereEq("kind", models.DomainIdentity).
+		Pluck[string](ctx, "name")
+	if err != nil {
+		return "", err
+	}
+	for i, domain := range domains {
+		domains[i] = dns.OrganizationalDomain(domain)
+	}
+
+	return tags.Apply(html, domains), nil
 }
 
 // chosenFilter is the filter made for this campaign, after checking it and the segment it could have instead.

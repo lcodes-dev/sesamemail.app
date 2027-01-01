@@ -19,6 +19,7 @@ import { useWorkspace } from '@/lib/hooks';
 import type {
     ApprovedEmail,
     AudienceFilter,
+    Campaign,
     ChosenPace,
     FilterOptions,
     LinkTags,
@@ -26,6 +27,7 @@ import type {
     Segment,
     SenderOption,
     SubjectTest,
+    VariantResult,
 } from '@/types';
 
 export interface CampaignAudience {
@@ -49,6 +51,7 @@ const where: Record<string, [group: 'rows' | 'options', row: string]> = {
     subject_test: ['options', 'subject'],
     reply_inbox_id: ['options', 'replies'],
     link_tags: ['options', 'tags'],
+    subject_override: ['options', 'subject_line'],
     name: ['options', 'name'],
 };
 
@@ -69,6 +72,16 @@ function tomorrow() {
     return localDate(1);
 }
 
+function localParts(value: string) {
+    const date = new Date(value);
+    const pad = (part: number) => String(part).padStart(2, '0');
+
+    return {
+        date: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+        time: `${pad(date.getHours())}:${pad(date.getMinutes())}`,
+    };
+}
+
 export default function NewCampaignDrawer({
     lists,
     senders,
@@ -80,6 +93,8 @@ export default function NewCampaignDrawer({
     filter_options,
     paces,
     remembered,
+    campaign,
+    variants = [],
     onClose,
 }: {
     lists: CampaignAudience[];
@@ -92,29 +107,43 @@ export default function NewCampaignDrawer({
     filter_options: FilterOptions;
     paces: Paces;
     remembered: boolean;
+    campaign?: Campaign;
+    variants?: VariantResult[];
     onClose: () => void;
 }) {
     const { base } = useWorkspace();
+    const editing = Boolean(campaign);
     const addresses = senders
         .filter((sender) => sender.verified)
         .flatMap((sender) => sender.addresses.map((address) => ({ address, sender })));
     const fromFor = (list?: CampaignAudience) =>
         addresses.find(({ address }) => address === list?.from_address)?.address ?? addresses[0]?.address ?? '';
-    const [later, setLater] = useState(false);
-    const [when, setWhen] = useState({ date: tomorrow(), time: '09:00' });
+    const scheduled = campaign?.scheduled_at ? localParts(campaign.scheduled_at) : null;
+    const [later, setLater] = useState(scheduled !== null);
+    const [when, setWhen] = useState(scheduled ?? { date: tomorrow(), time: '09:00' });
+    const timeChoices = times.includes(when.time) ? times : [...times, when.time].sort();
+    const initialSubjects = [...variants].sort((a, b) => a.position - b.position).map((variant) => variant.subject);
+    const initialSubjectTest: SubjectTest | null =
+        campaign?.subject_test && initialSubjects.length > 0
+            ? { subjects: initialSubjects, hours: campaign.subject_test.hours, by: campaign.subject_test.by }
+            : null;
+    const initialLinkTags = campaign ? (campaign.link_tags ?? { ...link_tags, mode: 'off' as const }) : link_tags;
     const form = useForm({
-        name: '',
-        list_id: lists[0]?.id ?? '',
-        segment_id: null as string | null,
-        filter: null as AudienceFilter | null,
-        from_address: fromFor(lists[0]),
-        template_version_id: emails[0]?.version_id ?? '',
-        reply_inbox_id: remembered ? reply_inbox_id : (inboxes[0]?.id ?? null),
-        skip_unengaged: true,
-        subject_test: null as SubjectTest | null,
-        link_tags,
-        pace: null as ChosenPace | null,
-        publish: false,
+        name: campaign?.name ?? '',
+        list_id: campaign?.list_id ?? lists[0]?.id ?? '',
+        segment_id: campaign?.segment_id ?? (null as string | null),
+        filter: campaign?.audience_filter ?? (null as AudienceFilter | null),
+        from_address: campaign?.from_address ?? fromFor(lists[0]),
+        template_version_id: campaign?.template_version_id ?? emails[0]?.version_id ?? '',
+        subject_override: campaign?.subject_override ?? '',
+        reply_inbox_id: campaign ? campaign.reply_inbox_id : remembered ? reply_inbox_id : (inboxes[0]?.id ?? null),
+        skip_unengaged: campaign ? (campaign.skip_unengaged ?? true) : true,
+        subject_test: initialSubjectTest,
+        link_tags: initialLinkTags,
+        pace: campaign?.pace
+            ? ({ name: campaign.pace, custom: null, for_sender: false } satisfies ChosenPace)
+            : (null as ChosenPace | null),
+        publish: Boolean(campaign?.published_at),
         send_anyway: false,
     });
     const rows = useOpenRow();
@@ -141,7 +170,7 @@ export default function NewCampaignDrawer({
     });
     const sender = addresses.find(({ address }) => address === form.data.from_address)?.sender.name ?? '';
     const firstTime = estimate !== null && estimate.pace === null;
-    const unasked = firstTime && form.data.pace === null;
+    const unasked = !editing && firstTime && form.data.pace === null;
     const pace: ChosenPace = form.data.pace ?? {
         name: estimate?.pace ?? 'moderate',
         custom: estimate?.custom ?? null,
@@ -156,29 +185,38 @@ export default function NewCampaignDrawer({
         form.clearErrors();
     };
 
-    const submit = () => {
+    const submit = (launch = true) => {
         form.transform((data) => ({
             ...data,
             name,
+            subject_override: data.subject_override.trim() || null,
             scheduled_at: later ? at.toISOString() : null,
-            launch: true,
+            launch: editing ? false : launch,
             subject_test: data.subject_test && {
                 ...data.subject_test,
                 subjects: data.subject_test.subjects.filter((line) => line.trim() !== ''),
             },
         }));
-        form.post(`${base}/campaigns`, {
-            onError: (problems) => {
-                const field = Object.keys(problems)[0]?.split('.')[0];
-                const [group, row] = where[field] ?? [];
-                if (group === 'options') {
-                    rows.show('options');
-                    options.show(row);
-                } else if (row) {
-                    rows.show(row);
-                }
-            },
-        });
+        const onError = (problems: Record<string, string>) => {
+            const field = Object.keys(problems)[0]?.split('.')[0];
+            const [group, row] = where[field] ?? [];
+            if (group === 'options') {
+                rows.show('options');
+                options.show(row);
+            } else if (row) {
+                rows.show(row);
+            }
+        };
+        if (campaign) {
+            form.put(`${base}/campaigns/${campaign.id}/draft`, {
+                preserveScroll: true,
+                preserveState: true,
+                onError,
+                onSuccess: onClose,
+            });
+        } else {
+            form.post(`${base}/campaigns`, { onError });
+        }
     };
 
     const timing = (
@@ -212,7 +250,7 @@ export default function NewCampaignDrawer({
                                 onChange={(event) => setWhen({ ...when, time: event.target.value })}
                                 className="h-10 rounded-lg border border-line bg-surface px-3 text-ui outline-none focus:border-primary"
                             >
-                                {times.map((time) => (
+                                {timeChoices.map((time) => (
                                     <option key={time}>{time}</option>
                                 ))}
                             </select>
@@ -258,19 +296,30 @@ export default function NewCampaignDrawer({
 
     return (
         <FormDrawer
-            title="New campaign"
+            title={editing ? 'Edit campaign' : 'New campaign'}
             onClose={onClose}
-            onSubmit={submit}
-            submitLabel={reach.preview ? `Send to ${peopleOf(people)}` : 'Send'}
+            onSubmit={() => submit(true)}
+            submitLabel={
+                editing
+                    ? 'Save changes'
+                    : reach.preview
+                      ? later
+                          ? `Schedule for ${peopleOf(people)}`
+                          : `Send to ${peopleOf(people)}`
+                      : later
+                        ? 'Schedule'
+                        : 'Send'
+            }
             submitting={form.processing}
             disabled={
                 !ready ||
-                !reach.preview ||
-                waiting ||
-                unasked ||
                 reach.problem !== null ||
-                (Boolean(errors.links) && !form.data.send_anyway)
+                (!editing &&
+                    (!reach.preview || waiting || unasked || (Boolean(errors.links) && !form.data.send_anyway)))
             }
+            secondarySubmitLabel={editing ? undefined : 'Save draft'}
+            onSecondarySubmit={editing ? undefined : () => submit(false)}
+            secondaryDisabled={!ready || reach.problem !== null}
             footerTop={
                 <>
                     {ready && reach.problem && <span className="text-xs text-bad">{reach.problem}</span>}
@@ -564,6 +613,22 @@ export default function NewCampaignDrawer({
                                 onChange={(tags) => form.setData('link_tags', tags)}
                             />
                             <Problem>{errors.link_tags}</Problem>
+                        </SettingRow>
+                        <SettingRow
+                            label="Subject line"
+                            info={<span>Replaces the email’s own subject line for this campaign.</span>}
+                            value={form.data.subject_override.trim() || email?.subject || 'Email subject'}
+                            problem={Boolean(errors.subject_override)}
+                            {...options.row('subject_line')}
+                        >
+                            <Field
+                                label="Subject line"
+                                placeholder={email?.subject}
+                                value={form.data.subject_override}
+                                maxLength={998}
+                                onChange={(event) => form.setData('subject_override', event.target.value)}
+                                error={errors.subject_override}
+                            />
                         </SettingRow>
                         <SettingRow
                             label="Name"

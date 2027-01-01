@@ -53,5 +53,8 @@ func marketingRoutes(route *routing.Router) {
 		route.Resource("cancellations", routing.Resource{Store: campaigns.Cancellations{}.Store})
 		route.Resource("retries", routing.Resource{Store: campaigns.Retries{}.Store})
 		route.Resource("discards", routing.Resource{Store: campaigns.Discards{}.Store})
+		route.Singleton("draft", routing.Singleton{Update: campaigns.Drafts{}.Update})
+		route.Resource("duplicates", routing.Resource{Store: campaigns.Duplicates{}.Store})
+		route.Resource("test-sends", routing.Resource{Store: campaigns.TestSends{}.Store})
 	})
 }

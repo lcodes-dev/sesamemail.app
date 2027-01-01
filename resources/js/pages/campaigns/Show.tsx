@@ -1,40 +1,60 @@
-import { Link, router, usePage } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import DeleteDialog from '@/components/ui/DeleteDialog';
-import SettingRow from '@/components/ui/SettingRow';
-import type { DeliveryStats } from '@/components/deliverability/Monitoring';
-import { percent } from '@/components/Stats';
-import { ProgressCard, SendingRows, type Delivery, type Placement } from '@/components/marketing/CampaignWarmUp';
-import LinkCheckCard from '@/components/marketing/LinkCheckCard';
-import SubjectResults from '@/components/marketing/SubjectResults';
+import Dialog from '@/components/ui/Dialog';
+import Field from '@/components/ui/Field';
 import KeyValueList from '@/components/ui/KeyValueList';
 import Menu from '@/components/ui/Menu';
 import Notice from '@/components/ui/Notice';
 import PageHeader from '@/components/ui/PageHeader';
 import Pill from '@/components/ui/Pill';
+import SettingRow from '@/components/ui/SettingRow';
+import type { DeliveryStats } from '@/components/deliverability/Monitoring';
+import { percent } from '@/components/Stats';
+import CampaignRecipients, {
+    type RecipientRow,
+    type RecipientSummary,
+} from '@/components/marketing/CampaignRecipients';
+import { ProgressCard, SendingRows, type Delivery, type Placement } from '@/components/marketing/CampaignWarmUp';
+import LinkCheckCard from '@/components/marketing/LinkCheckCard';
+import NewCampaignDrawer, { type CampaignAudience } from '@/components/marketing/NewCampaignDrawer';
+import SubjectResults from '@/components/marketing/SubjectResults';
 import AppLayout from '@/layouts/AppLayout';
 import { dateTime, number, people } from '@/lib/format';
 import { useWorkspace } from '@/lib/hooks';
 import { label } from '@/lib/labels';
-import type { Campaign, ContactList, LinkCheck, Paces, Segment, TemplateVersion, VariantResult } from '@/types';
+import type {
+    ApprovedEmail,
+    Campaign,
+    ContactList,
+    FilterOptions,
+    LinkCheck,
+    Paces,
+    Segment,
+    SenderOption,
+    TemplateVersion,
+    VariantResult,
+} from '@/types';
+
+interface EditOptions {
+    lists: CampaignAudience[];
+    senders: SenderOption[];
+    emails: ApprovedEmail[];
+    inboxes: { id: string; name: string }[];
+    segments: Segment[];
+    filter_options: FilterOptions;
+}
 
 interface Props {
     campaign: Campaign;
     /** Another app sends the campaign when it has no list and version. */
     list: ContactList | null;
     version: TemplateVersion | null;
-    recipients: { status: string; count: number }[];
     /** What became of it since it started. */
     results: DeliveryStats | null;
-    failures: {
-        email: string;
-        attempts: number;
-        last_error: string | null;
-        updated_at: string;
-    }[];
     send_rate: number | null;
     link_check: LinkCheck | null;
     segment: Segment | null;
@@ -43,15 +63,26 @@ interface Props {
     delivery: Delivery | null;
     placements: Placement[];
     last_mailboxes: string[];
+    editable: boolean;
+    edit_options?: EditOptions | null;
+    recipient_summary?: RecipientSummary;
+    recipient_rows?: { data: RecipientRow[] };
 }
+
+const defaultLinkTags = {
+    mode: 'off' as const,
+    source: 'newsletter',
+    medium: 'email',
+    campaign: '',
+    positions: false,
+    everywhere: false,
+};
 
 export default function Show({
     campaign,
     list,
     version,
-    recipients,
     results,
-    failures,
     send_rate,
     link_check,
     segment,
@@ -60,17 +91,41 @@ export default function Show({
     delivery,
     placements,
     last_mailboxes,
+    editable,
+    edit_options,
+    recipient_summary,
+    recipient_rows,
 }: Props) {
     const { base } = useWorkspace();
-    const { errors } = usePage().props;
+    const page = usePage();
+    const { errors } = page.props;
+    const userEmail = page.props.user?.email ?? '';
     const [deleting, setDeleting] = useState(false);
+    const [editing, setEditing] = useState(false);
+    const [testing, setTesting] = useState(false);
     const path = `${base}/campaigns/${campaign.id}`;
     const unsent = campaign.status === 'draft' || campaign.status === 'scheduled';
     const live = ['scheduled', 'sending', 'paused'].includes(campaign.status);
     const waiting = unsent || (campaign.status === 'paused' && !campaign.started_at);
+    const relayed = campaign.list_id === null || campaign.template_version_id === null;
     const post = (action: string, data = {}) => router.post(`${path}/${action}`, data, { preserveScroll: true });
     const resume = (send_anyway: boolean) =>
         router.delete(`${path}/pause`, { data: { send_anyway }, preserveScroll: true });
+    const openEdit = () => {
+        if (edit_options) {
+            setEditing(true);
+            return;
+        }
+        router.reload({ only: ['edit_options'], onSuccess: () => setEditing(true) });
+    };
+    const testSubject = `[Test] ${campaign.subject_override ?? variants[0]?.subject ?? version?.subject ?? campaign.name}`;
+    const menuItems = [
+        ...(!relayed ? [{ label: 'Duplicate', onSelect: () => post('duplicates') }] : []),
+        ...(!relayed && ['sending', 'scheduled', 'completed', 'paused'].includes(campaign.status)
+            ? [{ label: 'Send test', onSelect: () => setTesting(true) }]
+            : []),
+        { label: 'Delete campaign', danger: true, onSelect: () => setDeleting(true) },
+    ];
 
     return (
         <AppLayout title={campaign.name} parent={{ label: 'Campaigns', href: `${base}/campaigns` }}>
@@ -79,13 +134,15 @@ export default function Show({
                 badge={<Pill status={campaign.status}>{label(campaign.status)}</Pill>}
                 actions={
                     <>
-                        <Menu
-                            label="More for this campaign"
-                            items={[{ label: 'Delete campaign', danger: true, onSelect: () => setDeleting(true) }]}
-                        />
-                        {live && (
-                            <Button variant="danger" onClick={() => post('cancellations')}>
-                                Cancel remaining
+                        <Menu label="More for this campaign" items={menuItems} />
+                        {campaign.status === 'draft' && !relayed && (
+                            <Button variant="secondary" onClick={() => setTesting(true)}>
+                                Send test
+                            </Button>
+                        )}
+                        {editable && (
+                            <Button variant="secondary" onClick={openEdit}>
+                                Edit
                             </Button>
                         )}
                         {(campaign.status === 'sending' || campaign.status === 'scheduled') && (
@@ -97,6 +154,11 @@ export default function Show({
                         {campaign.status === 'draft' && (
                             <Button onClick={() => post('launches')}>
                                 {campaign.scheduled_at ? 'Schedule' : 'Launch'}
+                            </Button>
+                        )}
+                        {live && (
+                            <Button variant="danger" onClick={() => post('cancellations')}>
+                                Cancel remaining
                             </Button>
                         )}
                     </>
@@ -145,35 +207,6 @@ export default function Show({
                     <ProgressCard campaign={campaign} delivery={delivery} paces={paces} path={path} />
                 )}
                 {waiting && version && <LinkCheckCard check={link_check} path={path} />}
-                {failures.length > 0 && (
-                    <Card
-                        title="Didn’t go out"
-                        description="SES turned these down or kept throttling them."
-                        actions={
-                            <>
-                                <Button variant="secondary" onClick={() => post('discards')}>
-                                    Discard
-                                </Button>
-                                <Button onClick={() => post('retries')}>Retry all</Button>
-                            </>
-                        }
-                        flush
-                    >
-                        <table className="data-table">
-                            <tbody>
-                                {failures.map((failure) => (
-                                    <tr key={failure.email}>
-                                        <td>{failure.email}</td>
-                                        <td className="text-ui text-ink-muted">{failure.last_error}</td>
-                                        <td className="text-right text-ui whitespace-nowrap text-ink-muted">
-                                            {dateTime(failure.updated_at)}
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </Card>
-                )}
 
                 {campaign.started_at && (
                     <Card title="Results" flush>
@@ -199,6 +232,10 @@ export default function Show({
                 )}
 
                 {variants.length > 1 && <SubjectResults campaign={campaign} variants={variants} path={path} />}
+
+                {campaign.started_at && recipient_summary && recipient_rows && (
+                    <CampaignRecipients path={path} summary={recipient_summary} rows={recipient_rows} />
+                )}
 
                 <Card flush>
                     <SettingRow
@@ -285,23 +322,10 @@ export default function Show({
                                 ]}
                             />
                         </div>
-                        {!unsent && (
-                            <table className="data-table">
-                                <tbody>
-                                    {recipients.map((row) => (
-                                        <tr key={row.status}>
-                                            <td>
-                                                <Pill status={row.status}>{label(row.status)}</Pill>
-                                            </td>
-                                            <td className="text-right tabular-nums">{number(row.count)}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        )}
                     </SettingRow>
                 </Card>
             </div>
+
             {deleting && (
                 <DeleteDialog
                     title={`Delete ${campaign.name}?`}
@@ -310,7 +334,99 @@ export default function Show({
                     onClose={() => setDeleting(false)}
                 />
             )}
+            {editing && edit_options && (
+                <NewCampaignDrawer
+                    lists={edit_options.lists}
+                    senders={edit_options.senders}
+                    emails={edit_options.emails}
+                    inboxes={edit_options.inboxes}
+                    reply_inbox_id={campaign.reply_inbox_id}
+                    link_tags={campaign.link_tags ?? defaultLinkTags}
+                    segments={edit_options.segments}
+                    filter_options={edit_options.filter_options}
+                    paces={paces}
+                    remembered={false}
+                    campaign={campaign}
+                    variants={variants}
+                    onClose={() => setEditing(false)}
+                />
+            )}
+            {testing && (
+                <TestSendDialog
+                    path={path}
+                    subject={testSubject}
+                    from={campaign.from_address}
+                    email={userEmail}
+                    onClose={() => setTesting(false)}
+                />
+            )}
         </AppLayout>
+    );
+}
+
+function TestSendDialog({
+    path,
+    subject,
+    from,
+    email,
+    onClose,
+}: {
+    path: string;
+    subject: string;
+    from: string;
+    email: string;
+    onClose: () => void;
+}) {
+    const form = useForm({ email });
+    const errors: Partial<Record<string, string>> = form.errors;
+    const error = errors.email ?? errors.campaign;
+
+    return (
+        <Dialog
+            title="Send test"
+            lead="Send a copy to one inbox to see how it lands."
+            onClose={onClose}
+            footer={
+                <>
+                    <Button variant="secondary" onClick={onClose}>
+                        Cancel
+                    </Button>
+                    <Button type="submit" form="campaign-test-send" disabled={form.processing}>
+                        Send test
+                    </Button>
+                </>
+            }
+        >
+            <form
+                id="campaign-test-send"
+                className="flex flex-col gap-3"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    form.post(`${path}/test-sends`, {
+                        preserveScroll: true,
+                        preserveState: true,
+                        onSuccess: onClose,
+                    });
+                }}
+            >
+                <Field
+                    label="Send to"
+                    type="email"
+                    autoFocus
+                    value={form.data.email}
+                    onChange={(event) => form.setData('email', event.target.value)}
+                    error={error}
+                />
+                <KeyValueList
+                    labelWidth="68px"
+                    className="text-ui"
+                    items={[
+                        { label: 'From', value: <span className="font-mono text-ui">{from}</span> },
+                        { label: 'Subject', value: subject },
+                    ]}
+                />
+            </form>
+        </Dialog>
     );
 }
 

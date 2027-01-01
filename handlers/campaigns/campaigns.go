@@ -2,6 +2,7 @@ package campaigns
 
 import (
 	"context"
+	"net/url"
 	"slices"
 	"time"
 
@@ -55,6 +56,39 @@ type Throttle struct {
 
 func (f *Throttle) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Rate, rule.Required, rule.Between(0.1, 500)))
+}
+
+type RecipientFilters struct {
+	Status string `json:"recipient_status"`
+	Search string `json:"recipient_q"`
+}
+
+func (f *RecipientFilters) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Status, rule.In("", "all", "opened", "clicked", "bounced", "failed", "skipped", "queued")),
+		rule.Field(&f.Search, rule.Max(254)),
+	)
+}
+
+func (f *RecipientFilters) values() url.Values {
+	values := url.Values{}
+	if f.Status != "" {
+		values.Set("recipient_status", f.Status)
+	}
+	if f.Search != "" {
+		values.Set("recipient_q", f.Search)
+	}
+
+	return values
+}
+
+type editOptions struct {
+	Lists         []models.Audience      `json:"lists"`
+	Senders       []models.SenderOption  `json:"senders"`
+	Emails        []models.ApprovedEmail `json:"emails"`
+	Inboxes       []replyInbox           `json:"inboxes"`
+	Segments      []models.Segment       `json:"segments"`
+	FilterOptions segments.Options       `json:"filter_options"`
 }
 
 func Index(r *web.Request) *web.Response {
@@ -122,16 +156,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	recipients, err := models.RecipientCountsOf(r, campaign.ID)
-	if err != nil {
-		return web.Fail(err)
-	}
-	failures, err := model.Query[models.CampaignRecipient]().
-		WhereEq("campaign_id", campaign.ID).
-		WhereEq("status", models.RecipientFailed).
-		Latest("updated_at").
-		Limit(50).
-		Get(r)
+	filters, err := r.Query[RecipientFilters]()
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -163,7 +188,7 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return inertia.Render("campaigns/Show", inertia.Props{
+	props := inertia.Props{
 		"placements": inertia.Lazy(model.Related[models.PlacementTest](&campaign, "placement_tests").OrderBy("email").Get),
 		"last_mailboxes": inertia.Lazy(func(ctx context.Context) ([]string, error) {
 			return models.LastMailboxesOf(ctx, workspace.ID)
@@ -185,11 +210,58 @@ func Show(r *web.Request) *web.Response {
 		"link_check": made.check,
 		"list":       made.list,
 		"version":    made.version,
-		"recipients": recipients,
-		"failures":   failures,
 		"send_rate":  rate,
 		"campaign":   campaign,
-	})
+		"editable":   campaign.Editable(),
+	}
+	if campaign.Editable() {
+		props["edit_options"] = inertia.Optional(func(ctx context.Context) (editOptions, error) {
+			lists, err := models.AudiencesOf(ctx, workspace.ID)
+			if err != nil {
+				return editOptions{}, err
+			}
+			senders, err := models.SenderOptions(ctx, &workspace)
+			if err != nil {
+				return editOptions{}, err
+			}
+			emails, err := models.ApprovedEmailsOf(ctx, workspace.ID, models.TemplateMarketing)
+			if err != nil {
+				return editOptions{}, err
+			}
+			inboxes, err := replyInboxes(ctx, &workspace)
+			if err != nil {
+				return editOptions{}, err
+			}
+			saved, err := model.Related[models.Segment](&workspace, "segments").OrderBy("name").Get(ctx)
+			if err != nil {
+				return editOptions{}, err
+			}
+			options, err := segments.OptionsOf(ctx, workspace.ID)
+			if err != nil {
+				return editOptions{}, err
+			}
+
+			return editOptions{Lists: lists, Senders: senders, Emails: emails, Inboxes: inboxes, Segments: saved, FilterOptions: options}, nil
+		})
+	}
+	if campaign.StartedAt != nil {
+		summary, err := models.CampaignRecipientSummary(r, campaign.ID)
+		if err != nil {
+			return web.Fail(err)
+		}
+		page := r.Page(50)
+		props["recipient_summary"] = summary
+		props["recipient_rows"] = inertia.Scroll(func(ctx context.Context) (any, error) {
+			rows, err := models.CampaignRecipientsPage(ctx, campaign.ID, filters.Status, filters.Search, page)
+			if err != nil {
+				return nil, err
+			}
+
+			return rows.Appends(filters.values()), nil
+		})
+	}
+
+	return inertia.Render("campaigns/Show", props)
 }
 
 // made is what a campaign was put together from. One another app sends came from outside, so it has none of it.
@@ -216,14 +288,13 @@ func madeOf(ctx context.Context, campaign *models.Campaign) (made, error) {
 	return made{list: &list, version: &version, check: first(check)}, err
 }
 
-func Store(r *web.Request) *web.Response {
-	workspace := access.Workspace(r)
-	var form NewCampaign
+func validateCampaign(r *web.Request, form *NewCampaign, workspace *models.Workspace) error {
 	ourLists := model.Exists[models.ContactList]().Where("workspace_id", workspace.ID)
-	err := r.ValidateInto(&form,
+
+	return r.ValidateInto(form,
 		rule.Field(&form.Name, rule.Required, rule.Max(255)),
 		rule.Field(&form.ListID, rule.Required, rule.Message(ourLists, "Pick one of this workspace's lists.")),
-		rule.Field(&form.FromAddress, rule.Required, rule.Email, rule.Max(254), models.VerifiedSender(&workspace)),
+		rule.Field(&form.FromAddress, rule.Required, rule.Email, rule.Max(254), models.VerifiedSender(workspace)),
 		rule.Field(&form.TemplateVersionID, rule.Required),
 		rule.Field(&form.SubjectOverride, rule.Max(998)),
 		rule.Field(&form.LinkTags, rule.Func(func(_ context.Context, field validation.Field) error {
@@ -232,7 +303,12 @@ func Store(r *web.Request) *web.Response {
 		rule.Field(&form.Pace),
 		rule.Field(&form.ScheduledAt, rule.Message(rule.After(date.Now(r)), "Pick a time in the future, or send it now.")),
 	)
-	if err != nil {
+}
+
+func Store(r *web.Request) *web.Response {
+	workspace := access.Workspace(r)
+	var form NewCampaign
+	if err := validateCampaign(r, &form, &workspace); err != nil {
 		return web.Fail(err)
 	}
 

@@ -58,5 +58,5 @@ func send(ctx context.Context, workspace *models.Workspace, template *models.Tem
 		return err.Error(), nil
 	}
 
-	return actions.SendTestEmail(ctx, workspace, &identity, user.Email, "[Test] "+rendered.Subject, &rendered.HTML, rendered.Text)
+	return actions.SendTestEmail(ctx, workspace, &identity, "", user.Email, "[Test] "+rendered.Subject, &rendered.HTML, rendered.Text)
 }

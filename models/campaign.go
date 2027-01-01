@@ -82,6 +82,16 @@ func (c *Campaign) SkipsUnengaged() bool {
 	return c.SkipUnengaged == nil || *c.SkipUnengaged
 }
 
+// Editable says whether its content and audience can still be changed: before it starts, or while it waits on a
+// schedule. Campaigns another app relays have nothing here to edit.
+func (c *Campaign) Editable() bool {
+	if c.Relayed() {
+		return false
+	}
+
+	return c.Status == CampaignDraft || c.Status == CampaignScheduled || (c.Status == CampaignPaused && c.StartedAt == nil)
+}
+
 type CampaignStatus string
 
 const (

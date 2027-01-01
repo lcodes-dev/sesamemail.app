@@ -145,7 +145,9 @@ func TestMembersDraftAndLaunchCampaigns(t *testing.T) {
 	}
 	client.ActingAs(&member).Get(campaignPath(&s.workspace, &campaign)).
 		AssertInertia("campaigns/Show").
-		AssertProp("recipients.0.count", 2)
+		AssertProp("recipient_summary.all", 2).
+		AssertProp("recipient_summary.queued", 2).
+		AssertProp("recipient_rows.data.0.status", "queued")
 
 	client.ActingAs(&s.owner).PostJSON(campaignPath(&s.workspace, &campaign)+"/launches", map[string]any{}).AssertInvalid("campaign")
 	again := campaign
@@ -541,9 +543,12 @@ func TestFailedRecipientsCanBeRetriedOrDiscarded(t *testing.T) {
 	if status := reloadCampaign(client, &campaign).Status; status != models.CampaignCompleted {
 		t.Errorf("campaign = %s", status)
 	}
-	page := client.ActingAs(&s.owner).Get(path).AssertProp("failures.0.email", "gil+reject@example.com")
-	if failures := page.Prop[[]any]("failures"); len(failures) != 1 {
-		t.Errorf("failures = %d", len(failures))
+	page := client.ActingAs(&s.owner).Get(path+"?recipient_status=failed").
+		AssertProp("recipient_summary.failed", 1).
+		AssertProp("recipient_rows.data.0.email", "gil+reject@example.com").
+		AssertProp("recipient_rows.data.0.status", "failed")
+	if rows := page.Prop[[]any]("recipient_rows.data"); len(rows) != 1 {
+		t.Errorf("failed recipient rows = %d; want 1", len(rows))
 	}
 
 	client.ActingAs(&s.owner).PostJSON(path+"/retries", nil).AssertRedirectContains(path)

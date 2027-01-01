@@ -363,6 +363,7 @@ export interface Campaign {
     from_address: string;
     region: string | null;
     subject_override: string | null;
+    reply_inbox_id: string | null;
     scheduled_at: string | null;
     rate: number;
     total: number;
@@ -376,6 +377,8 @@ export interface Campaign {
     skip_unengaged: boolean;
     segment_id: string | null;
     audience_filter: AudienceFilter | null;
+    subject_test: CampaignSubjectTest | null;
+    link_tags: LinkTags | null;
     pace: PaceName | null;
     published_at: string | null;
     feed_id: string | null;
@@ -420,6 +423,12 @@ export interface Estimate {
 
 export interface SubjectTest {
     subjects: string[];
+    hours: number;
+    by: 'opens' | 'clicks';
+}
+
+export interface CampaignSubjectTest {
+    share: number;
     hours: number;
     by: 'opens' | 'clicks';
 }

@@ -97,6 +97,10 @@ interface FormDrawerProps extends ShellProps {
     note?: React.ReactNode;
     /** Extra content rendered above the Cancel / Submit button row inside the sticky footer. */
     footerTop?: React.ReactNode;
+    /** A second action beside the primary submit button, such as saving a draft. */
+    secondarySubmitLabel?: React.ReactNode;
+    onSecondarySubmit?: () => void;
+    secondaryDisabled?: boolean;
 }
 
 /** A drawer whose body and footer share one <form>, so pressing Enter submits reliably. */
@@ -114,6 +118,9 @@ export function FormDrawer({
     onCancel,
     note,
     footerTop,
+    secondarySubmitLabel,
+    onSecondarySubmit,
+    secondaryDisabled = false,
     children,
 }: FormDrawerProps) {
     const blocked = disabled || submitting;
@@ -142,13 +149,21 @@ export function FormDrawer({
                                 {cancelLabel}
                             </Button>
                         )}
-                        <Button
-                            type="submit"
-                            disabled={blocked}
-                            className={note && cancelLabel !== null ? '' : 'ml-auto'}
-                        >
-                            {submitLabel}
-                        </Button>
+                        <span className={`flex gap-2 ${note && cancelLabel !== null ? '' : 'ml-auto'}`}>
+                            {onSecondarySubmit && (
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={submitting || secondaryDisabled}
+                                    onClick={onSecondarySubmit}
+                                >
+                                    {secondarySubmitLabel}
+                                </Button>
+                            )}
+                            <Button type="submit" disabled={blocked}>
+                                {submitLabel}
+                            </Button>
+                        </span>
                     </div>
                 </footer>
             </form>

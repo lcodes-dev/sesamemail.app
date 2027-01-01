@@ -476,10 +476,13 @@ func preview(recipients []string) string {
 }
 
 // SendTestEmail admits a test email from identity to recipient, returning why it was refused or "" once accepted.
-func SendTestEmail(ctx context.Context, workspace *models.Workspace, identity *models.Identity, to, subject string, html, text *string) (string, error) {
-	from := identity.Name
-	if identity.Kind == models.DomainIdentity {
-		from = "test@" + identity.Name
+// Without a from address it sends as the identity's own test address.
+func SendTestEmail(ctx context.Context, workspace *models.Workspace, identity *models.Identity, from, to, subject string, html, text *string) (string, error) {
+	if from == "" {
+		from = identity.Name
+		if identity.Kind == models.DomainIdentity {
+			from = "test@" + identity.Name
+		}
 	}
 	outgoing := Outgoing{
 		Payload: models.Payload{
