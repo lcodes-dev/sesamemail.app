@@ -14,6 +14,7 @@ import (
 	"go.laravel.com/queue"
 	"uuid"
 
+	"app/actions"
 	"app/aws"
 	"app/campaigns"
 	"app/dns"
@@ -290,7 +291,8 @@ func suppress(ctx context.Context, stored *models.EmailEvent, event map[string]a
 	}
 
 	origin := models.Origin{Detail: &detail, EmailEventID: &stored.ID}
-	if err := models.Suppress(ctx, stored.WorkspaceID, stored.Recipient, reason, "ses", origin); err != nil {
+	workspace := &models.Workspace{ID: stored.WorkspaceID}
+	if err := actions.SuppressAddress(ctx, workspace, stored.Recipient, reason, "ses", origin); err != nil {
 		return err
 	}
 	_, err := model.Query[models.Contact]().WhereEq("workspace_id", stored.WorkspaceID).WhereEq("email", stored.Recipient).Update(ctx, db.Values{"status": status})

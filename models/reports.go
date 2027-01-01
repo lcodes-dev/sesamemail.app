@@ -159,6 +159,7 @@ type SuppressionListItem struct {
 	ID          uuid.UUID         `json:"id"`
 	Email       string            `json:"email"`
 	Reason      SuppressionReason `json:"reason"`
+	Source      *string           `json:"source"`
 	Detail      *string           `json:"detail"`
 	SourceEmail *string           `json:"source_email"`
 	AddedBy     *string           `json:"added_by"`
@@ -173,12 +174,31 @@ func SuppressionList(workspaceID uuid.UUID) *db.Query {
 		LeftJoin("campaigns", "campaigns.id", "=", "email_events.campaign_id").
 		LeftJoin("messages", "messages.id", "=", "email_events.message_id").
 		LeftJoin("users", "users.id", "=", "suppressions.created_by").
-		Select("suppressions.id", "suppressions.email", "suppressions.reason", "suppressions.detail", "suppressions.note",
-			"suppressions.created_at", "users.name as added_by").
+		Select("suppressions.id", "suppressions.email", "suppressions.reason", "suppressions.source", "suppressions.detail",
+			"suppressions.note", "suppressions.created_at", "users.name as added_by").
 		SelectRaw("coalesce(campaigns.name, messages.client_ref) as source_email").
 		WhereEq("suppressions.workspace_id", workspaceID).
 		OrderByDesc("suppressions.created_at").
 		OrderByDesc("suppressions.id")
+}
+
+// SuppressionCounts are how many addresses a workspace suppresses in total and by reason.
+type SuppressionCounts struct {
+	Total     int64 `json:"total"`
+	Bounce    int64 `json:"bounce"`
+	Complaint int64 `json:"complaint"`
+	Manual    int64 `json:"manual"`
+}
+
+// SuppressionCountsOf counts the workspace's suppressed addresses by reason.
+func SuppressionCountsOf(ctx context.Context, workspaceID uuid.UUID) (SuppressionCounts, error) {
+	return db.SelectOne[SuppressionCounts](ctx, `
+		select count(*) as total,
+		       count(*) filter (where reason = ?) as bounce,
+		       count(*) filter (where reason = ?) as complaint,
+		       count(*) filter (where reason = ?) as manual
+		from suppressions where workspace_id = ?`,
+		Bounced, Complained, Manual, workspaceID)
 }
 
 // MemberCounts are how many of a list's members are subscribed, pending and unsubscribed.

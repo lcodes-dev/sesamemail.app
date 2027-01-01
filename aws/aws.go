@@ -55,6 +55,8 @@ type Driver interface {
 	DeleteEmailIdentity(ctx context.Context, target Target, identity string) error
 	// AccountSuppressions lists the account-level suppression list SES keeps for this region.
 	AccountSuppressions(ctx context.Context, target Target) ([]AccountSuppression, error)
+	// Suppress adds an address to the account-level suppression list, or updates its reason.
+	Suppress(ctx context.Context, target Target, email, reason string) error
 	// Unsuppress takes an address off the account-level suppression list, and succeeds when it isn't on it.
 	Unsuppress(ctx context.Context, target Target, email string) error
 	// CreateDedicatedPool makes a pool of IPs that AWS warms and scales itself. It succeeds when the pool exists.

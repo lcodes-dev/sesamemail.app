@@ -3,12 +3,37 @@ package fake
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"app/aws"
 )
 
 // DedicatedIP is the one address every fake dedicated pool has.
 const DedicatedIP = "192.0.2.10"
+
+func (f *AWS) Suppress(ctx context.Context, target aws.Target, email, reason string) error {
+	if err := f.call(ctx, "ses:PutSuppressedDestination", target); err != nil {
+		return err
+	}
+	if strings.EqualFold(reason, "complaint") {
+		reason = "COMPLAINT"
+	} else {
+		reason = "BOUNCE"
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	list := f.accountSuppressions[target.Region]
+	for i := range list {
+		if strings.EqualFold(list[i].Email, email) {
+			list[i].Email, list[i].Reason = email, reason
+			f.accountSuppressions[target.Region] = list
+			return nil
+		}
+	}
+	f.accountSuppressions[target.Region] = append(list, aws.AccountSuppression{Email: email, Reason: reason})
+
+	return nil
+}
 
 func (f *AWS) Unsuppress(ctx context.Context, target aws.Target, email string) error {
 	if err := f.call(ctx, "ses:DeleteSuppressedDestination", target); err != nil {

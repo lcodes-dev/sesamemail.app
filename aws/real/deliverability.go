@@ -2,6 +2,7 @@ package real
 
 import (
 	"context"
+	"strings"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
@@ -9,6 +10,23 @@ import (
 
 	"app/aws"
 )
+
+func (a *AWS) Suppress(ctx context.Context, target aws.Target, email, reason string) error {
+	client, err := a.ses(ctx, target)
+	if err != nil {
+		return err
+	}
+	sesReason := sestypes.SuppressionListReasonBounce
+	if strings.EqualFold(reason, "complaint") {
+		sesReason = sestypes.SuppressionListReasonComplaint
+	}
+	_, err = client.PutSuppressedDestination(ctx, &sesv2.PutSuppressedDestinationInput{EmailAddress: &email, Reason: sesReason})
+	if err != nil {
+		return failure("ses:PutSuppressedDestination", err)
+	}
+
+	return nil
+}
 
 func (a *AWS) Unsuppress(ctx context.Context, target aws.Target, email string) error {
 	client, err := a.ses(ctx, target)

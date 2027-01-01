@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
+	"go.laravel.com/queue"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -72,6 +73,11 @@ func (Imports) Store(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 		added += inserted
+	}
+	if added > 0 {
+		if _, err := queue.Dispatch(r, actions.SyncSuppressions{WorkspaceID: workspace.ID}); err != nil {
+			return web.Fail(err)
+		}
 	}
 	inertia.Flash(r, "toast", imported(int(added), len(addresses)))
 

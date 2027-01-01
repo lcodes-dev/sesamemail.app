@@ -38,6 +38,7 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	s.Call("campaigns.launch_due", actions.LaunchDueCampaigns).Hourly().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
 	s.Call("automations.wake_lost", automations.WakeLost).Hourly().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
 	s.Call("feeds.read_due", actions.ReadDueFeeds).Hourly().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
+	s.Call("suppressions.sync", actions.SyncAllSuppressions).Hourly().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
 	// A release that changes the template publishes it here, so Update permissions links don't open a missing file.
 	s.Call("aws.publish_template", onboarding.PublishTemplate).Hourly().OnOneRunner().WithoutOverlappingFor(10 * time.Minute)
 

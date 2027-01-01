@@ -76,4 +76,5 @@ var All = []db.Migration{
 	{Name: "2026_12_28_230000_read_dmarc_reports", Run: readDmarcReports},
 	{Name: "2026_12_28_240000_brand_links", Run: brandLinks},
 	{Name: "2026_12_30_100000_create_send_credentials_table", Run: createSendCredentialsTable},
+	{Name: "2027_01_01_100000_add_suppression_sync_columns", Run: addSuppressionSyncColumns},
 }

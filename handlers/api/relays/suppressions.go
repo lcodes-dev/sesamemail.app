@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
@@ -28,9 +29,14 @@ func (Suppressions) Destroy(r *web.Request) *web.Response {
 	if !ok {
 		return web.Fail(&actions.SendError{Status: http.StatusNotFound, Message: "Sesame can take an address off bounces, complaints and unsubscribes only."})
 	}
-	_, err := model.Related[models.Suppression](&workspace, "suppressions").WhereEq("email", address).WhereEq("reason", reason).Delete(r)
-	if err != nil {
+	suppression, err := model.Related[models.Suppression](&workspace, "suppressions").WhereEq("email", address).WhereEq("reason", reason).First(r)
+	if err != nil && !db.IsNotFound(err) {
 		return web.Fail(err)
+	}
+	if err == nil {
+		if err := actions.UnsuppressAddress(r, &workspace, &suppression); err != nil {
+			return web.Fail(err)
+		}
 	}
 	if reason == models.Manual {
 		if _, err := model.Query[models.RelayOptOut]().WhereEq("workspace_id", workspace.ID).WhereEq("email", address).Delete(r); err != nil {
